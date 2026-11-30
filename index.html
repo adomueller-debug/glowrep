@@ -11,7 +11,7 @@
 <title>Glowrep</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Glowrep">
-<meta name="theme-color" content="#F2F3F7">
+<meta name="theme-color" content="#F2F2F7">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <style>
@@ -427,6 +427,87 @@ html.g3lock #sheet{transform:none!important}
 .fold-sub{font-size:13px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em;margin:6px 4px -6px}
 .fold-sub .cap{text-transform:none;letter-spacing:0;font-size:13px}
 .view>.fold+.fold{margin-top:-8px}
+/* ===== Glowrep design: Apple-like, system font, iOS colours, Liquid Glass controls ===== */
+:root{
+  --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --ink2:#6C6C70; --ink3:#AEAEB2; --line:rgba(60,60,67,.13);
+  --fill:#E5E5EA; --fill2:#F2F2F7; --accent:#007AFF; --accent-ink:#FFFFFF; --accent-soft:rgba(0,122,255,.1);
+  --good:#34C759; --good-soft:rgba(52,199,89,.13); --warn:#FF9500; --warn-soft:rgba(255,149,0,.13); --bad:#FF3B30; --bad-soft:rgba(255,59,48,.11);
+  --shadow:none; --bar:rgba(249,249,251,.72);
+  --glass:rgba(255,255,255,.62); --glass-hi:rgba(255,255,255,.95); --glass-edge:rgba(255,255,255,.75); --glass-sh:0 1px 2px rgba(0,0,0,.05),0 8px 22px -10px rgba(0,0,0,.22);
+  --f:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --fd:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --fn:var(--fd);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#000000; --card:#1C1C1E; --ink:#FFFFFF; --ink2:#98989F; --ink3:#636366; --line:rgba(84,84,88,.5);
+  --fill:#2C2C2E; --fill2:#232325; --accent:#0A84FF; --accent-ink:#FFFFFF; --accent-soft:rgba(10,132,255,.18);
+  --good:#30D158; --good-soft:rgba(48,209,88,.16); --warn:#FF9F0A; --warn-soft:rgba(255,159,10,.16); --bad:#FF453A; --bad-soft:rgba(255,69,58,.16);
+  --bar:rgba(22,22,24,.7); --glass:rgba(255,255,255,.09); --glass-hi:rgba(255,255,255,.22); --glass-edge:rgba(255,255,255,.14); --glass-sh:0 8px 22px -10px rgba(0,0,0,.7)}}
+:root[data-theme="dark"]{
+  --bg:#000000; --card:#1C1C1E; --ink:#FFFFFF; --ink2:#98989F; --ink3:#636366; --line:rgba(84,84,88,.5);
+  --fill:#2C2C2E; --fill2:#232325; --accent:#0A84FF; --accent-ink:#FFFFFF; --accent-soft:rgba(10,132,255,.18);
+  --good:#30D158; --good-soft:rgba(48,209,88,.16); --warn:#FF9F0A; --warn-soft:rgba(255,159,10,.16); --bad:#FF453A; --bad-soft:rgba(255,69,58,.16);
+  --bar:rgba(22,22,24,.7); --glass:rgba(255,255,255,.09); --glass-hi:rgba(255,255,255,.22); --glass-edge:rgba(255,255,255,.14); --glass-sh:0 8px 22px -10px rgba(0,0,0,.7)}
+
+/* type: SF Pro hierarchy, no extra-bold */
+h1{font-weight:700;letter-spacing:-.022em}
+h2,.fold-t{font-weight:700;font-size:22px;letter-spacing:-.02em}
+.ex-name{font-weight:700}
+.row-name{font-weight:600}
+.stat b,.ring-big .lbl b,.dur-big,.pain-n,.cele .ce-v{font-weight:700}
+.eyebrow{letter-spacing:.02em;text-transform:none;font-size:15px;color:var(--ink2);font-weight:600}
+.num{font-family:var(--fd)}
+
+/* surfaces: flat grouped cards like iOS Settings */
+.card{border-radius:20px;box-shadow:none}
+.wk button{box-shadow:none;border-radius:14px}
+.opt,.set,.timer{box-shadow:none}
+.thumb{border-radius:14px}
+
+/* Liquid Glass controls */
+.btn,.icon-btn,.chip,.opt,.seg,.timer button,.ok,.tchip.add,.g3-btns button,.swap .chip{transition:transform .18s cubic-bezier(.3,1.5,.5,1),background .2s,box-shadow .2s}
+.btn{border-radius:999px;height:52px;font-weight:600}
+.btn.pri{background:linear-gradient(180deg,rgba(255,255,255,.32) 0%,rgba(255,255,255,.08) 48%,rgba(255,255,255,0) 52%),var(--accent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 1px rgba(0,0,0,.12),0 8px 20px -8px color-mix(in srgb,var(--accent) 70%,transparent)}
+.btn.sec,.icon-btn,.timer button,.swap .chip,.chip.glass{background:var(--glass);color:var(--ink);
+  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 0 0 .5px var(--glass-edge),var(--glass-sh)}
+.btn.ghost{background:none;box-shadow:none;color:var(--accent)}
+.btn.danger{background:var(--bad-soft);box-shadow:inset 0 0 0 .5px rgba(255,59,48,.25)}
+.btn:active,.icon-btn:active,.chip:active,.opt:active{transform:scale(.96)}
+.swap-more{background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 55%),var(--accent)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55)!important}
+.seg{border-radius:999px;padding:3px;background:var(--fill)}
+.seg button{border-radius:999px}
+.seg button[aria-pressed="true"]{background:var(--card);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px rgba(0,0,0,.12)}
+.opt{border-radius:20px}
+.ok{border-radius:999px}
+.set.done .ok{box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.stp{border-radius:14px}
+.inp{border-radius:12px}
+
+/* floating glass tab bar */
+.tabs{background:none;border-top:0;-webkit-backdrop-filter:none;backdrop-filter:none;padding:0 16px calc(10px + env(safe-area-inset-bottom,0px));pointer-events:none}
+.tabs-in{pointer-events:auto;max-width:360px;height:64px;padding:6px;border-radius:999px;background:var(--bar);
+  -webkit-backdrop-filter:blur(24px) saturate(190%);backdrop-filter:blur(24px) saturate(190%);
+  box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 0 0 .5px var(--glass-edge),0 10px 30px -8px rgba(0,0,0,.25)}
+.tabs button{height:52px;border-radius:999px;font-size:11px;color:var(--ink2);transition:background .25s,color .25s}
+.tabs button[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
+.tabs svg{width:24px;height:24px}
+.app{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+.savepill{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+
+/* sheet bottom bar: glass */
+.sh-bot{border-top:0;background:linear-gradient(180deg,transparent,var(--bg) 45%)}
+.timer{background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 0 0 .5px var(--glass-edge),var(--glass-sh);border-radius:22px}
+
+/* 3D stage controls: neutral glass instead of orange */
+.g3-btns button{border-radius:999px;background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 .5px rgba(255,255,255,.18);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%)}
+.g3-btns button[aria-pressed="true"]{background:rgba(255,255,255,.92);color:#000}
+.g3-ph{border-radius:14px;background:rgba(20,20,22,.5);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%)}
+.g3-ph i{color:rgba(255,255,255,.7)}
+.stage{border-radius:24px}
+.toast{border-radius:999px;background:var(--glass);color:var(--ink);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 0 0 .5px var(--glass-edge),var(--glass-sh)}
+.cele{border-radius:28px}
 </style>
 
 <div class="app" id="app"></div>
