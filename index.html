@@ -256,8 +256,18 @@ h2{font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:-.018em;m
 .setup-row{display:grid;grid-template-columns:44px 1fr;gap:12px;padding:12px 14px;align-items:start}
 .setup-row + .setup-row{border-top:1px solid var(--line)}
 .setup-row .thumb{width:44px;height:44px;border-radius:12px}
-.setup-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
-.setup-grid.two{grid-template-columns:1fr 1fr}
+.setup-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.setup-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+input.inp[type=time]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;text-align:center;line-height:44px}
+input.inp[type=time]::-webkit-date-and-time-value{text-align:center}
+.cal-list{border-radius:14px;background:var(--fill2);overflow:hidden}
+.cal-r{display:grid;grid-template-columns:36px 1fr auto;align-items:center;gap:12px;padding:10px 12px}
+.cal-r+.cal-r{border-top:1px solid var(--line)}
+.cal-wd{width:36px;height:36px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:14px}
+.cal-t{min-width:0}
+.cal-t b{display:block;font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-t span{font-size:13px;color:var(--ink2)}
+.cal-tm{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
 .src{font-size:12px;color:var(--ink3);margin-top:4px}
 
 /* progress */
@@ -2331,7 +2341,7 @@ function calSetupHTML() {
   const T = calTimes(), ev = calEvents();
   return `<h2>Kalender</h2><div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div class="cap" style="font-size:14px">Deine Trainingstage als wöchentliche Termine im Apple- oder Google-Kalender, mit allen Übungen in den Notizen und der geschätzten Dauer.</div>
   <div class="setup-grid two" style="margin-top:0"><div class="field"><label for="calWk">Mo–Fr Start</label><input class="inp" type="time" id="calWk" data-cal="wk" value="${esc(T.wk)}"></div><div class="field"><label for="calWe">Sa/So Start</label><input class="inp" type="time" id="calWe" data-cal="we" value="${esc(T.we)}"></div></div>
-  ${ev.length ? `<div class="cap" style="font-size:13.5px;line-height:1.5">${ev.map(e => `${WD[e.wd].slice(0, 2)} ${esc(e.start.slice(9, 11) + ':' + e.start.slice(11, 13))} · Tag ${esc(e.k)} · ${e.mn} min`).join('<br>')}</div>` : ''}
+  ${ev.length ? `<div class="cal-list">${ev.map(e => `<div class="cal-r"><span class="cal-wd">${WD[e.wd].slice(0, 2)}</span><div class="cal-t"><b>Tag ${esc(e.k)}</b><span>${WD[e.wd]} · ca. ${e.mn} min</span></div><span class="cal-tm">${esc(e.start.slice(9, 11) + ':' + e.start.slice(11, 13))}</span></div>`).join('')}</div>` : ''}
   ${calSubOK() ? `<button class="btn pri" id="calSub">${S.profile.cal && S.profile.cal.on ? 'Kalender erneut abonnieren' : 'Kalender abonnieren'}</button><div class="cap" style="font-size:12.5px">${S.profile.cal && S.profile.cal.on ? 'Abonniert. Änderungen an Plan oder Uhrzeiten erscheinen automatisch, je nach Kalender nach einigen Minuten bis Stunden.' : 'Einmal abonnieren, danach aktualisiert sich der Kalender bei jeder Planänderung von selbst. Auf dem iPhone „Abonnieren“ bestätigen.'}</div><button class="btn ghost" id="calCopy" style="height:36px">Link kopieren</button>` : `<button class="btn pri" id="calExport">In Kalender übernehmen</button><div class="cap" style="font-size:12.5px">Auf dem iPhone danach „Alle hinzufügen“ tippen. Nach einer Planänderung einfach erneut übernehmen und die alten Termine löschen.</div>`}</div>`;
 }
 
