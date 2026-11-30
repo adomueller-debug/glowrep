@@ -409,7 +409,7 @@ html.g3lock #sheet{transform:none!important}
 .pe-t{height:40px;border-radius:12px;border:1px solid var(--line,rgba(127,127,127,.25));background:transparent;color:inherit;font:500 15px/1 inherit;font-family:inherit;padding:0 12px;width:100%}
 .pe-row{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line,rgba(127,127,127,.15))}
 .pe-row .thumb{width:52px;height:52px}
-.pe-f{display:flex;align-items:center;gap:6px;margin-top:4px}
+.pe-f{display:flex;align-items:center;gap:4px;margin-top:4px}
 .pe-n{width:46px;height:34px;border-radius:10px;border:1px solid var(--line,rgba(127,127,127,.25));background:transparent;color:inherit;font:600 15px/1 inherit;font-family:inherit;text-align:center;padding:0 4px}
 .pe-btns{display:flex;gap:2px}
 .pe-btns .icon-btn{width:32px;height:32px;font-size:14px}
@@ -470,8 +470,27 @@ html.g3lock #sheet{transform:none!important}
 .nav-back{display:flex;align-items:center;gap:2px;color:var(--accent);font-size:17px;font-weight:500;height:44px;padding-right:12px;margin-left:-6px}
 .sec-h1{margin-top:0}
 .sec-b{display:flex;flex-direction:column;gap:14px}
-.pe-link{display:flex;align-items:center;gap:6px;margin:-2px 0 2px 56px;height:30px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--ink2);background:var(--fill2);align-self:flex-start}
-.pe-link.on{color:var(--accent);background:var(--accent-soft)}
+.pe-link{display:flex;align-items:center;gap:6px;margin:-2px 0 2px 58px;height:28px;padding:0 10px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--ink3,var(--ink2));background:transparent;align-self:flex-start;white-space:nowrap}
+.pe-link svg{width:14px;height:14px}
+.pe-link.on{color:var(--accent);margin:0 0 0 58px}
+.pe-ss{position:relative;margin:4px -12px;padding:8px 12px 4px 16px;border-radius:16px;background:var(--accent-soft)}
+.pe-ss::before{content:"";position:absolute;left:5px;top:36px;bottom:12px;width:3px;border-radius:2px;background:var(--accent)}
+.pe-ss .pe-row{border-top:0;grid-template-columns:46px 1fr auto}
+.pe-ss .pe-row .thumb{width:46px;height:46px}
+.pe-f input[data-pf=reps]{width:62px!important}
+.pe-f input[data-pf=sets]{width:40px}
+.pe-f .cap{font-size:12.5px}
+.pe-ss-h{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);padding:2px 0 2px 2px}
+.pe-ss-h .ssg-c{text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink2)}
+.pe-ss-h svg{width:14px;height:14px}
+.ga-card.on{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card) 70%);box-shadow:inset 0 0 0 .5px var(--line)}
+.ga-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ga-badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;background:color-mix(in srgb,var(--green,#34c759) 18%,transparent);color:var(--green,#34c759);font-size:12px;font-weight:700}
+.ga-badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.ga-chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}
+.chip-t{height:38px;padding:0 14px;border-radius:999px;background:var(--fill2);color:var(--ink);font:600 15px/1 inherit;font-family:inherit;box-shadow:inset 0 0 0 1px var(--line)}
+.chip-t[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);box-shadow:none}
+.ga-goal{font-size:17px;font-weight:650;color:var(--accent);margin-top:8px}
 /* header: date, greeting, day tag */
 .hdr2{display:flex;flex-direction:column;gap:4px;margin-top:-8px;padding:12px 16px;border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card) 70%);box-shadow:inset 0 0 0 .5px var(--line)}
 .hdr-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 2px 0 4px}
@@ -1494,6 +1513,7 @@ function ref(kind, id) {
 }
 function persist(kind, id) {
   saveLocal();
+  if (kind === 'profile' && S.profile.cal && S.profile.cal.token) { clearTimeout(DB.calT); DB.calT = setTimeout(() => syncCalDoc(), 800); }
   if (!DB.ready && DB.db && !DB.readonly) { DB.early = DB.early || {}; DB.early[kind + ':' + (id || '')] = { kind, id, body: JSON.parse(JSON.stringify(kind === 'session' ? S.sessions[id] || null : kind === 'baselines' ? S.baselines : S.profile)) }; }
   if (!DB.ready || DB.readonly) { if (!DB.db || DB.readonly) savedPing(false); return; }
   const key = kind + ':' + (id || '');
@@ -2021,7 +2041,7 @@ function renderProgress() {
 function renderSetup() {
   let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><h1>Ziele</h1><div class="sub">Dein Plan, deine Werte, deine Einstellungen.</div></div></div>`;
   const pl = S.profile.plan;
-  h += `<div class="card pad ga-card"><div class="row-name" style="font-size:18px">Ziel-Assistent</div><div class="cap" style="font-size:14px;margin:4px 0 12px">${pl ? `Aktiv: ${{ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' }[pl.goal]}, ${pl.span === '7' ? 'bis Mitte Januar' : pl.span === '13' ? '3 Monate' : '6 Monate'}. Leere Zielfelder unten füllt der Assistent automatisch.` : (rehaOn() ? '6 kurze Fragen zu Ziel, Zeitraum und Leiste.' : '5 kurze Fragen zu Ziel und Zeitraum.') + ' Danach schlägt dir die App für jede Übung ein Zielgewicht vor.'}</div><button class="btn pri" id="gaOpen">${pl ? 'Fragen neu beantworten' : 'Ziele vorschlagen lassen'}</button></div>`;
+  h += pl ? `<div class="card pad ga-card on"><div class="ga-top"><span class="row-name" style="font-size:18px">Ziel-Assistent</span><span class="ga-badge">Aktiv</span></div><div class="ga-goal">${{ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' }[pl.goal]}</div><div class="cap" style="font-size:14px;margin:2px 0 12px">${pl.span === '7' ? 'Bis Mitte Januar' : pl.span === '13' ? '3 Monate' : '6 Monate'} · Leere Zielfelder unten füllt der Assistent automatisch.</div><button class="btn pri" id="gaOpen">Fragen neu beantworten</button></div>` : `<div class="card pad ga-card"><div class="row-name" style="font-size:18px">Ziel-Assistent</div><div class="cap" style="font-size:14px;margin:4px 0 12px">${(rehaOn() ? '6 kurze Fragen zu Ziel, Zeitraum und Leiste.' : '5 kurze Fragen zu Ziel und Zeitraum.') + ' Danach schlägt dir die App für jede Übung ein Zielgewicht vor.'}</div><button class="btn pri" id="gaOpen">${pl ? 'Fragen neu beantworten' : 'Ziele vorschlagen lassen'}</button></div>`;
   h += `<h2>Abwechslung</h2><div class="card pad"><label class="tgl"><span><span class="row-name">Übungen wöchentlich variieren</span><span class="cap" style="display:block;margin-top:2px">Die erste Übung jedes Tages bleibt gleich, damit du deinen Fortschritt messen kannst. Alle anderen wechseln jede Woche zu einer ähnlichen Übung. Einzelne Übungen tauschst du jederzeit im Training.</span></span><input type="checkbox" id="rotate" ${S.profile.rotate ? 'checked' : ''}><i></i></label></div>`;
   h += `<h2>Körpergewicht</h2><div class="card pad"><div class="setup-grid two" style="margin-top:0"><div class="field"><label for="bwStart">Start (kg)</label><input class="inp" id="bwStart" data-p="bwStart" inputmode="decimal" value="${S.profile.bwStart != null ? esc(fmt(num(S.profile.bwStart))) : ''}" placeholder="z. B. 82"></div><div class="field"><label for="bwGoal">Ziel (kg)</label><input class="inp" id="bwGoal" data-p="bwGoal" inputmode="decimal" value="${S.profile.bwGoal != null ? esc(fmt(num(S.profile.bwGoal))) : ''}" placeholder="${bwGoalVal() != null ? esc(fmt(bwGoalVal())) : 'z. B. 79,5'}"></div></div><div class="cap" style="margin-top:8px">${legacy() ? 'Realistisch bis Mitte Januar: 2–3 kg weniger bei gleichen oder steigenden Gewichten.' : 'Realistisch: etwa 0,5 % des Körpergewichts pro Woche, bei gleichen oder steigenden Gewichten.'}</div></div>`;
   h += planEditorHTML();
@@ -2153,6 +2173,10 @@ const GA_Q = [
   { k: 'pain', q: 'Wie fühlt sich die Leiste beim Training gerade an?', o: [['0', 'Meist 0–2 von 10'], ['3', 'Oft 3–4 von 10'], ['5', '5 oder mehr']], when: () => rehaOn() },
   { k: 'rate', q: 'Wie schnell willst du abnehmen?', o: [['0.25', 'Entspannt, ca. 0,25 % pro Woche'], ['0.5', 'Normal, ca. 0,5 % pro Woche'], ['0.75', 'Zügig, ca. 0,75 % pro Woche']], when: a => a.goal !== 'muscle' && a.goal !== 'strength' },
   { k: 'bw', q: 'Was wiegst du aktuell?', input: 'kg' },
+  { k: 'name', q: 'Wie dürfen wir dich nennen?', text: 1 },
+  { k: 'times', q: 'Wann trainierst du meistens?', times: 1 },
+  { k: 'supps', q: 'Nimmst du Supplements?', supps: 1 },
+  { k: 'cal', q: 'Trainings in deinen Kalender?', cal: 1 },
 ];
 const roundTo = (x, step) => Math.round(x / step) * step;
 function autoGoal(ex, plan) {
@@ -2174,7 +2198,22 @@ function autoGoal(ex, plan) {
 function goalOf(ex) { const g = num((S.profile.goals || {})[ex]); if (g != null) return g; return S.profile.plan ? autoGoal(ex) : null; }
 function bwGoalFrom(a) { const bw = num(a.bw); if (bw == null) return null; const r = a.goal === 'muscle' || a.goal === 'strength' ? 0 : +(a.rate || .5) / 100; return r ? roundTo(bw * (1 - r * (+a.span || 7)), .5) : null; }
 const GA = { step: 0, a: {} };
-function openGoalAssistant() { GA.step = 0; GA.a = Object.assign({}, S.profile.plan || {}, { bw: bwNow() || S.profile.bwStart || '' }); renderGA(); showSheet(); }
+function openGoalAssistant() { const T = calTimes(); GA.step = 0; GA.a = Object.assign({}, S.profile.plan || {}, { bw: bwNow() || S.profile.bwStart || '', name: userName() || '', wk: T.wk, we: T.we, supps: suppList().map(x => x.id), sT: (suppList()[0] || {}).times ? suppList()[0].times[0] : '20:00' }); renderGA(); showSheet(); }
+const suppChoices = () => { const m = new Map(); suppList().concat(SUPP_DEF).forEach(x => { if (!m.has(x.id)) m.set(x.id, x); }); return [...m.values()]; };
+function gaReadExtra(q) {
+  if (q.text) GA.a.name = ($('#gaName').value || '').trim().slice(0, 30);
+  if (q.times) { const w = $('#gaWk').value, e = $('#gaWe').value; if (/^\d{1,2}:\d{2}$/.test(w)) GA.a.wk = w; if (/^\d{1,2}:\d{2}$/.test(e)) GA.a.we = e; }
+  if (q.supps) { const v = $('#gaST').value; if (/^\d{1,2}:\d{2}$/.test(v)) GA.a.sT = v; }
+}
+function gaExtraHTML(q) {
+  const a = GA.a;
+  if (q.text) return `<div class="field"><input class="inp" id="gaName" autocomplete="given-name" style="height:60px;font-size:24px" value="${esc(a.name || '')}" placeholder="Vorname" aria-label="Vorname"></div><div class="cap">Für die Begrüßung auf der Trainingsseite. Leer lassen geht auch.</div>`;
+  if (q.times) return `<div class="setup-grid two" style="margin-top:4px"><div class="field"><label for="gaWk">Mo–Fr</label><input class="inp" type="time" id="gaWk" value="${esc(a.wk)}"></div><div class="field"><label for="gaWe">Sa/So</label><input class="inp" type="time" id="gaWe" value="${esc(a.we)}"></div></div><div class="cap">Daraus macht die App deine Kalendertermine. Du kannst die Zeiten später unter Ziele › Kalender ändern.</div>`;
+  if (q.supps) return `<div class="ga-chips">${suppChoices().map(x => `<button class="chip-t" data-gasupp="${esc(x.id)}" aria-pressed="${a.supps.includes(x.id)}">${esc(x.n)}</button>`).join('')}</div><div class="field" style="max-width:180px"><label for="gaST">Uhrzeit</label><input class="inp" type="time" id="gaST" value="${esc(a.sT || '20:00')}"></div><div class="cap">Die App erinnert dich auf der Trainingsseite daran. Dosis und weitere Zeiten kannst du unter Ziele › Supplements ergänzen.</div>`;
+  if (q.cal) return calSubOK() ? `<p class="cap" style="font-size:15px;margin:0">Deine Trainingstage erscheinen als Termine im Apple- oder Google-Kalender, mit allen Übungen in den Notizen. Änderst du deinen Plan, aktualisiert sich der Kalender von selbst.</p><button class="btn sec" id="gaCal" style="margin-top:6px">${S.profile.cal && S.profile.cal.on ? 'Kalender ist abonniert ✓' : 'Kalender abonnieren'}</button><div class="cap">Du kannst das auch überspringen und später unter Ziele › Kalender einrichten.</div>`
+    : `<p class="cap" style="font-size:15px;margin:0">Deine Trainingstage als wöchentliche Termine im Apple- oder Google-Kalender, mit allen Übungen in den Notizen.</p><button class="btn sec" id="calExport" style="margin-top:6px">In Kalender übernehmen</button><div class="cap">Automatische Aktualisierung gibt es in der Web-App. Hier kannst du die Termine nach einer Planänderung erneut übernehmen.</div>`;
+  return '';
+}
 function gaSteps() { return GA_Q.filter(q => !q.when || q.when(GA.a)); }
 function renderGA() {
   stopAnim(); const steps = gaSteps();
@@ -2183,10 +2222,11 @@ function renderGA() {
   let bot = '';
   if (GA.step < steps.length) {
     const q = steps[GA.step];
-    h += `<div class="eyebrow">Ziel-Assistent</div><h1 class="ex-name">${esc(q.q)}</h1>`;
-    if (q.input) h += `<div class="field"><input class="inp" id="gaIn" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
+    h += `<div class="eyebrow">${q.text || q.times || q.supps || q.cal ? 'Einrichtung' : 'Ziel-Assistent'}</div><h1 class="ex-name">${esc(q.q)}</h1>`;
+    if (q.text || q.times || q.supps || q.cal) h += gaExtraHTML(q);
+    else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
     else h += `<div class="opts">${q.o.map(([v, l]) => `<button class="opt" data-ga="${v}" aria-pressed="${GA.a[q.k] === v}">${esc(l)}</button>`).join('')}</div>`;
-    bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input ? '' : (GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>Weiter</button>`;
+    bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal ? '' : (GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
   } else {
     const a = GA.a, bwg = bwGoalFrom(a);
     const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' };
@@ -2265,12 +2305,34 @@ async function exportCalendar() {
     const a = document.createElement('a'); a.href = url; a.download = fn; document.body.appendChild(a); a.click(); a.remove(); toast('Kalenderdatei geladen: öffnen zum Hinzufügen');
   } catch (e) { if (e && e.name === 'AbortError') return; toast('Export hier nicht möglich'); }
 }
+/* calendar subscription (web edition: Supabase function serves the stored .ics) */
+const calSubOK = () => !!(window.GB_CONFIG && GB_CONFIG.url);
+function calToken() {
+  let c = S.profile.cal || {}; if (c.token) return c.token;
+  const b = new Uint8Array(18); crypto.getRandomValues(b); const tok = Array.from(b, x => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join('');
+  S.profile.cal = Object.assign({}, c, { token: tok }); persist('profile'); return tok;
+}
+const calFeedURL = () => GB_CONFIG.url.replace(/^https:\/\//, 'webcal://') + '/functions/v1/glowrep-cal?t=' + calToken();
+async function syncCalDoc(force) {
+  const c = S.profile.cal || {}; if (!calSubOK() || !c.token || !DB.db || !DB.ready || DB.readonly) return;
+  const ics = buildICS(), key = c.token + ics.split('\r\n').filter(l => !/^(DTSTAMP|DTSTART|DTEND)/.test(l)).join('\n');
+  let last = null; try { last = localStorage.getItem('glowrep.calKey'); } catch (e) { }
+  if (!force && last === key) return;
+  try { await DB.db.doc('data/users/' + DB.uid + '/calendar').set({ token: c.token, ics, at: new Date().toISOString() }); try { localStorage.setItem('glowrep.calKey', key); } catch (e) { } } catch (e) { }
+}
+async function calSubscribe() {
+  if (!calEvents().length) { toast('Kein Trainingstag im Plan'); return; }
+  calToken(); S.profile.cal = Object.assign({}, S.profile.cal, { on: 1 }); persist('profile');
+  await syncCalDoc(true);
+  location.href = calFeedURL();
+  setTimeout(() => { if ($('#gaCal')) renderGA(); else if (S.tab === 'setup') renderSetup(); }, 600);
+}
 function calSetupHTML() {
   const T = calTimes(), ev = calEvents();
   return `<h2>Kalender</h2><div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div class="cap" style="font-size:14px">Deine Trainingstage als wöchentliche Termine im Apple- oder Google-Kalender, mit allen Übungen in den Notizen und der geschätzten Dauer.</div>
   <div class="setup-grid two" style="margin-top:0"><div class="field"><label for="calWk">Mo–Fr Start</label><input class="inp" type="time" id="calWk" data-cal="wk" value="${esc(T.wk)}"></div><div class="field"><label for="calWe">Sa/So Start</label><input class="inp" type="time" id="calWe" data-cal="we" value="${esc(T.we)}"></div></div>
   ${ev.length ? `<div class="cap" style="font-size:13.5px;line-height:1.5">${ev.map(e => `${WD[e.wd].slice(0, 2)} ${esc(e.start.slice(9, 11) + ':' + e.start.slice(11, 13))} · Tag ${esc(e.k)} · ${e.mn} min`).join('<br>')}</div>` : ''}
-  <button class="btn pri" id="calExport">In Kalender übernehmen</button><div class="cap" style="font-size:12.5px">Auf dem iPhone danach „Alle hinzufügen“ tippen. Nach einer Planänderung einfach erneut übernehmen und die alten Termine löschen.</div></div>`;
+  ${calSubOK() ? `<button class="btn pri" id="calSub">${S.profile.cal && S.profile.cal.on ? 'Kalender erneut abonnieren' : 'Kalender abonnieren'}</button><div class="cap" style="font-size:12.5px">${S.profile.cal && S.profile.cal.on ? 'Abonniert. Änderungen an Plan oder Uhrzeiten erscheinen automatisch, je nach Kalender nach einigen Minuten bis Stunden.' : 'Einmal abonnieren, danach aktualisiert sich der Kalender bei jeder Planänderung von selbst. Auf dem iPhone „Abonnieren“ bestätigen.'}</div><button class="btn ghost" id="calCopy" style="height:36px">Link kopieren</button>` : `<button class="btn pri" id="calExport">In Kalender übernehmen</button><div class="cap" style="font-size:12.5px">Auf dem iPhone danach „Alle hinzufügen“ tippen. Nach einer Planänderung einfach erneut übernehmen und die alten Termine löschen.</div>`}</div>`;
 }
 
 
@@ -2593,6 +2655,8 @@ $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'exportBk') { exportBackup(); return; }
   if (t.id === 'calExport') { exportCalendar(); return; }
+  if (t.id === 'calSub') { calSubscribe(); return; }
+  if (t.id === 'calCopy') { const u = calFeedURL(); syncCalDoc(true); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('Link kopiert'), () => prompt('Kalender-Link', u)); return; }
   if (t.dataset.supptog) { try { localStorage.setItem('glowrep.suppOpen', suppOpen() ? '0' : '1'); } catch (e) { S.suppOpenMem = !suppOpen(); } renderToday(); return; }
   if (t.dataset.sec != null) { S.setupSec = t.dataset.sec || null; renderSetup(); window.scrollTo(0, 0); return; }
   if (t.id === 'unskip') { const sid = sidFor(curDate(), curDayKey()), s = S.sessions[sid]; if (s) { s.skip = {}; s.wskip = {}; persist('session', sid); } renderToday(); return; }
@@ -2652,6 +2716,9 @@ $('#app').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.i
 $('#sheet').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shClose') { hideSheet(); return; }
+  if (t.dataset.gasupp) { const id = t.dataset.gasupp, L = GA.a.supps; gaReadExtra(gaSteps()[GA.step]); GA.a.supps = L.includes(id) ? L.filter(x => x !== id) : L.concat(id); renderGA(); return; }
+  if (t.id === 'gaCal') { calSubscribe(); return; }
+  if (t.id === 'calExport' && $('#sheet').contains(t)) { exportCalendar(); return; }
   if (t.dataset.ga) { const q = gaSteps()[GA.step]; GA.a[q.k] = t.dataset.ga; GA.step++; renderGA(); $('#sheet').scrollTop = 0; return; }
   if (t.dataset.inc || t.dataset.dec) {
     const f = t.dataset.inc || t.dataset.dec, i = +t.dataset.i, it = itemFor(SH.day, SH.idx, curDate());
@@ -2688,13 +2755,16 @@ $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shClose2') { hideSheet(); return; }
   if (t.id === 'gaBack') { if (GA.step > 0) { GA.step--; renderGA(); } return; }
-  if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast('Bitte dein Gewicht in kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
+  if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast('Bitte dein Gewicht in kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
   if (t.id === 'gaSave') {
     const a = GA.a; const before = overall().pct;
     S.profile.plan = { goal: a.goal, span: a.span, exp: a.exp, pain: a.pain, rate: a.rate, date: today() };
     if (S.profile.bwStart == null && a.bw != null) S.profile.bwStart = num(a.bw);
     if (a.bw != null && !(S.profile.bw || []).length) S.profile.bw = [{ d: today(), kg: num(a.bw) }];
     S.profile.bwGoal = bwGoalFrom(a);
+    if (a.name != null) S.profile.name = a.name;
+    S.profile.cal = Object.assign({}, S.profile.cal, { wk: a.wk, we: a.we });
+    if (a.supps) { const cur = suppList(), byId = new Map(suppChoices().map(x => [x.id, x])); S.profile.supps = a.supps.map(id => { const o = cur.find(x => x.id === id) || byId.get(id); return Object.assign({}, o, { times: cur.find(x => x.id === id) && o.times && o.times.length > 1 ? o.times : [a.sT || '20:00'] }); }); }
     persist('profile'); hideSheet(); toast('Ziele übernommen'); setTab('progress');
     return;
   }
@@ -2791,7 +2861,7 @@ function wizPlan() {
 }
 function saveWizard() {
   S.profile.myPlan = wizPlan(); S.profile.reha = WZ.reha; S.profile.setup = 1;
-  applyPlan(); persist('profile'); hideSheet(); toast('Dein Plan ist eingerichtet');
+  applyPlan(); persist('profile'); hideSheet(); toast('Dein Plan ist eingerichtet'); if (!S.profile.plan) setTimeout(openGoalAssistant, 450);
 }
 
 // plan editor (Ziele tab)
@@ -2802,9 +2872,15 @@ function planEditorHTML() {
     const d = DAYS[k];
     h += `<div class="card pad pe-day"><div class="pe-h"><span class="pe-k">${k}</span><select class="pe-sel" data-pewd="${k}" aria-label="Wochentag">${WD_ORDER.map(w => `<option value="${w}" ${w === d.wd ? 'selected' : ''} ${w !== d.wd && used.has(w) ? 'disabled' : ''}>${WD[w]}</option>`).join('')}</select><button class="icon-btn sm" data-pedel="${k}" aria-label="Tag entfernen">✕</button></div>
     <input class="pe-t" data-petitle="${k}" value="${esc(d.title)}" placeholder="Name, z. B. Ganzkörper A" aria-label="Name des Tages">`;
-    d.items.forEach((it, i) => {
-      h += `<div class="pe-row"><span class="thumb">${figSVG(it.ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:14px">${esc(EX[it.ex].n)}</div><div class="pe-f"><input class="pe-n num" data-pe="${k}:${i}" data-pf="sets" inputmode="numeric" value="${esc(it.sets)}" aria-label="Sätze"><span class="cap">×</span><input class="pe-n num" data-pe="${k}:${i}" data-pf="reps" value="${esc(it.reps)}" aria-label="Wiederholungen" style="width:76px"><span class="cap">${unitOf(it.type)}</span></div></div><div class="pe-btns"><button class="icon-btn sm" data-pemv="${k}:${i}:-1" aria-label="Nach oben" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn sm" data-pemv="${k}:${i}:1" aria-label="Nach unten" ${i < d.items.length - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn sm" data-perm="${k}:${i}" aria-label="Entfernen">✕</button></div></div>${i < d.items.length - 1 ? (() => { const on = it.ss && d.items[i + 1].ss === it.ss; return `<button class="pe-link ${on ? 'on' : ''}" data-pess="${k}:${i}" aria-pressed="${!!on}">${SS_IC}${on ? 'Supersatz: verbunden' : 'Als Supersatz verbinden'}</button>`; })() : ''}`;
-    });
+    const n = d.items.length, rowH = (it, i) => `<div class="pe-row"><span class="thumb">${figSVG(it.ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:14px">${esc(EX[it.ex].n)}</div><div class="pe-f"><input class="pe-n num" data-pe="${k}:${i}" data-pf="sets" inputmode="numeric" value="${esc(it.sets)}" aria-label="Sätze"><span class="cap">×</span><input class="pe-n num" data-pe="${k}:${i}" data-pf="reps" value="${esc(it.reps)}" aria-label="Wiederholungen" style="width:76px"><span class="cap">${unitOf(it.type)}</span></div></div><div class="pe-btns"><button class="icon-btn sm" data-pemv="${k}:${i}:-1" aria-label="Nach oben" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn sm" data-pemv="${k}:${i}:1" aria-label="Nach unten" ${i < n - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn sm" data-perm="${k}:${i}" aria-label="Entfernen">✕</button></div></div>`;
+    const lnk = (i, on) => `<button class="pe-link ${on ? 'on' : ''}" data-pess="${k}:${i}" aria-pressed="${on}">${SS_IC}${on ? 'Verbindung lösen' : 'Supersatz mit nächster Übung'}</button>`;
+    for (let i = 0; i < n;) {
+      let j = i + 1; if (d.items[i].ss) while (j < n && d.items[j].ss === d.items[i].ss) j++;
+      if (j - i > 1) { h += `<div class="pe-ss"><div class="pe-ss-h">${SS_IC}<span>${j - i === 2 ? 'Supersatz' : j - i === 3 ? 'Dreisatz' : 'Zirkel'}</span><span class="ssg-c">· im Wechsel</span></div>`; for (let m = i; m < j; m++) h += rowH(d.items[m], m) + (m < j - 1 ? lnk(m, true) : ''); h += `</div>`; }
+      else h += rowH(d.items[i], i);
+      if (j < n) h += lnk(j - 1, false);
+      i = j;
+    }
     h += `<button class="btn sec" data-peadd="${k}" style="margin-top:10px">+ Übung hinzufügen</button></div>`;
   });
   if (keys.length < 7) h += `<button class="btn ghost" id="peAddDay">+ Trainingstag hinzufügen</button>`;
