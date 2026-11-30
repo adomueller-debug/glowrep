@@ -473,12 +473,14 @@ html.g3lock #sheet{transform:none!important}
 .pe-link{display:flex;align-items:center;gap:6px;margin:-2px 0 2px 56px;height:30px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--ink2);background:var(--fill2);align-self:flex-start}
 .pe-link.on{color:var(--accent);background:var(--accent-soft)}
 /* header: date, greeting, day tag */
-.hdr2{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:16px 18px;border-radius:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card) 70%);box-shadow:inset 0 0 0 .5px var(--line)}
-.hdr-date{margin:14px 4px 0}
+.hdr2{display:flex;flex-direction:column;gap:4px;margin-top:-8px;padding:12px 16px;border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card) 70%);box-shadow:inset 0 0 0 .5px var(--line)}
+.hdr-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 2px 0 4px}
+.hdr-date{font-family:var(--fd);font-size:min(20px,4.9vw);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.hdr-date span{color:var(--accent)}
 .hdr2-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.hdr2 h1{font-size:22px;margin-top:2px;letter-spacing:-.02em}
-.greet-m{font-size:16px;color:var(--ink2);margin:2px 0 0;line-height:1.4;text-wrap:pretty}
-.daytag{display:flex;align-items:center;gap:10px;margin-top:6px}
+.hdr2 h1{font-size:22px;margin-top:0;letter-spacing:-.02em}
+.greet-m{font-size:15px;color:var(--ink2);margin:2px 0 0;line-height:1.4;text-wrap:pretty}
+.daytag{display:flex;align-items:center;gap:10px;margin-top:4px}
 .dt-k{height:28px;padding:0 12px;border-radius:999px;display:inline-flex;align-items:center;font-size:14px;font-weight:700;background:var(--fill);color:var(--ink2)}
 .dt-k.tr{background:var(--accent-soft);color:var(--accent)}
 .dt-m{font-size:14px;color:var(--ink2);font-weight:500}
@@ -2331,7 +2333,7 @@ function headHTML(d, key, ov) {
   const line = key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : pick(MOT.r);
   const tag = key in DAYS ? `Tag ${key}` : key === 'Y' ? 'Yoga' : wd === 2 && legacy() ? 'Aktiv erholen' : 'Ruhetag';
   const meta = key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : '8.000+ Schritte';
-  return `<div class="eyebrow hdr-date">${isToday ? 'Heute · ' : ''}${esc(longDate(d))}</div><div class="hdr2"><div class="hdr2-row"><div class="hdr-txt"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 52, 5, 'ring-mini', ov.pct == null ? '<span class="num" style="font-size:11px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
+  return `<div class="hdr-top"><div class="hdr-date">${isToday ? `<span>Heute</span>, ${parseISO(d).getDate()}. ${MON[parseISO(d).getMonth()]}` : esc(longDate(d))}</div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 44, 4.5, 'ring-mini', ov.pct == null ? '<span class="num" style="font-size:10px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><div class="hdr2"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
 }
 
 /* ---------- Ziele page: tiles + detail pages ---------- */
