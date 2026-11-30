@@ -2308,13 +2308,13 @@ async function exportCalendar() {
 /* calendar subscription (web edition: Supabase function serves the stored .ics) */
 const calSubOK = () => !!(window.GB_CONFIG && GB_CONFIG.url);
 function calToken() {
-  let c = S.profile.cal || {}; if (c.token) return c.token;
-  const b = new Uint8Array(18); crypto.getRandomValues(b); const tok = Array.from(b, x => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join('');
+  let c = S.profile.cal || {}; if (c.token && c.token.length >= 24) return c.token;
+  const b = new Uint8Array(28); crypto.getRandomValues(b); const tok = Array.from(b, x => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join('');
   S.profile.cal = Object.assign({}, c, { token: tok }); persist('profile'); return tok;
 }
 const calFeedURL = () => GB_CONFIG.url.replace(/^https:\/\//, 'webcal://') + '/functions/v1/glowrep-cal?t=' + calToken();
 async function syncCalDoc(force) {
-  const c = S.profile.cal || {}; if (!calSubOK() || !c.token || !DB.db || !DB.ready || DB.readonly) return;
+  const c = S.profile.cal || {}; if (!calSubOK() || !c.token || c.token.length < 24 || !DB.db || !DB.ready || DB.readonly) return;
   const ics = buildICS(), key = c.token + ics.split('\r\n').filter(l => !/^(DTSTAMP|DTSTART|DTEND)/.test(l)).join('\n');
   let last = null; try { last = localStorage.getItem('glowrep.calKey'); } catch (e) { }
   if (!force && last === key) return;
