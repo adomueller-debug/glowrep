@@ -473,6 +473,15 @@ html.g3lock #sheet{transform:none!important}
 .nav-back{display:flex;align-items:center;gap:2px;color:var(--accent);font-size:17px;font-weight:500;height:44px;padding-right:12px;margin-left:-6px}
 .sec-h1{margin-top:0}
 .sec-b{display:flex;flex-direction:column;gap:14px}
+/* superset group */
+.ssg{margin:6px 8px;border-radius:18px;background:color-mix(in srgb,var(--accent) 6%,var(--card));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 35%,transparent);overflow:hidden;position:relative}
+.ssg::before{content:"";position:absolute;left:0;top:44px;bottom:12px;width:4px;border-radius:0 3px 3px 0;background:var(--accent)}
+.ssg-h{display:flex;align-items:center;gap:6px;padding:10px 14px 2px;color:var(--accent);font-size:13px;font-weight:700}
+.ssg-c{color:var(--ink2);font-weight:500;font-size:12.5px;margin-left:4px}
+.ssg .swp>.row{background:color-mix(in srgb,var(--accent) 6%,var(--card))}
+.ssg .swp>.row::before{display:none}
+.pe-link{display:flex;align-items:center;gap:6px;margin:-2px 0 2px 56px;height:30px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--ink2);background:var(--fill2);align-self:flex-start}
+.pe-link.on{color:var(--accent);background:var(--accent-soft)}
 /* ===== Glowrep design: Apple-like, system font, iOS colours, Liquid Glass controls ===== */
 :root{
   --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --ink2:#6C6C70; --ink3:#AEAEB2; --line:rgba(60,60,67,.13);
@@ -1136,10 +1145,16 @@ EX.hammer = Object.assign({}, EX.curl, { n: 'Hammer-Curl', cues: ['Daumen zeigen
 /* ---------- plan ---------- */
 // prep block: warm-up (g:'w') then rehab (g:'r'); index into this array is used by the prep sheet
 const WARM = [
-  { ex: 'erg', dose: '5 min', g: 'w', sec: 300 }, { ex: 'calfstretch', dose: 'je 30 s pro Seite', g: 'w', sec: 75 }, { ex: 'hipflexor', dose: '2 × 45 s pro Seite', g: 'w', sec: 210 },
-  { ex: 'ninety', dose: '2 × 8', g: 'w', sec: 90 }, { ex: 'openbook', dose: '2 × 8 pro Seite', g: 'w', sec: 120 },
-  { ex: 'kneewall', dose: '2 × 10 pro Seite + Test', g: 'r', sec: 150 }, { ex: 'squeeze', dose: '5 × 5 s, ca. 70 %', g: 'r', sec: 75 }, { ex: 'deadbug', dose: '2 × 8 pro Seite', g: 'r', sec: 120 }];
-const GRP = { w: { t: 'Aufwärmen', sub: 'Durchblutung und Mobilität · ca. 8 min' }, r: { t: 'Reha', sub: 'Sprunggelenk, Adduktoren, Rumpf · ca. 8 min' } };
+  { ex: 'erg', dose: '5–10 min locker', g: 'w', sec: 420 },
+  { ex: 'calfstretch', dose: '30 s pro Seite', g: 'm', sec: 70 }, { ex: 'hipflexor', dose: '45 s pro Seite', g: 'm', sec: 100 },
+  { ex: 'ninety', dose: '1 × 8', g: 'm', sec: 50 }, { ex: 'openbook', dose: '8 pro Seite', g: 'm', sec: 60 },
+  { ex: 'kneewall', dose: '10 pro Seite + Test', g: 'r', sec: 70 }, { ex: 'squeeze', dose: '3 × 5 s, ca. 70 %', g: 'r', sec: 45 }];
+// mobility items belong to the Reha block when Reha is on, otherwise to the warm-up
+const wg = w => w.g === 'm' ? (rehaOn() ? 'r' : 'w') : w.g;
+const WARM_ALT = { cardio: ['erg', 'bike', 'crosstrainer', 'rower', 'stepper', 'treadincline'], mob: ['calfstretch', 'hipflexor', 'ninety', 'openbook', 'kneewall', 'squeeze', 'deadbug', 'glutebridge1', 'ytw'] };
+function warmEx(s, w) { return (s && s.wsw && s.wsw[w.ex]) || w.ex; }
+function warmSkipped(s, w) { return !!(s && s.wskip && s.wskip[w.ex]); }
+const GRP = { w: { t: 'Aufwärmen', sub: 'Rad oder Ergometer' }, r: { t: 'Reha', sub: 'Dehnen, Mobilität, Adduktoren' } };
 const I = (ex, sets, reps, rir, o = {}) => Object.assign({ ex, sets, reps, rir, type: 'w', rest: 90, inc: 2.5 }, o);
 /* ---------- durations (estimates, seconds) ---------- */
 const hiNum = r => { const m = String(r).match(/\d+/g); return m ? +m[m.length - 1] : 10; };
@@ -1154,15 +1169,15 @@ const mins = sec => Math.max(1, Math.round(sec / 60));
 const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + ' min' : ''}`.trim() : m + ' min'; };
 function dayDur(key) {
   const its = DAYS[key].items;
-  const warm = WARM.filter(w => w.g === 'w').reduce((a, w) => a + w.sec, 0);
-  const reha = rehaOn() ? WARM.filter(w => w.g === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
+  const warm = WARM.filter(w => wg(w) === 'w').reduce((a, w) => a + w.sec, 0);
+  const reha = rehaOn() ? WARM.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
   const train = its.filter(it => it.ex !== 'copen').reduce((a, it) => a + exSec(it), 0);
   return { warm, reha, train, total: warm + reha + train };
 }
 function dayLeft(key, s) {
   if (!s) return null;
   let left = 0, any = false;
-  WARM.forEach(w => { if (w.g === 'r' && !rehaOn()) return; if (s.warm && s.warm[w.ex]) any = true; else left += w.sec; });
+  WARM.forEach(w => { if (wg(w) === 'r' && !rehaOn()) return; if (warmSkipped(s, w)) return; if (s.warm && s.warm[w.ex]) any = true; else left += w.sec; });
   DAYS[key].items.forEach(it => { if (it.ex === 'copen' && !rehaOn()) return; const n = doneSets(s, it.ex).length; if (n) any = true; left += n >= it.sets ? 0 : exSec(it) - n * setSec(it); });
   return any ? left : null;
 }
@@ -1173,20 +1188,21 @@ const JDAYS = { // Jonas' original plan (default for existing data)
     I('rdl', 3, '8–10', '2', { rest: 120, note: 'Beinbeuger und Po, Knie leicht gebeugt.' }),
     I('landmine', 3, '8–10', '2', { side: 1, note: 'Schonend fürs Schlüsselbein, dehnt den Hüftbeuger der knienden Seite.' }),
     I('csrow', 3, '10–12', '1–2', { inc: 2, note: 'Oberer Rücken, kein Schwung.' }),
-    I('copen', 3, '15–20', '–', { type: 'iso', side: 1, rest: 60, note: 'Stufe siehe Ziele-Tab. Schmerz höchstens 2/10.' }),
+    I('copen', 2, '15–20', '–', { type: 'iso', side: 1, rest: 45, note: 'Stufe siehe Ziele-Tab. Schmerz höchstens 2/10.' }),
     I('facepull', 2, '15', '1', { ss: 'S', rest: 60, inc: 2.5, note: 'Supersatz mit Seitheben: ohne Pause dazwischen.' }),
     I('latraise', 2, '12–15', '1', { ss: 'S', rest: 75, inc: 1 }),
     I('calf', 3, '12', '1–2', { rest: 60, note: 'Unten 2 s halten.' })] },
   B: { wd: 3, short: 'Mi', title: 'Kreuzheben & horizontal', dur: 'ca. 75 min', items: [
-    I('trapdl', 4, '5–6', '2–3', { rest: 180, inc: 5, note: 'Hüfte oben ganz strecken, Po anspannen.' }),
+    I('trapdl', 4, '5–6', '2–3', { rest: 150, inc: 5, note: 'Hüfte oben ganz strecken, Po anspannen.' }),
     I('dbbench', 3, '8–10', '1–2', { rest: 120, inc: 2, note: 'Füße fest am Boden.' }),
-    I('dbrow', 4, '10', '1–2', { side: 1, inc: 2, note: 'Rückendicke.' }),
+    I('dbrow', 3, '10', '1–2', { side: 1, inc: 2, note: 'Rückendicke.' }),
     I('stepup', 3, '8–10', '2', { side: 1, inc: 2, note: 'Kasten auf Kniehöhe, ganzer Fuß auf dem Kasten.' }),
     I('hipthrust', 3, '10–12', '1–2', { rest: 120, inc: 5, note: 'Rippen unten, öffnet die Hüfte.' }),
-    I('pallof', 3, '10', '–', { side: 1, rest: 60, inc: 2.5, note: 'Anti-Rotation.' }),
+    I('pallof', 2, '10', '–', { side: 1, rest: 60, inc: 2.5, note: 'Anti-Rotation.' }),
     I('curl', 2, '10–12', '1', { ss: 'S', rest: 0, inc: 1 }),
     I('pushdown', 2, '10–12', '1', { ss: 'S', rest: 75, inc: 2.5 }),
-    I('bike', 1, '12 min', '–', { type: 'cardio', note: '8 × 20 s hart / 70 s locker. Rad schont die Leiste mehr als Laufen.' })] },
+    I('bike', 1, '8 min', '–', { type: 'cardio', note: '6 × 20 s hart / 60 s locker. Rad schont die Leiste mehr als Laufen.' }),
+    I('copen', 2, '15–20', '–', { type: 'iso', side: 1, rest: 45, note: 'Stufe siehe Ziele-Tab. Schmerz höchstens 2/10.' })] },
   C: { wd: 5, short: 'Fr', title: 'Einbeinig, Rücken, Schultern', dur: 'ca. 75 min', items: [
     I('bss', 3, '8–10', '2–3', { side: 1, rest: 120, inc: 2, note: 'Hinteres Bein dehnt den Hüftbeuger mit.' }),
     I('slrdl', 3, '8', '2', { side: 1, inc: 2, note: 'Becken gerade halten.' }),
@@ -1194,7 +1210,7 @@ const JDAYS = { // Jonas' original plan (default for existing data)
     I('dbohp', 3, '8–10', '2', { rest: 120, inc: 2, note: 'Bei Schlüsselbein-Beschwerden Landmine stattdessen.' }),
     I('cablerow1', 3, '12', '1–2', { side: 1 }),
     I('latlunge', 3, '6', '3', { side: 1, inc: 2, note: 'Ab Woche 3 und nur bei Schmerz 0–2/10. Ohne Gewicht starten.' }),
-    I('copen', 3, '15–20', '–', { type: 'iso', side: 1, rest: 60, note: 'Stufe siehe Ziele-Tab.' }),
+    I('copen', 2, '15–20', '–', { type: 'iso', side: 1, rest: 45, note: 'Stufe siehe Ziele-Tab. Schmerz höchstens 2/10.' }),
     I('ytw', 2, '8', '–', { type: 'bw', ss: 'S', rest: 0, note: 'Supersatz mit Wadenheben.' }),
     I('calf', 3, '12', '1–2', { ss: 'S', rest: 60 })] },
   D: { wd: 0, short: 'So', title: 'Oberkörper-Volumen & Kondition', dur: 'ca. 70 min', items: [
@@ -1202,12 +1218,13 @@ const JDAYS = { // Jonas' original plan (default for existing data)
     I('latpull', 3, '8–12', '1–2', { note: 'Oder Klimmzüge.' }),
     I('gobletslow', 3, '10–12', '3', { inc: 2, note: 'Bewusst leicht, Montag folgt.' }),
     I('cablerow', 3, '12', '1–2', { note: 'Brustgestützt oder am Kabel.' }),
-    I('glutebridge1', 3, '12', '2', { type: 'bw', side: 1 }),
+    I('glutebridge1', 2, '12', '2', { type: 'bw', side: 1 }),
     I('latraise', 3, '12–15', '1', { ss: 'S', rest: 0, inc: 1, note: 'Supersatz: Seitheben, Bizeps, Trizeps.' }),
     I('curl', 3, '12–15', '1', { ss: 'S', rest: 0, inc: 1 }),
     I('pushdown', 3, '12–15', '1', { ss: 'S', rest: 75 }),
-    I('farmer', 3, '30', '–', { type: 'carry', inc: 2, note: '30 m pro Durchgang. Griff, Rumpf, Haltung.' }),
-    I('sled', 1, '15 min', '–', { type: 'cardio', note: 'Schlitten 6 × 20 m oder Rad 15 min zügig. Kein Laufen ohne Physio-Freigabe.' })] },
+    I('farmer', 2, '30', '–', { type: 'carry', inc: 2, note: '30 m pro Durchgang. Griff, Rumpf, Haltung.' }),
+    I('sled', 1, '8 min', '–', { type: 'cardio', note: 'Schlitten 4 × 20 m oder Rad 8 min zügig. Kein Laufen ohne Physio-Freigabe.' }),
+    I('copen', 2, '15–20', '–', { type: 'iso', side: 1, rest: 45, note: 'Stufe siehe Ziele-Tab. Schmerz höchstens 2/10.' })] },
 };
 const JWD_MAP = { 1: 'A', 3: 'B', 5: 'C', 0: 'D', 4: 'Y' };
 // active plan (rebuilt by applyPlan from profile.myPlan; falls back to JDAYS)
@@ -1682,20 +1699,20 @@ function lastLine(ex, sid) {
   return 'Startwert wird beim 1. Training gesetzt';
 }
 function prepCard(g, s, extra) {
-  const items = WARM.map((w, i) => Object.assign({ i }, w)).filter(w => w.g === g);
+  const items = WARM.map((w, i) => Object.assign({ i, cur: warmEx(s, w) }, w)).filter(w => wg(w) === g && !warmSkipped(s, w));
   const done = items.filter(w => s && s.warm && s.warm[w.ex]).length + extra.filter(x => x.done).length;
   const total = items.length + extra.length, open = S.open[g];
   const chk = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   let h = `<div class="card ${open ? 'open' : ''}"><button class="warm-h" data-toggle="${g}" aria-expanded="${!!open}"><div><div class="t">${GRP[g].t}</div><div class="cap">${esc(GRP[g].sub.replace(/ · ca\. \d+ min/, ''))} · ca. ${fmtMin(g === 'w' ? dayDur(curDayKey() in DAYS ? curDayKey() : 'A').warm : dayDur(curDayKey() in DAYS ? curDayKey() : 'A').reha)}</div><div class="prog"><i style="width:${done / total * 100}%"></i></div></div><div style="display:flex;align-items:center;gap:10px"><span class="num cap" style="font-weight:700">${done}/${total}</span><svg class="chev" width="10" height="16" viewBox="0 0 10 16"><path d="M2 2l6 6-6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div></button>`;
   if (open) {
-    h += `<div class="list">${items.map(w => `<div class="row" style="grid-template-columns:64px 1fr auto"><button class="thumb" data-warm="${w.i}" aria-label="${esc(EX[w.ex].n)} ansehen">${figSVG(w.ex)}</button><button class="row-txt" data-warm="${w.i}" style="text-align:left"><div class="row-name">${esc(EX[w.ex].n)}</div><div class="row-meta">${esc(w.dose)} · ca. ${fmtMin(w.sec)}</div></button><button class="check ${s && s.warm && s.warm[w.ex] ? 'on' : ''}" data-wcheck="${w.ex}" aria-label="Erledigt">${chk}</button></div>`).join('')}`;
+    h += `<div class="list">${items.map(w => `<div class="swp" data-swpw="${w.i}">${SWP_BG}<div class="row" style="grid-template-columns:64px 1fr auto"><button class="thumb" data-warm="${w.i}" aria-label="${esc(EX[w.cur].n)} ansehen">${figSVG(w.cur)}</button><button class="row-txt" data-warm="${w.i}" style="text-align:left"><div class="row-name">${esc(EX[w.cur].n)}</div><div class="row-meta">${esc(w.dose)} · ca. ${fmtMin(w.sec)}</div></button><button class="check ${s && s.warm && s.warm[w.ex] ? 'on' : ''}" data-wcheck="${w.ex}" aria-label="Erledigt">${chk}</button></div></div>`).join('')}`;
     h += extra.map(x => x.html).join('') + '</div>';
   }
   return h + '</div>';
 }
 function exRow(it, i, s, sid) {
   const done = s ? doneSets(s, it.ex).length : 0;
-  return `<button class="row" data-ex="${i}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt">${it.ss ? '<div class="ss">Supersatz</div>' : ''}<div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div><div class="row-last">${lastLine(it.ex, sid)}</div></span><span class="dots" aria-label="${done} von ${it.sets} Sätzen">${Array.from({ length: Math.max(it.sets, done) }, (_, j) => `<i class="${j < done ? 'on' : ''}"></i>`).join('')}</span></button>`;
+  return `<button class="row" data-ex="${i}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div><div class="row-last">${lastLine(it.ex, sid)}</div></span><span class="dots" aria-label="${done} von ${it.sets} Sätzen">${Array.from({ length: Math.max(it.sets, done) }, (_, j) => `<i class="${j < done ? 'on' : ''}"></i>`).join('')}</span></button>`;
 }
 function renderToday() {
   const d = curDate(), key = curDayKey(), ov = overall(), wd = parseISO(d).getDay();
@@ -1711,12 +1728,12 @@ function renderToday() {
   if (key in DAYS) {
     const sid = sidFor(d, key), s = S.sessions[sid];
     const items = DAYS[key].items;
-    const rehaEx = items.map((it, i) => ({ it, i })).filter(x => x.it.ex === 'copen');
-    const extra = rehaEx.map(({ it, i }) => { const n = s ? doneSets(s, it.ex).length : 0; return { done: n >= it.sets, html: exRow(it, i, s, sid) }; });
+    const rehaEx = items.map((it, i) => ({ it, i })).filter(x => x.it.ex === 'copen' && !isSkipped(s, x.i));
+    const extra = rehaEx.map(({ it, i }) => { const n = s ? doneSets(s, it.ex).length : 0; return { done: n >= it.sets, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(it, i, s, sid)}</div>` }; });
     const dd = dayDur(key), lf = dayLeft(key, s);
     h += `<div class="card dur"><div class="dur-top"><div><div class="cap">${lf != null ? 'Noch ca.' : 'Dauer gesamt'}</div><div class="dur-big num">${fmtMin(lf != null ? lf : dd.total)}</div></div>${lf != null ? `<div class="cap" style="text-align:right">von ca. ${fmtMin(dd.total)}</div>` : ''}</div><div class="dur-bar"><i style="flex:${dd.warm};background:var(--warn)"></i><i style="flex:${dd.reha};background:var(--good)"></i><i style="flex:${dd.train};background:var(--accent)"></i></div><div class="dur-leg"><span><b style="background:var(--warn)"></b>Aufwärmen ${fmtMin(dd.warm)}</span>${dd.reha ? `<span><b style="background:var(--good)"></b>Reha ${fmtMin(dd.reha)}</span>` : ''}<span><b style="background:var(--accent)"></b>Training ${fmtMin(dd.train)}</span></div></div>`;
     h += prepCard('w', s, []) + (rehaOn() ? prepCard('r', s, extra) : '');
-    h += items.length ? `<h2>Training</h2><div class="card list">${items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? '' : `<div class="swp" data-swp="${i}"><div class="swp-bg" aria-hidden="true"><span class="swp-l">${SWP_SWAP}Tauschen</span><span class="swp-r">Entfernen${SWP_DEL}</span></div>${exRow(itemFor(key, i, d), i, s, sid)}</div>`).join('')}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Ziele“ unter „Mein Trainingsplan“ hinzu.</div>`;
+    h += items.length ? `<h2>Training</h2><div class="card list">${groupSS(items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? null : { ss: it.ss, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }).filter(Boolean))}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Ziele“ unter „Mein Trainingsplan“ hinzu.</div>`;
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
     if (S.override[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
@@ -1738,7 +1755,7 @@ function nextTraining() {
 /* ---------- exercise sheet ---------- */
 const SH = { day: null, idx: null, warm: null, draft: {} };
 function openEx(day, idx) { SH.pick = false; SH.pickQ = ''; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
-function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.idx = null; renderSheet(); showSheet(); }
+function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
 function showSheet() { $('#sheet').classList.add('show'); $('#shBot').classList.add('show'); $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden'; wake(true); }
 function hideSheet() { if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); }
 let wl = null;
@@ -1784,21 +1801,22 @@ function hintFor(it, sid) {
 }
 function renderSheet() {
   if (SH.pick && SH.warm == null) { stopAnim(); $('#sheetIn').innerHTML = pickHTML(); $('#shBotIn').innerHTML = ''; return; }
+  if (SH.wpick && SH.warm != null) { stopAnim(); $('#sheetIn').innerHTML = warmPickHTML(); $('#shBotIn').innerHTML = ''; return; }
   const key = SH.day, d = curDate();
   $('#shBotIn').style.gridTemplateColumns = '';
   let h = '', bot = '';
   if (SH.warm != null) {
-    const w = WARM[SH.warm], ex = EX[w.ex], sid = sidFor(d, key), s = S.sessions[sid];
+    const w = WARM[SH.warm], sid = sidFor(d, key), s = S.sessions[sid], wx = warmEx(s, w), ex = EX[wx], grp = WARM.filter(x => wg(x) === wg(w));
     const on = s && s.warm && s.warm[w.ex];
-    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${GRP[w.g].t} ${WARM.filter(x => x.g === w.g).indexOf(w) + 1}/${WARM.filter(x => x.g === w.g).length}</span><span style="width:44px"></span></div>`;
-    h += `<div class="stage" id="stage">${ex.view === 'front' || ex.noGround ? `<span class="view-tag">${ex.view === 'front' && !ex.noGround ? 'Vorderansicht' : 'Ansicht von oben'}</span>` : ''}${figSVG(w.ex, 0)}${musStripHTML(w.ex)}<span class="ztag" id="ztag"></span></div>`;
-    h += `<h1 class="ex-name">${esc(ex.n)}</h1>${musLegendHTML(w.ex)}<div class="chips"><span class="chip acc">${esc(w.dose)}</span><span class="chip num">ca. ${fmtMin(w.sec)}</span></div>`;
+    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${GRP[wg(w)].t} ${grp.indexOf(w) + 1}/${grp.length}</span><span style="width:44px"></span></div>`;
+    h += `<div class="stage" id="stage">${ex.view === 'front' || ex.noGround ? `<span class="view-tag">${ex.view === 'front' && !ex.noGround ? 'Vorderansicht' : 'Ansicht von oben'}</span>` : ''}${figSVG(wx, 0)}${musStripHTML(wx)}<span class="ztag" id="ztag"></span></div>`;
+    h += `<h1 class="ex-name">${esc(ex.n)}</h1>${musLegendHTML(wx)}<div class="chips"><span class="chip acc">${esc(w.dose)}</span><span class="chip num">ca. ${fmtMin(w.sec)}</span></div>`;
     h += `<ul class="cues">${ex.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
-    if (w.ex === 'kneewall') {
+    if (wx === 'kneewall') {
       const kw = (s && s.kw) || {};
       h += `<div class="card pad"><div class="row-name">Knie-zur-Wand-Test</div><div class="cap">Abstand Zehen zur Wand, bei dem das Knie die Wand gerade noch berührt. Ziel: mindestens 10 cm pro Seite.</div><div class="setup-grid two"><div class="field"><label for="kwL">Links (cm)</label><input class="inp" id="kwL" inputmode="decimal" value="${kw.l != null ? esc(fmt(kw.l)) : ''}" placeholder="–"></div><div class="field"><label for="kwR">Rechts (cm)</label><input class="inp" id="kwR" inputmode="decimal" value="${kw.r != null ? esc(fmt(kw.r)) : ''}" placeholder="–"></div></div></div>`;
     }
-    if (w.ex === 'squeeze') h += `<div class="note">Gleichzeitig dein Schmerz-Check. Morgen-Check: Rückenlage, Faust zwischen die Knie, 5 s maximal drücken, Schmerz 0–10 notieren.</div>`;
+    if (wx === 'squeeze') h += `<div class="note">Gleichzeitig dein Schmerz-Check. Morgen-Check: Rückenlage, Faust zwischen die Knie, 5 s maximal drücken, Schmerz 0–10 notieren.</div>`;
     bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige" ${SH.warm === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${on ? 'sec' : 'pri'}" id="warmDone">${on ? 'Erledigt ✓  Weiter' : 'Erledigt'}</button>`;
   } else {
     const it = itemFor(key, SH.idx, curDate()), ex = EX[it.ex], sid = sidFor(d, key), s = S.sessions[sid];
@@ -1826,7 +1844,7 @@ function renderSheet() {
     bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="shNext">${last ? 'Fertig' : 'Nächste Übung'}</button>`;
   }
   $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = bot;
-  const ex = SH.warm != null ? WARM[SH.warm].ex : itemFor(key, SH.idx, curDate()).ex;
+  const ex = SH.warm != null ? warmEx(S.sessions[sidFor(curDate(), key)], WARM[SH.warm]) : itemFor(key, SH.idx, curDate()).ex;
   startAnim($('#stage'), ex);
 }
 const CHEV_DOWN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -2240,8 +2258,9 @@ function calSetupHTML() {
 /* ---------- swipe actions on exercise rows (left = remove for this day, right = swap) ---------- */
 const SWP_DEL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
 const SWP_SWAP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>';
+const SWP_BG = `<div class="swp-bg" aria-hidden="true"><span class="swp-l">${SWP_SWAP}Tauschen</span><span class="swp-r">Entfernen${SWP_DEL}</span></div>`;
 function isSkipped(s, i) { return !!(s && s.skip && s.skip[i]); }
-function skipCount(s) { return s && s.skip ? Object.values(s.skip).filter(Boolean).length : 0; }
+function skipCount(s) { return (s && s.skip ? Object.values(s.skip).filter(Boolean).length : 0) + (s && s.wskip ? Object.values(s.wskip).filter(Boolean).length : 0); }
 function skipEx(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.skip = Object.assign({}, s.skip, { [i]: on ? 1 : 0 }); persist('session', sid); renderToday(); }
 (function swipe() {
   let st = null; const TH = 88;
@@ -2256,6 +2275,7 @@ function skipEx(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d,
   const end = e => {
     if (!st || e.pointerId !== st.id) return; const s0 = st; st = null; if (!s0.on) return;
     s0.w.dataset.swiped = '1'; setTimeout(() => { delete s0.w.dataset.swiped; }, 350);
+    if (s0.w.dataset.swpw != null) { warmSwipe(s0, +s0.w.dataset.swpw); return; }
     const i = +s0.w.dataset.swp;
     if (s0.dx < -TH) { if (navigator.vibrate) navigator.vibrate(10); s0.row.style.transition = 'transform .22s ease-in'; s0.row.style.transform = 'translateX(-110%)'; setTimeout(() => { skipEx(i, true); const n = EX[itemFor(curDayKey(), i, curDate()).ex].n; toast(`${n} für heute entfernt`, 'Rückgängig', () => skipEx(i, false)); }, 200); return; }
     if (s0.dx > TH) { if (navigator.vibrate) navigator.vibrate(10); reset(s0.row, true); s0.w.classList.remove('l', 'r', 'go'); openEx(curDayKey(), i); SH.pick = true; SH.pickQ = ''; renderSheet(); return; }
@@ -2351,6 +2371,47 @@ function setupPage(h) {
   const { head, G } = splitSections(h), g = S.setupSec && G.find(x => x.k === S.setupSec);
   if (g) return `<div class="view"><div class="navbar"><button class="nav-back" data-sec="">${CHEV_L}<span>Ziele</span></button></div><h1 class="sec-h1">${g.t.replace(/<span[^>]*>.*<\/span>/, '')}</h1><div class="sec-b">${g.b}</div></div>`;
   return head + tilesHTML(G) + '</div>';
+}
+
+
+function skipWarm(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), w = WARM[i]; s.wskip = Object.assign({}, s.wskip, { [w.ex]: on ? 1 : 0 }); persist('session', sid); renderToday(); }
+function warmSwipe(s0, i) {
+  if (s0.dx < -88) { if (navigator.vibrate) navigator.vibrate(10); s0.row.style.transition = 'transform .22s ease-in'; s0.row.style.transform = 'translateX(-110%)'; setTimeout(() => { skipWarm(i, true); toast(`${EX[warmEx(S.sessions[sidFor(curDate(), curDayKey())], WARM[i])].n} für heute entfernt`, 'Rückgängig', () => skipWarm(i, false)); }, 200); return; }
+  s0.row.style.transition = 'transform .3s cubic-bezier(.2,.9,.25,1)'; s0.row.style.transform = ''; setTimeout(() => s0.w.classList.remove('l', 'r', 'go'), 300);
+  if (s0.dx > 88) { if (navigator.vibrate) navigator.vibrate(10); openWarm(i); SH.wpick = true; renderSheet(); }
+}
+function warmPickHTML() {
+  const w = WARM[SH.warm], s = S.sessions[sidFor(curDate(), SH.day)], cur = warmEx(s, w), list = WARM_ALT[w.ex === 'erg' || WARM_ALT.cardio.includes(w.ex) ? 'cardio' : 'mob'].filter(id => EX[id] && (id === w.ex || !WARM.some(x => x.ex === id && x !== w) || WARM_ALT.cardio.includes(id)));
+  return `<div class="sh-top"><button class="icon-btn" id="wpickClose" aria-label="Zurück">${CHEV_L}</button><span class="cap">Übung tauschen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Statt ${esc(EX[w.ex].n)}</h1><div class="card pick-l" style="margin-top:14px">${list.map(id => `<button class="pick-r ${id === cur ? 'on' : ''}" data-wswap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}${id === w.ex ? ' <span class="cap">(Plan)</span>' : ''}</span></span></button>`).join('')}</div>`;
+}
+
+
+/* ---------- supersets: grouped display + linking in the plan editor ---------- */
+const SS_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+function groupSS(rows) {
+  let h = '';
+  for (let i = 0; i < rows.length;) {
+    let j = i + 1; if (rows[i].ss) while (j < rows.length && rows[j].ss === rows[i].ss) j++;
+    if (j - i > 1) h += `<div class="ssg"><div class="ssg-h">${SS_IC}<span>${j - i === 2 ? 'Supersatz' : j - i === 3 ? 'Dreisatz' : 'Zirkel'}</span><span class="ssg-c">${j - i} Übungen im Wechsel · Pause erst nach der Runde</span></div>${rows.slice(i, j).map(r => r.html).join('')}</div>`;
+    else h += rows[i].html;
+    i = j;
+  }
+  return h;
+}
+function toggleSS(a, i) {
+  const runOf = k => { if (!a[k].ss) return [k, k]; let lo = k, hi = k; while (lo > 0 && a[lo - 1].ss === a[k].ss) lo--; while (hi < a.length - 1 && a[hi + 1].ss === a[k].ss) hi++; return [lo, hi]; };
+  const restOf = it => (TRACK[it.ex] || {}).rest || 90;
+  if (a[i].ss && a[i + 1].ss === a[i].ss) { // unlink between i and i+1
+    const [lo, hi] = runOf(i), nl = 'S' + Date.now().toString(36);
+    for (let k = i + 1; k <= hi; k++) a[k].ss = hi - i >= 2 ? nl : null;
+    for (let k = lo; k <= i; k++) if (i - lo < 1) a[k].ss = null;
+    a[i].rest = restOf(a[i]);
+  } else { // link i with i+1 (and its run)
+    const lab = a[i].ss || 'S' + Date.now().toString(36), [, hi] = runOf(i + 1), old = a[i + 1].ss;
+    for (let k = i + 1; k <= hi; k++) if (k === i + 1 || (old && a[k].ss === old)) a[k].ss = lab;
+    a[i].ss = lab;
+    const [lo2, hi2] = runOf(i); for (let k = lo2; k < hi2; k++) a[k].rest = 0; if (!a[hi2].rest) a[hi2].rest = restOf(a[hi2]);
+  }
 }
 
 /* ---------- weekly Sunday check ---------- */
@@ -2513,7 +2574,7 @@ $('#app').addEventListener('click', e => {
   if (t.id === 'exportBk') { exportBackup(); return; }
   if (t.id === 'calExport') { exportCalendar(); return; }
   if (t.dataset.sec != null) { S.setupSec = t.dataset.sec || null; renderSetup(); window.scrollTo(0, 0); return; }
-  if (t.id === 'unskip') { const sid = sidFor(curDate(), curDayKey()), s = S.sessions[sid]; if (s) { s.skip = {}; persist('session', sid); } renderToday(); return; }
+  if (t.id === 'unskip') { const sid = sidFor(curDate(), curDayKey()), s = S.sessions[sid]; if (s) { s.skip = {}; s.wskip = {}; persist('session', sid); } renderToday(); return; }
   if (t.dataset.suppall) { const d = curDate(); S.profile.suppLog = Object.assign({}, S.profile.suppLog); const day = S.profile.suppLog[d] = Object.assign({}, S.profile.suppLog[d]); suppDue(d).forEach(x => { day[x.s.id + '_' + x.t] = 1; }); persist('profile'); if (navigator.vibrate) navigator.vibrate(12); toast('Alle Supplements genommen'); renderToday(); return; }
   if (t.dataset.supp) { const [id, tm] = t.dataset.supp.split('|'); toggleSupp(curDate(), id, tm); renderToday(); return; }
   if (t.id === 'suppGo') { S.setupSec = 'sSupplements'; setTab('setup'); setTimeout(() => { const x = document.getElementById('suppSec'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return; }
@@ -2581,6 +2642,8 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.ok != null) { toggleSet(+t.dataset.ok); return; }
   if (t.id === 'pickOpen') { SH.pick = true; SH.pickQ = ''; renderSheet(); $('#sheet').scrollTop = 0; return; }
   if (t.id === 'pickClose') { SH.pick = false; renderSheet(); return; }
+  if (t.id === 'wpickClose') { SH.wpick = false; renderSheet(); return; }
+  if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = WARM[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; renderSheet(); renderToday(); return; }
   if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim(); if (!n) return; const base = DAYS[SH.day].items[SH.idx].ex, bt = TRACK[base] || {}; const id = 'c_' + normQ(n).replace(/[^a-z0-9]+/g, '').slice(0, 24) + '_' + Date.now().toString(36).slice(-3); S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, like: base, g: groupOf(base), type: bt.type === 'cardio' ? 'cardio' : bt.type === 'iso' ? 'iso' : 'w', side: bt.side ? 1 : 0 } }); persist('profile'); regCustoms(); const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [SH.idx]: id }); persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0; renderSheet(); toast('Eigene Übung angelegt'); return; }
   if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [SH.idx]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; renderSheet(); return; }
   if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()); const s = S.sessions[sidFor(curDate(), SH.day)]; SH.extra = Math.max(it.sets, s && s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0) + 1; renderSheet(); return; }
@@ -2616,12 +2679,13 @@ $('#shBot').addEventListener('click', e => {
   }
   if (t.id === 'tSkip') { TM.end = Date.now(); tick(); $('#timer').classList.remove('on'); return; }
   if (t.id === 'tPlus') { TM.end += 15000; TM.total += 15; tick(); return; }
-  if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) openWarm(SH.warm - 1); else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
+  if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.warm - 1; while (n > 0 && warmSkipped(sk, WARM[n])) n--; openWarm(n); } else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
   if (t.id === 'shNext') { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx + 1; while (n < DAYS[SH.day].items.length && isSkipped(sk, n)) n++; if (n < DAYS[SH.day].items.length) { SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else hideSheet(); return; }
   if (t.id === 'warmDone') {
     const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; const w = WARM[SH.warm];
     if (!s.warm[w.ex]) { s.warm[w.ex] = 1; persist('session', sid); }
-    if (SH.warm < WARM.length - 1 && (rehaOn() || WARM[SH.warm + 1].g === 'w')) { if (WARM[SH.warm + 1].g !== w.g) toast('Aufwärmen erledigt. Weiter mit der Reha.'); openWarm(SH.warm + 1); $('#sheet').scrollTop = 0; } else { const ci = DAYS[key] && rehaOn() ? DAYS[key].items.findIndex(x => x.ex === 'copen') : -1; if (ci >= 0) { toast('Zum Abschluss der Reha: Copenhagen Plank'); openEx(key, ci); } else { hideSheet(); toast(rehaOn() ? 'Aufwärmen und Reha erledigt. Jetzt geht’s los.' : 'Aufwärmen erledigt. Jetzt geht’s los.'); } }
+    let nx = SH.warm + 1; while (nx < WARM.length && warmSkipped(s, WARM[nx])) nx++;
+    if (nx < WARM.length && (rehaOn() || wg(WARM[nx]) === 'w')) { if (wg(WARM[nx]) !== wg(w)) toast('Aufwärmen erledigt. Weiter mit der Reha.'); openWarm(nx); $('#sheet').scrollTop = 0; } else { const ci = DAYS[key] && rehaOn() ? DAYS[key].items.findIndex((x, k) => x.ex === 'copen' && !isSkipped(s, k)) : -1; if (ci >= 0) { toast('Zum Abschluss der Reha: Copenhagen Plank'); openEx(key, ci); } else { hideSheet(); toast(rehaOn() ? 'Aufwärmen und Reha erledigt. Jetzt geht’s los.' : 'Aufwärmen erledigt. Jetzt geht’s los.'); } }
     return;
   }
   if (t.id === 'painSave') {
@@ -2718,7 +2782,7 @@ function planEditorHTML() {
     h += `<div class="card pad pe-day"><div class="pe-h"><span class="pe-k">${k}</span><select class="pe-sel" data-pewd="${k}" aria-label="Wochentag">${WD_ORDER.map(w => `<option value="${w}" ${w === d.wd ? 'selected' : ''} ${w !== d.wd && used.has(w) ? 'disabled' : ''}>${WD[w]}</option>`).join('')}</select><button class="icon-btn sm" data-pedel="${k}" aria-label="Tag entfernen">✕</button></div>
     <input class="pe-t" data-petitle="${k}" value="${esc(d.title)}" placeholder="Name, z. B. Ganzkörper A" aria-label="Name des Tages">`;
     d.items.forEach((it, i) => {
-      h += `<div class="pe-row"><span class="thumb">${figSVG(it.ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:14px">${esc(EX[it.ex].n)}</div><div class="pe-f"><input class="pe-n num" data-pe="${k}:${i}" data-pf="sets" inputmode="numeric" value="${esc(it.sets)}" aria-label="Sätze"><span class="cap">×</span><input class="pe-n num" data-pe="${k}:${i}" data-pf="reps" value="${esc(it.reps)}" aria-label="Wiederholungen" style="width:76px"><span class="cap">${unitOf(it.type)}</span></div></div><div class="pe-btns"><button class="icon-btn sm" data-pemv="${k}:${i}:-1" aria-label="Nach oben" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn sm" data-pemv="${k}:${i}:1" aria-label="Nach unten" ${i < d.items.length - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn sm" data-perm="${k}:${i}" aria-label="Entfernen">✕</button></div></div>`;
+      h += `<div class="pe-row"><span class="thumb">${figSVG(it.ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:14px">${esc(EX[it.ex].n)}</div><div class="pe-f"><input class="pe-n num" data-pe="${k}:${i}" data-pf="sets" inputmode="numeric" value="${esc(it.sets)}" aria-label="Sätze"><span class="cap">×</span><input class="pe-n num" data-pe="${k}:${i}" data-pf="reps" value="${esc(it.reps)}" aria-label="Wiederholungen" style="width:76px"><span class="cap">${unitOf(it.type)}</span></div></div><div class="pe-btns"><button class="icon-btn sm" data-pemv="${k}:${i}:-1" aria-label="Nach oben" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn sm" data-pemv="${k}:${i}:1" aria-label="Nach unten" ${i < d.items.length - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn sm" data-perm="${k}:${i}" aria-label="Entfernen">✕</button></div></div>${i < d.items.length - 1 ? (() => { const on = it.ss && d.items[i + 1].ss === it.ss; return `<button class="pe-link ${on ? 'on' : ''}" data-pess="${k}:${i}" aria-pressed="${!!on}">${SS_IC}${on ? 'Supersatz: verbunden' : 'Als Supersatz verbinden'}</button>`; })() : ''}`;
     });
     h += `<button class="btn sec" data-peadd="${k}" style="margin-top:10px">+ Übung hinzufügen</button></div>`;
   });
@@ -2748,6 +2812,7 @@ $('#app').addEventListener('click', e => {
   if (t.id === 'wzOpen') { openWizard(); return; }
   if (t.dataset.peadd) { openPlanPick(t.dataset.peadd); return; }
   if (t.dataset.pedel) { const k = t.dataset.pedel; if (Object.keys(DAYS).length <= 1) { toast('Mindestens ein Trainingstag'); return; } peEdit(P => { delete P.days[k]; relabelDays(P); }); toast('Tag entfernt'); return; }
+  if (t.dataset.pess) { const [k, i] = t.dataset.pess.split(':'); peEdit(P => toggleSS(P.days[k].items, +i)); return; }
   if (t.dataset.perm) { const [k, i] = t.dataset.perm.split(':'); peEdit(P => P.days[k].items.splice(+i, 1)); return; }
   if (t.dataset.pemv) { const [k, i, dir] = t.dataset.pemv.split(':'); peEdit(P => { const a = P.days[k].items, j = +i + +dir; if (j < 0 || j >= a.length) return; [a[+i], a[j]] = [a[j], a[+i]]; }); return; }
   if (t.id === 'peAddDay') { const used = new Set(Object.values(DAYS).map(d => d.wd)), wd = WD_ORDER.find(w => !used.has(w)); if (wd == null) return; peEdit(P => { P.days['Z'] = { wd, title: 'Training', items: [] }; relabelDays(P); }); return; }
