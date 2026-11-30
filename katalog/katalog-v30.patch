@@ -1,0 +1,223 @@
+--- app.orig.js
++++ app.js
+@@ -266,6 +266,167 @@
+   ['balance', 'Einbeinstand', 'stepup', 'Beine', 'iso', 1, ['Auf einem Bein stehen, Knie leicht gebeugt', 'Fuß fest am Boden, Becken gerade', 'Schwerer: Augen zu oder auf einem Kissen']],
+   ['starex', 'Stern-Balance', 'stepup', 'Beine', 'bw', 1, ['Auf einem Bein stehen', 'Freies Bein nach vorne, zur Seite und nach hinten tippen', 'Standknie bleibt über dem Fuß']]];
+ RLIB.forEach(([id, n, like, g, type, side, cues]) => regEx(id, n, like, g, type, side, cues));
++/* ---------- extended exercise catalog (v30) ----------
++   id, name, 3D/2D motion fallback (existing id), group, type, side, equipment, primary muscles, helper muscles, cues, own (1 = gets its own 3D motion) */
++const LIB_MORE = [
++  // Brust
++  ['declinebench', 'Negativ-Bankdrücken Langhantel', 'bbbench', 'Brust', 'w', 0, 'Langhantel', ['chest'], ['tri', 'delt'], ['Bank leicht negativ, Beine fixiert', 'Stange zur unteren Brust', 'Kontrolliert ablassen, nicht abprallen'], 1],
++  ['dbdecline', 'Negativ-Bankdrücken Kurzhantel', 'dbbench', 'Brust', 'w', 0, 'Kurzhantel', ['chest'], ['tri', 'delt'], ['Bank leicht negativ, Beine fixiert', 'Hanteln seitlich der unteren Brust', 'Über der Brust zusammenführen'], 1],
++  ['smithbench', 'Bankdrücken Multipresse', 'bbbench', 'Brust', 'w', 0, 'Multipresse', ['chest'], ['tri', 'delt'], ['Bank so, dass die Stange über der unteren Brust ist', 'Schulterblätter zusammen', 'Gleichmäßig drücken'], 0],
++  ['floorpress', 'Floor Press Kurzhantel', 'dbbench', 'Brust', 'w', 0, 'Kurzhantel', ['chest', 'tri'], ['delt'], ['Auf dem Boden liegen, Knie gebeugt', 'Ellbogen kurz am Boden ablegen', 'Schonend für die Schulter'], 1],
++  ['squeezepress', 'Squeeze Press Kurzhantel', 'dbbench', 'Brust', 'w', 0, 'Kurzhantel', ['chest'], ['tri', 'delt'], ['Hanteln fest gegeneinander drücken', 'Zusammen zur Brust senken', 'Druck die ganze Zeit halten'], 0],
++  ['inclinefly', 'Schrägbank-Flys Kurzhantel', 'dbfly', 'Brust', 'w', 0, 'Kurzhantel', ['chest'], ['delt'], ['Bank ca. 30°', 'Arme leicht gebeugt weit öffnen', 'Über der oberen Brust zusammenführen'], 1],
++  ['lowcablefly', 'Cable Flys von unten', 'cablefly', 'Brust', 'w', 0, 'Kabel', ['chest'], ['delt'], ['Rollen unten, Schritt nach vorne', 'Hände von unten nach oben vor die Brust führen', 'Langsam zurück'], 1],
++  ['highcablefly', 'Cable Flys von oben', 'cablefly', 'Brust', 'w', 0, 'Kabel', ['chest'], ['delt', 'tri'], ['Rollen oben, leicht vorgebeugt', 'Hände nach unten vor den Bauch führen', 'Arme bleiben leicht gebeugt'], 1],
++  ['cablepress', 'Brustpresse am Kabel stehend', 'cablefly', 'Brust', 'w', 0, 'Kabel', ['chest'], ['tri', 'delt'], ['Rollen auf Brusthöhe, Schrittstellung', 'Griffe nach vorne drücken', 'Rumpf fest, nicht nach vorne kippen'], 1],
++  ['dbpullover', 'Kurzhantel-Überzug', 'straightarm', 'Brust', 'w', 0, 'Kurzhantel', ['chest', 'lat'], ['tri', 'abs'], ['Quer oder längs auf der Bank, Hantel mit beiden Händen', 'Arme leicht gebeugt hinter den Kopf senken', 'Bis über die Brust zurückziehen'], 1],
++  ['inclinepush', 'Liegestütze erhöht (Hände auf Bank)', 'pushup', 'Brust', 'bw', 0, 'Körpergewicht', ['chest'], ['tri', 'delt'], ['Hände auf Bank oder Stange', 'Körper bleibt eine Linie', 'Leichter als normale Liegestütze'], 1],
++  ['declinepush', 'Liegestütze mit erhöhten Füßen', 'pushup', 'Brust', 'bw', 0, 'Körpergewicht', ['chest'], ['delt', 'tri'], ['Füße auf der Bank', 'Brust zum Boden, Po nicht hoch', 'Mehr obere Brust und Schulter'], 1],
++  ['kneepush', 'Liegestütze auf den Knien', 'pushup', 'Brust', 'bw', 0, 'Körpergewicht', ['chest'], ['tri', 'delt'], ['Knie am Boden, Hüfte gestreckt', 'Brust zwischen die Hände', 'Ganz hochdrücken'], 1],
++  ['assistdip', 'Dips assistiert', 'dips', 'Brust', 'w', 0, 'Maschine', ['chest', 'tri'], ['delt'], ['Gewicht = Unterstützung, weniger ist schwerer', 'Leicht vorgelehnt', 'Nur so tief, wie die Schulter es mag'], 0],
++  // Rücken
++  ['deadlift', 'Kreuzheben Langhantel', 'trapdl', 'Rücken', 'w', 0, 'Langhantel', ['glute', 'ham', 'erector'], ['quad', 'upback', 'lat', 'fore'], ['Stange über der Fußmitte, Schienbein nah dran', 'Rücken gerade, Brust raus', 'Hüfte und Schultern steigen gleich schnell'], 1],
++  ['sumodl', 'Sumo-Kreuzheben', 'trapdl', 'Po & Beinbeuger', 'w', 0, 'Langhantel', ['glute', 'quad', 'adduct'], ['ham', 'erector', 'upback'], ['Breiter Stand, Fußspitzen nach außen', 'Griff innerhalb der Beine', 'Knie nach außen drücken'], 1],
++  ['rackpull', 'Rack Pulls', 'rdl', 'Rücken', 'w', 0, 'Langhantel', ['erector', 'upback', 'glute'], ['ham', 'fore', 'lat'], ['Stange auf Kniehöhe im Rack', 'Rücken gerade, Schultern zurück', 'Hüfte nach vorne strecken'], 1],
++  ['ugbbrow', 'Langhantelrudern Untergriff', 'bbrow', 'Rücken', 'w', 0, 'Langhantel', ['lat', 'upback'], ['bi', 'rdelt', 'fore'], ['Untergriff, schulterbreit', 'Oberkörper ca. 45°', 'Stange zum Bauchnabel'], 0],
++  ['pendlay', 'Pendlay-Rudern', 'bbrow', 'Rücken', 'w', 0, 'Langhantel', ['upback', 'lat'], ['bi', 'rdelt', 'erector'], ['Oberkörper fast waagerecht', 'Stange jede Wdh. am Boden ablegen', 'Explosiv zur unteren Brust'], 1],
++  ['sealrow', 'Seal Row (Bauchlage auf Bank)', 'csrow', 'Rücken', 'w', 0, 'Kurzhantel', ['upback', 'lat'], ['bi', 'rdelt'], ['Bauch auf der hohen Bank', 'Hanteln zur Hüfte ziehen', 'Kein Schwung möglich'], 0],
++  ['invrow', 'Rudern am Körper (Australian Pull-up)', 'cablerow', 'Rücken', 'bw', 0, 'Körpergewicht', ['upback', 'lat'], ['bi', 'rdelt', 'abs'], ['Unter einer Stange liegen, Körper gerade', 'Brust zur Stange ziehen', 'Leichter: Knie beugen'], 1],
++  ['ringrow', 'Rudern am Schlingentrainer', 'cablerow', 'Rücken', 'bw', 0, 'Schlingentrainer', ['upback', 'lat'], ['bi', 'rdelt', 'abs'], ['Schräg nach hinten lehnen, Körper gerade', 'Griffe zur Brust ziehen', 'Je flacher, desto schwerer'], 1],
++  ['meadows', 'Meadows-Rudern (Landmine)', 'dbrow', 'Rücken', 'w', 1, 'Landmine', ['lat', 'upback'], ['bi', 'rdelt', 'fore'], ['Seitlich zur Stange, vorgebeugt', 'Stangenende mit einer Hand greifen', 'Ellbogen hoch und nach hinten'], 1],
++  ['wideseatedrow', 'Rudern sitzend, breiter Griff', 'cablerow', 'Rücken', 'w', 0, 'Kabel', ['upback', 'rdelt'], ['lat', 'bi'], ['Breite Stange, Obergriff', 'Zur unteren Brust ziehen, Ellbogen weit', 'Schulterblätter zusammen'], 0],
++  ['highrow', 'High Row Maschine', 'latpull', 'Rücken', 'w', 0, 'Maschine', ['lat', 'upback'], ['bi', 'rdelt'], ['Brust an das Polster', 'Griffe von oben schräg nach hinten unten ziehen', 'Langsam zurück'], 1],
++  ['latpullug', 'Latzug Untergriff', 'latclose', 'Rücken', 'w', 0, 'Kabel', ['lat'], ['bi', 'upback'], ['Untergriff, schulterbreit', 'Stange zur oberen Brust', 'Oben ganz strecken'], 0],
++  ['singlelatpull', 'Latzug einarmig', 'latpull', 'Rücken', 'w', 1, 'Kabel', ['lat'], ['bi', 'upback'], ['Griff über dem Kopf, leicht seitlich', 'Ellbogen zur Hüfte ziehen', 'Oben ganz dehnen'], 1],
++  ['neutralpull', 'Klimmzüge Neutralgriff', 'pullup', 'Rücken', 'bw', 0, 'Körpergewicht', ['lat'], ['bi', 'upback', 'fore'], ['Handflächen zeigen zueinander', 'Brust zur Stange', 'Unten ganz strecken'], 0],
++  ['dbshrug', 'Shrugs Kurzhantel', 'farmer', 'Rücken', 'w', 0, 'Kurzhantel', ['upback'], ['fore'], ['Arme hängen gestreckt', 'Schultern gerade nach oben ziehen', 'Oben 1 s halten, nicht kreisen'], 1],
++  ['bbshrug', 'Shrugs Langhantel', 'farmer', 'Rücken', 'w', 0, 'Langhantel', ['upback'], ['fore'], ['Stange vor den Oberschenkeln', 'Schultern zu den Ohren', 'Langsam senken'], 1],
++  ['backextmach', 'Rückenstrecker Maschine', 'hyperext', 'Rücken', 'w', 0, 'Maschine', ['erector'], ['glute', 'ham'], ['Polster am oberen Rücken', 'Aus der Hüfte nach hinten strecken', 'Nicht überstrecken'], 1],
++  ['superman', 'Superman (Bauchlage)', 'ytw', 'Rücken', 'bw', 0, 'Körpergewicht', ['erector', 'glute'], ['upback', 'ham'], ['Bauchlage, Arme lang nach vorne', 'Arme und Beine leicht anheben', '2 s halten, Blick zum Boden'], 1],
++  // Schultern
++  ['bbohp', 'Schulterdrücken Langhantel (Military Press)', 'dbohp', 'Schultern', 'w', 0, 'Langhantel', ['delt'], ['tri', 'upback', 'abs'], ['Stange vor dem Hals auf den Schultern', 'Kopf kurz nach hinten, Stange gerade hoch', 'Po und Bauch fest'], 1],
++  ['seatdbohp', 'Kurzhantel-Schulterdrücken sitzend', 'dbohp', 'Schultern', 'w', 0, 'Kurzhantel', ['delt'], ['tri', 'upback'], ['Lehne fast senkrecht', 'Hanteln seitlich auf Ohrhöhe', 'Nach oben drücken, nicht zusammenschlagen'], 1],
++  ['smithohp', 'Schulterdrücken Multipresse', 'shouldermach', 'Schultern', 'w', 0, 'Multipresse', ['delt'], ['tri', 'upback'], ['Bank so, dass die Stange vor dem Gesicht läuft', 'Bis Kinnhöhe senken', 'Gleichmäßig drücken'], 1],
++  ['pushpress', 'Push Press', 'dbohp', 'Schultern', 'w', 0, 'Langhantel', ['delt', 'quad'], ['tri', 'glute', 'upback'], ['Kurz in die Knie', 'Schwung aus den Beinen nutzen', 'Über Kopf ganz strecken'], 1],
++  ['frontraise', 'Frontheben Kurzhantel', 'latraise', 'Schultern', 'w', 0, 'Kurzhantel', ['delt'], ['chest', 'upback'], ['Arme fast gestreckt', 'Vorne bis Schulterhöhe heben', 'Kein Schwung'], 1],
++  ['cablefront', 'Frontheben am Kabel', 'latraise', 'Schultern', 'w', 0, 'Kabel', ['delt'], ['chest', 'upback'], ['Rücken zur Rolle, Kabel zwischen den Beinen', 'Bis Schulterhöhe heben', 'Langsam ablassen'], 1],
++  ['platefront', 'Frontheben mit Hantelscheibe', 'latraise', 'Schultern', 'w', 0, 'Hantelscheibe', ['delt'], ['chest', 'upback'], ['Scheibe seitlich greifen', 'Bis Augenhöhe heben', 'Rumpf fest'], 1],
++  ['uprightrow', 'Aufrechtes Rudern', 'latraise', 'Schultern', 'w', 0, 'SZ-Stange', ['delt', 'upback'], ['bi'], ['Griff etwas breiter als schulterbreit', 'Ellbogen führen, bis Brusthöhe', 'Nur so hoch, wie die Schulter schmerzfrei bleibt'], 1],
++  ['cableupright', 'Aufrechtes Rudern am Kabel', 'latraise', 'Schultern', 'w', 0, 'Kabel', ['delt', 'upback'], ['bi'], ['Gerade Stange an der unteren Rolle', 'Ellbogen nach außen oben', 'Bis Brusthöhe'], 1],
++  ['seatlatraise', 'Seitheben sitzend', 'latraise', 'Schultern', 'w', 0, 'Kurzhantel', ['delt'], ['upback'], ['Aufrecht auf der Bankkante', 'Bis Schulterhöhe heben', 'Kein Schwung möglich'], 1],
++  ['cablerear', 'Reverse Flys am Kabel', 'facepull', 'Schultern', 'w', 0, 'Kabel', ['rdelt', 'upback'], [], ['Kabel über Kreuz, Rollen auf Schulterhöhe', 'Arme gestreckt nach außen ziehen', 'Langsam zurück'], 1],
++  ['pikepush', 'Pike Push-ups', 'pushup', 'Schultern', 'bw', 0, 'Körpergewicht', ['delt'], ['tri', 'upback'], ['Po hoch, Körper wie ein umgedrehtes V', 'Kopf zwischen die Hände senken', 'Nach oben drücken'], 1],
++  ['extrotdb', 'Außenrotation Kurzhantel in Seitlage', 'extrot', 'Schultern', 'w', 1, 'Kurzhantel', ['rdelt'], ['upback'], ['Ellbogen am Körper, 90° gebeugt', 'Unterarm nach oben drehen', 'Sehr leichtes Gewicht'], 1],
++  // Bizeps / Unterarme
++  ['ezcurl', 'SZ-Curls', 'bbcurl', 'Arme', 'w', 0, 'SZ-Stange', ['bi'], ['fore'], ['Ellbogen am Körper', 'Schonender für die Handgelenke', 'Langsam ablassen'], 0],
++  ['conccurl', 'Konzentrationscurls', 'curl', 'Arme', 'w', 1, 'Kurzhantel', ['bi'], ['fore'], ['Sitzend, Ellbogen innen am Oberschenkel', 'Hantel zur Schulter', 'Oben kurz anspannen'], 1],
++  ['spidercurl', 'Spider Curls', 'preacher', 'Arme', 'w', 0, 'Kurzhantel', ['bi'], ['fore'], ['Bauch auf der Schrägbank', 'Arme hängen senkrecht', 'Nur der Unterarm bewegt sich'], 1],
++  ['ropehammer', 'Hammer Curls am Seil', 'cablecurl', 'Arme', 'w', 0, 'Kabel', ['bi', 'fore'], [], ['Seil an der unteren Rolle', 'Daumen zeigen nach oben', 'Ellbogen bleiben am Körper'], 1],
++  ['revcurl', 'Reverse Curls (Obergriff)', 'bbcurl', 'Arme', 'w', 0, 'SZ-Stange', ['fore', 'bi'], [], ['Obergriff', 'Ellbogen am Körper', 'Leichter als normale Curls'], 1],
++  ['zottman', 'Zottman Curls', 'curl', 'Arme', 'w', 0, 'Kurzhantel', ['bi', 'fore'], [], ['Mit Untergriff hochcurlen', 'Oben in den Obergriff drehen', 'Langsam ablassen'], 1],
++  ['dbpreacher', 'Scottcurls Kurzhantel einarmig', 'preacher', 'Arme', 'w', 1, 'Kurzhantel', ['bi'], ['fore'], ['Oberarm aufs Polster', 'Fast ganz strecken', 'Kontrolliert'], 1],
++  ['bayesian', 'Bayesian Curls am Kabel', 'cablecurl', 'Arme', 'w', 1, 'Kabel', ['bi'], ['fore'], ['Rücken zur Rolle, Arm hinter dem Körper', 'Ellbogen bleibt hinten', 'Voll strecken für die Dehnung'], 1],
++  ['curlmach', 'Bizeps-Maschine', 'preacher', 'Arme', 'w', 0, 'Maschine', ['bi'], ['fore'], ['Ellbogen auf Drehpunkt-Höhe', 'Oben 1 s halten', 'Langsam zurück'], 0],
++  ['wristcurl', 'Handgelenk-Curls', 'curl', 'Arme', 'w', 0, 'Kurzhantel', ['fore'], [], ['Unterarme auf den Oberschenkeln', 'Nur das Handgelenk bewegen', 'Volle Bewegung'], 1],
++  ['deadhang', 'Toter Hang (Dead Hang)', 'pullup', 'Rücken', 'iso', 0, 'Körpergewicht', ['lat', 'fore'], ['upback'], ['An der Stange hängen, Arme gestreckt', 'Schultern leicht aktiv', 'Gut für Griffkraft und Schulter'], 1],
++  // Trizeps
++  ['closebench', 'Enges Bankdrücken', 'bbbench', 'Arme', 'w', 0, 'Langhantel', ['tri', 'chest'], ['delt'], ['Griff schulterbreit', 'Ellbogen nah am Körper', 'Stange zur unteren Brust'], 1],
++  ['diamondpush', 'Diamant-Liegestütze', 'pushup', 'Arme', 'bw', 0, 'Körpergewicht', ['tri', 'chest'], ['delt'], ['Hände unter der Brust, Daumen und Zeigefinger bilden eine Raute', 'Ellbogen nah am Körper', 'Körper gerade'], 1],
++  ['benchdip', 'Bankdips', 'dips', 'Arme', 'bw', 0, 'Körpergewicht', ['tri'], ['chest', 'delt'], ['Hände hinter dir auf der Bank', 'Po nah an der Bank senken', 'Nur so tief, wie die Schulter es mag'], 1],
++  ['dbohext', 'Trizepsdrücken über Kopf Kurzhantel', 'ohext', 'Arme', 'w', 0, 'Kurzhantel', ['tri'], [], ['Hantel mit beiden Händen hinter dem Kopf', 'Ellbogen zeigen nach oben', 'Ganz strecken'], 1],
++  ['dbskull', 'French Press Kurzhantel', 'skull', 'Arme', 'w', 0, 'Kurzhantel', ['tri'], [], ['Liegend, Oberarme senkrecht', 'Hanteln neben den Kopf senken', 'Nur die Ellbogen bewegen'], 0],
++  ['trikick', 'Trizeps-Kickbacks Kurzhantel', 'dbrow', 'Arme', 'w', 1, 'Kurzhantel', ['tri'], [], ['Vorgebeugt, Oberarm parallel zum Körper', 'Unterarm nach hinten strecken', 'Oberarm bleibt still'], 1],
++  ['cablekick', 'Trizeps-Kickbacks am Kabel', 'pushdown', 'Arme', 'w', 1, 'Kabel', ['tri'], [], ['Vorgebeugt, Kabel von unten vorne', 'Arm nach hinten ganz strecken', 'Oberarm bleibt am Körper'], 1],
++  ['onearmpush', 'Trizepsdrücken einarmig', 'pushdown', 'Arme', 'w', 1, 'Kabel', ['tri'], [], ['Ein Griff, Ellbogen am Körper', 'Ganz nach unten strecken', 'Langsam hoch'], 0],
++  ['trimach', 'Trizeps-Maschine', 'dipmach', 'Arme', 'w', 0, 'Maschine', ['tri'], [], ['Ellbogen auf das Polster', 'Ganz strecken', 'Langsam zurück'], 0],
++  // Beine
++  ['sumosq', 'Sumo-Kniebeuge', 'gobletsq', 'Beine', 'w', 0, 'Kurzhantel', ['quad', 'glute', 'adduct'], ['ham'], ['Breiter Stand, Fußspitzen nach außen', 'Hantel hängt zwischen den Beinen', 'Knie über die Zehen'], 1],
++  ['airsquat', 'Kniebeuge ohne Gewicht', 'gobletsq', 'Beine', 'bw', 0, 'Körpergewicht', ['quad', 'glute'], ['adduct', 'abs'], ['Füße schulterbreit', 'Arme nach vorne zum Ausgleich', 'Fersen bleiben am Boden'], 1],
++  ['jumpsq', 'Sprungkniebeuge', 'gobletsq', 'Beine', 'bw', 0, 'Körpergewicht', ['quad', 'glute'], ['calf'], ['Halbe Kniebeuge, dann explosiv springen', 'Weich landen', 'Erst bei schmerzfreier Leiste'], 1],
++  ['pendulumsq', 'Pendel-Kniebeuge Maschine', 'hacksquat', 'Beine', 'w', 0, 'Maschine', ['quad'], ['glute', 'adduct'], ['Schultern unter die Polster', 'Tief und kontrolliert', 'Fersen bleiben auf der Platte'], 0],
++  ['beltsquat', 'Belt Squat', 'gobletsq', 'Beine', 'w', 0, 'Maschine', ['quad', 'glute'], ['adduct'], ['Gurt um die Hüfte', 'Oberkörper aufrecht', 'Entlastet den Rücken'], 1],
++  ['sissy', 'Sissy Squat', 'gobletsq', 'Beine', 'bw', 0, 'Körpergewicht', ['quad'], ['abs'], ['Festhalten, auf die Zehenballen', 'Knie nach vorne, Körper lehnt nach hinten', 'Nur so tief wie schmerzfrei'], 1],
++  ['pistol', 'Pistol Squat (einbeinig)', 'gobletsq', 'Beine', 'bw', 1, 'Körpergewicht', ['quad', 'glute'], ['adduct', 'abs'], ['Ein Bein nach vorne gestreckt', 'Auf dem Standbein tief gehen', 'Leichter: auf eine Bank setzen'], 1],
++  ['boxsquat', 'Kniebeuge auf Box', 'lbsquat', 'Beine', 'w', 0, 'Langhantel', ['quad', 'glute'], ['ham', 'erector'], ['Box hinter dir', 'Kurz absetzen, nicht entspannen', 'Aus den Fersen hochdrücken'], 1],
++  ['legpress1', 'Beinpresse einbeinig', 'legpress', 'Beine', 'w', 1, 'Maschine', ['quad', 'glute'], ['adduct'], ['Fuß mittig auf der Platte', 'Knie zeigt über den Fuß', 'Langsam und kontrolliert'], 0],
++  ['legext1', 'Beinstrecker einbeinig', 'legext', 'Beine', 'w', 1, 'Maschine', ['quad'], [], ['Polster über dem Sprunggelenk', 'Oben 1 s halten', 'Gut bei Seitenunterschieden'], 0],
++  ['fwdlunge', 'Ausfallschritt vorwärts', 'lunge', 'Beine', 'w', 1, 'Kurzhantel', ['quad', 'glute'], ['ham', 'adduct'], ['Großer Schritt nach vorne', 'Hinteres Knie Richtung Boden', 'Vom vorderen Fuß zurückdrücken'], 1],
++  ['bblunge', 'Ausfallschritt Langhantel', 'lunge', 'Beine', 'w', 1, 'Langhantel', ['quad', 'glute'], ['ham', 'adduct', 'abs'], ['Stange auf dem oberen Rücken', 'Schritt nach hinten, aufrecht', 'Knie über dem Fuß'], 1],
++  ['curtsy', 'Curtsy Lunge (Knicks-Ausfallschritt)', 'lunge', 'Po & Beinbeuger', 'w', 1, 'Kurzhantel', ['glute', 'quad'], ['adduct'], ['Bein schräg hinter das Standbein setzen', 'Hüfte bleibt gerade', 'Nur bei schmerzfreier Leiste'], 1],
++  ['cossack', 'Kosakenkniebeuge', 'latlunge', 'Beine', 'bw', 1, 'Körpergewicht', ['adduct', 'quad', 'glute'], [], ['Sehr breiter Stand', 'Zu einer Seite tief, anderes Bein gestreckt', 'Nur so tief wie schmerzfrei'], 1],
++  ['boxjump', 'Box Jumps', 'stepup', 'Beine', 'bw', 0, 'Körpergewicht', ['quad', 'glute'], ['calf', 'ham'], ['Aus dem Stand auf den Kasten springen', 'Weich landen, ganz aufrichten', 'Heruntersteigen, nicht springen'], 1],
++  ['hackslide', 'Sissy-/Hack-Kniebeuge Multipresse', 'smithsquat', 'Beine', 'w', 0, 'Multipresse', ['quad'], ['glute'], ['Füße weit vor der Stange', 'Oberkörper aufrecht', 'Tief und kontrolliert'], 0],
++  ['adductcable', 'Adduktion am Kabel', 'sideadd', 'Beine', 'w', 1, 'Kabel', ['adduct'], ['abs'], ['Manschette am inneren Fuß', 'Bein vor das Standbein ziehen', 'Nur mit schmerzfreier Leiste'], 1],
++  // Po & Beinbeuger
++  ['stiffdl', 'Kreuzheben mit gestreckten Beinen', 'rdl', 'Po & Beinbeuger', 'w', 0, 'Langhantel', ['ham', 'glute'], ['erector', 'fore'], ['Knie fast gestreckt', 'Stange nah an den Beinen', 'Rücken bleibt gerade'], 1],
++  ['kbdl', 'Kettlebell-Kreuzheben', 'trapdl', 'Po & Beinbeuger', 'w', 0, 'Kettlebell', ['glute', 'ham'], ['quad', 'erector', 'fore'], ['Kettlebell zwischen den Füßen', 'Hüfte nach hinten, Rücken gerade', 'Aus den Beinen aufrichten'], 1],
++  ['kbswing', 'Kettlebell Swing', 'rdl', 'Po & Beinbeuger', 'w', 0, 'Kettlebell', ['glute', 'ham'], ['erector', 'abs', 'fore'], ['Hüfte nach hinten schieben', 'Explosiv mit dem Po nach vorne', 'Arme nur führen, nicht heben'], 1],
++  ['smiththrust', 'Hip Thrust Multipresse', 'hipthrust', 'Po & Beinbeuger', 'w', 0, 'Multipresse', ['glute'], ['ham'], ['Oberer Rücken auf der Bank', 'Stange auf der Hüfte (mit Polster)', 'Oben Po fest anspannen'], 0],
++  ['hipthrust1', 'Hip Thrust einbeinig', 'hipthrust', 'Po & Beinbeuger', 'bw', 1, 'Körpergewicht', ['glute'], ['ham'], ['Oberer Rücken auf der Bank', 'Ein Fuß am Boden', 'Becken bleibt gerade'], 1],
++  ['bbbridge', 'Glute Bridge Langhantel', 'bridge', 'Po & Beinbeuger', 'w', 0, 'Langhantel', ['glute'], ['ham'], ['Rücken am Boden, Stange auf der Hüfte', 'Po anspannen und hochdrücken', 'Oben 1 s halten'], 0],
++  ['revhyper', 'Reverse Hyperextension', 'hyperext', 'Po & Beinbeuger', 'w', 0, 'Maschine', ['glute', 'erector'], ['ham'], ['Oberkörper auf dem Polster', 'Beine gestreckt nach hinten oben', 'Nicht ins Hohlkreuz'], 1],
++  ['standcurl', 'Beinbeuger stehend einbeinig', 'legcurl', 'Po & Beinbeuger', 'w', 1, 'Maschine', ['ham'], ['calf'], ['Polster über der Ferse', 'Ferse zum Po', 'Hüfte bleibt am Polster'], 1],
++  ['ghr', 'Glute Ham Raise', 'nordic', 'Po & Beinbeuger', 'bw', 0, 'Maschine', ['ham', 'glute'], ['calf', 'erector'], ['Füße fixiert, Knie hinter dem Polster', 'Langsam nach vorne senken', 'Mit den Beinbeugern hochziehen'], 1],
++  ['ballcurl', 'Beinbeuger mit Gymnastikball', 'bridge', 'Po & Beinbeuger', 'bw', 0, 'Gymnastikball', ['ham'], ['glute', 'abs'], ['Rückenlage, Fersen auf dem Ball', 'Becken hoch, Ball heranrollen', 'Langsam wieder strecken'], 1],
++  ['donkeykick', 'Donkey Kicks', 'birddog', 'Po & Beinbeuger', 'bw', 1, 'Körpergewicht', ['glute'], ['ham'], ['Vierfüßlerstand', 'Gebeugtes Bein nach oben drücken', 'Kein Hohlkreuz'], 1],
++  ['firehydrant', 'Fire Hydrants', 'birddog', 'Po & Beinbeuger', 'bw', 1, 'Körpergewicht', ['glute'], [], ['Vierfüßlerstand', 'Gebeugtes Bein seitlich heben', 'Becken bleibt still'], 1],
++  ['kickbackmach', 'Glute Kickback Maschine', 'kickback', 'Po & Beinbeuger', 'w', 1, 'Maschine', ['glute'], ['ham'], ['Brust oder Unterarme aufs Polster', 'Bein nach hinten oben drücken', 'Kein Hohlkreuz'], 0],
++  ['cableabd', 'Abduktion am Kabel stehend', 'sidehip', 'Po & Beinbeuger', 'w', 1, 'Kabel', ['glute'], [], ['Manschette am äußeren Fuß', 'Bein seitlich wegführen', 'Oberkörper bleibt aufrecht'], 1],
++  ['frogpump', 'Frog Pumps', 'bridge', 'Po & Beinbeuger', 'bw', 0, 'Körpergewicht', ['glute'], ['adduct'], ['Fußsohlen zusammen, Knie nach außen', 'Becken kurz und kräftig heben', 'Oben anspannen'], 1],
++  // Waden
++  ['smithcalf', 'Wadenheben Multipresse', 'calf', 'Waden', 'w', 0, 'Multipresse', ['calf'], [], ['Fußballen auf eine Erhöhung', 'Unten 2 s dehnen', 'Oben 1 s halten'], 0],
++  ['calf1', 'Wadenheben einbeinig', 'calf', 'Waden', 'w', 1, 'Kurzhantel', ['calf'], [], ['Auf einer Stufe, eine Hand hält fest', 'Ganz runter und hoch', 'Langsam'], 0],
++  ['donkeycalf', 'Donkey Wadenheben', 'calf', 'Waden', 'w', 0, 'Maschine', ['calf'], [], ['Vorgebeugt, Hüfte unter dem Polster', 'Knie fast gestreckt', 'Volle Bewegung'], 1],
++  // Bauch / Rumpf
++  ['crunch', 'Crunches', 'curlup', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['oblique'], ['Rückenlage, Füße aufgestellt', 'Schultern einrollen, Nacken lang', 'Langsam zurück'], 1],
++  ['situp', 'Sit-ups', 'curlup', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['oblique'], ['Füße fixiert oder aufgestellt', 'Wirbel für Wirbel aufrollen', 'Kontrolliert ablegen'], 1],
++  ['revcrunch', 'Reverse Crunch', 'deadbug', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['oblique'], ['Rückenlage, Knie über der Hüfte', 'Becken zu den Rippen rollen', 'Langsam senken'], 1],
++  ['legraise', 'Beinheben liegend', 'deadbug', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['oblique'], ['Hände neben dem Po', 'Beine gestreckt heben', 'Unterer Rücken bleibt am Boden'], 1],
++  ['hanglegraise', 'Beinheben hängend', 'kneeraise', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['oblique', 'fore'], ['An der Stange hängen', 'Gestreckte Beine bis 90° heben', 'Nicht schwingen'], 1],
++  ['captain', 'Knieheben am Dip-Barren', 'kneeraise', 'Rumpf', 'bw', 0, 'Maschine', ['abs'], ['oblique'], ['Unterarme auf die Polster, Rücken an die Lehne', 'Knie zur Brust', 'Langsam senken'], 1],
++  ['toestobar', 'Toes to Bar', 'kneeraise', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['lat', 'oblique', 'fore'], ['An der Stange hängen', 'Füße zur Stange heben', 'Kontrolliert, wenig Schwung'], 1],
++  ['russian', 'Russian Twist', 'woodchop', 'Rumpf', 'w', 0, 'Hantelscheibe', ['oblique'], ['abs'], ['Sitzend, Oberkörper leicht zurück', 'Von Seite zu Seite drehen', 'Füße am Boden ist leichter'], 1],
++  ['bicycle', 'Fahrrad-Crunches', 'deadbug', 'Rumpf', 'bw', 0, 'Körpergewicht', ['oblique', 'abs'], [], ['Rückenlage, Hände an den Schläfen', 'Ellbogen zum gegenüberliegenden Knie', 'Langsam, nicht reißen'], 1],
++  ['mountain', 'Mountain Climbers', 'plank', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['delt', 'quad'], ['Hoher Stütz, Hände unter den Schultern', 'Knie abwechselnd zur Brust', 'Hüfte bleibt unten'], 1],
++  ['hollow', 'Hollow Hold', 'deadbug', 'Rumpf', 'iso', 0, 'Körpergewicht', ['abs'], ['oblique'], ['Rückenlage, Arme und Beine lang', 'Schultern und Beine leicht anheben', 'Unterer Rücken bleibt am Boden'], 1],
++  ['vup', 'V-Ups', 'deadbug', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs'], ['oblique'], ['Rückenlage, Arme über dem Kopf', 'Hände und Füße gleichzeitig zusammenführen', 'Kontrolliert ablegen'], 1],
++  ['abmach', 'Bauchmaschine (Crunch)', 'cablecrunch', 'Rumpf', 'w', 0, 'Maschine', ['abs'], ['oblique'], ['Polster an der Brust', 'Rippen zum Becken rollen', 'Langsam zurück'], 1],
++  ['sidebend', 'Seitbeugen Kurzhantel', 'farmer', 'Rumpf', 'w', 1, 'Kurzhantel', ['oblique'], ['abs'], ['Hantel in einer Hand', 'Seitlich nach unten beugen', 'Mit der anderen Seite hochziehen'], 1],
++  ['suitcase', 'Suitcase Carry', 'farmer', 'Rumpf', 'carry', 1, 'Kurzhantel', ['oblique'], ['fore', 'abs', 'upback'], ['Schwere Hantel in einer Hand', 'Aufrecht gehen, nicht zur Seite kippen', 'Seite wechseln'], 1],
++  ['landminerot', 'Landmine-Rotation', 'woodchop', 'Rumpf', 'w', 0, 'Landmine', ['oblique'], ['abs', 'delt'], ['Stangenende mit beiden Händen vor der Brust', 'Mit langen Armen von Hüfte zu Hüfte', 'Drehung aus dem Rumpf und den Füßen'], 1],
++  ['plankreach', 'Plank mit Schultertippen', 'plank', 'Rumpf', 'bw', 0, 'Körpergewicht', ['abs', 'oblique'], ['delt'], ['Hoher Stütz, Füße etwas breiter', 'Abwechselnd die Schulter antippen', 'Hüfte bleibt ruhig'], 1],
++  // Ganzkörper / Cardio
++  ['thruster', 'Thruster Kurzhantel', 'gobletsq', 'Beine', 'w', 0, 'Kurzhantel', ['quad', 'delt'], ['glute', 'tri', 'abs'], ['Hanteln auf den Schultern', 'Kniebeuge, dann in einem Zug über Kopf drücken', 'Gleichmäßiger Rhythmus'], 1],
++  ['burpee', 'Burpees', 'pushup', 'Cardio', 'cardio', 0, 'Körpergewicht', ['quad', 'chest'], ['glute', 'delt', 'abs'], ['In den Stütz springen', 'Füße zurück zu den Händen', 'Hochspringen, weich landen'], 1],
++  ['jumpjack', 'Hampelmann', 'calf', 'Cardio', 'cardio', 0, 'Körpergewicht', ['calf', 'delt'], ['glute', 'quad'], ['Locker auf den Fußballen', 'Arme und Beine gleichzeitig öffnen', 'Gleichmäßiger Rhythmus'], 1],
++  ['jumprope', 'Seilspringen', 'calf', 'Cardio', 'cardio', 0, 'Springseil', ['calf'], ['quad', 'delt'], ['Kleine Sprünge auf den Fußballen', 'Seil aus den Handgelenken drehen', 'Locker atmen'], 1],
++  ['battlerope', 'Battle Ropes', 'farmer', 'Cardio', 'cardio', 0, 'Seil', ['delt', 'abs'], ['quad', 'fore'], ['Leicht in den Knien', 'Seile abwechselnd schnell schlagen', 'Rumpf bleibt fest'], 1],
++  ['run', 'Laufen (Laufband)', 'treadincline', 'Cardio', 'cardio', 0, 'Cardiogerät', ['quad', 'calf'], ['glute', 'ham'], ['Locker aufrecht', 'Kurze, schnelle Schritte', 'Puls ca. 130–160'], 1],
++  ['airbike', 'Air Bike', 'erg', 'Cardio', 'cardio', 0, 'Cardiogerät', ['quad', 'delt'], ['glute', 'calf', 'tri'], ['Arme und Beine arbeiten zusammen', 'Gut für kurze Intervalle', 'Aufrecht sitzen'], 1],
++  ['skierg', 'SkiErg', 'straightarm', 'Cardio', 'cardio', 0, 'Cardiogerät', ['lat', 'abs'], ['tri', 'glute'], ['Griffe von oben nach unten ziehen', 'Hüfte beugt mit', 'Gleichmäßiger Rhythmus'], 1],
++  ['stairs', 'Treppensteiger', 'stepper', 'Cardio', 'cardio', 0, 'Cardiogerät', ['quad', 'glute'], ['calf', 'ham'], ['Aufrecht, nicht aufstützen', 'Ganzer Fuß auf die Stufe', 'Puls ca. 120–150'], 0],
++  ['sledpull', 'Schlitten ziehen', 'sled', 'Cardio', 'cardio', 0, 'Schlitten', ['quad', 'glute'], ['ham', 'calf', 'upback'], ['Seil oder Gurt, rückwärts gehen', 'Kleine Schritte, Knie gebeugt', 'Gleichmäßig ziehen'], 1]];
++// equipment for the original exercises
++const EQ = { erg: 'Cardiogerät', bike: 'Cardiogerät', crosstrainer: 'Cardiogerät', stepper: 'Cardiogerät', treadincline: 'Cardiogerät', rower: 'Cardiogerät', sled: 'Schlitten',
++  gobletsq: 'Kurzhantel', gobletslow: 'Kurzhantel', lbsquat: 'Langhantel', frontsquat: 'Langhantel', smithsquat: 'Multipresse', hacksquat: 'Maschine', legpress: 'Maschine', legext: 'Maschine', legcurl: 'Maschine', seatedcurl: 'Maschine',
++  bss: 'Kurzhantel', splitsquat: 'Kurzhantel', lunge: 'Kurzhantel', walklunge: 'Kurzhantel', stepup: 'Kurzhantel', latlunge: 'Kurzhantel',
++  rdl: 'Langhantel', dbrdl: 'Kurzhantel', slrdl: 'Kurzhantel', goodmorning: 'Langhantel', pullthrough: 'Kabel', trapdl: 'Trap Bar', hipthrust: 'Langhantel', glutebridge1: 'Körpergewicht', glutemach: 'Maschine', kickback: 'Kabel', abductor: 'Maschine', adductor: 'Maschine', hyperext: 'Maschine',
++  latpull: 'Kabel', latclose: 'Kabel', latpullmach: 'Maschine', pullup: 'Körpergewicht', assistpull: 'Maschine', chinup: 'Körpergewicht', straightarm: 'Kabel', kneeraise: 'Körpergewicht',
++  csrow: 'Kurzhantel', dbrow: 'Kurzhantel', cablerow1: 'Kabel', cablerow: 'Kabel', rowmach: 'Maschine', seatedrow: 'Kabel', tbarrow: 'Landmine', bbrow: 'Langhantel',
++  dbbench: 'Kurzhantel', bbbench: 'Langhantel', chestpress: 'Maschine', pecdeck: 'Maschine', cablefly: 'Kabel', dbfly: 'Kurzhantel', pushup: 'Körpergewicht', dips: 'Körpergewicht',
++  incline: 'Kurzhantel', inclinemach: 'Maschine', bbincline: 'Langhantel', smithincline: 'Multipresse',
++  landmine: 'Landmine', dbohp: 'Kurzhantel', shouldermach: 'Maschine', arnold: 'Kurzhantel', latraise: 'Kurzhantel', cablelat: 'Kabel', latraisemach: 'Maschine', facepull: 'Kabel', reversefly: 'Maschine', reardelt: 'Kurzhantel', ytw: 'Körpergewicht',
++  curl: 'Kurzhantel', hammer: 'Kurzhantel', bbcurl: 'Langhantel', cablecurl: 'Kabel', preacher: 'SZ-Stange', inclinecurl: 'Kurzhantel',
++  pushdown: 'Kabel', ropepush: 'Kabel', ohext: 'Kabel', skull: 'SZ-Stange', dipmach: 'Maschine',
++  calf: 'Maschine', seatedcalf: 'Maschine', presscalf: 'Maschine', farmer: 'Kurzhantel', copen: 'Körpergewicht', pallof: 'Kabel', woodchop: 'Kabel', cablecrunch: 'Kabel', plank: 'Körpergewicht', abwheel: 'Ab Wheel', deadbug: 'Körpergewicht' };
++LIB_MORE.forEach(([id, n, like, g, type, side, eq, p, s2, cues]) => {
++  regEx(id, n, like, g, type, side, cues); EQ[id] = eq; LIB.push([id, n, like, g, type, side, cues]);
++  const t = TRACK[id], tl = (TRACK[like] || {}).type || VT[like]; delete t.note; delete t.ss;
++  if (tl !== type) { delete t.reps; delete t.sets; delete t.rest; delete t.rir; }
++});
++const eqOf = id => EQ[id] || EQ[likeOf(id)] || '';
++const capOf = id => [catsOf(id).join(' · ') || groupOf(id), eqOf(id)].filter(Boolean).join(' · ');
++const pickHit = (id, nq) => !nq || [EX[id].n, groupOf(id), eqOf(id)].concat(catsOf(id)).some(x => normQ(x).includes(nq));
+ function groupOf(ex) {
+   if (EX_GROUP[ex]) return EX_GROUP[ex];
+   if ((TRACK[ex] || {}).type === 'cardio') return 'Cardio';
+@@ -306,8 +467,8 @@
+   const inDay = add ? new Set(dayItems(SH.day).map((it, i) => itemFor(SH.day, i, curDate()).ex)) : new Set();
+   const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id));
+   const nq = normQ(q), cat = SH.pickCat || (add ? 'all' : 'sim');
+-  const hit = id => !nq || normQ(EX[id].n).includes(nq) || normQ(groupOf(id)).includes(nq) || catsOf(id).some(c => normQ(c).includes(nq));
+-  const row = id => add ? `<button class="pick-r" ${inDay.has(id) ? 'disabled aria-disabled="true"' : `data-addex="${id}"`}><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}</span><span class="cap">${esc(catsOf(id).join(' · ') || groupOf(id))}</span></span>${inDay.has(id) ? '<span class="chip">Im Training</span>' : '<span class="pick-plus" aria-hidden="true">+</span>'}</button>` : `<button class="pick-r ${id === cur ? 'on' : ''}" data-swap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}${id === base && !(dayItems(SH.day)[SH.idx] || {}).added ? ' <span class="cap">· Plan</span>' : ''}</span><span class="cap">${esc(catsOf(id).join(' · ') || groupOf(id))}</span></span>${id === cur ? '<span class="chip acc">Aktiv</span>' : ''}</button>`;
++  const hit = id => pickHit(id, nq);
++  const row = id => add ? `<button class="pick-r" ${inDay.has(id) ? 'disabled aria-disabled="true"' : `data-addex="${id}"`}><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}</span><span class="cap">${esc(capOf(id))}</span></span>${inDay.has(id) ? '<span class="chip">Im Training</span>' : '<span class="pick-plus" aria-hidden="true">+</span>'}</button>` : `<button class="pick-r ${id === cur ? 'on' : ''}" data-swap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}${id === base && !(dayItems(SH.day)[SH.idx] || {}).added ? ' <span class="cap">· Plan</span>' : ''}</span><span class="cap">${esc(capOf(id))}</span></span>${id === cur ? '<span class="chip acc">Aktiv</span>' : ''}</button>`;
+   const byName = (a, b) => (b === base) - (a === base) || EX[a].n.localeCompare(EX[b].n, 'de');
+   let h = '';
+   if (cat === 'sim' && !nq && !add) {
+@@ -386,6 +547,7 @@
+   [['extrot'], ['rdelt'], ['upback']], [['calfiso', 'heeldrop'], ['calf'], []], [['extender', 'nordic'], ['ham'], ['glute', 'calf']], [['balance', 'starex'], ['glute', 'calf'], ['quad']]];
+ const PM = {}; PMG.forEach(([ids, p, s2]) => ids.forEach(id => PM[id] = [p, s2]));
+ const PM_ROW = {}; PMG.forEach(([ids], r) => ids.forEach(id => PM_ROW[id] = r));
++LIB_MORE.forEach(([id, , like, , , , , p, s2]) => { PM[id] = [p, s2]; if (PM_ROW[like] != null && PM[like] && PM[like][0][0] === p[0]) PM_ROW[id] = PM_ROW[like]; });
+ const GROUP_PM = { Brust: [['chest'], ['tri', 'delt']], 'Rücken': [['lat'], ['bi', 'upback']], Schultern: [['delt'], ['tri']], Beine: [['quad'], ['glute']], 'Po & Beinbeuger': [['glute', 'ham'], []], Arme: [['bi'], ['fore']], Waden: [['calf'], []], Rumpf: [['abs'], ['oblique']], Cardio: [['quad'], ['glute', 'calf']] };
+ function musOf(id) {
+   if (!id) return null;
+@@ -2024,10 +2186,10 @@
+ function peEdit(fn) { const P = ensureMyPlan(); fn(P); savePlan(); }
+ function openPlanPick(k) { SH.planAdd = k; SH.ppQ = ''; renderPlanPick(); showSheet(); }
+ function planPickList(q) {
+-  const nq = normQ(q), all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id) && (!nq || normQ(EX[id].n).includes(nq) || normQ(groupOf(id)).includes(nq)));
++  const nq = normQ(q), all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id) && pickHit(id, nq));
+   all.sort((a, b) => groupOf(a).localeCompare(groupOf(b), 'de') || EX[a].n.localeCompare(EX[b].n, 'de'));
+   let h = '', g0 = null;
+-  all.forEach(id => { const g = groupOf(id); if (g !== g0) { h += `<div class="pick-g">${esc(g)}</div>`; g0 = g; } h += `<button class="pick-r" data-ppadd="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}</span><span class="cap">${esc(g)}</span></span></button>`; });
++  all.forEach(id => { const g = groupOf(id); if (g !== g0) { h += `<div class="pick-g">${esc(g)}</div>`; g0 = g; } h += `<button class="pick-r" data-ppadd="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}</span><span class="cap">${esc(capOf(id))}</span></span></button>`; });
+   return h || '<div class="cap" style="padding:16px">Keine Treffer</div>';
+ }
+ function renderPlanPick() {
+--- g3d_run.orig.js	2026-11-30 18:28:06.156832843 +0000
++++ g3d_run.js	2026-11-30 18:28:26.204776973 +0000
+@@ -1,5 +1,6 @@
+ /* ---------- runtime: scenes, camera, stage UI, thumbnails ---------- */
+ const LIKE = {}; try { LIB.forEach(e => LIKE[e[0]] = e[2]); } catch (e) { }
++const OWN_MUS = new Set(); try { LIB_MORE.forEach(e => { if (String(e[7]) !== String((PM[e[2]] || [[]])[0])) OWN_MUS.add(e[0]); }); } catch (e) { } // new exercises whose main muscles differ from their motion template
+ function motOf(id) {
+   if (MOT[id]) return MOT[id];
+   if (LIKE[id] && MOT[LIKE[id]]) return MOT[LIKE[id]];
+@@ -8,8 +9,9 @@
+ }
+ function actFor(id, spec, prim, sec) { // activation curves: per-exercise table first, else main = strong, helpers = weak
+   if (spec.act) return spec.act;
+-  const a = Object.assign({}, ACT[id] || (LIKE[id] && ACT[LIKE[id]]) || {});
+-  if (!ACT[id] && !(LIKE[id] && ACT[LIKE[id]])) {
++  const lk = !ACT[id] && LIKE[id] && !OWN_MUS.has(id) && ACT[LIKE[id]]; // new catalog exercises: activation from their own main/helper muscles
++  const a = Object.assign({}, ACT[id] || lk || {});
++  if (!ACT[id] && !lk) {
+     for (const k of prim) if (a[k] == null) a[k] = [[0, .22], [1, 1]];
+     for (const k of sec) if (a[k] == null) a[k] = [[0, .04], [1, .45]];
+     if (a.upback && a.ltrap == null) a.ltrap = a.upback.map(([c, v]) => [c, v * .7]);
