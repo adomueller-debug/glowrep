@@ -1733,7 +1733,7 @@ function stopAnim() { if (anim) cancelAnimationFrame(anim); anim = null; try { i
 function rerender() { if (S.tab === 'today') renderToday(); else if (S.tab === 'progress') renderProgress(); else if (!document.activeElement || !document.activeElement.classList.contains('inp')) renderSetup(); }
 function curDate() { return S.selDate || today(); }
 function dayKeyFor(dt) {
-  if (S.override[dt]) return S.override[dt];
+  const ov = (S.profile.ovr || {})[dt]; if (ov && ov in DAYS) return ov;
   const ex = Object.values(S.sessions).find(x => x && x.date === dt && x.day in DAYS && Object.keys(x.ex || {}).length);
   if (ex) return ex.day;
   return WD_MAP[parseISO(dt).getDay()] || 'R';
@@ -1809,7 +1809,7 @@ function renderToday() {
     h += items.length ? `<h2>Training</h2><div class="card list">${groupSS(items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? null : { ss: it.ss, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }).filter(Boolean))}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Ziele“ unter „Mein Trainingsplan“ hinzu.</div>`;
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
-    if (S.override[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
+    if ((S.profile.ovr || {})[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
   } else if (key === 'Y') {
     const sid = sidFor(d, 'Y'), s = S.sessions[sid];
     h += `<div class="card rest"><div class="row-name" style="font-size:19px">Yogakurs, 60 min</div><p>Mobilität, Hüftbeuger, Brustwirbelsäule. Weite Grätschen und tiefe Ausfallschritte gerade nur bis Schmerz 2/10.</p><button class="btn ${s && s.yoga ? 'sec' : 'pri'}" id="yogaDone">${s && s.yoga ? 'Erledigt ✓' : 'Als erledigt markieren'}</button></div>`;
@@ -2710,7 +2710,7 @@ $('#app').addEventListener('click', e => {
   if (t.dataset.date) { S.selDate = t.dataset.date === today() ? null : t.dataset.date; renderToday(); return; }
   if (t.dataset.wk && (t.dataset.wk === '1' || t.dataset.wk === '-1')) { S.weekOff += +t.dataset.wk; const n = parseISO(curDate()); n.setDate(n.getDate() + 7 * +t.dataset.wk); S.selDate = iso(n) === today() ? null : iso(n); renderToday(); return; }
   if (t.dataset.toggle) { S.open[t.dataset.toggle] = !S.open[t.dataset.toggle]; renderToday(); return; }
-  if (t.dataset.ovr != null) { if (t.dataset.ovr) S.override[curDate()] = t.dataset.ovr; else delete S.override[curDate()]; renderToday(); return; }
+  if (t.dataset.ovr != null) { const o = S.profile.ovr = Object.assign({}, S.profile.ovr), cut = addDays(today(), -30); if (t.dataset.ovr) o[curDate()] = t.dataset.ovr; else delete o[curDate()]; Object.keys(o).forEach(k => { if (k < cut) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovr; persist('profile'); renderToday(); return; }
   if (t.dataset.warm != null) { openWarm(+t.dataset.warm); return; }
   if (t.dataset.wcheck) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; s.warm[t.dataset.wcheck] = s.warm[t.dataset.wcheck] ? 0 : 1; persist('session', sid); renderToday(); return; }
   if (t.dataset.ex != null) { openEx(curDayKey(), +t.dataset.ex); return; }
