@@ -440,9 +440,6 @@ html.g3lock #sheet{transform:none!important}
 .delta-l{font-size:11px;color:var(--ink3);font-weight:500;margin-top:-2px}
 .toast.act{width:max-content;max-width:calc(100vw - 32px);white-space:nowrap;pointer-events:auto;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px}
 .toast button{height:32px;padding:0 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:14px}
-/* greeting */
-.greet{padding:16px 18px;border-radius:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card) 70%);box-shadow:inset 0 0 0 .5px var(--line)}
-.greet-h{font-family:var(--fd);font-size:22px;font-weight:700;letter-spacing:-.02em}
 .greet-m{font-size:15px;color:var(--ink2);margin-top:4px;line-height:1.4}
 /* Ziele tiles */
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -473,15 +470,33 @@ html.g3lock #sheet{transform:none!important}
 .nav-back{display:flex;align-items:center;gap:2px;color:var(--accent);font-size:17px;font-weight:500;height:44px;padding-right:12px;margin-left:-6px}
 .sec-h1{margin-top:0}
 .sec-b{display:flex;flex-direction:column;gap:14px}
-/* superset group */
-.ssg{margin:6px 8px;border-radius:18px;background:color-mix(in srgb,var(--accent) 6%,var(--card));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 35%,transparent);overflow:hidden;position:relative}
-.ssg::before{content:"";position:absolute;left:0;top:44px;bottom:12px;width:4px;border-radius:0 3px 3px 0;background:var(--accent)}
-.ssg-h{display:flex;align-items:center;gap:6px;padding:10px 14px 2px;color:var(--accent);font-size:13px;font-weight:700}
-.ssg-c{color:var(--ink2);font-weight:500;font-size:12.5px;margin-left:4px}
-.ssg .swp>.row{background:color-mix(in srgb,var(--accent) 6%,var(--card))}
-.ssg .swp>.row::before{display:none}
 .pe-link{display:flex;align-items:center;gap:6px;margin:-2px 0 2px 56px;height:30px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--ink2);background:var(--fill2);align-self:flex-start}
 .pe-link.on{color:var(--accent);background:var(--accent-soft)}
+/* header: date, greeting, day tag */
+.hdr2{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:16px 18px;border-radius:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card) 70%);box-shadow:inset 0 0 0 .5px var(--line)}
+.hdr-date{margin:14px 4px 0}
+.hdr2-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hdr2 h1{font-size:22px;margin-top:2px;letter-spacing:-.02em}
+.greet-m{font-size:16px;color:var(--ink2);margin:2px 0 0;line-height:1.4;text-wrap:pretty}
+.daytag{display:flex;align-items:center;gap:10px;margin-top:6px}
+.dt-k{height:28px;padding:0 12px;border-radius:999px;display:inline-flex;align-items:center;font-size:14px;font-weight:700;background:var(--fill);color:var(--ink2)}
+.dt-k.tr{background:var(--accent-soft);color:var(--accent)}
+.dt-m{font-size:14px;color:var(--ink2);font-weight:500}
+/* superset group: minimal label + accent rail */
+.ssg{position:relative}
+.ssg-h{display:flex;align-items:center;gap:6px;padding:12px 16px 0 88px;color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.ssg-h svg{width:13px;height:13px}
+.ssg-c{color:var(--ink3);font-weight:500;letter-spacing:0;text-transform:none;font-size:12.5px}
+.ssg::before{content:"";position:absolute;left:0;top:38px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--accent);z-index:2}
+.ssg .swp>.row .thumb{position:relative;z-index:1}
+.list>.swp+.ssg::after{content:"";position:absolute;left:88px;right:0;top:0;height:1px;background:var(--line)}
+.list>.ssg+.swp>.row::before{content:"";position:absolute;left:88px;right:0;top:0;height:1px;background:var(--line)}
+.ssg .swp+.swp>.row::before{display:none}
+/* collapsible supplements */
+button.supp-h{width:100%;text-align:left}
+.supp:not(.open) .supp-h{padding-bottom:14px}
+.supp .supp-h .chev{color:var(--ink3);transition:transform .25s}
+.supp.open .supp-h .chev{transform:rotate(90deg)}
 /* ===== Glowrep design: Apple-like, system font, iOS colours, Liquid Glass controls ===== */
 :root{
   --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --ink2:#6C6C70; --ink3:#AEAEB2; --line:rgba(60,60,67,.13);
@@ -1717,9 +1732,7 @@ function exRow(it, i, s, sid) {
 function renderToday() {
   const d = curDate(), key = curDayKey(), ov = overall(), wd = parseISO(d).getDay();
   const isToday = d === today();
-  let h = `<div class="view">${isToday ? greetHTML(key) : ''}<div class="hdr"><div class="hdr-txt"><div class="eyebrow">${isToday ? 'Heute · ' : ''}${esc(longDate(d))}</div><h1>${key === 'Y' ? 'Yoga' : key === 'R' ? (wd === 2 && legacy() ? 'Aktiv erholen' : 'Ruhetag') : 'Tag ' + key}</h1>
-    <div class="sub">${key in DAYS ? esc(DAYS[key].title) + ' · ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Yogakurs · 60 min' : 'Locker bewegen, 8.000–10.000 Schritte'}</div></div>
-    <button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 56, 6, 'ring-mini', ov.pct == null ? '<span class="num" style="font-size:12px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div>`;
+  let h = `<div class="view">${headHTML(d, key, ov)}`;
   h += weekStrip();
   if (needsSetup() && !S.wzShown && !$('#sheet').classList.contains('show')) { S.wzShown = true; setTimeout(() => { if (needsSetup()) openWizard(); }, 250); }
   if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen bei Glowrep</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
@@ -2075,12 +2088,16 @@ function suppDue(dt) {
   return out.sort((a, b) => a.t.localeCompare(b.t) || (a.s.n || '').localeCompare(b.s.n || ''));
 }
 const PILL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="8.5" width="17" height="7" rx="3.5" transform="rotate(-40 12 12)"/><path d="M9.6 9.1l4.8 5.8" transform="rotate(0)"/></svg>';
+function suppOpen() { try { const v = localStorage.getItem('glowrep.suppOpen'); if (v != null) return v === '1'; } catch (e) { if (S.suppOpenMem != null) return S.suppOpenMem; } return true; }
 function suppCard(dt) {
   const L = suppDue(dt);
   if (!L.length) return dt === today() ? `<button class="card supp-empty" id="suppGo"><span class="supp-ic">${PILL}</span><span><span class="row-name" style="font-size:15px;display:block">Supplements einrichten</span><span class="cap">Tägliche Einnahme mit Uhrzeit abhaken</span></span></button>` : '';
   const done = L.filter(x => x.taken).length, late = L.filter(x => x.late).length, fut = dt > today();
   const chk = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  let h = `<div class="card supp" id="suppBox"><div class="supp-h"><div><div class="t">Supplements</div><div class="cap">${done === L.length ? 'Alles genommen' : late ? `${late} offen${dt === today() ? ', Zeit ist schon vorbei' : ''}` : fut ? 'Geplant' : 'Nächste: ' + esc(L.find(x => !x.taken).t) + ' Uhr'}</div></div><span class="num cap" style="font-weight:700">${done}/${L.length}</span></div><div class="supp-l">`;
+  const so = suppOpen();
+  let h = `<div class="card supp ${so ? 'open' : ''}" id="suppBox"><button class="supp-h" data-supptog="1" aria-expanded="${so}"><div><div class="t">Supplements</div><div class="cap">${done === L.length ? 'Alles genommen' : late ? `${late} offen${dt === today() ? ', Zeit ist schon vorbei' : ''}` : fut ? 'Geplant' : 'Nächste: ' + esc(L.find(x => !x.taken).t) + ' Uhr'}</div></div><span style="display:flex;align-items:center;gap:10px"><span class="num cap" style="font-weight:700">${done}/${L.length}</span>${CHEV_R}</span></button>`;
+  if (!so) return h + '</div>';
+  h += `<div class="supp-l">`;
   h += L.map(x => `<button class="supp-r ${x.late ? 'late' : ''} ${x.taken ? 'on' : ''}" data-supp="${esc(x.s.id)}|${esc(x.t)}" ${fut ? 'disabled' : ''} aria-pressed="${x.taken}"><span class="supp-t num">${esc(x.t)}</span><span class="supp-n"><b>${esc(x.s.n || 'Supplement')}</b>${x.s.dose ? `<span class="cap"> · ${esc(x.s.dose)}</span>` : ''}</span><span class="check ${x.taken ? 'on' : ''}">${chk}</span></button>`).join('');
   const open = L.filter(x => !x.taken).length;
   if (!fut && open >= 2) h += `<button class="btn ghost" data-suppall="1">Alle ${open} abhaken</button>`;
@@ -2292,28 +2309,29 @@ function userName() { return (S.profile.name || (legacy() ? 'Jonas' : '')).trim(
 function dayHash(d) { let h = 0; for (const c of d) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 const MOT = {
   t: ['Jede saubere Wiederholung zählt.', 'Stark anfangen, sauber beenden.', 'Heute baust du am Körper von morgen.', 'Konstanz schlägt Motivation. Du bist da.', 'Kleine Schritte, großer Unterschied.', 'Disziplin ist, was bleibt, wenn die Lust weg ist.', 'Der schwerste Satz ist der, den du nicht machst.', 'Du musst nicht perfekt sein, nur dranbleiben.', 'Stärker als gestern reicht völlig.', 'Heute zählt, was du daraus machst.'],
-  r: ['Erholung ist Training für die Muskeln. Geh heute locker spazieren.', 'Ruhetag: Schlaf, Eiweiß und 8.000 Schritte machen dich stärker.', 'Heute wächst, was du diese Woche trainiert hast.'],
-  y: ['Yoga heute: Mobilität macht dich unter der Hantel stärker.', 'Atmen, dehnen, lockern. Dein Körper sagt danke.'],
+  r: ['Ruhetag. Erholung ist Training für die Muskeln, also locker spazieren gehen.', 'Ruhetag: Schlaf, Eiweiß und 8.000 Schritte machen dich stärker.', 'Ruhetag. Jetzt wächst, was du diese Woche trainiert hast.'],
+  y: ['Yoga: Mobilität macht dich unter der Hantel stärker.', 'Yoga: atmen, dehnen, lockern. Dein Körper sagt danke.'],
   done: ['Training erledigt. Stark gemacht!', 'Abgehakt. Genau so geht Fortschritt.'],
 };
 const FOCUS_N = { 'Po & Beinbeuger': 'Beine', 'Waden': 'Beine', 'Rumpf & Adduktoren': 'Rumpf' };
-function dayFocus(key) {
+function dayFocus(key, when = 'Heute') {
   const m = {};
   DAYS[key].items.filter(it => it.ex !== 'copen' && it.type !== 'cardio').forEach(it => { const E = Object.entries(MUS[it.ex] || {}), mx = Math.max(0, ...E.map(e => e[1])); E.forEach(([g, w]) => { const r = FOCUS_N[g] || g; if (w === mx) m[r] = (m[r] || 0) + (r === 'Arme' ? .5 : 1) * (it.sets || 1); }); });
   const L = Object.entries(m).sort((a, b) => b[1] - a[1]), tot = L.reduce((a, x) => a + x[1], 0);
-  if (!L.length) return `Heute ist Tag ${key}.`;
+  if (!L.length) return `${when}: Tag ${key}.`;
   const nm = g => g, and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' und ' + a[a.length - 1] : a[0];
   const main = L.filter((x, i) => i < 2 && x[1] >= L[0][1] * .6).map(x => nm(x[0])), rest = L.slice(main.length, main.length + 2).filter(x => x[1] / tot >= .08).map(x => nm(x[0]));
-  return `Heute stehen vor allem ${and(main)} auf dem Plan${rest.length ? `, dazu etwas ${and(rest)}` : ''}.`;
+  return `${when} stehen vor allem ${and(main)} auf dem Plan${rest.length ? `, dazu etwas ${and(rest)}` : ''}.`;
 }
-function greetHTML(key) {
-  const hr = new Date().getHours(), nm = userName(), d = today(), h0 = dayHash(d), pick = a => a[h0 % a.length];
+function headHTML(d, key, ov) {
+  const isToday = d === today(), wd = parseISO(d).getDay(), hr = new Date().getHours(), nm = userName(), h0 = dayHash(d), pick = a => a[h0 % a.length];
   const hi = hr < 5 ? 'Gute Nacht' : hr < 11 ? 'Guten Morgen' : hr < 18 ? 'Hallo' : 'Guten Abend';
+  const when = isToday ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : d === addDays(today(), -1) ? 'Gestern' : 'Am ' + WD[wd];
   const s = S.sessions[sidFor(d, key)];
-  let line;
-  if (key in DAYS) line = s && s.finished ? pick(MOT.done) : `${dayFocus(key)} ${pick(MOT.t)}`;
-  else line = key === 'Y' ? pick(MOT.y) : pick(MOT.r);
-  return `<div class="greet"><div class="greet-h">${hi}${nm ? ', ' + esc(nm) : ''}</div><div class="greet-m">${esc(line)}</div></div>`;
+  const line = key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : pick(MOT.r);
+  const tag = key in DAYS ? `Tag ${key}` : key === 'Y' ? 'Yoga' : wd === 2 && legacy() ? 'Aktiv erholen' : 'Ruhetag';
+  const meta = key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : '8.000+ Schritte';
+  return `<div class="eyebrow hdr-date">${isToday ? 'Heute · ' : ''}${esc(longDate(d))}</div><div class="hdr2"><div class="hdr2-row"><div class="hdr-txt"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 52, 5, 'ring-mini', ov.pct == null ? '<span class="num" style="font-size:11px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
 }
 
 /* ---------- Ziele page: tiles + detail pages ---------- */
@@ -2392,7 +2410,7 @@ function groupSS(rows) {
   let h = '';
   for (let i = 0; i < rows.length;) {
     let j = i + 1; if (rows[i].ss) while (j < rows.length && rows[j].ss === rows[i].ss) j++;
-    if (j - i > 1) h += `<div class="ssg"><div class="ssg-h">${SS_IC}<span>${j - i === 2 ? 'Supersatz' : j - i === 3 ? 'Dreisatz' : 'Zirkel'}</span><span class="ssg-c">${j - i} Übungen im Wechsel · Pause erst nach der Runde</span></div>${rows.slice(i, j).map(r => r.html).join('')}</div>`;
+    if (j - i > 1) h += `<div class="ssg"><div class="ssg-h">${SS_IC}<span>${j - i === 2 ? 'Supersatz' : j - i === 3 ? 'Dreisatz' : 'Zirkel'}</span><span class="ssg-c">· im Wechsel</span></div>${rows.slice(i, j).map(r => r.html).join('')}</div>`;
     else h += rows[i].html;
     i = j;
   }
@@ -2573,6 +2591,7 @@ $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'exportBk') { exportBackup(); return; }
   if (t.id === 'calExport') { exportCalendar(); return; }
+  if (t.dataset.supptog) { try { localStorage.setItem('glowrep.suppOpen', suppOpen() ? '0' : '1'); } catch (e) { S.suppOpenMem = !suppOpen(); } renderToday(); return; }
   if (t.dataset.sec != null) { S.setupSec = t.dataset.sec || null; renderSetup(); window.scrollTo(0, 0); return; }
   if (t.id === 'unskip') { const sid = sidFor(curDate(), curDayKey()), s = S.sessions[sid]; if (s) { s.skip = {}; s.wskip = {}; persist('session', sid); } renderToday(); return; }
   if (t.dataset.suppall) { const d = curDate(); S.profile.suppLog = Object.assign({}, S.profile.suppLog); const day = S.profile.suppLog[d] = Object.assign({}, S.profile.suppLog[d]); suppDue(d).forEach(x => { day[x.s.id + '_' + x.t] = 1; }); persist('profile'); if (navigator.vibrate) navigator.vibrate(12); toast('Alle Supplements genommen'); renderToday(); return; }
