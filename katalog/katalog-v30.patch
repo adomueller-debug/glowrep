@@ -1,5 +1,5 @@
---- app.orig.js
-+++ app.js
+--- a/app.js
++++ b/app.js
 @@ -266,6 +266,167 @@
    ['balance', 'Einbeinstand', 'stepup', 'Beine', 'iso', 1, ['Auf einem Bein stehen, Knie leicht gebeugt', 'Fuß fest am Boden, Becken gerade', 'Schwerer: Augen zu oder auf einem Kissen']],
    ['starex', 'Stern-Balance', 'stepup', 'Beine', 'bw', 1, ['Auf einem Bein stehen', 'Freies Bein nach vorne, zur Seite und nach hinten tippen', 'Standknie bleibt über dem Fuß']]];
@@ -200,8 +200,8 @@
    return h || '<div class="cap" style="padding:16px">Keine Treffer</div>';
  }
  function renderPlanPick() {
---- g3d_run.orig.js	2026-11-30 18:28:06.156832843 +0000
-+++ g3d_run.js	2026-11-30 18:28:26.204776973 +0000
+--- a/g3d_run.js
++++ b/g3d_run.js
 @@ -1,5 +1,6 @@
  /* ---------- runtime: scenes, camera, stage UI, thumbnails ---------- */
  const LIKE = {}; try { LIB.forEach(e => LIKE[e[0]] = e[2]); } catch (e) { }
