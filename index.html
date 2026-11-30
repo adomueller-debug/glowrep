@@ -1966,6 +1966,7 @@ function renderSetup() {
     h += `</div>`;
   }
   h += suppSetupHTML();
+  h += calSetupHTML();
   h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
   h += `<div class="card pad cap" style="font-size:14px"><b style="color:var(--ink)">Als App auf dem iPhone:</b> Seite in Safari öffnen, auf Teilen tippen und „Zum Home-Bildschirm“ wählen.</div>`;
   h = foldSections(h) + '</div>';
@@ -2143,6 +2144,52 @@ function foldSections(h) {
 }
 document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.fold) (S.fold = S.fold || {})[d.dataset.fold] = d.open; }, true);
 
+
+/* ---------- calendar export (.ics, weekly recurring) ---------- */
+function calTimes() { const c = S.profile.cal || {}; return { wk: c.wk || '16:30', we: c.we || '11:00' }; }
+function icsEsc(t) { return String(t).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
+function icsFold(l) { const out = []; let cur = ''; for (const ch of l) { if (new TextEncoder().encode(cur + ch).length > 73) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); }
+function icsDT(d, hm) { const [h, m] = hm.split(':').map(Number); return iso(d).replace(/-/g, '') + 'T' + String(h).padStart(2, '0') + String(m).padStart(2, '0') + '00'; }
+function calEvents() {
+  const T = calTimes(), out = [], t0 = parseISO(today());
+  for (const [wd, k] of Object.entries(WD_MAP)) {
+    const D = DAYS[k]; if (!D || !D.items) continue;
+    const d = new Date(t0); d.setDate(t0.getDate() + ((+wd - t0.getDay() + 7) % 7));
+    const hm = +wd === 0 || +wd === 6 ? T.we : T.wk, dur = dayDur(k), mn = Math.max(15, Math.round(dur.total / 60 / 5) * 5);
+    const end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
+    const lines = [`Tag ${k}: ${D.title}`, `Dauer ca. ${fmtMin(dur.total)} (Aufwärmen ${fmtMin(dur.warm)}${dur.reha ? `, Reha ${fmtMin(dur.reha)}` : ''}, Training ${fmtMin(dur.train)})`, ''];
+    D.items.forEach((it, i) => { const e = EX[it.ex]; if (!e) return; const u = it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''; lines.push(`${i + 1}. ${e.n}: ${it.type === 'cardio' ? it.reps : `${it.sets} × ${it.reps}${u}${it.side ? ' pro Seite' : ''}${it.rir && it.rir !== '–' ? ` · RIR ${it.rir}` : ''}`}${it.ss ? ' (Supersatz)' : ''}`); });
+    lines.push('', 'Sätze abhaken in Glowrep.');
+    out.push({ k, wd: +wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `Glowrep · Tag ${k} – ${D.title}`, desc: lines.join('\n'), mn });
+  }
+  return out.sort((a, b) => ((a.wd + 6) % 7) - ((b.wd + 6) % 7));
+}
+function buildICS() {
+  const now = new Date(), st = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Glowrep//Trainingsplan//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Glowrep Training'];
+  calEvents().forEach(e => { L.push('BEGIN:VEVENT', `UID:glowrep-${(DB.uid || 'local').slice(0, 16)}-tag-${e.k}@glowrep`, `DTSTAMP:${st}`, `DTSTART:${e.start}`, `DTEND:${e.end}`, `RRULE:FREQ=WEEKLY;BYDAY=${BY[e.wd]}`, `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Training', 'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT'); });
+  L.push('END:VCALENDAR');
+  return L.map(icsFold).join('\r\n') + '\r\n';
+}
+async function exportCalendar() {
+  const ics = buildICS(), fn = 'glowrep-training.ics';
+  if (!calEvents().length) { toast('Kein Trainingstag im Plan'); return; }
+  try { const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; if (dl) { const r = await dl.save({ filename: fn, data: ics, mimeType: 'text/calendar' }); if (r && r.status === 'saved') { toast('Kalenderdatei gespeichert'); return; } } } catch (e) { if (e && e.code === 'declined') return; }
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  try {
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' }), url = URL.createObjectURL(blob);
+    if (ios) { const f = new File([ics], fn, { type: 'text/calendar' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Glowrep Training' }); return; } location.href = url; return; }
+    const a = document.createElement('a'); a.href = url; a.download = fn; document.body.appendChild(a); a.click(); a.remove(); toast('Kalenderdatei geladen: öffnen zum Hinzufügen');
+  } catch (e) { if (e && e.name === 'AbortError') return; toast('Export hier nicht möglich'); }
+}
+function calSetupHTML() {
+  const T = calTimes(), ev = calEvents();
+  return `<h2>Kalender</h2><div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div class="cap" style="font-size:14px">Deine Trainingstage als wöchentliche Termine im Apple- oder Google-Kalender, mit allen Übungen in den Notizen und der geschätzten Dauer.</div>
+  <div class="setup-grid two" style="margin-top:0"><div class="field"><label for="calWk">Mo–Fr Start</label><input class="inp" type="time" id="calWk" data-cal="wk" value="${esc(T.wk)}"></div><div class="field"><label for="calWe">Sa/So Start</label><input class="inp" type="time" id="calWe" data-cal="we" value="${esc(T.we)}"></div></div>
+  ${ev.length ? `<div class="cap" style="font-size:13.5px;line-height:1.5">${ev.map(e => `${WD[e.wd].slice(0, 2)} ${esc(e.start.slice(9, 11) + ':' + e.start.slice(11, 13))} · Tag ${esc(e.k)} · ${e.mn} min`).join('<br>')}</div>` : ''}
+  <button class="btn pri" id="calExport">In Kalender übernehmen</button><div class="cap" style="font-size:12.5px">Auf dem iPhone danach „Alle hinzufügen“ tippen. Nach einer Planänderung einfach erneut übernehmen und die alten Termine löschen.</div></div>`;
+}
+
 /* ---------- weekly Sunday check ---------- */
 const monday = dt => { const d = parseISO(dt); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
 const addDays = (dt, n) => { const d = parseISO(dt); d.setDate(d.getDate() + n); return iso(d); };
@@ -2301,6 +2348,7 @@ document.querySelector('.tabs').addEventListener('click', e => { const b = e.tar
 $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'exportBk') { exportBackup(); return; }
+  if (t.id === 'calExport') { exportCalendar(); return; }
   if (t.dataset.suppall) { const d = curDate(); S.profile.suppLog = Object.assign({}, S.profile.suppLog); const day = S.profile.suppLog[d] = Object.assign({}, S.profile.suppLog[d]); suppDue(d).forEach(x => { day[x.s.id + '_' + x.t] = 1; }); persist('profile'); if (navigator.vibrate) navigator.vibrate(12); toast('Alle Supplements genommen'); renderToday(); return; }
   if (t.dataset.supp) { const [id, tm] = t.dataset.supp.split('|'); toggleSupp(curDate(), id, tm); renderToday(); return; }
   if (t.id === 'suppGo') { (S.fold = S.fold || {}).sSupplements = true; setTab('setup'); setTimeout(() => { const x = document.getElementById('suppSec'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return; }
@@ -2342,6 +2390,7 @@ $('#app').addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'rotate') { S.profile.rotate = el.checked; persist('profile'); toast(el.checked ? 'Variation an: Nebenübungen wechseln wöchentlich' : 'Variation aus'); return; }
   if (el.id === 'importBk') { importBackup(el.files && el.files[0]); el.value = ''; return; }
+  if (el.dataset.cal) { const v = el.value; if (/^\d{1,2}:\d{2}$/.test(v)) { S.profile.cal = Object.assign({}, S.profile.cal, { [el.dataset.cal]: v }); persist('profile'); } renderSetup(); return; }
   if (el.classList.contains('sinp')) { suppChange(el); if (el.dataset.st != null) renderSetup(); return; }
   if (!el.classList.contains('inp')) return;
   const v = num(el.value);
