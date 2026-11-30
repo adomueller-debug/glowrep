@@ -23,6 +23,7 @@ Stand 30.11.2026. Alle IDs sind bereits in LIB_MORE (app.js) registriert und nut
 | ringrow | Rudern am Schlingentrainer | Schlingentrainer | cablerow | upback, lat / bi, rdelt, abs | Schräg nach hinten lehnen, Körper gerade. Griffe zur Brust ziehen. Je flacher, desto schwerer |
 | meadows | Meadows-Rudern (Landmine) | Landmine | dbrow | lat, upback / bi, rdelt, fore | Seitlich zur Stange, vorgebeugt. Stangenende mit einer Hand greifen. Ellbogen hoch und nach hinten (einseitig) |
 | highrow | High Row Maschine | Maschine | latpull | lat, upback / bi, rdelt | Brust an das Polster. Griffe von oben schräg nach hinten unten ziehen. Langsam zurück |
+| latpullmid | Latzug mittelbreiter Griff | Kabel | latpull | lat / bi, upback, rdelt | Stange etwas breiter als schulterbreit, Obergriff. Brust raus, Stange zur oberen Brust. Oben ganz strecken |
 | singlelatpull | Latzug einarmig | Kabel | latpull | lat / bi, upback | Griff über dem Kopf, leicht seitlich. Ellbogen zur Hüfte ziehen. Oben ganz dehnen (einseitig) |
 | dbshrug | Shrugs Kurzhantel | Kurzhantel | farmer | upback / fore | Arme hängen gestreckt. Schultern gerade nach oben ziehen. Oben 1 s halten, nicht kreisen |
 | bbshrug | Shrugs Langhantel | Langhantel | farmer | upback / fore | Stange vor den Oberschenkeln. Schultern zu den Ohren. Langsam senken |

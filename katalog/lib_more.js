@@ -29,6 +29,7 @@ const LIB_MORE = [
   ['wideseatedrow', 'Rudern sitzend, breiter Griff', 'cablerow', 'Rücken', 'w', 0, 'Kabel', ['upback', 'rdelt'], ['lat', 'bi'], ['Breite Stange, Obergriff', 'Zur unteren Brust ziehen, Ellbogen weit', 'Schulterblätter zusammen'], 0],
   ['highrow', 'High Row Maschine', 'latpull', 'Rücken', 'w', 0, 'Maschine', ['lat', 'upback'], ['bi', 'rdelt'], ['Brust an das Polster', 'Griffe von oben schräg nach hinten unten ziehen', 'Langsam zurück'], 1],
   ['latpullug', 'Latzug Untergriff', 'latclose', 'Rücken', 'w', 0, 'Kabel', ['lat'], ['bi', 'upback'], ['Untergriff, schulterbreit', 'Stange zur oberen Brust', 'Oben ganz strecken'], 0],
+  ['latpullmid', 'Latzug mittelbreiter Griff', 'latpull', 'Rücken', 'w', 0, 'Kabel', ['lat'], ['bi', 'upback', 'rdelt'], ['Stange etwas breiter als schulterbreit, Obergriff', 'Brust raus, Stange zur oberen Brust', 'Oben ganz strecken'], 1],
   ['singlelatpull', 'Latzug einarmig', 'latpull', 'Rücken', 'w', 1, 'Kabel', ['lat'], ['bi', 'upback'], ['Griff über dem Kopf, leicht seitlich', 'Ellbogen zur Hüfte ziehen', 'Oben ganz dehnen'], 1],
   ['neutralpull', 'Klimmzüge Neutralgriff', 'pullup', 'Rücken', 'bw', 0, 'Körpergewicht', ['lat'], ['bi', 'upback', 'fore'], ['Handflächen zeigen zueinander', 'Brust zur Stange', 'Unten ganz strecken'], 0],
   ['dbshrug', 'Shrugs Kurzhantel', 'farmer', 'Rücken', 'w', 0, 'Kurzhantel', ['upback'], ['fore'], ['Arme hängen gestreckt', 'Schultern gerade nach oben ziehen', 'Oben 1 s halten, nicht kreisen'], 1],
