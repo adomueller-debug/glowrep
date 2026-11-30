@@ -4224,7 +4224,7 @@ function applyPose(R, P) {
   R.pelvis.rotation.set(-r[0], r[1] || 0, r[2] || 0, 'YXZ');
   R.lumbar.rotation.set(-sp[0] * .5, (sp[1] || 0) * .5, (sp[2] || 0) * .5);
   R.chest.rotation.set(-sp[0] * .5 + (P.tx || 0), (sp[1] || 0) * .5, (sp[2] || 0) * .5);
-  const tot = r[0] + sp[0], auto = Math.abs(tot) < 1.15 ? -tot * .55 : 0;
+  const tot = r[0] + sp[0], auto = P.na ? 0 : Math.abs(tot) < 1.15 ? -tot * .55 : 0; // na: head follows the spine (no auto look-up)
   R.neck.rotation.set(-((P.hd || 0) + auto) * .4, (P.hy || 0) * .5, 0); R.head.rotation.set(-((P.hd || 0) + auto) * .6, (P.hy || 0) * .5, 0);
   for (const s of [1, -1]) { const h = R.arm[s].sh.position; h.y = .24 + (P.shy || 0); if (P.shz != null || R.v2) { h.z = .01 + (P.shz || 0); h.x = s * (R.k.sh - (P.shz || 0) * .35); } }
   R.root.updateMatrixWorld(true);
@@ -4259,7 +4259,8 @@ function legTwist(R, L) { // knee is a hinge: thigh and shin share one axis, the
   const [h, k, a] = _lp; L.hip.getWorldPosition(h); L.knee.getWorldPosition(k); L.foot.getWorldPosition(a);
   _lt.subVectors(k, h).normalize(); _ls.subVectors(a, k).normalize();
   const bend = _lx.copy(_ls).addScaledVector(_lt, -_ls.dot(_lt)), bl = bend.length();
-  R.pelvis.localToWorld(_lf.set(0, 0, -1)).sub(R.pelvis.getWorldPosition(_ly)); _lf.addScaledVector(_lt, -_lf.dot(_lt));
+  // reference front for a (nearly) straight leg: perpendicular to the thigh around the pelvis' left-right axis (hip hinge), so it stays right in deep hip flexion (RDL, leg raises)
+  R.pelvis.localToWorld(_lf.set(1, 0, 0)).sub(R.pelvis.getWorldPosition(_ly)); _lf.cross(_lt);
   if (_lf.lengthSq() < 1e-6) _lf.set(0, 1, 0).addScaledVector(_lt, -_lt.y);
   _lf.normalize(); const w = clamp(bl / .3, 0, 1);
   if (bl > 1e-4) _lf.multiplyScalar(1 - w).addScaledVector(bend, -w / bl).normalize();
@@ -4444,6 +4445,24 @@ function walkPose(f, o = {}) {
   if (o.hands) Object.assign(P, o.hands(ph));
   return P;
 }
+// Romanian deadlift: hip hinge with soft, almost straight knees, flat back; the weight slides close along the thighs to just below the knee
+const RDL = (prop, w) => ({
+  A: O({ p: [0, .965, 0], r: [0, 0, 0], sp: [0, 0, 0], hd: 0, na: 1 }, F2(.13, .08, 0), K2(.08, 0, -1), H2(w, .945, -.092), E2(.2, 0, 1)),
+  KP: [
+    [0, {}],
+    // 1) knees unlock slightly, hips start travelling back, chest stays proud
+    [.28, O({ p: [0, .961, .07], r: [.4, 0, 0], hd: -.04 }, H2(w, .894, -.054))],
+    // 2) hips keep moving back, the bar slides down the front of the thighs
+    [.55, O({ p: [0, .947, .15], r: [.8, 0, 0], hd: -.06 }, H2(w, .792, -.028))],
+    // 3) bar passes the knees, shins stay vertical
+    [.8, O({ p: [0, .925, .23], r: [1.15, 0, 0], hd: -.08 }, H2(w, .628, -.032))],
+    // 4) bottom: back flat, strong stretch in the hamstrings, bar just below the knees
+    [1, O({ p: [0, .895, .32], r: [1.5, 0, 0], hd: -.1 }, H2(w, .4, -.04))],
+  ],
+  act: { ham: [[0, .2], [.55, .6], [1, 1]], glute: [[0, .3], [.55, .55], [1, .85]], erector: [[0, .12], [.55, .35], [1, .5]], fore: [[0, .3], [1, .4]] },
+  cueOf: tl => tl.ph === 'hold0' ? 'Knie leicht gebeugt, Rücken gerade' : tl.ph === 'ecc' ? (tl.c < .45 ? 'Hüfte nach hinten schieben' : 'Stange eng an den Beinen runter') : tl.ph === 'hold' ? 'Dehnung hinten im Oberschenkel' : 'Hüfte nach vorn, Po anspannen',
+  pr: [prop], cam: [.95, .15], con: 'BA', tc: 1.3, te: 2.2, h2: .5, lb: ['Hüfte nach vorn', 'Hüfte nach hinten'],
+});
 const MOT = {
   /* ---------- back: vertical pulls ---------- */
   latpull: { A: SEAT({ p: [0, .56, 0], r: [-.2, 0, 0], shy: .02, hR: [.41, 1.6, .03], hL: [-.41, 1.6, .03], eR: [.9, -.1, .15], eL: [-.9, -.1, .15] }, F2(.12, .08, -.5), K2(0, .5, -1)),
@@ -4553,11 +4572,11 @@ const MOT = {
   presscalf: { A: O({ p: [0, .55, .3], r: [-1.0, 0, 0], hd: .3 }, F2(.15, 1.01, -.38), K2(.25, 1, .1), { foR: 'g', foL: 'g', fpR: -1.15, fpL: -1.15 }, H2(.32, .5, .35)), B: { fpR: -.25, fpL: -.25 },
     pr: [['legpress', {}], ['footplate', {}]], cam: [1.8, .2], lb: ['Fußspitzen drücken', 'Langsam dehnen'] },
   /* ---------- hips / posterior chain ---------- */
-  rdl: { A: ST({ p: [0, .93, 0] }, F2(.13, .08, 0), K2(.1, 0, -1), H2(.21, .76, -.06), E2(.2, 0, 1)), B: O({ p: [0, .86, .2], r: [1.15, 0, 0], hd: .1 }, H2(.21, .46, -.12)), pr: [BAR], cam: [2.1, .1], con: 'BA', lb: ['Hüfte nach vorn', 'Hüfte nach hinten'] },
-  dbrdl: { A: ST({ p: [0, .93, 0] }, F2(.13, .08, 0), K2(.1, 0, -1), H2(.19, .76, -.06), E2(.2, 0, 1)), B: O({ p: [0, .86, .2], r: [1.15, 0, 0], hd: .1 }, H2(.19, .46, -.12)), pr: [DBS], cam: [2.1, .1], con: 'BA', lb: ['Hüfte nach vorn', 'Hüfte nach hinten'] },
-  slrdl: { A: ST({ fR: [.1, .08, 0], fL: [-.1, .14, .12], foL: 'free', hL: [-.2, .78, -.05], eL: [-.2, 0, 1] }, K2(.1, 0, -1)), B: { p: [0, .88, .15], r: [1.3, 0, 0], fL: [-.1, .84, .72], kL: [0, -1, 0], hL: [-.19, .4, -.25], hd: .1 },
+  rdl: RDL(BAR, .21),
+  dbrdl: RDL(DBS, .2),
+  slrdl: { A: ST({ r: [0, 0, 0], hd: 0, fR: [.1, .08, 0], fL: [-.1, .14, .12], foL: 'free', hL: [-.2, .78, -.05], eL: [-.2, 0, 1] }, K2(.1, 0, -1)), B: { p: [0, .88, .15], r: [1.3, 0, 0], fL: [-.1, .84, .72], kL: [0, -1, 0], hL: [-.19, .4, -.25], hd: .1 },
     pr: [['db', { s: -1 }]], cam: [2.0, .1], con: 'BA', lb: ['Hochkommen', 'Kippen, Bein nach hinten'] },
-  goodmorning: { A: ST(F2(.15, .08, 0), K2(.1, 0, -1), H2(.42, .23, .1, 'c'), E2(.3, -1, .4)), B: { p: [0, .87, .15], r: [1.15, 0, 0] }, pr: [BAR], cam: [2.1, .1], con: 'BA', lb: ['Hochkommen', 'Hüfte nach hinten'] },
+  goodmorning: { A: ST({ r: [0, 0, 0], hd: 0 }, F2(.15, .08, 0), K2(.1, 0, -1), H2(.42, .23, .1, 'c'), E2(.3, -1, .4)), B: { p: [0, .87, .15], r: [1.15, 0, 0] }, pr: [BAR], cam: [2.1, .1], con: 'BA', lb: ['Hochkommen', 'Hüfte nach hinten'] },
   pullthrough: { A: ST({ p: [0, .85, .16], r: [1.0, 0, 0] }, F2(.2, .08, 0), K2(.3, 0, -1), H2(.03, .42, .22), E2(.2, 0, -1)), B: O({ p: [0, .93, 0], r: [0, 0, 0] }, H2(.03, .78, -.1)),
     pr: [['tower', { p: [0, .15, 1.0] }], ['cable', { p: [0, .15, 1.0], h: 'rope' }]], cam: [2.0, .1], lb: ['Hüfte nach vorn', 'Langsam zurück'] },
   trapdl: { A: ST({ p: [0, .62, .12], r: [.72, 0, 0], hd: .2 }, F2(.13, .08, -.02), K2(.2, 0, -1), H2(.28, .44, -.12), E2(.2, 0, 1)), B: O({ p: [0, .93, 0], r: [0, 0, 0], hd: 0 }, H2(.28, .9, -.01)),
