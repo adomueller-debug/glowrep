@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Glowrep</title>
@@ -442,7 +442,7 @@ body.gated .tabs{display:none}
 .gate-in h1{font-family:var(--fd);font-size:32px;font-weight:800;letter-spacing:-.02em;margin:4px 0 0;color:var(--ink)}
 .gate-in .cap{font-size:15px;margin:0 0 8px}
 .gate-in .inp{width:100%;font-size:17px;padding:14px 16px;text-align:left}
-.gate-logo{width:72px;height:72px;border-radius:20px;margin:0 auto;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center}
+.gate-logo{width:72px;height:72px;border-radius:18px;margin:0 auto;overflow:hidden;box-shadow:0 0 0 1px var(--line),var(--shadow)}.gate-logo img{display:block;width:100%;height:100%}
 .gate-msg{min-height:20px;font-size:14px;color:var(--ink2)}
 .gate-links{display:flex;flex-direction:column;gap:4px}
 .gate-links button{background:none;border:0;color:var(--accent);font:inherit;font-size:15px;font-weight:600;padding:8px;cursor:pointer}
@@ -572,7 +572,7 @@ window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: '
       <div class="gate-msg" id="gMsg">${note || ''}</div>
       <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button><button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
   }
-  const LOGO = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>';
+  const LOGO = '<img src="icon-192.png" alt="" width="72" height="72">';
   function openApp() {
     const g = $('#gate'); g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated');
     readyResolve(session.user.id);
