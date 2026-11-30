@@ -416,6 +416,17 @@ html.g3lock #sheet{transform:none!important}
 .pe-btns .icon-btn:disabled{opacity:.3}
 .wz-days .opt{text-align:left}
 .pick-r.on{outline:2px solid var(--accent)}
+/* collapsible sections */
+.fold{display:block}
+.fold>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 4px 6px 2px;cursor:pointer;margin-top:4px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold-t{font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:-.018em;flex:1;min-width:0}
+.fold-m{font-size:14px;color:var(--ink3);font-weight:600;font-variant-numeric:tabular-nums}
+.fold[open]>summary .chev{transform:rotate(90deg)}
+.fold-b{display:flex;flex-direction:column;gap:14px;padding-bottom:4px}
+.fold-sub{font-size:13px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em;margin:6px 4px -6px}
+.fold-sub .cap{text-transform:none;letter-spacing:0;font-size:13px}
+.view>.fold+.fold{margin-top:-8px}
 </style>
 
 <div class="app" id="app"></div>
@@ -1308,7 +1319,7 @@ const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 /* ---------- state & storage ---------- */
 let LKEY = 'gymbuch.v1';
-const S = { sessions: {}, baselines: {}, profile: { goals: {}, bw: [], copen: 1 }, sync: 'local', tab: 'today', selDate: null, weekOff: 0, override: {}, open: {} };
+const S = { sessions: {}, baselines: {}, profile: { goals: {}, bw: [], copen: 1 }, sync: 'loading', tab: 'today', selDate: null, weekOff: 0, override: {}, open: {} };
 function loadLocal() { try { const d = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (d) { S.sessions = d.sessions || {}; S.baselines = d.baselines || {}; S.profile = Object.assign(S.profile, d.profile || {}); } } catch (e) { } regCustoms(); }
 function saveLocal() { regCustoms(); try { localStorage.setItem(LKEY, JSON.stringify({ sessions: S.sessions, baselines: S.baselines, profile: S.profile })); } catch (e) { } }
 
@@ -1349,9 +1360,9 @@ async function pump(key) {
 async function initSync() {
   let db = null, user = null;
   try { if (window.claude && window.claude.use) { [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); } } catch (e) { }
-  if (!db || !user) { S.sync = 'local'; S.syncSettled = true; renderSync(); rerender(); return; }
+  if (!db || !user) { S.sync = 'nodb'; S.syncSettled = true; renderSync(); rerender(); return; }
   let uid = null; try { uid = await user.id(); } catch (e) { }
-  if (!uid) { S.sync = 'local'; S.syncSettled = true; renderSync(); rerender(); return; }
+  if (!uid) { S.sync = 'nodb'; S.syncSettled = true; renderSync(); rerender(); return; }
   DB.db = db; DB.uid = uid; S.sync = 'loading'; renderSync();
   const localSnap = { sessions: Object.assign({}, S.sessions), baselines: Object.assign({}, S.baselines), profile: JSON.parse(JSON.stringify(S.profile)) };
   const got = { s: false, b: false, p: false };
@@ -1397,7 +1408,7 @@ function savedPing(cloud) {
 }
 function renderSync() { const el = $('#sync'); if (el) el.textContent = syncText(); }
 function syncText() {
-  return { local: 'Nur auf diesem Gerät gespeichert', loading: 'Verbinde mit deinem Konto …', slow: 'Verbindung dauert. Eingaben werden lokal gesichert und später übertragen.', synced: '✓ Alles in deinem Glowrep-Konto gespeichert, auch nach dem Schließen' }[S.sync] || '';
+  return { nodb: 'Nicht angemeldet: Eingaben bleiben auf diesem Gerät', local: 'Gerade keine Verbindung: Eingaben werden auf dem Gerät gesichert und später übertragen', loading: 'Verbinde mit deinem Konto …', slow: 'Verbindung dauert. Eingaben werden auf dem Gerät gesichert und später übertragen.', synced: '✓ Alles in deinem Konto gespeichert, auch nach dem Schließen' }[S.sync] || '';
 }
 
 /* ---------- derived data ---------- */
@@ -1823,7 +1834,7 @@ function renderProgress() {
   h += `<div class="card pad"><div class="goal">${ring(ov.pct, 132, 12, 'ring-big', ov.pct == null ? '<small>Noch kein Ziel</small>' : `<b>${Math.round(ov.pct * 100)}<span style="font-size:18px">%</span></b><small>zum Ziel</small>`)}<div><div class="row-name" style="font-size:18px">Zielfortschritt</div><div class="cap" style="font-size:14px;margin-top:4px">${ov.n ? `${ov.done} von ${ov.n} Zielen erreicht. Jede Steigerung und jedes Kilo weniger füllt den Ring.` : 'Beantworte 6 kurze Fragen, dann schlägt dir die App Ziele vor. Jede Steigerung füllt diesen Ring.'}</div>${ov.n ? '' : '<button class="btn ghost" id="gaOpen" style="width:auto;padding:0;height:36px;margin-top:6px">Ziel-Assistent starten</button>'}</div></div></div>`;
   h += analysisHTML();
   h += `<h2>Körpergewicht</h2><div class="card pad"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div><span class="num" style="font-size:30px;font-weight:800;letter-spacing:-.02em">${bwn != null ? fmt(bwn) : '–'}</span> <span class="cap">kg</span></div><div class="cap">${S.profile.bwStart ? `Start ${fmt(num(S.profile.bwStart))} kg` : ''}${bwGoalVal() != null ? ` · Ziel ${fmt(bwGoalVal())} kg` : ''}</div></div>${bwf != null ? `<div class="gbar"><i style="width:${bwf * 100}%"></i></div>` : ''}</div>`;
-  h += checkCard(today());
+  if (parseISO(today()).getDay() !== 0) h += fold('pChk', 'Sonntags-Check', checkFor(monday(today())) ? 'erledigt' : 'diese Woche offen', checkCard(today()));
   // exercises
   const rows = Object.keys(TRACK).filter(ex => TRACK[ex].type !== 'cardio').map(ex => {
     const t = TRACK[ex].type, h2 = history(ex), b = baselineOf(ex); if (!h2.length && !b) return null;
@@ -1836,12 +1847,12 @@ function renderProgress() {
     const show = x => !x ? '–' : t === 'w' ? `${fmt(x.kg)} × ${fmt(x.reps, 0)}` : t === 'carry' ? `${fmt(x.kg)} kg` : t === 'iso' ? `${fmt(x.sec, 0)} s` : `${fmt(x.reps, 0)}`;
     return `<div class="prow"><span class="thumb">${figSVG(ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${esc(EX[ex].n)}</div><div class="pv">Start <b>${esc(show(b))}</b> · Jetzt <b>${esc(show(cur || b))}</b></div>${g != null ? `<div class="gbar"><i style="width:${g * 100}%"></i></div>` : ''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${spark(vals)}<span class="delta ${d > 0 ? 'up' : d < 0 ? 'dn' : 'eq'}">${d > 0 ? '+' : ''}${fmt(d)} ${u}</span></div></div>`;
   }).filter(Boolean);
-  h += `<h2>Übungen</h2>${rows.length ? `<div class="card">${rows.join('')}</div>` : '<div class="card empty">Hier erscheint dein Verlauf, sobald du die ersten Sätze abgehakt hast.</div>'}`;
+  h += rows.length ? fold('pEx', 'Übungen', rows.length, `<div class="card">${rows.join('')}</div>`) : '<h2>Übungen</h2><div class="card empty">Hier erscheint dein Verlauf, sobald du die ersten Sätze abgehakt hast.</div>';
   // knee to wall
   const kws = sessionsSorted().filter(([, s]) => s.kw && (s.kw.l != null || s.kw.r != null));
   if (kws.length) { const k = kws[kws.length - 1][1].kw; h += `<h2>Knie-zur-Wand</h2><div class="card pad" style="display:flex;gap:24px"><div><div class="cap">Links</div><div class="num" style="font-size:26px;font-weight:800;color:${k.l >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.l)} <span class="cap">cm</span></div></div><div><div class="cap">Rechts</div><div class="num" style="font-size:26px;font-weight:800;color:${k.r >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.r)} <span class="cap">cm</span></div></div><div class="cap" style="align-self:center">Ziel: mind. 10 cm pro Seite</div></div>`; }
   // history
-  if (ss.length) h += `<h2>Verlauf</h2><div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<div class="hist"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">Tag ${esc(s.day)} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? DAYS[s.day].title.split(' ')[0] : '')}</span></div>`; }).join('')}</div>`;
+  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<div class="hist"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">Tag ${esc(s.day)} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? DAYS[s.day].title.split(' ')[0] : '')}</span></div>`; }).join('')}</div>`);
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
   $('#app').innerHTML = h;
 }
@@ -1875,7 +1886,8 @@ function renderSetup() {
   }
   h += suppSetupHTML();
   h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
-  h += `<div class="card pad cap" style="font-size:14px"><b style="color:var(--ink)">Als App auf dem iPhone:</b> Seite in Safari öffnen, auf Teilen tippen und „Zum Home-Bildschirm“ wählen.</div></div>`;
+  h += `<div class="card pad cap" style="font-size:14px"><b style="color:var(--ink)">Als App auf dem iPhone:</b> Seite in Safari öffnen, auf Teilen tippen und „Zum Home-Bildschirm“ wählen.</div>`;
+  h = foldSections(h) + '</div>';
   $('#app').innerHTML = h;
 }
 
@@ -2032,6 +2044,24 @@ function renderGA() {
   $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = bot;
 }
 
+
+/* ---------- collapsible sections ---------- */
+const CHEV_R = '<svg class="chev" width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2l6 6-6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function fold(k, title, meta, body, def, id) {
+  const o = S.fold && k in S.fold ? S.fold[k] : !!def;
+  return `<details class="fold" data-fold="${k}"${id ? ` id="${id}"` : ''}${o ? ' open' : ''}><summary><span class="fold-t">${title}</span>${meta !== '' && meta != null ? `<span class="fold-m">${meta}</span>` : ''}${CHEV_R}</summary><div class="fold-b">${body}</div></details>`;
+}
+function foldSections(h) {
+  const parts = h.split(/<h2(?: id="([^"]*)")?>/); let out = parts[0]; const G = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const id = parts[i], p = parts[i + 1], e = p.indexOf('</h2>'), t = p.slice(0, e), b = p.slice(e + 5), plain = t.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^Tag [A-Z]\b/.test(plain)) { const last = G[G.length - 1], sub = `<div class="fold-sub">${t}</div>${b}`; if (last && last.days) last.b += sub; else G.push({ k: 'sDays', t: 'Startwerte & Ziele', days: 1, b: sub }); }
+    else G.push({ k: 's' + plain.split(' ')[0].replace(/[^A-Za-zÄÖÜäöü]/g, ''), t, b, id });
+  }
+  return out + G.map(g => fold(g.k, g.t, '', g.b, false, g.id)).join('');
+}
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.fold) (S.fold = S.fold || {})[d.dataset.fold] = d.open; }, true);
+
 /* ---------- weekly Sunday check ---------- */
 const monday = dt => { const d = parseISO(dt); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
 const addDays = (dt, n) => { const d = parseISO(dt); d.setDate(d.getDate() + n); return iso(d); };
@@ -2137,8 +2167,8 @@ function analysisHTML() {
     h += `<div class="card pad"><div class="row-name">Harte Sätze pro Muskelgruppe</div><div class="cap" style="margin-bottom:10px">Grauer Bereich = Wochenziel laut Plan</div><div class="mbars">`;
     const mxv = Math.max(22, ...Object.values(cur.musc));
     Object.entries(MTARGET).forEach(([g, [lo, hi]]) => {
-      const v = cur.musc[g] || 0, st = v < lo ? 'unter' : v > hi ? 'über' : 'im Ziel';
-      h += `<div class="mrow"><span class="ml">${esc(g)}</span><span class="mt"><i class="band" style="left:${lo / mxv * 100}%;width:${(hi - lo) / mxv * 100}%"></i><i class="fill" style="width:${v / mxv * 100}%"></i></span><span class="mv num">${fmt(v)}<small class="${v < lo ? 'mlo' : v > hi ? 'mhi' : 'mok'}">${st}</small></span></div>`;
+      const v = cur.musc[g] || 0, open = addDays(wk, 7) > today(), st = !cur.trainings ? '' : v < lo ? (open ? 'offen' : 'unter') : v > hi ? 'über' : 'im Ziel';
+      h += `<div class="mrow"><span class="ml">${esc(g)}</span><span class="mt"><i class="band" style="left:${lo / mxv * 100}%;width:${(hi - lo) / mxv * 100}%"></i><i class="fill" style="width:${v / mxv * 100}%"></i></span><span class="mv num">${fmt(v)}<small class="${v < lo ? (st === 'offen' ? 'mhi' : 'mlo') : v > hi ? 'mhi' : 'mok'}">${st}</small></span></div>`;
     });
     h += `</div></div>`;
     h += `<div class="card pad"><div class="row-name" style="margin-bottom:6px">Auswertung</div><ul class="ins">${insights(cur, prev, wk).map(x => Array.isArray(x) ? `<li class="${x[0]}"><i></i>${esc(x[1])}</li>` : `<li><i></i>${esc(x)}</li>`).join('')}</ul></div>`;
@@ -2152,7 +2182,7 @@ function analysisHTML() {
     h += `<div class="card pad"><div class="row-name">Kraftindex</div><div class="cap">Durchschnittliche Kraft (geschätztes 1RM) über deinem Startwert</div>${lineSVG(si, labels, v => (v >= 0 ? '+' : '') + fmt(v, 1) + ' %')}</div>`;
     const ck = wks.map(w => checkFor(w));
     const bws = ck.map(c => c && c.kg != null ? c.kg : null);
-    h += `<div class="card pad"><div class="row-name">Sonntags-Check</div><div class="cap">Körpergewicht und Squeeze-Test pro Woche</div>${bws.some(x => x != null) ? lineSVG(bws.map(v => v == null ? null : v), labels, v => fmt(v) + ' kg', false).replace('class="chart"', 'class="chart bw"') : '<div class="cap" style="padding:10px 0">Noch kein Sonntags-Check eingetragen.</div>'}<div class="pdots">${ck.map((c, i) => `<span><i style="background:${!c || c.pain == null ? 'var(--fill)' : c.pain <= 2 ? 'var(--good)' : c.pain <= 4 ? 'var(--warn)' : 'var(--bad)'}"></i><small class="num">${c && c.pain != null ? c.pain : '–'}</small></span>`).join('')}</div></div>`;
+    h += `<div class="card pad"><div class="row-name">Gewicht & Squeeze-Test</div><div class="cap">Werte aus deinem Sonntags-Check</div>${bws.some(x => x != null) ? lineSVG(bws.map(v => v == null ? null : v), labels, v => fmt(v) + ' kg', false).replace('class="chart"', 'class="chart bw"') : '<div class="cap" style="padding:10px 0">Noch kein Sonntags-Check eingetragen.</div>'}<div class="pdots">${ck.map((c, i) => `<span><i style="background:${!c || c.pain == null ? 'var(--fill)' : c.pain <= 2 ? 'var(--good)' : c.pain <= 4 ? 'var(--warn)' : 'var(--bad)'}"></i><small class="num">${c && c.pain != null ? c.pain : '–'}</small></span>`).join('')}</div></div>`;
     const tot = st.reduce((a, x) => ({ t: a.t + x.trainings, r: a.r + x.rec.length, v: a.v + x.vol }), { t: 0, r: 0, v: 0 });
     h += `<div class="card pad"><div class="row-name" style="margin-bottom:6px">6 Wochen im Überblick</div><ul class="ins"><li class="good"><i></i>${tot.t} von 24 Trainings, ${tot.r} Rekorde, ${tonnes(tot.v)} bewegt.</li>${si[5] != null ? `<li class="${si[5] >= 0 ? 'good' : 'warn'}"><i></i>Im Schnitt ${si[5] >= 0 ? '+' : ''}${fmt(si[5], 1)} % stärker als am Start.</li>` : ''}${bws.filter(x => x != null).length >= 2 ? (() => { const b = bws.filter(x => x != null); const d = b[b.length - 1] - b[0]; return `<li class="${d <= 0 ? 'good' : 'warn'}"><i></i>Körpergewicht ${d <= 0 ? '' : '+'}${fmt(d)} kg in ${b.length - 1} ${b.length - 1 === 1 ? 'Woche' : 'Wochen'}.</li>`; })() : ''}</ul></div>`;
   }
@@ -2192,7 +2222,7 @@ $('#app').addEventListener('click', e => {
   if (t.id === 'exportBk') { exportBackup(); return; }
   if (t.dataset.suppall) { const d = curDate(); S.profile.suppLog = Object.assign({}, S.profile.suppLog); const day = S.profile.suppLog[d] = Object.assign({}, S.profile.suppLog[d]); suppDue(d).forEach(x => { day[x.s.id + '_' + x.t] = 1; }); persist('profile'); if (navigator.vibrate) navigator.vibrate(12); toast('Alle Supplements genommen'); renderToday(); return; }
   if (t.dataset.supp) { const [id, tm] = t.dataset.supp.split('|'); toggleSupp(curDate(), id, tm); renderToday(); return; }
-  if (t.id === 'suppGo') { setTab('setup'); setTimeout(() => { const x = document.getElementById('suppSec'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return; }
+  if (t.id === 'suppGo') { (S.fold = S.fold || {}).sSupplements = true; setTab('setup'); setTimeout(() => { const x = document.getElementById('suppSec'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return; }
   if (t.id === 'suppAdd') { const id = 's' + Date.now().toString(36); S.profile.supps = suppList().concat([{ id, n: '', dose: '', times: ['08:00'] }]); persist('profile'); renderSetup(); const x = document.querySelector(`[data-sn="${id}"]`); if (x) x.focus(); return; }
   if (t.dataset.sta) { S.profile.supps = suppList().map(s => s.id === t.dataset.sta ? Object.assign({}, s, { times: (s.times || []).concat([(s.times || []).length ? '20:00' : '08:00']) }) : s); persist('profile'); renderSetup(); return; }
   if (t.dataset.strm) { const [id, i] = t.dataset.strm.split('|'); S.profile.supps = suppList().map(s => s.id === id ? Object.assign({}, s, { times: (s.times || []).filter((_, j) => j !== +i) }) : s); persist('profile'); renderSetup(); return; }
