@@ -673,6 +673,126 @@ h2,.fold-t{font-weight:700;font-size:22px;letter-spacing:-.02em}
 <div class="toast" id="toast"></div>
 <div class="savepill" id="savePill" aria-live="polite"></div>
 <style>
+/* ===== Glowrep UI polish (v30): iOS springs, Liquid Glass, motion. Loaded after head.html, overrides only. ===== */
+:root{
+  --spring:linear(0,.103,.331,.589,.815,.98,1.079,1.122,1.123,1.101,1.069,1.038,1.012,.996,.987,.984,.986,.989,.993,.997,1,1.001,1.002,1.002,1.002,1.001,1.001,1,1);
+  --spring-soft:linear(0,.084,.263,.461,.638,.778,.88,.947,.988,1.009,1.018,1.02,1.018,1.014,1.01,1.007,1.004,1.002,1.001,1,1);
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  /* solid "glass" for controls that sit on plain backgrounds: same look, no live blur (cheaper while scrolling) */
+  --lg-fill:linear-gradient(180deg,rgba(255,255,255,.96),rgba(255,255,255,.78));
+  --lg-ring:inset 0 1px 0 rgba(255,255,255,1),inset 0 0 0 .5px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.05),0 6px 16px -8px rgba(0,0,0,.2);
+  --lg-float:inset 0 1px 0 var(--glass-hi),inset 0 0 0 .5px var(--glass-edge),0 1px 2px rgba(0,0,0,.06),0 12px 32px -10px rgba(0,0,0,.28);
+  --dim:rgba(0,0,0,.28);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --lg-fill:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.08));
+  --lg-ring:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 .5px rgba(255,255,255,.1),0 6px 16px -8px rgba(0,0,0,.6);
+  --lg-float:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 .5px rgba(255,255,255,.12),0 12px 32px -10px rgba(0,0,0,.8);
+  --dim:rgba(0,0,0,.5)}}
+:root[data-theme="dark"]{
+  --lg-fill:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.08));
+  --lg-ring:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 .5px rgba(255,255,255,.1),0 6px 16px -8px rgba(0,0,0,.6);
+  --lg-float:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 .5px rgba(255,255,255,.12),0 12px 32px -10px rgba(0,0,0,.8);
+  --dim:rgba(0,0,0,.5)}
+
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable],.note,.cues,.greet-m,.supp-info{-webkit-user-select:text;user-select:text}
+button,summary,label,a{touch-action:manipulation}
+
+/* --- press feedback: driven by ui.js (WAAPI on `scale`), CSS only adds the highlight states --- */
+.lg-glow{position:absolute;inset:0;border-radius:inherit;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .35s var(--ease-out);z-index:0;
+  background:radial-gradient(circle at var(--px,50%) var(--py,50%),rgba(255,255,255,.55),rgba(255,255,255,.12) 45%,transparent 72%)}
+.lg-on>.lg-glow{opacity:1;transition-duration:.12s}
+:is(.row,.srow,.pick-r,.supp-r,.add-row,.hist,.cal-r,.supp-empty,.warm-h).hl{background-color:var(--fill2)!important}
+.swp>.row{transition:background-color .25s}
+.swp>.row.hl{background-color:color-mix(in srgb,var(--card) 92%,var(--ink))!important}
+
+/* --- Liquid Glass recipe: in-content controls (solid, no blur) --- */
+.btn.sec,.icon-btn,.timer button,.swap .chip,.chip.glass,.chip-t,.pick-cats .chip-t,.nav-back,.tchip.add,.pick-all{
+  background:var(--lg-fill);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:var(--lg-ring);color:var(--ink)}
+.chip-t[aria-pressed=true],.pick-cats .chip-t[aria-pressed=true]{background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%),var(--accent);color:var(--accent-ink);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px -4px color-mix(in srgb,var(--accent) 55%,transparent)}
+.pick-all,.tchip.add{color:var(--accent)}
+.btn.pri{transition:box-shadow .25s}
+.btn.pri:disabled{opacity:.45;box-shadow:none}
+.btn.danger{background:var(--bad-soft);color:var(--bad);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--bad) 30%,transparent)}
+.icon-btn{color:var(--ink)}
+.icon-btn svg{position:relative;z-index:1}
+.btn>*,.chip-t>*{position:relative;z-index:1}
+/* cancel old CSS :active scale (ui.js does it with a spring) */
+.btn:active,.icon-btn:active,.chip:active,.opt:active,.tile:active{transform:none}
+.btn,.icon-btn,.chip,.opt,.seg,.timer button,.ok,.tchip.add,.g3-btns button,.swap .chip,.tile{transition:background .2s,box-shadow .2s,color .2s,opacity .2s}
+
+/* --- consistent rounded inputs (plan editor had square outlines) --- */
+.pe-sel,.pe-t,.pe-n{border:0;background:var(--fill2);box-shadow:inset 0 0 0 .5px var(--line);border-radius:12px;-webkit-appearance:none;appearance:none}
+.pe-sel{padding-right:34px;background:var(--fill2) no-repeat right 12px center/12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238E8E93' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
+.pe-n{border-radius:10px}
+.pe-sel:focus,.pe-t:focus,.pe-n:focus{outline:none;background-color:var(--card);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.inp{transition:background .2s,box-shadow .2s,border-color .2s}
+.ex-note{border-radius:16px}
+
+/* --- toggles: iOS thumb stretch + spring --- */
+.tgl i{transition:background .3s var(--ease-out)}
+.tgl i::after{transition:transform .45s var(--spring),width .2s var(--ease-out)}
+.tgl:active i::after{width:33px}
+.tgl input:checked + i::after{transform:translateX(20px)}
+.tgl:active input:checked + i::after{transform:translateX(14px)}
+
+/* --- segmented controls & week strip: animated selection --- */
+.seg button,.wk button,.p11 button{transition:background .3s var(--ease-out),color .3s,box-shadow .3s}
+.check{transition:background .3s var(--ease-out),border-color .3s,color .3s}
+.ok{transition:background .3s var(--ease-out),color .3s}
+
+/* --- floating tab bar: sliding Liquid Glass lens --- */
+.tabs-in{position:relative;isolation:isolate}
+.tabs button{position:relative;z-index:1;background:none!important;transition:color .3s var(--ease-out)}
+.tab-ind{position:absolute;left:0;top:6px;height:52px;border-radius:999px;z-index:0;pointer-events:none;background:var(--accent-soft);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 .5px color-mix(in srgb,var(--accent) 18%,transparent);will-change:transform}
+.tabs{transition:transform .45s var(--spring-soft),opacity .3s}
+
+/* --- toast: spring in --- */
+.toast{transition:opacity .25s var(--ease-out),transform .55s var(--spring)}
+.toast.on{transform:translate(-50%,0) scale(1)}
+.toast:not(.on){transform:translate(-50%,-14px) scale(.92)}
+
+/* --- sheets: iOS page sheet with dimmed, receding background --- */
+.sheet{top:calc(env(safe-area-inset-top,0px) + 10px);border-radius:16px 16px 0 0;box-shadow:0 -1px 0 var(--line),0 -10px 40px rgba(0,0,0,.12);transition:transform .5s var(--spring-soft)}
+.sheet:not(.show){transition:transform .38s cubic-bezier(.4,0,.8,.6),visibility 0s .38s}
+.sheet-in{padding-top:6px}
+.sh-grab{position:sticky;top:0;z-index:7;height:0;display:flex;justify-content:center;pointer-events:none}
+.sh-grab::after{content:"";width:36px;height:5px;border-radius:3px;background:var(--ink3);opacity:.5;margin-top:5px}
+.sh-top{position:sticky;top:0;z-index:5;margin:0 -16px;padding:6px 16px 6px;height:56px;box-sizing:border-box;
+  background:linear-gradient(180deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 85%,transparent) 65%,transparent 100%)}
+.sh-bot{transition:transform .5s var(--spring-soft)}
+.sh-bot:not(.show){transition:transform .3s cubic-bezier(.4,0,.8,.6),visibility 0s .3s}
+.sheet-dim{position:fixed;inset:0;z-index:39;background:var(--dim);opacity:0;pointer-events:none;transition:opacity .4s var(--ease-out)}
+html.sheet-open .sheet-dim{opacity:1}
+html.sheet-open,html.sheet-open body{background:#000}
+#app,.tabs-in{transition:transform .5s var(--spring-soft),border-radius .4s,filter .4s}
+html.sheet-open #app{transform:scale(.94);border-radius:16px;overflow:hidden;background:var(--bg)}
+html.sheet-open .tabs{opacity:0;transform:translateY(20px)}
+html.g3lock .sheet{top:0;border-radius:0}
+
+/* --- sub-page navigation: floating glass back button --- */
+.navbar{position:sticky;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:15;pointer-events:none}
+.nav-back{pointer-events:auto;height:40px;padding:0 14px 0 8px;margin-left:-4px;border-radius:999px;
+  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);background:var(--glass);box-shadow:var(--lg-float);color:var(--accent)}
+
+/* --- header goal ring: clearer --- */
+.hdr-top .ring{border-radius:50%}
+
+/* --- cards and tiles: unify radii --- */
+.card,.tile{border-radius:22px}
+.tile{will-change:auto}
+.opt{border-radius:22px}
+
+/* --- motion helpers --- */
+@keyframes ui-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.cele.go{animation-timing-function:var(--spring)}
+@media (prefers-reduced-motion: reduce){html.sheet-open #app{transform:none}.tab-ind{transition:none}}
+</style>
+<style>
 #gate{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom));overflow:auto}
 #gate[hidden]{display:none}
 body.gated .tabs{display:none}
@@ -3758,6 +3878,257 @@ function tourAuto() {
 }
 setInterval(tourAuto, 900);
 document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) openTour(); });
+
+/* ===== Glowrep UI polish (v30): spring press feedback, Liquid Glass glow, tab lens, page + sheet motion, haptics =====
+   Self-contained: only reads S / setTab globals from app.js and listens to DOM events, so app logic stays untouched. */
+(function () {
+  'use strict';
+  const D = document, R = D.documentElement;
+  const RM = matchMedia('(prefers-reduced-motion: reduce)');
+  const SPRING = getComputedStyle(R).getPropertyValue('--spring').trim() || 'cubic-bezier(.34,1.56,.64,1)';
+  const SOFT = getComputedStyle(R).getPropertyValue('--spring-soft').trim() || 'cubic-bezier(.2,.9,.25,1)';
+  const okEasing = (e) => { try { return CSS.supports('transition-timing-function', e); } catch (x) { return false; } };
+  const SP = okEasing(SPRING) ? SPRING : 'cubic-bezier(.34,1.56,.64,1)';
+  const SS = okEasing(SOFT) ? SOFT : 'cubic-bezier(.2,.9,.25,1)';
+  const canScale = CSS.supports && CSS.supports('scale', '1');
+
+  /* ---------- haptics: vibrate on Android, iOS 18+ switch-checkbox tick ---------- */
+  let hl = null;
+  function haptic() {
+    try {
+      if (navigator.vibrate) { navigator.vibrate(8); return; }
+      if (!hl) { hl = D.createElement('label'); hl.setAttribute('aria-hidden', 'true'); hl.style.display = 'none'; const i = D.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1; hl.appendChild(i); D.body.appendChild(hl); }
+      hl.click();
+    } catch (e) { }
+  }
+  window.uiHaptic = haptic;
+
+  /* ---------- press feedback ---------- */
+  const PRESS = 'button,summary,label.tgl,[role="button"]';
+  const ROWS = '.row,.srow,.pick-r,.supp-r,.add-row,.cal-r,.supp-empty,.warm-h,.hist';
+  const SHRINK = '.tile,.opt,.ga-card,.card>button.wk-card';
+  const PLAIN = '.lnk,.btn.ghost,summary,.supp-del,.pe-link,.supp-h,.fold>summary';
+  const GLOW = '.btn.pri,.btn.sec,.icon-btn,.chip-t,.ok,.nav-back,.swap .chip,.swap-more,.toast button,.timer button,.g3-btns button,.pick-all,.tchip.add';
+  const NOSCALE = 'label.tgl,.tabs button,.stp button,input,select,textarea';
+
+  function kind(el) {
+    if (el.matches(ROWS)) return 'row';
+    if (el.matches(NOSCALE)) return el.matches('.stp button') ? 'tiny' : 'none';
+    if (el.matches(PLAIN)) return 'plain';
+    if (el.matches(SHRINK)) return 'shrink';
+    return 'grow';
+  }
+  function target(el, k) {
+    if (k === 'shrink') return Math.max(.95, 1 - 8 / Math.max(el.offsetWidth, 80));
+    if (k === 'plain') return .97;
+    if (k === 'tiny') return .9;
+    const w = Math.max(el.offsetWidth, 1);
+    return Math.min(1.14, Math.max(1.025, 1 + 11 / w));
+  }
+  function sigSel(el) {
+    if (el.id) return '#' + CSS.escape(el.id);
+    let s = el.tagName.toLowerCase(), n = 0;
+    for (const a of el.attributes) if (a.name.startsWith('data-')) { s += '[' + a.name + '="' + CSS.escape(a.value) + '"]'; n++; }
+    return n ? s : null;
+  }
+  function anim(el, from, to, dur, ease) {
+    if (!canScale || RM.matches) return null;
+    try { return el.animate([{ scale: String(from) }, { scale: String(to) }], { duration: dur, easing: ease, fill: 'forwards' }); } catch (e) { return null; }
+  }
+  function glow(el, x, y, on) {
+    if (!el.matches(GLOW)) return;
+    let g = el.querySelector(':scope>.lg-glow');
+    if (on) {
+      if (!g) {
+        if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+        g = D.createElement('span'); g.className = 'lg-glow'; g.setAttribute('aria-hidden', 'true'); el.prepend(g);
+      }
+      const r = el.getBoundingClientRect();
+      g.style.setProperty('--px', ((x - r.left) / r.width * 100).toFixed(1) + '%');
+      g.style.setProperty('--py', ((y - r.top) / r.height * 100).toFixed(1) + '%');
+      el.classList.add('lg-on');
+    } else el.classList.remove('lg-on');
+  }
+
+  let P = null; // current press
+  function down(e) {
+    if (e.button > 0 || P) return;
+    const el = e.target.closest(PRESS);
+    if (!el || el.disabled || el.closest('[aria-hidden="true"]')) return;
+    const k = kind(el); if (k === 'none') return;
+    P = { el, k, x: e.clientX, y: e.clientY, t: performance.now(), on: false, s: target(el, k) };
+    const delay = (k === 'row' || k === 'shrink') ? 70 : 35;
+    P.timer = setTimeout(() => start(P), delay);
+  }
+  function start(p) {
+    if (!p || p !== P || p.on) return;
+    p.on = true; p.t0 = performance.now();
+    const el = p.el;
+    if (p.k === 'row') { el.classList.add('hl'); return; }
+    if (p.k === 'plain') el.style.opacity = '.55';
+    glow(el, p.x, p.y, true);
+    if (el.__ui) el.__ui.cancel();
+    el.__ui = anim(el, 1, p.s, p.k === 'grow' ? 160 : 120, 'cubic-bezier(.2,.8,.2,1)');
+  }
+  function release(p, fired) {
+    const el = p.el;
+    if (p.k === 'row') { setTimeout(() => el.classList.remove('hl'), fired ? 120 : 0); return; }
+    if (p.k === 'plain') { el.style.transition = 'opacity .3s'; el.style.opacity = ''; }
+    glow(el, 0, 0, false);
+    let from = p.s;
+    try { const cs = parseFloat(getComputedStyle(el).scale); if (cs > 0) from = cs; } catch (e) { }
+    if (el.__ui) el.__ui.cancel();
+    const a = anim(el, from, 1, p.k === 'grow' ? 620 : 520, p.k === 'grow' ? SP : SS);
+    el.__ui = a; if (a) a.onfinish = () => { a.cancel(); if (el.__ui === a) el.__ui = null; };
+    if (!fired) return;
+    // the click handler often re-renders: continue the spring on the new element so nothing "jumps"
+    const sel = sigSel(el), t0 = performance.now();
+    if (!sel) return;
+    requestAnimationFrame(() => {
+      if (el.isConnected) return;
+      let n = null; try { n = D.querySelector(sel); } catch (e) { }
+      if (!n || n === el || n.__ui) return;
+      const b = anim(n, from, 1, p.k === 'grow' ? 620 : 520, p.k === 'grow' ? SP : SS);
+      if (b) { b.currentTime = performance.now() - t0; n.__ui = b; b.onfinish = () => { b.cancel(); if (n.__ui === b) n.__ui = null; }; }
+    });
+  }
+  function up(e) {
+    const p = P; if (!p) return; P = null; clearTimeout(p.timer);
+    if (e.type === 'pointercancel') { if (p.on) release(p, false); return; }
+    if (!p.on) {
+      // quick tap: show the full press + spring
+      start(p);
+      setTimeout(() => release(p, true), p.k === 'row' ? 90 : 110);
+    } else release(p, true);
+  }
+  function move(e) {
+    if (!P) return;
+    if (Math.abs(e.clientX - P.x) > 10 || Math.abs(e.clientY - P.y) > 10) { const p = P; P = null; clearTimeout(p.timer); if (p.on) release(p, false); }
+  }
+  D.addEventListener('pointerdown', down, { passive: true });
+  D.addEventListener('pointerup', up, { passive: true });
+  D.addEventListener('pointercancel', up, { passive: true });
+  D.addEventListener('pointermove', move, { passive: true });
+  D.addEventListener('touchstart', () => { }, { passive: true }); // enables :active on iOS (toggle thumb stretch)
+  D.addEventListener('contextmenu', e => { if (e.target.closest(PRESS)) e.preventDefault(); });
+
+  /* ---------- tab bar lens ---------- */
+  const tabsIn = D.querySelector('.tabs-in');
+  let ind = null;
+  function placeLens(animate) {
+    if (!tabsIn || !ind) return;
+    const b = tabsIn.querySelector('button[aria-current="page"]');
+    if (!b) { ind.style.opacity = '0'; return; }
+    ind.style.opacity = '';
+    const x = b.offsetLeft, w = b.offsetWidth, prev = ind.__x;
+    ind.style.width = w + 'px';
+    ind.style.transform = 'translateX(' + x + 'px)';
+    if (animate && prev != null && prev !== x && !RM.matches) {
+      try {
+        ind.animate([
+          { transform: 'translateX(' + prev + 'px) scale(1,1)' },
+          { transform: 'translateX(' + (prev + (x - prev) * .55) + 'px) scale(1.18,.9)', offset: .35 },
+          { transform: 'translateX(' + x + 'px) scale(1,1)' }
+        ], { duration: 560, easing: SS });
+      } catch (e) { }
+    }
+    ind.__x = x;
+  }
+  if (tabsIn) {
+    ind = D.createElement('i'); ind.className = 'tab-ind'; ind.setAttribute('aria-hidden', 'true'); tabsIn.prepend(ind);
+    new MutationObserver(() => placeLens(true)).observe(tabsIn, { attributes: true, subtree: true, attributeFilter: ['aria-current'] });
+    addEventListener('resize', () => placeLens(false));
+    requestAnimationFrame(() => placeLens(false));
+    let lensA = null;
+    tabsIn.addEventListener('pointerdown', e => {
+      const b = e.target.closest('button'); if (!b || RM.matches || !canScale) return;
+      if (b.getAttribute('aria-current') === 'page') { try { lensA = ind.animate([{ scale: '1' }, { scale: '1.07 1.12' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }); } catch (x) { } }
+    }, { passive: true });
+    const lensUp = () => { if (!lensA) return; const a = lensA; lensA = null; a.cancel(); try { ind.animate([{ scale: '1.07 1.12' }, { scale: '1' }], { duration: 560, easing: SP }); } catch (x) { } };
+    tabsIn.addEventListener('pointerup', lensUp, { passive: true });
+    tabsIn.addEventListener('pointercancel', lensUp, { passive: true });
+    tabsIn.addEventListener('pointerleave', lensUp, { passive: true });
+  }
+
+  /* ---------- page transitions (tab switch, Ziele push/pop) ---------- */
+  const app = D.getElementById('app');
+  let before = null;
+  function st() { try { return { tab: S.tab, sec: S.setupSec || null }; } catch (e) { return null; } }
+  function enter(kindOf) {
+    if (!app || RM.matches) return;
+    const fr = kindOf === 'push' ? [{ opacity: 0, transform: 'translateX(28px)' }, { opacity: 1, transform: 'none' }]
+      : kindOf === 'pop' ? [{ opacity: 0, transform: 'translateX(-22px)' }, { opacity: 1, transform: 'none' }]
+        : [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }];
+    try { app.getAnimations().forEach(a => a.cancel()); app.animate(fr, { duration: kindOf === 'tab' ? 340 : 420, easing: SS }); } catch (e) { }
+  }
+  D.addEventListener('click', e => { before = st(); }, true);
+  D.addEventListener('click', e => {
+    const b = before, a = st(); before = null;
+    if (!b || !a) return;
+    if (e.target.closest && e.target.closest('.tabs button')) { if (a.tab !== b.tab) { enter('tab'); haptic(); } return; }
+    if (a.tab === b.tab && a.tab === 'setup' && a.sec !== b.sec) enter(a.sec ? 'push' : 'pop');
+  });
+  // light haptic tick for selections and completed sets
+  D.addEventListener('change', e => { if (e.target.closest('label.tgl')) haptic(); }, true);
+  D.addEventListener('click', e => { const t = e.target.closest && e.target.closest('.ok,.seg button,.wk button,.check,.chip-t'); if (t) haptic(); }, true);
+
+  /* ---------- collapsible sections: content glides in ---------- */
+  D.addEventListener('toggle', e => {
+    const d = e.target; if (!d.matches || !d.matches('details') || !d.open || RM.matches) return;
+    const b = d.querySelector(':scope>:not(summary)'); if (!b) return;
+    try { b.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: SS }); } catch (x) { }
+  }, true);
+
+  /* ---------- sheet: dimmed receding background, grabber, swipe down to close ---------- */
+  const sh = D.getElementById('sheet'), bot = D.getElementById('shBot');
+  if (sh) {
+    const dim = D.createElement('div'); dim.className = 'sheet-dim'; dim.setAttribute('aria-hidden', 'true'); sh.parentNode.insertBefore(dim, sh);
+    const grab = D.createElement('div'); grab.className = 'sh-grab'; grab.setAttribute('aria-hidden', 'true'); sh.prepend(grab);
+    const sync = () => {
+      const open = sh.classList.contains('show');
+      if (open && !R.classList.contains('sheet-open') && app) app.style.transformOrigin = '50% ' + Math.round(scrollY + innerHeight * .5) + 'px';
+      R.classList.toggle('sheet-open', open);
+    };
+    new MutationObserver(sync).observe(sh, { attributes: true, attributeFilter: ['class'] });
+    sync();
+    dim.addEventListener('click', () => { const c = closeBtn(); if (c) c.click(); });
+    function closeBtn() { return sh.querySelector('.sh-top .icon-btn[aria-label="Schließen"]'); }
+    let g = null;
+    sh.addEventListener('touchstart', e => {
+      g = null;
+      if (!sh.classList.contains('show') || R.classList.contains('g3lock') || e.touches.length !== 1) return;
+      if (sh.scrollTop > 0 || !closeBtn()) return;
+      if (e.target.closest('canvas,input,textarea,select,.swp,.sswp,.g3-ui,.pick-cats,.stage')) return;
+      g = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now(), dy: 0, on: false };
+    }, { passive: true });
+    sh.addEventListener('touchmove', e => {
+      if (!g) return;
+      const dy = e.touches[0].clientY - g.y, dx = e.touches[0].clientX - g.x;
+      if (!g.on) {
+        if (dy < -3 || Math.abs(dx) > Math.abs(dy)) { g = null; return; }
+        if (dy < 8) return;
+        if (sh.scrollTop > 0) { g = null; return; }
+        g.on = true; sh.style.transition = 'none'; if (bot) bot.style.transition = 'none'; dim.style.transition = 'none';
+        if (P) { const p = P; P = null; clearTimeout(p.timer); if (p.on) release(p, false); }
+      }
+      e.preventDefault();
+      g.dy = Math.max(0, dy - 8); g.lt = performance.now();
+      const d = g.dy;
+      sh.style.transform = 'translateY(' + d + 'px)';
+      if (bot) bot.style.transform = 'translateY(' + d + 'px)';
+      dim.style.opacity = String(Math.max(0, 1 - d / (innerHeight * .8)));
+    }, { passive: false });
+    const end = () => {
+      if (!g || !g.on) { g = null; return; }
+      const v = g.dy / Math.max(1, performance.now() - g.t), close = g.dy > 130 || (v > .5 && g.dy > 50);
+      sh.style.transition = ''; sh.style.transform = ''; if (bot) { bot.style.transition = ''; bot.style.transform = ''; } dim.style.transition = ''; dim.style.opacity = '';
+      g = null;
+      if (close) { const c = closeBtn(); if (c) { haptic(); c.click(); } }
+    };
+    sh.addEventListener('touchend', end, { passive: true });
+    sh.addEventListener('touchcancel', end, { passive: true });
+  }
+})();
 
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
