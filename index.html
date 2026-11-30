@@ -427,6 +427,19 @@ html.g3lock #sheet{transform:none!important}
 .fold-sub{font-size:13px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em;margin:6px 4px -6px}
 .fold-sub .cap{text-transform:none;letter-spacing:0;font-size:13px}
 .view>.fold+.fold{margin-top:-8px}
+/* swipe actions */
+.swp{position:relative;overflow:hidden}
+.swp>.row{background:var(--card);touch-action:pan-y;will-change:transform;z-index:1}
+.swp-bg{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:15px;color:#fff;opacity:0}
+.swp.l .swp-bg{opacity:1;background:var(--accent)} .swp.r .swp-bg{opacity:1;background:var(--bad)}
+.swp-bg span{display:flex;align-items:center;gap:8px;padding:0 22px;transition:transform .2s}
+.swp.l .swp-r,.swp.r .swp-l{visibility:hidden}
+.swp.go .swp-l{transform:scale(1.08)} .swp.go .swp-r{transform:scale(1.08)}
+.swp + .swp>.row::before{content:"";position:absolute;left:88px;right:0;top:0;height:1px;background:var(--line)}
+.card.list{overflow:hidden}
+.delta-l{font-size:11px;color:var(--ink3);font-weight:500;margin-top:-2px}
+.toast.act{width:max-content;max-width:calc(100vw - 32px);white-space:nowrap;pointer-events:auto;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px}
+.toast button{height:32px;padding:0 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:14px}
 /* ===== Glowrep design: Apple-like, system font, iOS colours, Liquid Glass controls ===== */
 :root{
   --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --ink2:#6C6C70; --ink3:#AEAEB2; --line:rgba(60,60,67,.13);
@@ -1670,7 +1683,7 @@ function renderToday() {
     const dd = dayDur(key), lf = dayLeft(key, s);
     h += `<div class="card dur"><div class="dur-top"><div><div class="cap">${lf != null ? 'Noch ca.' : 'Dauer gesamt'}</div><div class="dur-big num">${fmtMin(lf != null ? lf : dd.total)}</div></div>${lf != null ? `<div class="cap" style="text-align:right">von ca. ${fmtMin(dd.total)}</div>` : ''}</div><div class="dur-bar"><i style="flex:${dd.warm};background:var(--warn)"></i><i style="flex:${dd.reha};background:var(--good)"></i><i style="flex:${dd.train};background:var(--accent)"></i></div><div class="dur-leg"><span><b style="background:var(--warn)"></b>Aufwärmen ${fmtMin(dd.warm)}</span>${dd.reha ? `<span><b style="background:var(--good)"></b>Reha ${fmtMin(dd.reha)}</span>` : ''}<span><b style="background:var(--accent)"></b>Training ${fmtMin(dd.train)}</span></div></div>`;
     h += prepCard('w', s, []) + (rehaOn() ? prepCard('r', s, extra) : '');
-    h += items.length ? `<h2>Training</h2><div class="card list">${items.map((it, i) => it.ex === 'copen' ? '' : exRow(itemFor(key, i, d), i, s, sid)).join('')}</div>` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Ziele“ unter „Mein Trainingsplan“ hinzu.</div>`;
+    h += items.length ? `<h2>Training</h2><div class="card list">${items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? '' : `<div class="swp" data-swp="${i}"><div class="swp-bg" aria-hidden="true"><span class="swp-l">${SWP_SWAP}Tauschen</span><span class="swp-r">Entfernen${SWP_DEL}</span></div>${exRow(itemFor(key, i, d), i, s, sid)}</div>`).join('')}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Ziele“ unter „Mein Trainingsplan“ hinzu.</div>`;
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
     if (S.override[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
@@ -1878,7 +1891,7 @@ function confetti(n) {
   requestAnimationFrame(f);
 }
 let toastT = null;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2200); }
+function toast(msg, act, fn) { const t = $('#toast'); t.textContent = msg; t.classList.toggle('act', !!act); if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.classList.remove('on'); fn(); }; t.appendChild(b); } t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), act ? 5000 : 2200); }
 
 /* ---------- finish sheet (pain) ---------- */
 function openFinish() {
@@ -1926,7 +1939,7 @@ function renderProgress() {
     const g = goalFrac(ex);
     const vals = h2.map(x => t === 'w' ? x.best.e : metricOf(x.best, t));
     const show = x => !x ? '–' : t === 'w' ? `${fmt(x.kg)} × ${fmt(x.reps, 0)}` : t === 'carry' ? `${fmt(x.kg)} kg` : t === 'iso' ? `${fmt(x.sec, 0)} s` : `${fmt(x.reps, 0)}`;
-    return `<div class="prow"><span class="thumb">${figSVG(ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${esc(EX[ex].n)}</div><div class="pv">Start <b>${esc(show(b))}</b> · Jetzt <b>${esc(show(cur || b))}</b></div>${g != null ? `<div class="gbar"><i style="width:${g * 100}%"></i></div>` : ''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${spark(vals)}<span class="delta ${d > 0 ? 'up' : d < 0 ? 'dn' : 'eq'}">${d > 0 ? '+' : ''}${fmt(d)} ${u}</span></div></div>`;
+    return `<div class="prow"><span class="thumb">${figSVG(ex)}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${esc(EX[ex].n)}</div><div class="pv">Start <b>${esc(show(b))}</b> · Jetzt <b>${esc(show(cur || b))}</b></div>${g != null ? `<div class="gbar"><i style="width:${g * 100}%"></i></div>` : ''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${spark(vals)}${d ? `<span class="delta ${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : ''}${fmt(d)} ${u}</span><span class="delta-l">seit Start</span>` : ''}</div></div>`;
   }).filter(Boolean);
   h += rows.length ? fold('pEx', 'Übungen', rows.length, `<div class="card">${rows.join('')}</div>`) : '<h2>Übungen</h2><div class="card empty">Hier erscheint dein Verlauf, sobald du die ersten Sätze abgehakt hast.</div>';
   // knee to wall
@@ -2190,6 +2203,35 @@ function calSetupHTML() {
   <button class="btn pri" id="calExport">In Kalender übernehmen</button><div class="cap" style="font-size:12.5px">Auf dem iPhone danach „Alle hinzufügen“ tippen. Nach einer Planänderung einfach erneut übernehmen und die alten Termine löschen.</div></div>`;
 }
 
+
+/* ---------- swipe actions on exercise rows (left = remove for this day, right = swap) ---------- */
+const SWP_DEL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+const SWP_SWAP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>';
+function isSkipped(s, i) { return !!(s && s.skip && s.skip[i]); }
+function skipCount(s) { return s && s.skip ? Object.values(s.skip).filter(Boolean).length : 0; }
+function skipEx(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.skip = Object.assign({}, s.skip, { [i]: on ? 1 : 0 }); persist('session', sid); renderToday(); }
+(function swipe() {
+  let st = null; const TH = 88;
+  const reset = (row, anim) => { if (!row) return; row.style.transition = anim ? 'transform .3s cubic-bezier(.2,.9,.25,1)' : ''; row.style.transform = ''; };
+  $('#app').addEventListener('pointerdown', e => { const w = e.target.closest('.swp'); if (!w || e.button) return; st = { w, row: w.querySelector('.row'), x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId }; });
+  $('#app').addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return; const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st = null; return; } if (Math.abs(dx) < 10) return; st.on = true; try { st.row.setPointerCapture(e.pointerId); } catch (_) { } }
+    st.dx = dx; st.row.style.transition = 'none'; st.row.style.transform = `translateX(${dx < 0 ? Math.max(dx, -window.innerWidth) : Math.min(dx, window.innerWidth)}px)`;
+    st.w.classList.toggle('l', dx > 0); st.w.classList.toggle('r', dx < 0); st.w.classList.toggle('go', Math.abs(dx) > TH);
+  });
+  const end = e => {
+    if (!st || e.pointerId !== st.id) return; const s0 = st; st = null; if (!s0.on) return;
+    s0.w.dataset.swiped = '1'; setTimeout(() => { delete s0.w.dataset.swiped; }, 350);
+    const i = +s0.w.dataset.swp;
+    if (s0.dx < -TH) { if (navigator.vibrate) navigator.vibrate(10); s0.row.style.transition = 'transform .22s ease-in'; s0.row.style.transform = 'translateX(-110%)'; setTimeout(() => { skipEx(i, true); const n = EX[itemFor(curDayKey(), i, curDate()).ex].n; toast(`${n} für heute entfernt`, 'Rückgängig', () => skipEx(i, false)); }, 200); return; }
+    if (s0.dx > TH) { if (navigator.vibrate) navigator.vibrate(10); reset(s0.row, true); s0.w.classList.remove('l', 'r', 'go'); openEx(curDayKey(), i); SH.pick = true; SH.pickQ = ''; renderSheet(); return; }
+    reset(s0.row, true); setTimeout(() => s0.w.classList.remove('l', 'r', 'go'), 300);
+  };
+  $('#app').addEventListener('pointerup', end); $('#app').addEventListener('pointercancel', end);
+  $('#app').addEventListener('click', e => { const w = e.target.closest('.swp'); if (w && w.dataset.swiped) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+})();
+
 /* ---------- weekly Sunday check ---------- */
 const monday = dt => { const d = parseISO(dt); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
 const addDays = (dt, n) => { const d = parseISO(dt); d.setDate(d.getDate() + n); return iso(d); };
@@ -2349,6 +2391,7 @@ $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'exportBk') { exportBackup(); return; }
   if (t.id === 'calExport') { exportCalendar(); return; }
+  if (t.id === 'unskip') { const sid = sidFor(curDate(), curDayKey()), s = S.sessions[sid]; if (s) { s.skip = {}; persist('session', sid); } renderToday(); return; }
   if (t.dataset.suppall) { const d = curDate(); S.profile.suppLog = Object.assign({}, S.profile.suppLog); const day = S.profile.suppLog[d] = Object.assign({}, S.profile.suppLog[d]); suppDue(d).forEach(x => { day[x.s.id + '_' + x.t] = 1; }); persist('profile'); if (navigator.vibrate) navigator.vibrate(12); toast('Alle Supplements genommen'); renderToday(); return; }
   if (t.dataset.supp) { const [id, tm] = t.dataset.supp.split('|'); toggleSupp(curDate(), id, tm); renderToday(); return; }
   if (t.id === 'suppGo') { (S.fold = S.fold || {}).sSupplements = true; setTab('setup'); setTimeout(() => { const x = document.getElementById('suppSec'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return; }
@@ -2450,8 +2493,8 @@ $('#shBot').addEventListener('click', e => {
   }
   if (t.id === 'tSkip') { TM.end = Date.now(); tick(); $('#timer').classList.remove('on'); return; }
   if (t.id === 'tPlus') { TM.end += 15000; TM.total += 15; tick(); return; }
-  if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) openWarm(SH.warm - 1); else if (SH.idx > 0) { SH.idx--; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
-  if (t.id === 'shNext') { if (SH.idx < DAYS[SH.day].items.length - 1) { SH.idx++; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else hideSheet(); return; }
+  if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) openWarm(SH.warm - 1); else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
+  if (t.id === 'shNext') { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx + 1; while (n < DAYS[SH.day].items.length && isSkipped(sk, n)) n++; if (n < DAYS[SH.day].items.length) { SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else hideSheet(); return; }
   if (t.id === 'warmDone') {
     const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; const w = WARM[SH.warm];
     if (!s.warm[w.ex]) { s.warm[w.ex] = 1; persist('session', sid); }
