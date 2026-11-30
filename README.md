@@ -1,4 +1,4 @@
-# Gymbuch
+# Glowrep
 
 Trainings-Tracker als Web-App: https://adomueller-debug.github.io/gymbook/
 

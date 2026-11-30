@@ -8,9 +8,9 @@
 <link rel="icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>Gymbuch</title>
+<title>Glowrep</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Gymbuch">
+<meta name="apple-mobile-web-app-title" content="Glowrep">
 <meta name="theme-color" content="#F2F3F7">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
@@ -453,7 +453,7 @@ body.gated .tabs{display:none}
 // Öffentliche Verbindungsdaten (dürfen öffentlich sein, die Daten schützt die Zeilen-Sicherheit in der Datenbank).
 window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: 'sb_publishable_iJcSihRAIbPHDPVe6TMKVg_xRdO0QXi' };
 
-/* Gymbuch web edition: login (Supabase Auth, email + password) and a small adapter
+/* Glowrep web edition: login (Supabase Auth, email + password) and a small adapter
    that offers the same storage interface the app used inside Claude (window.claude.use('db' | 'user')).
    Data lives in one table, gymbuch_docs(user_id, path, data); row level security limits every user to own rows. */
 (function () {
@@ -565,7 +565,7 @@ window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: '
       return;
     }
     const reg = mode === 'register', forgot = mode === 'forgot';
-    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Gymbuch</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du.' : 'Melde dich an, um dein Training zu tracken.'}</p>
+    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Glowrep</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du.' : 'Melde dich an, um dein Training zu tracken.'}</p>
       <input class="inp" id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="E-Mail" required value="${(window.__gbMail || '').replace(/"/g, '')}">
       ${forgot ? '' : `<input class="inp" id="gPw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Passwort${reg ? ' (mind. 6 Zeichen)' : ''}" required minlength="6">`}
       <button class="btn pri" type="submit">${forgot ? 'Link senden' : reg ? 'Konto anlegen' : 'Anmelden'}</button>
@@ -605,7 +605,7 @@ window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: '
 
   /* ---------- start ---------- */
   function start() {
-    if (!URL0 || !KEY) { $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>Gymbuch</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
+    if (!URL0 || !KEY) { $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>Glowrep</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('access_token')) { // link from an email (password reset or confirmation)
       saveSession(withExp({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_in: +h.get('expires_in') || 3600, user: null }));
@@ -1397,7 +1397,7 @@ function savedPing(cloud) {
 }
 function renderSync() { const el = $('#sync'); if (el) el.textContent = syncText(); }
 function syncText() {
-  return { local: 'Nur auf diesem Gerät gespeichert', loading: 'Verbinde mit deinem Konto …', slow: 'Verbindung dauert. Eingaben werden lokal gesichert und später übertragen.', synced: '✓ Alles in deinem Gymbuch-Konto gespeichert, auch nach dem Schließen' }[S.sync] || '';
+  return { local: 'Nur auf diesem Gerät gespeichert', loading: 'Verbinde mit deinem Konto …', slow: 'Verbindung dauert. Eingaben werden lokal gesichert und später übertragen.', synced: '✓ Alles in deinem Glowrep-Konto gespeichert, auch nach dem Schließen' }[S.sync] || '';
 }
 
 /* ---------- derived data ---------- */
@@ -1567,7 +1567,7 @@ function renderToday() {
     <button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 56, 6, 'ring-mini', ov.pct == null ? '<span class="num" style="font-size:12px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div>`;
   h += weekStrip();
   if (needsSetup() && !S.wzShown && !$('#sheet').classList.contains('show')) { S.wzShown = true; setTimeout(() => { if (needsSetup()) openWizard(); }, 250); }
-  if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen im Gymbuch</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
+  if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen bei Glowrep</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
   if (parseISO(d).getDay() === 0 && d <= today()) h += checkCard(d);
   h += suppCard(d);
   if (key in DAYS) {
@@ -1882,7 +1882,7 @@ function renderSetup() {
 /* ---------- backup ---------- */
 async function exportBackup() {
   const data = JSON.stringify({ app: 'gymbuch', v: 1, exported: new Date().toISOString(), sessions: S.sessions, baselines: S.baselines, profile: S.profile }, null, 1);
-  const fn = `gymbuch-backup-${today()}.json`;
+  const fn = `glowrep-backup-${today()}.json`;
   try {
     const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
     if (dl) { const r = await dl.save({ filename: fn, data }); if (r && r.status === 'saved') toast('Backup gespeichert'); return; }
@@ -1894,7 +1894,7 @@ function importBackup(file) {
   const r = new FileReader();
   r.onload = () => {
     let d; try { d = JSON.parse(r.result); } catch (e) { toast('Datei ist kein gültiges Backup'); return; }
-    if (!d || d.app !== 'gymbuch') { toast('Datei ist kein Gymbuch-Backup'); return; }
+    if (!d || d.app !== 'gymbuch') { toast('Datei ist kein Glowrep-Backup'); return; }
     const ids = Object.keys(d.sessions || {});
     Object.assign(S.sessions, d.sessions || {}); S.baselines = Object.assign({}, S.baselines, d.baselines || {}); S.profile = Object.assign({}, S.profile, d.profile || {}); if (d.profile && !d.profile.myPlan) { delete S.profile.myPlan; delete S.profile.setup; }
     ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile');
