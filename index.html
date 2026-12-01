@@ -905,6 +905,32 @@ h2 .h2-link{float:right;font-family:var(--f);font-size:15px;font-weight:500;colo
 .tr-ex .row-name{font-size:15px}
 .tr-ex .chev,.pick-r .chev{color:var(--ink3);display:flex}
 .tr-ex .chev svg,.pick-r .chev svg{width:16px;height:16px}
+/* Aufwärmsätze und Trainingsdetails */
+.set .idx{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;min-width:28px;min-height:36px}
+.set .idx.wu,.wo-n.wu{color:var(--warn)!important;font-weight:700}
+.wo-when{margin:-2px 2px 10px}
+.wo-stats{grid-template-columns:repeat(3,1fr)}
+.wo-stats .stat b{font-size:20px}
+.wo-pr-note{margin-top:10px}
+.wo-ex{background:var(--card);border-radius:18px;margin-top:10px;overflow:hidden}
+.wo-ex summary{list-style:none;display:grid;grid-template-columns:52px 1fr auto auto;gap:12px;align-items:center;padding:10px 14px 10px 10px;cursor:pointer}
+.wo-ex summary::-webkit-details-marker{display:none}
+.wo-ex .thumb{width:52px;height:52px}
+.wo-ex .row-txt{display:flex;flex-direction:column;min-width:0}
+.wo-ex .row-name{font-size:16px}
+.wo-chev{color:var(--ink3);display:flex;transition:transform .2s}
+.wo-chev svg{width:14px;height:14px}
+.wo-ex[open] .wo-chev{transform:rotate(90deg)}
+.wo-t{padding:0 10px 10px}
+.wo-h,.wo-r{display:grid;align-items:center;text-align:center}
+.wo-h{font-size:12.5px;color:var(--ink3);padding:6px 0;border-bottom:.5px solid var(--line)}
+.wo-r{min-height:44px;border-bottom:.5px solid var(--line);font-size:16px}
+.wo-r:last-of-type{border-bottom:0}
+.wo-n{background:none;border:0;font:inherit;font-weight:600;color:var(--ink);min-height:40px;cursor:pointer;border-radius:10px}
+.wo-n:active{background:var(--fill2)}
+.wo-r .pr{background:var(--warn-soft);border-radius:10px;padding:4px 8px;justify-self:center;font-weight:700}
+.wo-tip{font-size:12px;margin-top:6px;text-align:center}
+button.hist{width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0}
 /* ===== v34 Liquid Glass tab bar (see liquid.js) ===== */
 .tabs-in{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   transition:scale .5s var(--spring-soft),transform .5s var(--spring-soft),border-radius .4s,filter .4s}
@@ -2321,7 +2347,7 @@ function syncText() {
 let HC = {};
 const hcClear = () => { HC = {}; };
 function sessionsSorted() { if (HC.ss) return HC.ss; return HC.ss = Object.entries(S.sessions).filter(([, s]) => s && s.date).sort((a, b) => a[1].date < b[1].date ? -1 : a[1].date > b[1].date ? 1 : (a[1].created || 0) - (b[1].created || 0)); }
-function doneSets(sess, ex) { return ((sess.ex || {})[ex] || []).filter(x => x && x.d); }
+function doneSets(sess, ex) { return ((sess.ex || {})[ex] || []).filter(x => x && x.d && !x.w); }
 function bestOf(sets, type) {
   if (!sets.length) return null;
   if (type === 'w' || type === 'carry') {
@@ -2507,7 +2533,7 @@ function renderToday() {
     h += prepCard('w', s, []) + (rehaOn() ? prepCard('r', s, extra) : '');
     h += items.length ? `<h2>Training</h2><div class="card list">${groupSS(items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? null : { ss: it.ss, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Ziele“ unter „Mein Trainingsplan“ hinzu oder nur für heute:</div><div class="card list">${ADD_ROW}</div>`;
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
-    if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
+    if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
     h += actSection(d);
     if ((S.profile.ovr || {})[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
     h += dayDelBtn(key);
@@ -2539,7 +2565,7 @@ const SH = { day: null, idx: null, warm: null, draft: {} };
 function openEx(day, idx) { SH.pick = false; SH.addMode = false; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
 function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
 function showSheet() { $('#sheet').classList.add('show'); $('#shBot').classList.add('show'); $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden'; wake(true); }
-function hideSheet() { SH.lib = false; SH.stat = null; SH.statFrom = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); }
+function hideSheet() { SH.lib = false; SH.stat = null; SH.statFrom = null; SH.wo = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); }
 let wl = null;
 async function wake(on) { try { if (on && navigator.wakeLock && !wl) wl = await navigator.wakeLock.request('screen'); if (!on && wl) { wl.release(); wl = null; } } catch (e) { wl = null; } }
 function prefill(it, sid, i) {
@@ -2621,11 +2647,12 @@ function renderSheet() {
     if (it.note) after += `<div class="note">${esc(it.note)}</div>`;
     if (it.ex === 'copen') after += `<div class="note"><b>Deine Stufe: ${S.profile.copen || 1}</b> · ${esc(COPEN[(S.profile.copen || 1) - 1])}. Steigern erst nach 3 Sätzen mit höchstens 2/10 Schmerz, auch am nächsten Morgen.</div>`;
     h += `<div class="sets"><div class="sets-h ${fl.length === 1 ? 'one' : ''}"><span style="text-align:center">#</span>${fl.map(f => `<span style="text-align:center">${f[1]}</span>`).join('')}<span></span></div>`;
+    const wl = setLabels(Array.from({ length: n }, (_, i) => (s && s.ex && s.ex[it.ex] && s.ex[it.ex][i]) || null));
     for (let i = 0; i < n; i++) {
       const v = prefill(it, sid, i), done = !!(s && s.ex && s.ex[it.ex] && s.ex[it.ex][i] && s.ex[it.ex][i].d);
-      h += `<div class="sswp" data-sswp="${i}"><button class="sswp-del" data-sdel="${i}" aria-label="Satz ${i + 1} löschen" tabindex="-1">${SWP_DEL}<span>Löschen</span></button><div class="set ${fl.length === 1 ? 'one' : ''} ${done ? 'done' : ''}" data-set="${i}"><span class="idx num">${i + 1}</span>${fl.map(f => stepperHTML(f[0], v[f[0]], f[1], i)).join('')}<button class="ok" data-ok="${i}" aria-label="Satz ${i + 1} ${done ? 'zurücknehmen' : 'abhaken'}" aria-pressed="${done}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></div>`;
+      h += `<div class="sswp" data-sswp="${i}"><button class="sswp-del" data-sdel="${i}" aria-label="Satz ${i + 1} löschen" tabindex="-1">${SWP_DEL}<span>Löschen</span></button><div class="set ${fl.length === 1 ? 'one' : ''} ${done ? 'done' : ''}" data-set="${i}"><button class="idx num ${wl[i] === 'AW' ? 'wu' : ''}" data-sw="${i}" aria-label="Satz ${wl[i]}: tippen, um ihn als Aufwärmsatz zu markieren">${wl[i]}</button>${fl.map(f => stepperHTML(f[0], v[f[0]], f[1], i)).join('')}<button class="ok" data-ok="${i}" aria-label="Satz ${i + 1} ${done ? 'zurücknehmen' : 'abhaken'}" aria-pressed="${done}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></div>`;
     }
-    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satz nach links wischen, um ihn zu löschen</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + EXX.note + details + EXX.opts + after;
+    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satznummer antippen für einen Aufwärmsatz (AW). Satz nach links wischen, um ihn zu löschen.</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + EXX.note + details + EXX.opts + after;
     const last = SH.idx === dayItems(key).length - 1;
     bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="shNext">${last ? 'Fertig' : 'Nächste Übung'}</button>`;
   }
@@ -2654,9 +2681,10 @@ function toggleSet(i) {
     h.forEach(x => { const q = metricOf(x.best, t); if (q != null) m = m == null ? q : Math.max(m, q); });
     return m;
   })();
-  const todayBest = (() => { let m = null; arr.forEach((x, j) => { if (x && x.d && j !== i) { const q = metricOf(bestOf([x], t), t); if (q != null) m = m == null ? q : Math.max(m, q); } }); return m; })();
+  const todayBest = (() => { let m = null; arr.forEach((x, j) => { if (x && x.d && !x.w && j !== i) { const q = metricOf(bestOf([x], t), t); if (q != null) m = m == null ? q : Math.max(m, q); } }); return m; })();
   for (let j = arr.length; j < i; j++) arr[j] = arr[j] || null;
-  arr[i] = Object.assign({}, v, { d: was ? 0 : 1, ts: Date.now() });
+  const wu = arr[i] && arr[i].w;
+  arr[i] = Object.assign({}, v, { d: was ? 0 : 1, ts: Date.now() }, wu ? { w: 1 } : {});
   for (let j = 0; j < arr.length; j++) if (arr[j] == null) arr[j] = Object.assign({}, prefill(it, sid, j), { d: 0, pre: undefined });
   arr.forEach(x => { if (x) delete x.pre; });
   s.updated = Date.now();
@@ -2673,7 +2701,7 @@ function toggleSet(i) {
       const dj = SH.draft[it.ex + ':' + j] || {};
       fieldsFor(t).forEach(([f]) => { const el = rowJ.querySelector(`input[data-f="${f}"]`); if (!el) return; const cur = num(el.value); if (cur == null || (dj.pre && f === 'kg' && v.kg != null && cur < v.kg)) { el.value = v[f] == null ? '' : fmt(v[f], 2); SH.draft[it.ex + ':' + j] = Object.assign({}, SH.draft[it.ex + ':' + j], { [f]: v[f] }); } });
     }
-    const val = metricOf(bestOf([arr[i]], t), t);
+    const val = arr[i].w ? null : metricOf(bestOf([arr[i]], t), t);
     const unit = t === 'iso' ? 's' : t === 'bw' ? 'Wdh' : 'kg';
     if (t !== 'cardio' && val != null) {
       if (prevBest == null && todayBest == null) toast('Startwert gespeichert: ' + fmt(val) + ' ' + unit);
@@ -2782,7 +2810,7 @@ function trRange(p) { const n = TR_P[p][1], to = today(); if (p === '365') { con
 const trDate = d => { const x = parseISO(d); return `${x.getDate()}. ${MON_S[x.getMonth()]}`; };
 const trHM = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} Std. ${m % 60} min` : `${m} min`; };
 function trFmt(m, v) { return m === 'min' ? trHM(v) : m === 'vol' ? fmt(Math.round(v), 0) + ' kg' : m === 'kcal' ? fmt(Math.round(v), 0) + ' kcal' : fmt(Math.round(v), 0) + ' Sätze'; }
-function trAxis(m, v) { return m === 'min' ? (v >= 90 ? fmt(v / 60, 1) + ' h' : Math.round(v) + ' m') : m === 'vol' ? (v >= 1000 ? fmt(v / 1000, 1) + ' t' : Math.round(v) + '') : Math.round(v) + ''; }
+function trAxis(m, v) { if (m === 'hr') return Math.round(v) + ''; if (m === 'rest') return v >= 60 ? fmt(v / 60, v % 60 ? 1 : 0) + ' m' : Math.round(v) + ' s'; return m === 'min' ? (v >= 90 ? fmt(v / 60, 1) + ' h' : Math.round(v) + ' m') : m === 'vol' ? (v >= 1000 ? fmt(v / 1000, 1) + ' t' : Math.round(v) + '') : Math.round(v) + ''; }
 function trendData(p, m) {
   const { from, to } = trRange(p), ss = trSessions(from, to), buckets = [];
   if (p === '7' || p === '30') { for (let d = from; d <= to; d = addDays(d, 1)) { const x = parseISO(d); buckets.push({ a: d, b: d, l: p === '7' ? DOW_S[x.getDay()] : (x.getDate() % 5 === 1 ? String(x.getDate()) : '') }); } }
@@ -2795,12 +2823,12 @@ function trendData(p, m) {
 }
 function trendSVG(td, m) {
   const W = 320, H = 170, L = 4, R = 40, T = 8, B = 22, vals = td.vals, n = vals.length;
-  const mx0 = Math.max(...vals, td.avg, 1), step = niceStep(mx0 / 4), mx = step * 4, y = v => T + (H - T - B) * (1 - v / mx), cw = (W - L - R) / n, bw = Math.max(2, Math.min(28, cw * 0.62));
+  const mx0 = Math.max(...vals, td.avg, 1), step = td.max ? td.max / 4 : niceStep(mx0 / 4), mx = step * 4, y = v => T + (H - T - B) * (1 - v / mx), cw = (W - L - R) / n, bw = Math.max(2, Math.min(28, cw * 0.62));
   let g = '';
   for (let k = 0; k <= 4; k++) { const v = step * k, yy = y(v).toFixed(1); g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="tg"/><text x="${W - R + 5}" y="${(+yy + 4).toFixed(1)}" class="tl">${esc(trAxis(m, v))}</text>`; }
   vals.forEach((v, i) => { if (v > 0) { const x = L + i * cw + (cw - bw) / 2, yy = y(v); g += `<rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, H - B - yy).toFixed(1)}" rx="${Math.min(4, bw / 3).toFixed(1)}" class="tb"/>`; } if (td.labels[i]) g += `<text x="${(L + i * cw + cw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="tl">${esc(td.labels[i])}</text>`; });
   if (td.avg > 0) { const ya = y(td.avg).toFixed(1); g += `<line x1="${L}" x2="${W - R}" y1="${ya}" y2="${ya}" class="ta"/><text x="${W - R - 4}" y="${(+ya - 5).toFixed(1)}" text-anchor="end" class="tal">Ø</text>`; }
-  return `<svg viewBox="0 0 ${W} ${H}" class="tchart-svg" role="img" aria-label="${esc(TR_M[m][1])}">${g}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="tchart-svg" role="img" aria-label="${esc((TR_M[m] || ['', 'Diagramm'])[1])}">${g}</svg>`;
 }
 function niceStep(x) { if (x <= 0) return 1; const p = 10 ** Math.floor(Math.log10(x)), f = x / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
 function radarData(p, m) {
@@ -2855,7 +2883,7 @@ function renderProgress() {
   h += fold('pAna', 'Wochenanalyse', '', analysisHTML().replace('<h2>Analyse</h2>', ''));
   const kws = sessionsSorted().filter(([, s]) => s.kw && (s.kw.l != null || s.kw.r != null));
   if (kws.length) { const k = kws[kws.length - 1][1].kw; h += `<h2>Knie-zur-Wand</h2><div class="card pad" style="display:flex;gap:24px"><div><div class="cap">Links</div><div class="num" style="font-size:26px;font-weight:800;color:${k.l >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.l)} <span class="cap">cm</span></div></div><div><div class="cap">Rechts</div><div class="num" style="font-size:26px;font-weight:800;color:${k.r >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.r)} <span class="cap">cm</span></div></div><div class="cap" style="align-self:center">Ziel: mind. 10 cm pro Seite</div></div>`; }
-  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<div class="hist"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">Tag ${esc(s.day)} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? DAYS[s.day].title.split(' ')[0] : '')}</span></div>`; }).join('')}</div>`);
+  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<button class="hist" data-wo="${esc(sid)}"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">Tag ${esc(s.day)} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? DAYS[s.day].title.split(' ')[0] : '')}</span></button>`; }).join('')}</div>`);
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
   $('#app').innerHTML = h;
 }
@@ -3533,23 +3561,90 @@ function analysisHTML() {
 /* ---------- workout summary ---------- */
 function openSummary(sid) {
   const s = S.sessions[sid]; if (!s) return;
-  let sets = 0, vol = 0, ts = [];
-  Object.keys(s.ex || {}).forEach(ex => { const ds = doneSets(s, ex); sets += ds.length; ds.forEach(x => { if (x.ts) ts.push(x.ts); if ((TRACK[ex] || {}).type === 'w') vol += (num(x.kg) || 0) * (num(x.reps) || 0); }); });
   const rec = recordsList().filter(r => r.date === s.date);
-  const prevS = sessionsSorted().filter(([id, x]) => id !== sid && x.day === s.day && x.date < s.date).pop();
-  let pv = 0; if (prevS) Object.keys(prevS[1].ex || {}).forEach(ex => doneSets(prevS[1], ex).forEach(x => { if ((TRACK[ex] || {}).type === 'w') pv += (num(x.kg) || 0) * (num(x.reps) || 0); }));
-  const dur = ts.length > 1 ? Math.round((Math.max(...ts) - Math.min(...ts)) / 60000) : null;
-  const dv = pv > 0 && vol > 0 ? (vol / pv - 1) * 100 : null;
-  let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Tag ${esc(s.day)} · ${esc(shortDate(s.date))}</span><span style="width:44px"></span></div>`;
-  h += `<div class="eyebrow" style="color:var(--good)">Training fertig</div><h1 class="ex-name">${rec.length ? `${rec.length} ${rec.length === 1 ? 'Rekord' : 'Rekorde'} heute` : 'Stark durchgezogen'}</h1>`;
-  h += `<div class="stats four"><div class="card stat"><b class="num">${sets}</b><span>Sätze</span></div><div class="card stat"><b class="num">${fmt(vol / 1000, 1)}<span style="font-size:15px;color:var(--ink3)"> t</span></b><span>Volumen</span></div><div class="card stat"><b class="num">${dur != null ? dur : '–'}<span style="font-size:15px;color:var(--ink3)"> min</span></b><span>Dauer</span></div><div class="card stat"><b class="num" style="color:${dv == null ? 'var(--ink3)' : dv >= 0 ? 'var(--good)' : 'var(--bad)'}">${dv == null ? '–' : (dv >= 0 ? '+' : '') + fmt(dv, 0) + '%'}</b><span>vs. letztes Tag ${esc(s.day)}</span></div></div>`;
-  if (rec.length) h += `<div class="card">${rec.map(r => `<div class="prow"><span class="thumb">${figSVG(r.ex)}</span><div><div class="row-name" style="font-size:15px">${esc(EX[r.ex].n)}</div><div class="pv">Neu: <b>${fmt(r.v)} ${r.t === 'iso' ? 's' : r.t === 'bw' ? 'Wdh' : 'kg'}</b></div></div><div class="delta up">+${fmt(r.d)}</div></div>`).join('')}</div>`;
-  const pc = s.pain == null ? null : s.pain <= 2 ? ['good', 'Grün: nächstes Mal steigern erlaubt.'] : s.pain <= 4 ? ['warn', 'Gelb: Gewichte nächstes Mal halten.'] : ['bad', 'Rot: nächstes Mal 20–30 % leichter, Physio informieren.'];
-  if (pc) h += `<ul class="ins card pad"><li class="${pc[0]}"><i></i>Schmerz ${s.pain}/10. ${pc[1]}</li></ul>`;
-  $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = `<span></span><button class="btn pri" id="shClose2">Fertig</button>`; $('#shBotIn').style.gridTemplateColumns = '0 1fr';
+  openWorkout(sid, true);
   showSheet();
   if (rec.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => confetti(120), 350);
 }
+/* ---------- Trainingsdetails ---------- */
+const mmss = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+function loggedSets(sess, ex) { return ((sess.ex || {})[ex] || []).filter(x => x && x.d); }
+function setLabels(arr) { let n = 0; return arr.map(x => x && x.w ? 'AW' : String(++n)); }
+function woOrder(s) {
+  const plan = DAYS[s.day] ? dayItems(s.day, s.date).map((it, i) => itemFor(s.day, i, s.date).ex) : [];
+  const done = Object.keys(s.ex || {}).filter(ex => EX[ex] && loggedSets(s, ex).length);
+  return plan.filter(ex => done.includes(ex)).concat(done.filter(ex => !plan.includes(ex))).filter((x, i, A) => A.indexOf(x) === i);
+}
+function openWorkout(sid, fresh) {
+  const s = S.sessions[sid]; if (!s) return;
+  if (SH.wo !== sid) SH.woOpen = new Set();
+  SH.wo = sid; SH.woFresh = !!fresh;
+  const order = woOrder(s), r = trSess(s), rec = recordsList().filter(x => x.date === s.date), recEx = new Set(rec.map(x => x.ex));
+  const all = order.flatMap(ex => loggedSets(s, ex)), ts = all.map(x => x.ts).filter(Boolean), t0 = ts.length ? Math.min(...ts) : null;
+  const dd = parseISO(s.date), when = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]} ${dd.getFullYear()}${t0 ? ' · ' + new Date(t0 - 3 * 60000).toTimeString().slice(0, 5) + ' Uhr' : ''}`;
+  let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Training</span><span style="width:44px"></span></div>`;
+  if (fresh) h += `<div class="eyebrow" style="color:var(--good)">Training fertig</div>`;
+  h += `<h1 class="ex-name">${esc(DAYS[s.day] ? `Tag ${s.day} · ${DAYS[s.day].title}` : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
+  h += `<div class="stats wo-stats"><div class="card stat"><b class="num">${esc(trHM(r.min).replace(' Std. ', ' h ').replace(' min', ' min'))}</b><span>Gesamtzeit</span></div><div class="card stat"><b class="num">${fmt(Math.round(r.vol), 0)} kg</b><span>Volumen</span></div><div class="card stat"><b class="num">${fmt(r.kcal, 0)}</b><span>Kalorien</span></div></div>`;
+  if (rec.length) h += `<div class="note wo-pr-note">🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}: ${esc(rec.map(x => `${EX[x.ex].n} ${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}`).join(', '))}</div>`;
+  // Protokoll
+  h += `<h2>Trainingsprotokoll</h2>`;
+  if (!order.length) h += `<div class="card empty">Keine Sätze eingetragen.</div>`;
+  const restAll = [];
+  order.forEach(ex => {
+    const t = (TRACK[ex] || {}).type || 'w', arr = loggedSets(s, ex), lab = setLabels(arr), rx = rec.find(x => x.ex === ex), work = arr.filter(x => !x.w).length, wu = arr.length - work;
+    const raw = (s.ex[ex] || []), idxOf = x => raw.indexOf(x);
+    const head = ['Satz', 'Pause', t === 'iso' ? 'Sek.' : 'Wdh.', ...(t === 'w' || t === 'carry' ? ['kg'] : [])];
+    const rows = arr.map((x, k) => {
+      const prev = k ? arr[k - 1].ts : null, rest = prev && x.ts ? Math.max(0, (x.ts - prev) / 1000) : null;
+      if (rest != null && !x.w) restAll.push({ v: rest, ex });
+      const pr = rx && !x.w && metricOf(bestOf([x], t), t) === rx.v;
+      const cells = [rest != null ? mmss(rest) : '–', t === 'iso' ? fmt(num(x.sec), 0) : fmt(num(x.reps), 0), ...(t === 'w' || t === 'carry' ? [fmt(num(x.kg))] : [])];
+      return `<div class="wo-r" style="grid-template-columns:repeat(${head.length},1fr)"><button class="wo-n ${x.w ? 'wu' : ''}" data-wsw="${esc(sid)}|${ex}|${idxOf(x)}" aria-label="${x.w ? 'Aufwärmsatz, tippen für Arbeitssatz' : 'Satz ' + lab[k] + ', tippen für Aufwärmsatz'}">${lab[k]}</button>${cells.map((c, j) => `<span class="num ${pr && j === cells.length - 1 ? 'pr' : ''}">${pr && j === cells.length - 1 ? '🏆 ' : ''}${esc(c)}</span>`).join('')}</div>`;
+    });
+    h += `<details class="wo-ex" data-wox="${ex}" ${SH.woOpen.has(ex) ? 'open' : ''}><summary><span class="thumb">${figSVG(ex)}</span><span class="row-txt"><span class="row-name">${esc(EX[ex].n)}</span><span class="cap">${work} ${work === 1 ? 'Satz' : 'Sätze'}${wu ? ` · ${wu} Aufwärmen` : ''}</span></span>${recEx.has(ex) ? '<span class="wo-tro" aria-label="Rekord">🏆</span>' : '<span></span>'}<span class="wo-chev">${CHEV_R}</span></summary><div class="wo-t"><div class="wo-h" style="grid-template-columns:repeat(${head.length},1fr)">${head.map(x => `<span>${x}</span>`).join('')}</div>${rows.join('')}<div class="cap wo-tip">Satznummer antippen, um sie als Aufwärmsatz (AW) zu markieren.</div></div></details>`;
+  });
+  // Details
+  const prim = new Set(), sec = new Set();
+  order.forEach(ex => { const pm = musOf(ex); if (pm) { pm[0].forEach(k => prim.add(k)); pm[1].forEach(k => sec.add(k)); } });
+  prim.forEach(k => sec.delete(k));
+  if (prim.size) h += `<h2>Details</h2><div class="card pad"><div class="row-name" style="margin-bottom:6px">Trainierte Muskeln</div><div class="mleg"><div><span class="mdot p"></span><b>Hauptmuskeln</b> ${esc([...prim].map(k => MNAME[k]).join(', '))}</div>${sec.size ? `<div><span class="mdot s"></span><b>Hilfsmuskeln</b> ${esc([...sec].map(k => MNAME[k]).join(', '))}</div>` : ''}</div></div>`;
+  const hrSets = order.flatMap(ex => loggedSets(s, ex).filter(x => x.hr).map(x => ({ v: x.hr, ex })));
+  if (s.hr && s.hr.avg) {
+    const td = { vals: hrSets.map(x => x.v), labels: hrSets.map((x, i) => i === 0 ? '1' : (i + 1) % 5 === 0 ? String(i + 1) : ''), avg: s.hr.avg };
+    const tc = { label: 'Durchschnittlicher Puls', big: s.hr.avg + ' bpm', range: `Höchster ${s.hr.max} bpm${s.hr.kcal ? ` · ${s.hr.kcal} kcal laut Apple Watch` : ''}`, vals: td.vals, labels: td.labels, avg: td.avg, metric: 'hr', max: niceStep(Math.max(...td.vals, td.avg, 1) / 4) * 4, axis: [0, 1, 2, 3, 4].map(k => trAxis('hr', niceStep(Math.max(...td.vals, td.avg, 1) / 4) * k)), note: hrSets.length ? 'Spitzenpuls pro Satz' : '' };
+    h += `<div class="card pad tchart" id="hrSum" data-tc="${esc(JSON.stringify(tc))}"><div class="cap">${esc(tc.label)}</div><div class="tc-big num">${esc(tc.big)}</div><div class="cap">${esc(tc.range)}</div>${hrSets.length ? trendSVG(td, 'hr') : ''}${tc.note ? `<div class="cap" style="font-size:12px">${tc.note}</div>` : ''}</div>`;
+  }
+  if (restAll.length >= 2) {
+    const avgR = restAll.reduce((a, x) => a + x.v, 0) / restAll.length, vals = restAll.map(x => Math.round(x.v));
+    const td = { vals, labels: vals.map((v, i) => i === 0 ? '1' : (i + 1) % 5 === 0 ? String(i + 1) : ''), avg: avgR }, mx = Math.max(vals.some(v => v >= 120) ? niceStep(Math.max(...vals, avgR) / 60 / 4) * 4 * 60 : niceStep(Math.max(...vals, avgR, 1) / 4) * 4, 1);
+    const tc = { label: 'Durchschnittliche Pause', big: `${Math.floor(avgR / 60)} min ${Math.round(avgR % 60)} s`, range: `${restAll.length} Pausen zwischen den Sätzen`, vals, labels: td.labels, avg: avgR, metric: 'rest', max: mx, axis: [0, 1, 2, 3, 4].map(k => trAxis('rest', mx / 4 * k)), note: 'Pause pro Satz' };
+    h += `<div class="card pad tchart" data-tc="${esc(JSON.stringify(tc))}"><div class="cap">${esc(tc.label)}</div><div class="tc-big num">${esc(tc.big)}</div><div class="cap">${esc(tc.range)}</div>${trendSVG(Object.assign(td, { max: mx }), 'rest')}<div class="cap" style="font-size:12px">${tc.note}</div></div>`;
+  }
+  if (s.pain != null) { const pc = s.pain <= 2 ? ['good', 'Grün: nächstes Mal steigern erlaubt.'] : s.pain <= 4 ? ['warn', 'Gelb: Gewichte nächstes Mal halten.'] : ['bad', 'Rot: nächstes Mal 20–30 % leichter, Physio informieren.']; h += `<ul class="ins card pad"><li class="${pc[0]}"><i></i>Schmerz ${s.pain}/10. ${pc[1]}</li></ul>`; }
+  $('#sheetIn').innerHTML = h;
+  $('#shBotIn').innerHTML = fresh ? `<span></span><button class="btn pri" id="shClose2">Fertig</button>` : ''; $('#shBotIn').style.gridTemplateColumns = fresh ? '0 1fr' : '';
+}
+$('#sheet').addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('wo-ex') && SH.woOpen) { if (d.open) SH.woOpen.add(d.dataset.wox); else SH.woOpen.delete(d.dataset.wox); } }, true);
+$('#sheet').addEventListener('click', e => {
+  const b = e.target.closest('[data-wsw]'); if (!b) return;
+  const [sid, ex, i] = b.dataset.wsw.split('|'), s = S.sessions[sid], x = s && s.ex && s.ex[ex] && s.ex[ex][+i]; if (!x) return;
+  if (x.w) delete x.w; else x.w = 1;
+  s.updated = Date.now(); hcClear(); persist('session', sid);
+  const y = $('#sheet').scrollTop; openWorkout(sid, SH.woFresh); $('#sheet').scrollTop = y;
+});
+$('#sheet').addEventListener('click', e => {
+  const b = e.target.closest('[data-sw]'); if (!b || SH.idx == null || SH.warm != null) return;
+  const key = SH.day, it = itemFor(key, SH.idx, curDate()), d = curDate(), sid = sidFor(d, key), i = +b.dataset.sw;
+  const s = sess(sid, key, d, true); s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
+  for (let j = 0; j <= i; j++) if (!arr[j]) arr[j] = Object.assign({}, readRow(j, it.type), { d: 0 });
+  if (arr[i].w) delete arr[i].w; else arr[i].w = 1;
+  s.updated = Date.now(); hcClear(); persist('session', sid);
+  const rows = [...document.querySelectorAll('#sheet .set[data-set]')], lab = setLabels(rows.map((_, j) => arr[j] || null));
+  rows.forEach((r, j) => { const x = r.querySelector('.idx'); if (!x) return; x.textContent = lab[j]; x.classList.toggle('wu', lab[j] === 'AW'); });
+  if (navigator.vibrate) navigator.vibrate(8);
+});
+$('#app').addEventListener('click', e => { const b = e.target.closest('[data-wo]'); if (!b) return; SH.lib = false; SH.stat = null; openWorkout(b.dataset.wo); showSheet(); });
 
 /* ---------- events ---------- */
 function setTab(t) {
@@ -3694,7 +3789,7 @@ function nativeUIStart(post) {
     const head = [...s.querySelectorAll('.sets-h span')].map(one).filter(Boolean).filter(x => x !== '#');
     const rows = [...s.querySelectorAll('.sswp')].map(w => {
       const set = w.querySelector('.set'), ok = set.querySelector('.ok');
-      return { i: one(set.querySelector('.idx')), done: has(set, 'done'), ok: id(ok), del: w.querySelector('.sswp-del') ? id(w.querySelector('.sswp-del')) : null,
+      const ix = set.querySelector('.idx'); return { i: one(ix), wact: ix && ix.tagName === 'BUTTON' ? id(ix) : null, warm: !!(ix && has(ix, 'wu')), done: has(set, 'done'), ok: id(ok), del: w.querySelector('.sswp-del') ? id(w.querySelector('.sswp-del')) : null,
         fields: [...set.querySelectorAll('.stp')].map(st => { const inp = st.querySelector('input'); return { v: inp.value, ph: inp.placeholder, act: id(inp), dec: id(st.querySelector('[data-dec]')), inc: id(st.querySelector('[data-inc]')) }; }) };
     });
     return { t: 'sets', head, rows };
@@ -3792,6 +3887,7 @@ function nativeUIStart(post) {
     if (has(e, 'chips') || has(e, 'chip-row')) return chipsNode(e);
     if (tag === 'UL' || tag === 'OL') return { t: 'list', ordered: has(e, 'cues') || tag === 'OL', items: [...e.querySelectorAll(':scope > li')].map(li => { const c = li.cloneNode(true); const n = c.querySelector(':scope > span'); if (n && /^\d+$/.test(n.textContent.trim())) n.remove(); return one(c); }) };
     if (has(e, 'hint') || has(e, 'note')) return { t: 'text', text: txt(e), style: tone(e) };
+    if (tag === 'DETAILS' && has(e, 'wo-ex')) { const sm = e.querySelector('summary'); return { t: 'woEx', title: one(sm.querySelector('.row-name')), sub: one(sm.querySelector('.cap')), img: thumbOf(sm), pr: !!sm.querySelector('.wo-tro'), open: e.open, act: id(e), head: [...e.querySelectorAll('.wo-h span')].map(one), rows: e.open ? [...e.querySelectorAll('.wo-r')].map(r => { const b = r.querySelector('.wo-n'); return { label: one(b), warm: has(b, 'wu'), act: id(b), cells: [...r.querySelectorAll('span')].map(c => one(c).replace('🏆 ', '')), pr: !!r.querySelector('.pr') }; }) : [], tip: e.open ? one(e.querySelector('.wo-tip')) : null }; }
     if (tag === 'DETAILS') { const s = e.querySelector('summary'); return { t: 'fold', title: one(s.querySelector('.fold-t') || s), value: s.querySelector('.fold-m') ? one(s.querySelector('.fold-m')) : null, open: e.open, act: id(e), items: e.open ? nodes(e.querySelector('.fold-b') || e, ctx) : [] }; }
     if (has(e, 'field') || (tag === 'LABEL' && e.querySelector('input,select,textarea')) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (has(e, 'tgl') || (e.querySelector && e.querySelector('input[type=checkbox]'))) { const inp = e.matches('input') ? e : e.querySelector('input[type=checkbox]'); return toggleNode(e, inp); } return field(e); }
     if (has(e, 'hdr2')) { const tg = e.querySelector('.daytag'); return { t: 'greet', title: one(e.querySelector('h1')), text: one(e.querySelector('.greet-m,p')), tag: tg ? one(tg.querySelector('.dt-k')) : null, meta: tg ? one(tg.querySelector('.dt-m')) : null }; }

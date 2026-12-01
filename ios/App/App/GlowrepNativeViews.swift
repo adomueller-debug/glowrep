@@ -327,6 +327,14 @@ enum Blocks {
                 addCard(n.list("items"), into: &out, header: &header)
             case "fold", "group", "sets":
                 add(flatten([n]), bare: false)
+            case "woEx":
+                var items: [UINode] = [n.with(["t": "woHead"])]
+                if n.bool("open") {
+                    items.append(UINode(["t": "woTH", "head": n.raw["head"] ?? [Any]()]))
+                    items.append(contentsOf: n.list("rows").map { $0.with(["t": "woTR"]) })
+                    if let tip = n.str("tip"), !tip.isEmpty { items.append(UINode(["t": "text", "text": tip, "style": "cap"])) }
+                }
+                add(items, bare: false)
             case "list" where n.bool("ordered"):
                 add(n.strings("items").enumerated().map { UINode(["t": "step", "n": $0.offset + 1, "text": $0.element]) }, bare: false)
             case "peDay":
@@ -535,6 +543,9 @@ struct NodeRow: View {
         case "dur": DurView(node: node)
         case "stats": StatsView(node: node)
         case "trend": TrendCard(node: node)
+        case "woHead": WoHead(node: node)
+        case "woTH": WoTableHead(node: node)
+        case "woTR": WoTableRow(node: node)
         case "radar": RadarView(node: node)
         case "bars": BarsView(node: node)
         case "tiles": TilesView(node: node)
@@ -1024,8 +1035,10 @@ struct TrendCard: View {
             if let note = node.str("note"), !note.isEmpty {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
-            SegView(node: UINode(["t": "seg", "items": node.raw["metrics"] ?? [Any]()]))
-                .padding(.top, 8)
+            if !node.list("metrics").isEmpty {
+                SegView(node: UINode(["t": "seg", "items": node.raw["metrics"] ?? [Any]()]))
+                    .padding(.top, 8)
+            }
         }
         .padding(.vertical, 6)
     }
@@ -1307,8 +1320,14 @@ struct SetRow: View {
     var body: some View {
         let done = node.bool("done")
         HStack(spacing: 10) {
-            Text(node.str("i") ?? "").font(.headline).monospacedDigit().frame(width: 36, alignment: .leading)
-                .foregroundStyle(done ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+            Button { engine.tap(node.str("wact")) } label: {
+                Text(node.str("i") ?? "").font(.headline).monospacedDigit().frame(width: 36, height: 36, alignment: .leading)
+                    .foregroundStyle(node.bool("warm") ? AnyShapeStyle(.orange) : done ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(node.str("wact") == nil)
+            .accessibilityHint("Tippen, um den Satz als Aufwärmsatz zu markieren")
             ForEach(Array(node.list("fields").enumerated()), id: \.offset) { _, f in
                 SetField(node: f)
             }
@@ -1862,5 +1881,83 @@ struct CompactLine: View {
         .onAppear { text = value }
         .onChange(of: text) { _, v in if v != value { engine.set(act, v) } }
         .onChange(of: focused) { _, f in if !f { engine.blur(act) } }
+    }
+}
+
+
+// MARK: - Trainingsdetails: aufklappbare Übung mit Satztabelle
+
+struct WoHead: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        Button { withAnimation(.snappy) { engine.tap(node.str("act")) } } label: {
+            HStack(spacing: 12) {
+                if let img = node.node("img") {
+                    ImageNode(node: img, maxSide: 52)
+                        .frame(width: 52, height: 52)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(node.str("title") ?? "").font(.headline).foregroundStyle(.primary)
+                    Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                if node.bool("pr") { Image(systemName: "trophy.fill").foregroundStyle(.orange) }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .rotationEffect(.degrees(node.bool("open") ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct WoTableHead: View {
+    let node: UINode
+    var body: some View {
+        let head = ((node.raw["head"] as? [Any]) ?? []).map { ($0 as? String) ?? "" }
+        HStack(spacing: 0) {
+            ForEach(Array(head.enumerated()), id: \.offset) { e in
+                Text(e.element).frame(maxWidth: .infinity)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+}
+
+struct WoTableRow: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        let cells = ((node.raw["cells"] as? [Any]) ?? []).map { ($0 as? String) ?? "" }
+        let warm = node.bool("warm")
+        HStack(spacing: 0) {
+            Button { engine.tap(node.str("act")) } label: {
+                Text(node.str("label") ?? "")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(warm ? Color.orange : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(warm ? "Tippen für Arbeitssatz" : "Tippen für Aufwärmsatz")
+            ForEach(Array(cells.enumerated()), id: \.offset) { e in
+                let isPR = node.bool("pr") && e.offset == cells.count - 1
+                HStack(spacing: 4) {
+                    if isPR { Image(systemName: "trophy.fill").font(.caption) }
+                    Text(e.element).monospacedDigit()
+                }
+                .padding(.horizontal, isPR ? 8 : 0)
+                .padding(.vertical, isPR ? 4 : 0)
+                .background(isPR ? Color.orange.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(isPR ? Color.orange : Color.primary)
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 }
