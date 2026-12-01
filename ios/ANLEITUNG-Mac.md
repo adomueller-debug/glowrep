@@ -121,6 +121,11 @@ Satz den höchsten Puls zu und misst, wie stark er in der Minute danach fällt (
 in der Übung („Puls bei dieser Übung“), in der Zusammenfassung nach dem Training und im
 Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt Glowrep kein zweites an.
 
+**Erholung:** Glowrep liest außerdem Schlaf, Herzfrequenzvariabilität (HRV) und Schritte. Auf der
+Training-Seite steht jeden Tag ein kurzer Hinweis (gut, normal oder wenig erholt), berechnet aus dem
+Schlaf der letzten Nacht und deiner HRV und deinem Ruhepuls im Vergleich zu den letzten 30 Tagen.
+Im Fortschritt siehst du unter „Puls & Erholung“ die Wochenwerte.
+
 ## Widgets (Home- und Sperrbildschirm)
 
 Drei Widgets: **Heutiges Training**, **Wochenfortschritt** und **Supplements** (zum Abhaken direkt
