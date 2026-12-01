@@ -1,0 +1,287 @@
+import UIKit
+import SwiftUI
+import WebKit
+import Combine
+
+// Neue iPhone-App: alles, was man sieht, zeichnet SwiftUI (Tab-Leiste, große Titel, Listen, Sheets, Glas-Buttons).
+// Die Web-App läuft unsichtbar dahinter weiter: sie rechnet, speichert und synchronisiert wie bisher und
+// meldet über "glowrepNative" den aktuellen Bildschirm als einfache Bausteine (nativeUIStart() in app.js).
+// Tippt man nativ, löst die Web-App dieselbe Aktion aus. So bleiben Web-App und iPhone-App immer gleich.
+
+// MARK: - Welche Ansicht?
+
+@MainActor
+enum GlowrepMode {
+    // Gleicher Schlüssel wie in den iOS-Einstellungen (Settings.bundle): Einstellungen → Glowrep
+    static let key = "glowrep.nativeUI"
+
+    static var native: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+
+    static func makeRoot() -> UIViewController {
+        native ? NativeRootController() : GlowrepTabBarController()
+    }
+
+    static func isCurrent(_ root: UIViewController?) -> Bool {
+        native ? root is NativeRootController : root is GlowrepTabBarController
+    }
+
+    // Ansicht sofort wechseln (lädt die Web-App neu, Daten bleiben)
+    static func switchTo(native: Bool) {
+        UserDefaults.standard.set(native, forKey: key)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) ?? scenes.first?.windows.first else { return }
+        UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
+            window.rootViewController = makeRoot()
+        }
+    }
+}
+
+// MARK: - Ein Baustein aus der Web-App (einfaches JSON)
+
+struct UINode {
+    let raw: [String: Any]
+    init(_ raw: [String: Any]) { self.raw = raw }
+
+    var t: String { raw["t"] as? String ?? "" }
+    func str(_ key: String) -> String? {
+        if let s = raw[key] as? String, !s.isEmpty { return s }
+        return nil
+    }
+    func bool(_ key: String) -> Bool { (raw[key] as? Bool) ?? false }
+    func has(_ key: String) -> Bool { raw[key] != nil && !(raw[key] is NSNull) }
+    func num(_ key: String) -> Double? { (raw[key] as? NSNumber)?.doubleValue }
+    func node(_ key: String) -> UINode? { (raw[key] as? [String: Any]).map(UINode.init) }
+    func list(_ key: String) -> [UINode] { (raw[key] as? [[String: Any]] ?? []).map(UINode.init) }
+    func strings(_ key: String) -> [String] {
+        if let a = raw[key] as? [Any] { return a.compactMap { $0 as? String }.filter { !$0.isEmpty } }
+        if let s = str(key) { return [s] }
+        return []
+    }
+    // Neuer Baustein mit geänderten Feldern (für die Aufbereitung in GlowrepNativeViews.swift)
+    func with(_ extra: [String: Any]) -> UINode { UINode(raw.merging(extra) { _, new in new }) }
+}
+
+// MARK: - Verbindung zur Web-App
+
+@MainActor
+final class GlowrepEngine: ObservableObject {
+    struct Toast: Equatable { let id = UUID(); let text: String; let action: String? }
+    struct Cele: Equatable { let id = UUID(); let title: String; let value: String; let text: String }
+
+    @Published var ready = false
+    @Published var gated = false
+    @Published var gate: UINode?
+    @Published var app: UINode?
+    @Published var sheet: UINode?
+    @Published var timer: UINode?
+    @Published var tab = "today"
+    @Published var showWeb = false          // Einführung, Apple-Health-Frage, Vollbild-3D: die Web-Ansicht zeigen
+    @Published var toast: Toast?
+    @Published var cele: Cele?
+    @Published var images: [String: UIImage] = [:]
+
+    weak var bridge: GlowrepBridgeViewController?
+    private var cached: [String: UINode] = [:]
+    private var sheetDismissed = false
+
+    func screen(for tabID: String) -> UINode? { tabID == tab ? app : cached[tabID] }
+
+    // Nachrichten aus der Web-App
+    func receive(_ body: [String: Any]) {
+        guard let type = body["type"] as? String else { return }
+        switch type {
+        case "ui":
+            let n = UINode(body)
+            if let t = n.str("tab") { tab = t }
+            gated = n.bool("gated")
+            gate = n.node("gate")
+            app = n.node("app")
+            if let a = app { cached[tab] = a }
+            let s = n.node("sheet")
+            if s == nil { sheetDismissed = false }
+            sheet = sheetDismissed ? nil : s
+            timer = n.node("timer")
+            showWeb = n.bool("overlay") || (s?.bool("web") ?? false)
+            if !ready { ready = true }
+        case "tab":
+            if let t = body["tab"] as? String, t != tab { tab = t }
+        case "img":
+            if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
+                images[key] = image
+            }
+        case "toast":
+            let t = Toast(text: body["text"] as? String ?? "", action: body["act"] as? String)
+            withAnimation(.spring) { toast = t }
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: t.action == nil ? 2_600_000_000 : 4_500_000_000)
+                if self?.toast == t { withAnimation { self?.toast = nil } }
+            }
+        case "cele":
+            let c = Cele(title: body["k"] as? String ?? "", value: "\(body["v"] ?? "")", text: body["t"] as? String ?? "")
+            withAnimation(.spring) { cele = c }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_400_000_000)
+                if self?.cele == c { withAnimation { self?.cele = nil } }
+            }
+        case "uiError":
+            print("Glowrep native UI:", body["msg"] ?? "")
+        default:
+            break
+        }
+    }
+
+    // Aktionen an die Web-App
+    private func run(_ js: String) { bridge?.webView?.evaluateJavaScript(js, completionHandler: nil) }
+    func tap(_ act: String?) {
+        guard let act = act else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.tap(\(jsArg(act)))")
+    }
+    func set(_ act: String?, _ value: Any) {
+        guard let act = act else { return }
+        run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.set(\(jsArg(act)), \(jsArg(value)))")
+    }
+    func blur(_ act: String?) {
+        guard let act = act else { return }
+        run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.blur(\(jsArg(act)))")
+    }
+    func selectTab(_ id: String) {
+        if id != tab { tab = id }
+        run("window.glowrepNative && glowrepNative.selectTab(\(jsArg(id)))")
+    }
+    func toastAction() {
+        toast = nil
+        run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.toastAct()")
+    }
+    func refresh() { run("window.glowrepNative && glowrepNative.ui && (glowrepNative.ui.resendImages(), glowrepNative.ui.now())") }
+
+    // Sheet: offen, solange die Web-App eines zeigt. Wischt man es weg, schließt es auch die Web-App.
+    var sheetShown: Binding<Bool> {
+        Binding(get: { [weak self] in
+            guard let self = self else { return false }
+            return self.sheet != nil && !self.showWeb
+        }, set: { [weak self] shown in
+            guard let self = self, !shown, self.sheet != nil, !self.showWeb else { return }
+            self.sheetDismissed = true
+            self.sheet = nil
+            self.run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.closeSheet()")
+        })
+    }
+
+    private static func image(fromDataURL src: String) -> UIImage? {
+        guard let comma = src.firstIndex(of: ","), let data = Data(base64Encoded: String(src[src.index(after: comma)...])) else { return nil }
+        return UIImage(data: data, scale: 3)
+    }
+}
+
+// Wert sicher als JavaScript schreiben (Text mit Anführungszeichen usw.)
+func jsArg(_ value: Any) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: [value]), let s = String(data: data, encoding: .utf8) else { return "null" }
+    return String(s.dropFirst().dropLast())
+}
+
+// MARK: - Bildschirm: Web-App unsichtbar dahinter, SwiftUI davor
+
+final class NativeRootController: UIViewController {
+    let engine = GlowrepEngine()
+    let bridgeVC = GlowrepBridgeViewController()
+    private var host: UIHostingController<NativeRootView>!
+    private var watch: AnyCancellable?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+
+        bridgeVC.swiftUIMode = true
+        bridgeVC.engine = engine
+        engine.bridge = bridgeVC
+        embed(bridgeVC)
+
+        host = UIHostingController(rootView: NativeRootView(engine: engine))
+        host.view.backgroundColor = .systemGroupedBackground
+        embed(host)
+
+        // Einführung, Apple-Health-Frage, 3D-Vollbild: dafür kurz die Web-Ansicht zeigen
+        watch = engine.$showWeb.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] web in
+            guard let self = self else { return }
+            UIView.transition(with: self.view, duration: 0.25, options: .transitionCrossDissolve) {
+                self.host.view.isHidden = web
+            }
+            self.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
+    private func embed(_ child: UIViewController) {
+        addChild(child)
+        child.view.frame = view.bounds
+        child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(child.view)
+        child.didMove(toParent: self)
+    }
+
+    override var childForStatusBarStyle: UIViewController? { engine.showWeb ? bridgeVC : host }
+}
+
+// MARK: - 3D-Figur einer Übung (eigene kleine Web-Ansicht, nur die Figur)
+
+@MainActor
+final class GlowrepStage: NSObject, WKNavigationDelegate {
+    static let shared = GlowrepStage()
+    let webView: WKWebView
+    private var current = ""
+    private var loaded = false
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        webView.scrollView.isScrollEnabled = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.navigationDelegate = self
+    }
+
+    func show(_ exercise: String) {
+        guard !exercise.isEmpty, exercise != current else { return }
+        current = exercise
+        if loaded {
+            webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)))", completionHandler: nil)
+            return
+        }
+        guard let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "public"),
+              var parts = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return }
+        parts.fragment = "stage=" + exercise
+        if let url = parts.url { webView.loadFileURL(url, allowingReadAccessTo: file.deletingLastPathComponent()) }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loaded = true
+        webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(current)))", completionHandler: nil)
+    }
+}
+
+struct StageView: UIViewRepresentable {
+    let exercise: String
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.clipsToBounds = true
+        return v
+    }
+
+    func updateUIView(_ container: UIView, context: Context) {
+        let web = GlowrepStage.shared.webView
+        if web.superview !== container {
+            web.removeFromSuperview()
+            web.frame = container.bounds
+            web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.addSubview(web)
+        }
+        GlowrepStage.shared.show(exercise)
+    }
+}

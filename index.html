@@ -1085,6 +1085,8 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
 
   /* ---------- start ---------- */
   function start() {
+    const sm = /(?:^|[#&])stage=([^&]+)/.exec(location.hash); // iPhone-App: nur die 3D-Figur zeigen, ohne Anmeldung
+    if (sm) { const go = () => window.GB_STAGE ? GB_STAGE(decodeURIComponent(sm[1])) : setTimeout(go, 30); go(); return; }
     if (!URL0 || !KEY) { $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>Glowrep</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('access_token')) { // link from an email (password reset or confirmation)
@@ -3407,6 +3409,317 @@ function setTab(t) {
   rerender(); window.scrollTo(0, 0);
 }
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { if (b.dataset.tab === 'setup') S.setupSec = null; setTab(b.dataset.tab); } });
+/* ---------- iPhone-App (SwiftUI): Web-Inhalt -> native Bausteine ----------
+   Die Logik bleibt in der Web-App. Diese Übersetzung liest, was gerade auf dem Bildschirm steht
+   (#app, Blatt #sheet, Login #gate), und meldet es der SwiftUI-App als einfache Bausteine
+   (Titel, Listen, Zeilen, Buttons, Felder, Schalter …). Tippt man nativ, löst das hier den
+   passenden Web-Button aus. Im Browser und in der bisherigen iPhone-App ist das aus. */
+function nativeUIStart(post) {
+  const NUI = {}; let nid = 0; const els = new Map();
+  const D = document, R = D.documentElement;
+  const txt = e => (e ? (e.innerText != null && e.isConnected && e.offsetParent !== null ? e.innerText : e.textContent) : '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+  const one = e => txt(e).replace(/\n+/g, ' ');
+  const vis = e => { if (!e || !e.isConnected) return false; if (e.hidden) return false; const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && !(cs.opacity === '0' && !e.closest('.sheet')); };
+  const has = (e, c) => e.classList && e.classList.contains(c);
+  const id = e => { if (!e) return null; if (!e.dataset.nid) { e.dataset.nid = 'n' + (++nid); } els.set(e.dataset.nid, e); return e.dataset.nid; };
+  const color = e => { try { const c = getComputedStyle(e).color; return c; } catch (x) { return null; } };
+  const bgColor = e => { try { const c = getComputedStyle(e).backgroundColor; return c && c !== 'rgba(0, 0, 0, 0)' ? c : null; } catch (x) { return null; } };
+
+  /* ---- SVG -> PNG (für Vorschaubilder, Diagramme, Muskelkarten) ---- */
+  const imgs = new Map(), imgQ = [];
+  const STY = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'fill-opacity', 'stroke-opacity', 'font-size', 'font-weight', 'font-family', 'text-anchor', 'dominant-baseline', 'transform-origin'];
+  function svgKey(svg) { const s = svg.outerHTML; let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return 'i' + (h >>> 0).toString(36) + s.length.toString(36) + (R.classList.contains('dark') ? 'd' : ''); }
+  function svgImg(svg) {
+    const r = svg.getBoundingClientRect(); const w = Math.round(r.width) || +svg.getAttribute('width') || 40, h = Math.round(r.height) || +svg.getAttribute('height') || 40;
+    const key = svgKey(svg);
+    if (!imgs.has(key)) {
+      imgs.set(key, null);
+      const c = svg.cloneNode(true), src = [svg, ...svg.querySelectorAll('*')], dst = [c, ...c.querySelectorAll('*')];
+      src.forEach((e, i) => { const cs = getComputedStyle(e), d = dst[i]; let st = ''; STY.forEach(p => { const v = cs.getPropertyValue(p); if (v) st += p + ':' + v + ';'; }); if (e === svg) st += 'color:' + cs.color + ';'; d.setAttribute('style', st + (d.getAttribute('style') || '')); });
+      c.setAttribute('width', w); c.setAttribute('height', h); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      imgQ.push({ key, w, h, data: new XMLSerializer().serializeToString(c) }); pumpImg();
+    }
+    return { t: 'img', key, w, h };
+  }
+  let pumping = false;
+  async function pumpImg() {
+    if (pumping) return; pumping = true;
+    while (imgQ.length) {
+      const q = imgQ.shift();
+      try {
+        const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(q.data);
+        await im.decode();
+        const k = 3, cv = D.createElement('canvas'); cv.width = q.w * k; cv.height = q.h * k;
+        cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        const src = cv.toDataURL('image/png'); imgs.set(q.key, src); post({ type: 'img', key: q.key, src });
+      } catch (e) { }
+    }
+    pumping = false;
+  }
+  NUI.resendImages = () => imgs.forEach((src, key) => src && post({ type: 'img', key, src }));
+
+  /* ---- Bausteine ---- */
+  const btnStyle = b => has(b, 'pri') ? 'pri' : has(b, 'danger') || has(b, 'bad-t') ? 'danger' : has(b, 'ghost') ? 'ghost' : has(b, 'icon-btn') ? 'icon' : 'sec';
+  const ICONS = [[/kürzer|verringern|weniger/i, 'minus'], [/länger|erhöhen|mehr/i, 'plus'], [/schlie(ß|ss)en/i, 'xmark'], [/zur(ü|u)ck|vorherige/i, 'chevron.left'], [/n(ä|a)chste/i, 'chevron.right'], [/l(ö|o)schen|entfernen/i, 'trash'], [/bearbeiten/i, 'pencil'], [/hinzuf(ü|u)gen/i, 'plus'], [/teilen/i, 'square.and.arrow.up'], [/info/i, 'info.circle']];
+  function sfFor(b) {
+    const l = (b.getAttribute('aria-label') || '') + ' ' + (b.id || '');
+    if (/shClose/.test(b.id)) return 'chevron.down';
+    for (const [re, sf] of ICONS) if (re.test(l)) return sf;
+    return null;
+  }
+  function button(b) {
+    const label = one(b) || b.getAttribute('aria-label') || '';
+    const o = { t: 'button', label, style: btnStyle(b), act: id(b) };
+    if (b.disabled) o.disabled = true;
+    if (!one(b) || has(b, 'icon-btn')) { o.sf = sfFor(b) || 'circle'; o.label = b.getAttribute('aria-label') || label; o.icon = true; }
+    if (b.getAttribute('aria-pressed') === 'true' || has(b, 'on')) o.on = true;
+    return o;
+  }
+  // Zeile aus einem Button oder Block: Titel, Untertitel, Wert rechts, Bild links, Haken
+  const TITLE = '.row-name,.srow-t,.supp-n,.add-t,.t,.fold-t,.pick-n,.hist-t,.cal-t,b,strong';
+  function row(e, act) {
+    const o = { t: 'row' };
+    const tEl = e.querySelector(TITLE);
+    o.title = tEl ? (txt(tEl).split('\n')[0] || '') : '';
+    if (tEl && txt(tEl).includes('\n')) { const rest = txt(tEl).split('\n').slice(1).join(' '); if (rest) o.sub0 = rest; }
+    const sub = [];
+    e.querySelectorAll('.row-meta,.row-last,.cap,.supp-t,.pick-m,.hist-m,small,.sub').forEach(s => { if (s === tEl || (tEl && (tEl.contains(s) || s.contains(tEl)))) return; if (s.closest('.srow-v,.dots')) return; const v = one(s); if (v && !sub.includes(v)) sub.push(v); });
+    if (!o.title) { const all = txt(e).split('\n').filter(Boolean); o.title = all[0] || e.getAttribute('aria-label') || ''; all.slice(1).forEach(v => { if (!sub.includes(v)) sub.push(v); }); }
+    if (o.sub0) { sub.unshift(o.sub0); delete o.sub0; }
+    if (sub.length) o.sub = sub.slice(0, 3);
+    if (has(e, 'add-row') || e.id === 'addEx') o.sf = 'plus.circle.fill';
+    const v = e.querySelector('.srow-v,.fold-m,.num.cap,.val');
+    if (v && v !== tEl && !sub.includes(one(v))) o.value = one(v);
+    const th = e.querySelector('.thumb svg,.tile-ic svg,.add-ic svg,.pick-th svg,.row-ic svg');
+    if (th) { o.img = svgImg(th); const ic = th.closest('.tile-ic,.add-ic'); if (ic) { o.icBg = bgColor(ic); } }
+    const dots = e.querySelector('.dots');
+    if (dots) { const all = dots.querySelectorAll('i'); o.dots = { n: all.length, on: dots.querySelectorAll('i.on').length }; }
+    const ck = e.querySelector('.check,.ok');
+    if (ck) { o.check = has(ck, 'on') || ck.getAttribute('aria-pressed') === 'true' || has(e, 'on') || has(e, 'done'); if (ck.tagName === 'BUTTON') o.checkAct = id(ck); }
+    const prog = e.querySelector('.prog i');
+    if (prog) o.prog = (parseFloat(prog.style.width) || 0) / 100;
+    if (e.querySelector('.chev') || has(e, 'srow')) o.chev = true;
+    if (act) o.act = act;
+    if (e.getAttribute('aria-expanded') != null) o.expanded = e.getAttribute('aria-expanded') === 'true';
+    if (has(e, 'late')) o.tint = 'warn';
+    if (e.getAttribute('aria-pressed') != null && o.check == null) o.check = e.getAttribute('aria-pressed') === 'true';
+    return o;
+  }
+  function weekNodes(wh, wk) {
+    const o = { t: 'week', days: [] };
+    if (wh) { const bs = wh.querySelectorAll('button'); o.title = one(wh.querySelector('b')); o.sub = one(wh.querySelector('.cap')); if (bs[0]) o.prev = id(bs[0]); if (bs[1]) o.next = id(bs[1]); }
+    wk.querySelectorAll('button').forEach(b => o.days.push({ wd: one(b.querySelector('small')), d: one(b.querySelector('b')), tag: one(b.querySelector('.tag')), sel: b.getAttribute('aria-pressed') === 'true', today: has(b, 'is-today'), rest: has(b, 'rest'), logged: !!b.querySelector('.ld'), act: id(b) }));
+    return o;
+  }
+  function ringNode(r) {
+    const v = r.querySelector('circle.val'), c = v ? parseFloat(v.getAttribute('stroke-dasharray')) : 0, off = v ? parseFloat(v.getAttribute('stroke-dashoffset')) : 0;
+    return { t: 'ring', pct: c ? Math.max(0, Math.min(1, 1 - off / c)) : 0, label: one(r.querySelector('.lbl')), big: has(r, 'ring-big') };
+  }
+  function field(f) {
+    const inp = f.matches('input,textarea,select') ? f : f.querySelector('input,textarea,select');
+    const lab = f.querySelector('label') || (inp && inp.id && D.querySelector(`label[for="${inp.id}"]`));
+    if (!inp) return null;
+    if (inp.tagName === 'SELECT') return { t: 'select', label: lab ? one(lab) : '', value: inp.value, options: [...inp.options].map(o => ({ v: o.value, label: o.text })), act: id(inp) };
+    if (inp.type === 'checkbox') return { t: 'toggle', label: lab ? one(lab) : one(f), on: inp.checked, act: id(inp) };
+    const im = inp.getAttribute('inputmode'), ty = inp.type;
+    return { t: 'field', label: lab ? one(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA' };
+  }
+  function setsNode(s) {
+    const head = [...s.querySelectorAll('.sets-h span')].map(one).filter(Boolean).filter(x => x !== '#');
+    const rows = [...s.querySelectorAll('.sswp')].map(w => {
+      const set = w.querySelector('.set'), ok = set.querySelector('.ok');
+      return { i: one(set.querySelector('.idx')), done: has(set, 'done'), ok: id(ok), del: w.querySelector('.sswp-del') ? id(w.querySelector('.sswp-del')) : null,
+        fields: [...set.querySelectorAll('.stp')].map(st => { const inp = st.querySelector('input'); return { v: inp.value, ph: inp.placeholder, act: id(inp), dec: id(st.querySelector('[data-dec]')), inc: id(st.querySelector('[data-inc]')) }; }) };
+    });
+    return { t: 'sets', head, rows };
+  }
+  function tilesNode(e) {
+    return { t: 'tiles', items: [...e.querySelectorAll('.tile')].map(ti => { const ic = ti.querySelector('.tile-ic'); return { title: one(ti.querySelector('.tile-t')), big: one(ti.querySelector('.tile-big')), sub: one(ti.querySelector('.tile-sub')), color: ic ? bgColor(ic) : null, img: ic && ic.querySelector('svg') ? svgImg(ic.querySelector('svg')) : null, act: ti.tagName === 'BUTTON' ? id(ti) : null }; }) };
+  }
+  function statsNode(e) { return { t: 'stats', items: [...e.querySelectorAll('.stat')].map(s => { const lines = txt(s).split('\n').filter(Boolean), n = s.querySelector('.num') || s.firstElementChild; return { big: lines.slice(0, -1).join(' ') || lines[0] || '', label: lines.length > 1 ? lines[lines.length - 1] : '', color: n ? color(n) : null }; }) }; }
+  function barsNode(e) {
+    return { t: 'bars', items: [...e.querySelectorAll('.mrow')].map(r => { const f = r.querySelector('.fill'), bd = r.querySelector('.band'); return { label: one(r.querySelector('.ml')), sub: one(r.querySelector('.mt')), frac: f ? (parseFloat(f.style.width) || 0) / 100 : 0, color: f ? bgColor(f) : null, band: bd ? [(parseFloat(bd.style.left) || 0) / 100, (parseFloat(bd.style.width) || 0) / 100] : null, value: one(r.querySelector('.mv')) }; }) };
+  }
+  function segNode(e) { return { t: 'seg', items: [...e.querySelectorAll(':scope > button,:scope > label')].map(b => ({ label: one(b.querySelector('b')) || one(b), sub: b.querySelector('small') ? one(b.querySelector('small')) : null, on: b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-selected') === 'true' || has(b, 'on') || !!(b.querySelector('input:checked')), act: id(b.querySelector('input') || b) })) }; }
+  function chipsNode(e) { return { t: 'chips', items: [...e.children].filter(vis).map(c => ({ label: one(c), on: has(c, 'acc') || has(c, 'on') || c.getAttribute('aria-pressed') === 'true', act: c.tagName === 'BUTTON' ? id(c) : null })) }; }
+  function tone(e) { return has(e, 'good') ? 'good' : /bad/.test(e.getAttribute('style') || '') ? 'bad' : /warn/.test(e.getAttribute('style') || '') ? 'warn' : has(e, 'note') ? 'note' : 'info'; }
+
+  // Hauptübersetzung: Kinder eines Containers -> Liste von Bausteinen
+  function nodes(root, ctx) {
+    const out = [];
+    const kids = [...root.children];
+    for (let k = 0; k < kids.length; k++) {
+      const e = kids[k];
+      if (!vis(e) && !e.matches('details')) continue;
+      if (e.matches('script,style,template,.swp-bg,.sh-grab,.sdel-hint,.sync,.view-tag,.ztag,#ztag')) continue;
+      const n = node(e, ctx, kids, k);
+      if (n === SKIP) continue;
+      if (Array.isArray(n)) out.push(...n); else if (n) out.push(n);
+    }
+    return out;
+  }
+  const SKIP = {};
+  function node(e, ctx, kids, k) {
+    const tag = e.tagName;
+    // besondere Teile
+    if (has(e, 'wk-h')) { const wk = kids[k + 1] && has(kids[k + 1], 'wk') ? kids[k + 1] : null; if (wk) { kids[k + 1] = D.createElement('i'); return weekNodes(e, wk); } return { t: 'buttons', items: [...e.querySelectorAll('button')].map(button), title: one(e.querySelector('b,.wk-t')), sub: one(e.querySelector('.cap')) }; }
+    if (has(e, 'wk')) return weekNodes(null, e);
+    if (has(e, 'hdr-top')) { ctx.title = one(e.querySelector('.hdr-date')) || ctx.title; const r = e.querySelector('.ring'); if (r) ctx.ring = Object.assign(ringNode(r), { act: e.querySelector('button') ? id(e.querySelector('button')) : null }); return SKIP; }
+    if (has(e, 'hdr')) { const h = e.querySelector('h1'); ctx.title = h ? one(h) : ctx.title; const ey = e.querySelector('.eyebrow,.sub'); if (ey) ctx.eyebrow = one(ey); const bs = [...e.querySelectorAll('button')].filter(vis); if (bs.length) ctx.toolbar = (ctx.toolbar || []).concat(bs.map(button)); return SKIP; }
+    if (has(e, 'navbar')) { const b = e.querySelector('button'); if (b) ctx.back = { label: one(b) || 'Zurück', act: id(b) }; return SKIP; }
+    if (has(e, 'sh-top')) { const bs = [...e.querySelectorAll('button')].filter(vis); if (bs[0]) ctx.close = { act: id(bs[0]), sf: sfFor(bs[0]) || 'xmark', label: bs[0].getAttribute('aria-label') || '' }; if (bs.length > 1) ctx.toolbar = bs.slice(1).map(button); const c = e.querySelector('.cap,span'); if (c) ctx.sub = one(c); return SKIP; }
+    if (tag === 'H1') { if (!ctx.title) { ctx.title = one(e); return SKIP; } return { t: 'title', text: one(e) }; }
+    if (tag === 'H2' || tag === 'H3') { const b = e.querySelector('button'), c = e.cloneNode(true); c.querySelectorAll('button,svg').forEach(x => x.remove()); return { t: 'header', text: one(c), act: b ? id(b) : null, value: b ? one(b) : null }; }
+    if (has(e, 'stage') || e.id === 'stage') return { t: 'stage', ex: e.dataset.fx || (window.SH && SH.idx != null ? (itemFor(SH.day, SH.idx, curDate()) || {}).ex : null) || '' };
+    if (has(e, 'ring')) return ringNode(e);
+    if (has(e, 'sets')) return setsNode(e);
+    if (has(e, 'tiles')) return tilesNode(e);
+    if (has(e, 'stats')) return statsNode(e);
+    if (has(e, 'mbars')) return barsNode(e);
+    if (has(e, 'seg') || e.getAttribute('role') === 'radiogroup' || e.getAttribute('role') === 'tablist') return segNode(e);
+    if (has(e, 'chips') || has(e, 'chip-row')) return chipsNode(e);
+    if (tag === 'UL' || tag === 'OL') return { t: 'list', ordered: has(e, 'cues') || tag === 'OL', items: [...e.querySelectorAll(':scope > li')].map(li => { const c = li.cloneNode(true); const n = c.querySelector(':scope > span'); if (n && /^\d+$/.test(n.textContent.trim())) n.remove(); return one(c); }) };
+    if (has(e, 'hint') || has(e, 'note')) return { t: 'text', text: txt(e), style: tone(e) };
+    if (tag === 'DETAILS') { const s = e.querySelector('summary'); return { t: 'fold', title: one(s.querySelector('.fold-t') || s), value: s.querySelector('.fold-m') ? one(s.querySelector('.fold-m')) : null, open: e.open, act: id(e), items: e.open ? nodes(e.querySelector('.fold-b') || e, ctx) : [] }; }
+    if (has(e, 'field') || (tag === 'LABEL' && e.querySelector('input,select,textarea')) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (has(e, 'tgl') || (e.querySelector && e.querySelector('input[type=checkbox]'))) { const inp = e.matches('input') ? e : e.querySelector('input[type=checkbox]'); return { t: 'toggle', label: one(e.querySelector('.tgl-t,b,span')) || one(e), sub: e.querySelector('.cap,small') ? one(e.querySelector('.cap,small')) : null, on: inp.checked, act: id(inp) }; } return field(e); }
+    if (has(e, 'hdr2')) { const tg = e.querySelector('.daytag'); return { t: 'greet', title: one(e.querySelector('h1')), text: one(e.querySelector('.greet-m,p')), tag: tg ? one(tg.querySelector('.dt-k')) : null, meta: tg ? one(tg.querySelector('.dt-m')) : null }; }
+    if (has(e, 'dur')) { const bigs = e.querySelectorAll('.dur-top .cap'); return { t: 'dur', label: one(bigs[0]), big: one(e.querySelector('.dur-big')), of: bigs[1] ? one(bigs[1]) : null, parts: [...e.querySelectorAll('.dur-bar i')].map((i, n) => { const lg = e.querySelectorAll('.dur-leg span')[n]; return { frac: parseFloat(i.style.flex) || 0, color: bgColor(i), label: lg ? one(lg) : '' }; }) }; }
+    if (has(e, 'ssg')) { return { t: 'group', label: one(e.querySelector('.ssg-h')), items: nodes(e, ctx).filter(x => x.t !== 'img' && !(x.t === 'text' && /im Wechsel|Supersatz|Dreisatz|Zirkel/i.test(x.text))) }; }
+    if ((tag === 'BUTTON' || tag === 'A') && (has(e, 'row') || has(e, 'srow') || has(e, 'supp-r') || has(e, 'add-row') || has(e, 'hist') || has(e, 'warm-h') || has(e, 'supp-h') || has(e, 'pick-r') || has(e, 'tile'))) return row(e, id(e));
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') {
+      if (has(e, 'btn') || has(e, 'icon-btn') || (!e.querySelector('div,span.row-txt,.row-name,b,.t') && one(e).length < 40)) return button(e);
+      return row(e, id(e));
+    }
+    if (has(e, 'swp')) { const r = e.querySelector('.row'); const n = r.tagName === 'BUTTON' ? row(r, id(r)) : rowFromDiv(r); n.swipe = e.dataset.swpw != null ? [{ label: 'Tauschen', act: 'swpw:' + e.dataset.swpw + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swpw:' + e.dataset.swpw + ':l', sf: 'trash', role: 'destructive' }] : [{ label: 'Tauschen', act: 'swp:' + e.dataset.swp + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swp:' + e.dataset.swp + ':l', sf: 'trash', role: 'destructive' }]; return n; }
+    if (has(e, 'row') || has(e, 'srow') || has(e, 'supp-r') || has(e, 'hist') || has(e, 'pick-r')) return rowFromDiv(e);
+    if (has(e, 'card') || has(e, 'list') || has(e, 'slist') || has(e, 'supp-l') || has(e, 'opts') || has(e, 'pick-l')) {
+      const items = nodes(e, ctx);
+      if (!items.length) return SKIP;
+      const flat = []; items.forEach(x => { if (x.t === 'section') flat.push(...x.items); else flat.push(x); });
+      return { t: 'section', items: flat, title: ctx.nextTitle || null };
+    }
+    if (has(e, 'tgl')) { const inp = e.querySelector('input'); return { t: 'toggle', label: one(e), on: inp && inp.checked, act: id(inp || e) }; }
+    // SVG-Grafik (Diagramme, Muskelkarten, Figur)
+    if (tag === 'svg' || tag === 'SVG') return svgImg(e);
+    if (tag === 'CANVAS') return null;
+    // reiner Text
+    const kidsEl = [...e.children].filter(vis);
+    if (!kidsEl.length || (kidsEl.every(c => /^(B|STRONG|SPAN|I|EM|SMALL|BR|A)$/.test(c.tagName) && !c.querySelector('svg,button,input')))) {
+      const s = txt(e); if (!s) return SKIP;
+      if (s.length < 30 && s === s.toUpperCase() && /[A-ZÄÖÜ]{3}/.test(s)) return { t: 'header', text: s.charAt(0) + s.slice(1).toLowerCase() };
+      if (has(e, 'cap') || tag === 'SMALL') return { t: 'text', text: s, style: 'cap' };
+      if (has(e, 'row-name') || has(e, 'big') || has(e, 'num')) return { t: 'text', text: s, style: 'head' };
+      return { t: 'text', text: s, style: tag === 'P' ? 'body' : 'body' };
+    }
+    // sonst: in die Kinder hineinschauen
+    const inner = nodes(e, ctx);
+    return inner.length ? inner : SKIP;
+  }
+  function rowFromDiv(e) {
+    const btn = e.querySelector('button.row-txt,button[data-ex],button[data-warm],button[data-supp]') || (e.tagName === 'BUTTON' ? e : null);
+    return row(e, btn ? id(btn) : null);
+  }
+
+  /* ---- Bildschirme ---- */
+  function screen(root, kind) {
+    els.clear();
+    const ctx = { kind };
+    const view = root.querySelector(':scope > .view') || root;
+    const n = nodes(view, ctx);
+    return Object.assign(ctx, { nodes: n });
+  }
+  function sheetState() {
+    const open = R.classList.contains('sheet-open') && D.getElementById('sheet').classList.contains('show');
+    if (!open) return null;
+    const sh = screen(D.getElementById('sheetIn'), 'sheet');
+    sh.bottom = [...D.querySelectorAll('#shBotIn > button')].map(button);
+    const web = D.querySelector('#sheetIn .pg-stage,#sheetIn canvas:not(.stage canvas)');
+    if (web) sh.web = true;
+    return sh;
+  }
+  function timerState() {
+    const t = D.getElementById('timer'); if (!t || !has(t, 'on')) return null;
+    return { time: one(D.getElementById('tt')), label: one(D.getElementById('tl')), pct: (parseFloat(D.getElementById('tbar').style.width) || 0) / 100, plus: id(D.getElementById('tPlus')), skip: id(D.getElementById('tSkip')) };
+  }
+  function build() {
+    const gated = D.body.classList.contains('gated');
+    const st = { type: 'ui', tab: S.tab, gated, overlay: !!D.querySelector('.tour.show,.hk-ov,.stage.g3full') };
+    if (gated) { const g = D.getElementById('gate'); st.gate = screen(g.querySelector('form,.gate-in') || g, 'gate'); }
+    else {
+      st.app = screen(D.getElementById('app'), 'app');
+      st.app.sub = S.tab === 'setup' && S.setupSec ? S.setupSec : null;
+      st.sheet = sheetState();
+      st.timer = timerState();
+    }
+    return st;
+  }
+  let last = '', pend = null;
+  function send() { pend = null; let st; try { st = build(); } catch (e) { post({ type: 'uiError', msg: String(e && e.stack || e) }); return; } const j = JSON.stringify(st); if (j !== last) { last = j; post(st); } }
+  NUI.schedule = () => { if (!pend) pend = setTimeout(send, 30); };
+  NUI.now = () => { last = ''; send(); };
+
+  /* ---- Aktionen von iOS ---- */
+  const fire = (e, type) => e.dispatchEvent(new Event(type, { bubbles: true }));
+  NUI.tap = nidOrAct => {
+    const a = String(nidOrAct);
+    if (a.startsWith('swp:') || a.startsWith('swpw:')) return swipe(a);
+    const e = els.get(a) || D.querySelector(`[data-nid="${a}"]`); if (!e) return false;
+    if (e.tagName === 'DETAILS') { e.open = !e.open; fire(e, 'toggle'); NUI.schedule(); return true; }
+    if (e.tagName === 'INPUT' && (e.type === 'checkbox' || e.type === 'radio')) { e.click(); return true; }
+    e.click(); NUI.schedule(); return true;
+  };
+  NUI.set = (a, v) => {
+    const e = els.get(a) || D.querySelector(`[data-nid="${a}"]`); if (!e) return false;
+    if (e.type === 'checkbox') { if (e.checked !== !!v) e.click(); return true; }
+    e.value = v; fire(e, 'input'); fire(e, 'change'); NUI.schedule(); return true;
+  };
+  NUI.blur = a => { const e = els.get(a) || D.querySelector(`[data-nid="${a}"]`); if (e) { fire(e, 'blur'); fire(e, 'focusout'); } };
+  NUI.submit = () => { const f = D.querySelector('#gate form'); if (f) f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); };
+  NUI.closeSheet = () => { if (D.getElementById('sheet').classList.contains('show')) hideSheet(); };
+  function swipe(a) {
+    const [k, i, dir] = a.split(':'), n = +i;
+    if (k === 'swpw') { const fake = { dx: dir === 'l' ? -999 : 999, row: { style: {} }, w: { classList: { remove() { }, add() { }, toggle() { } }, dataset: {} } }; try { warmSwipe(fake, n); } catch (e) { } return true; }
+    if (dir === 'l') { skipEx(n, true); const nm = EX[itemFor(curDayKey(), n, curDate()).ex].n; toast(`${nm} für heute entfernt`, 'Rückgängig', () => skipEx(n, false)); }
+    else { openEx(curDayKey(), n); SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); }
+    NUI.schedule(); return true;
+  }
+
+  /* ---- Beobachten ---- */
+  const mo = new MutationObserver(rs => { if (rs.some(r => !(r.target.closest ? r.target : r.target.parentElement || D.body).closest('.stage,.g3-ui'))) NUI.schedule(); });
+  // Die 3D-Figur zeigt iOS in einer eigenen Ansicht; hier im Hintergrund nicht animieren
+  startAnim = function (el, id) { if (el) el.dataset.fx = id; };
+  ['app', 'sheet', 'shBot', 'gate', 'timer'].forEach(i => { const e = D.getElementById(i); if (e) mo.observe(e, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-pressed', 'disabled', 'open', 'hidden', 'style', 'value'] }); });
+  mo.observe(R, { attributes: true, attributeFilter: ['class'] });
+  mo.observe(D.body, { attributes: true, attributeFilter: ['class'], childList: true });
+  D.addEventListener('input', NUI.schedule, true);
+  // Toasts und Erfolge nativ zeigen
+  const webToast = toast;
+  toast = function (msg, act, fn) { webToast.apply(this, arguments); post({ type: 'toast', text: msg, act: act || null }); NUI.toastFn = fn || null; };
+  NUI.toastAct = () => { const t = D.querySelector('#toast button'); if (t) t.click(); };
+  const webCele = celebrate;
+  celebrate = function (o) { webCele.apply(this, arguments); post({ type: 'cele', k: o.big ? 'Ziel erreicht' : o.k, v: o.v, t: o.t || '' }); };
+  NUI.schedule();
+  return NUI;
+}
+
+/* ---------- iPhone-App (SwiftUI): nur die 3D-Figur einer Übung zeigen (Adresse …#stage=<übung>) ---------- */
+window.GB_STAGE = function (id) {
+  const D = document; D.body.classList.add('stage-only');
+  let w = D.getElementById('stageOnly');
+  if (!w) {
+    w = D.createElement('div'); w.id = 'stageOnly'; D.body.appendChild(w);
+    const st = D.createElement('style');
+    st.textContent = 'body.stage-only>*:not(#stageOnly){display:none!important}html,body.stage-only{background:transparent!important;overflow:hidden}#stageOnly{position:fixed;inset:0}#stageOnly .stage{position:absolute;inset:0;margin:0;border-radius:0;height:auto;max-height:none;aspect-ratio:auto}';
+    D.head.appendChild(st);
+  }
+  if (!EX[id] || w.dataset.ex === id) return;
+  w.dataset.ex = id; stopAnim();
+  w.innerHTML = `<div class="stage" id="stage">${figSVG(id, 0)}${musStripHTML(id)}<span class="ztag" id="ztag"></span></div>`;
+  const el = w.firstChild; let n = 0;
+  const go = () => { if (w.firstChild !== el) return; if (window.G3D || n++ > 60) startAnim(el, id); else setTimeout(go, 50); };
+  go();
+};
+
 /* ---------- iPhone-App: native Teile (Swift) – Tab-Leiste, Glas-Buttons, Menüs, Apple Health ---------- */
 /* Nur aktiv in der iOS-App (Kanal webkit.messageHandlers.glowrepNative); im Browser passiert hier nichts. */
 (function nativeTabs() {
@@ -3433,6 +3746,8 @@ html.native-btns #shBotIn{visibility:hidden}
   const webSetTab = setTab;
   setTab = function (t) { webSetTab(t); post({ type: 'tab', tab: t }); };
   const N = window.glowrepNative = { selectTab(t) { if (t === 'setup') S.setupSec = null; if (S.tab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (t !== 'setup') return; } webSetTab(t); } };
+  // Neue iPhone-App (SwiftUI): iOS zeichnet alles selbst, die Web-App läuft unsichtbar dahinter und liefert Inhalt und Logik
+  if (window.GLOWREP_SWIFTUI) { R.classList.remove('native-btns'); N.ui = nativeUIStart(post); }
 
   /* --- Glas-Buttons: die Buttons unten im Blatt (#shBotIn) zeichnet iOS nativ, Tipp löst den Web-Button aus --- */
   const botBtns = () => [...document.querySelectorAll('#shBotIn > button')];

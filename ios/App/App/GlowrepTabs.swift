@@ -129,6 +129,8 @@ final class TabContainer: UIViewController {
 // Capacitor-WebView mit einem kleinen Nachrichtenkanal zur Web-App ("glowrepNative").
 final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
     weak var tabsController: GlowrepTabBarController?
+    weak var engine: GlowrepEngine?   // neue SwiftUI-Ansicht (GlowrepNative.swift)
+    var swiftUIMode = false
     private let haptics = UIImpactFeedbackGenerator(style: .light)
 
     override func capacitorDidLoad() {
@@ -139,6 +141,10 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
         webView?.configuration.userContentController.add(WeakMessageHandler(self), name: "glowrepNative")
         // Anfragen mit Antwort (Menüs, Apple Health): in JS ein Promise
         webView?.configuration.userContentController.addScriptMessageHandler(WeakReplyHandler(self), contentWorld: .page, name: "glowrepAsk")
+        if swiftUIMode { // sagt der Web-App, dass SwiftUI zeichnet
+            webView?.configuration.userContentController.addUserScript(
+                WKUserScript(source: "window.GLOWREP_SWIFTUI = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -154,7 +160,7 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             let items = (body["items"] as? [Any] ?? []).compactMap(WebButton.init)
             tabsController?.buttonBar.update(items)
         default:
-            break
+            engine?.receive(body) // ui, img, toast, cele (neue SwiftUI-Ansicht)
         }
     }
 
@@ -199,7 +205,8 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
                 pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
             }
             haptics.impactOccurred()
-            let presenter: UIViewController = tabsController ?? self
+            var presenter: UIViewController = tabsController ?? view.window?.rootViewController ?? self
+            while let top = presenter.presentedViewController, !top.isBeingDismissed { presenter = top }
             presenter.present(sheet, animated: true)
         }
     }
