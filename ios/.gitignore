@@ -1,0 +1,14 @@
+App/build
+App/Pods
+App/output
+# Web-App wird beim Build aus dem Repo-Hauptordner kopiert (Build-Phase "Web-App aktualisieren")
+App/App/public/*
+!App/App/public/cordova.js
+!App/App/public/cordova_plugins.js
+DerivedData
+xcuserdata
+
+# Cordova plugins for Capacitor
+capacitor-cordova-ios-plugins
+
+# capacitor.config.json und config.xml sind eingecheckt, damit Xcode ohne Node.js baut

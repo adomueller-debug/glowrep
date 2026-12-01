@@ -1,0 +1,10 @@
+{
+	"appId": "com.adomueller.glowrep",
+	"appName": "Glowrep",
+	"webDir": "www",
+	"ios": {
+		"contentInset": "never",
+		"backgroundColor": "#F7F8FB"
+	},
+	"packageClassList": []
+}
