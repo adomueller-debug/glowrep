@@ -25,5 +25,7 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>GlowrepKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.adomueller.glowrep.shared</string>
 </dict>
 </plist>

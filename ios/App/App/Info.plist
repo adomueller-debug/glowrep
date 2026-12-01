@@ -70,5 +70,7 @@
 	<false/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>GlowrepKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.adomueller.glowrep.shared</string>
 </dict>
 </plist>

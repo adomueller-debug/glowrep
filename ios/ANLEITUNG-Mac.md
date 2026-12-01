@@ -126,19 +126,22 @@ Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt Glowre
 Drei Widgets: **Heutiges Training**, **Wochenfortschritt** und **Supplements** (zum Abhaken direkt
 im Widget). Sie stecken im Ziel `GlowrepWidgetExtension` (Ordner `ios/App/GlowrepWidget`).
 
-Damit App und Widget Daten teilen, braucht es eine **App Group**. Ob dein kostenloses Konto das
-kann, zeigt Xcode. So probierst du es aus:
+Damit App und Widget Daten teilen, gibt es zwei Wege. Die Einstellung steht in der Datei
+**widgets.xcconfig** (in Xcode links ganz oben, unter dem blauen Projekt „App“):
 
-1. In Xcode links die Datei **widgets.xcconfig** öffnen und `GLOWREP_WIDGETS = 0` auf
-   `GLOWREP_WIDGETS = 1` ändern.
-2. Oben links auf das blaue Projekt **App** klicken, dann bei *Targets* **GlowrepWidgetExtension**
-   wählen, Reiter *Signing & Capabilities*: bei *Team* deine Apple-ID wählen (einmalig).
-3. Auf **Run** drücken.
-   - **Klappt es:** Auf dem iPhone den Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget
-     hinzufügen**, nach „Glowrep“ suchen. Gib mir kurz Bescheid, dann stelle ich die 1 fest ein.
-   - **Meldet Xcode einen Fehler zu „App Groups“:** die Zeile wieder auf `0` stellen. Die App läuft
-     normal weiter, die Widgets zeigen dann nur einen Hinweis. Mit dem bezahlten Konto (99 $)
-     klappt es sicher.
+- `GLOWREP_WIDGETS = 0`: aus. Die App läuft, die Widgets zeigen nur einen Hinweis.
+- `GLOWREP_WIDGETS = 2`: **gemeinsamer Schlüsselbund**. Das ist der Weg fürs kostenlose Apple-Konto.
+- `GLOWREP_WIDGETS = 1`: App Group. Das geht erst mit dem bezahlten Konto (99 $). Mit dem
+  kostenlosen Konto meldet Xcode „Entitlement com.apple.security.application-groups not found“.
+
+So probierst du es aus:
+
+1. In **widgets.xcconfig** `GLOWREP_WIDGETS = 2` eintragen und speichern (⌘S).
+2. Auf **Run** drücken. Zeigt Xcode bei *Signing & Capabilities* noch einen roten Fehler, dort auf
+   **Try Again** klicken.
+3. **Klappt es:** Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget hinzufügen**, nach
+   „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im Widget.
+   **Gibt es einen Fehler:** wieder `0` eintragen und mir einen Screenshot schicken.
 
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).

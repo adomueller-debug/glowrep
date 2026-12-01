@@ -81,6 +81,8 @@
 		A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GlowrepWidget.entitlements; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GlowrepWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7E1C0DE0000000000000030 /* widgets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = widgets.xcconfig; path = ../widgets.xcconfig; sourceTree = SOURCE_ROOT; };
+		A7E1C0DE0000000000000031 /* App-Keychain.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "App-Keychain.entitlements"; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000032 /* GlowrepWidget-Keychain.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "GlowrepWidget-Keychain.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,6 +139,7 @@
 				9D1E2F30415263748596A7B5 /* Settings.bundle */,
 				8C2D3E4F506172839405B6C5 /* App.entitlements */,
 				A7E1C0DE0000000000000003 /* App-Widgets.entitlements */,
+				A7E1C0DE0000000000000031 /* App-Keychain.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -155,6 +158,7 @@
 				A7E1C0DE0000000000000004 /* GlowrepWidget.swift */,
 				A7E1C0DE0000000000000005 /* Info.plist */,
 				A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */,
+				A7E1C0DE0000000000000032 /* GlowrepWidget-Keychain.entitlements */,
 			);
 			path = GlowrepWidget;
 			sourceTree = "<group>";
