@@ -154,6 +154,7 @@ final class GlowrepEngine: ObservableObject {
         toast = nil
         run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.toastAct()")
     }
+    func reload() { bridge?.webView?.reload() }
     func refresh() { run("window.glowrepNative && glowrepNative.ui && (glowrepNative.ui.resendImages(), glowrepNative.ui.now())") }
 
     // Sheet: offen, solange die Web-App eines zeigt. Wischt man es weg, schließt es auch die Web-App.

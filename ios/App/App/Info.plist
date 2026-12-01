@@ -68,6 +68,8 @@
 	<string>Glowrep speichert deine Trainings als Workouts und dein Körpergewicht in Apple Health.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>GlowrepKeychainGroup</key>
