@@ -7,10 +7,40 @@ import WidgetKit
 struct RestActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: GlowrepRestAttributes.self) { context in
-            RestLockView(state: context.state, day: context.attributes.day, over: context.isStale)
-                .activitySystemActionForegroundColor(.blue)
+            Group {
+                if context.state.resting == false {
+                    WorkoutLockView(state: context.state, day: context.attributes.day)
+                } else {
+                    RestLockView(state: context.state, day: context.attributes.day, over: context.isStale)
+                }
+            }
+            .activitySystemActionForegroundColor(.blue)
         } dynamicIsland: { context in
             let s = context.state
+            if s.resting == false, let ws = s.workoutStart {
+                return DynamicIsland {
+                    DynamicIslandExpandedRegion(.leading) {
+                        Label("Training", systemImage: "figure.strengthtraining.traditional").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                    }
+                    DynamicIslandExpandedRegion(.trailing) {
+                        Text(ws, style: .timer).monospacedDigit().font(.title2.weight(.bold)).foregroundStyle(.orange).frame(maxWidth: 110, alignment: .trailing)
+                    }
+                    DynamicIslandExpandedRegion(.bottom) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.exercise).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if let n = s.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } compactLeading: {
+                    Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.green)
+                } compactTrailing: {
+                    Text(ws, style: .timer).monospacedDigit().foregroundStyle(.orange).frame(width: 56)
+                } minimal: {
+                    Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.green)
+                }
+                .keylineTint(.green)
+            }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Label("Pause", systemImage: "timer").font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
@@ -76,6 +106,34 @@ private struct RestLockView: View {
                 RestCountdown(state: state, over: over).font(.system(size: 40, weight: .bold, design: .rounded))
             }
             RestBar(state: state)
+        }
+        .padding(16)
+    }
+}
+
+// Laufendes Training: Übung, nächster Satz und die Zeit seit dem Start
+private struct WorkoutLockView: View {
+    let state: GlowrepRestAttributes.ContentState
+    let day: String
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "figure.strengthtraining.traditional")
+                .font(.title2)
+                .foregroundStyle(.green)
+                .frame(width: 40, height: 40)
+                .background(Color.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(day.isEmpty ? "Training läuft" : "\(day) · läuft").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(state.exercise).font(.headline).lineLimit(1)
+                if let n = state.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer()
+            Text(state.workoutStart ?? state.start, style: .timer)
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .foregroundStyle(.orange)
+                .frame(maxWidth: 130, alignment: .trailing)
         }
         .padding(16)
     }

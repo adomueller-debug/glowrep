@@ -75,6 +75,7 @@ final class GlowrepEngine: ObservableObject {
     @Published var app: UINode?
     @Published var sheet: UINode?
     @Published var timer: UINode?
+    @Published var live: UINode?           // laufendes Training (Mini-Leiste über der Tab-Leiste)
     @Published var tab = "today"
     @Published var showWeb = false          // Einführung, Apple-Health-Frage, Vollbild-3D: die Web-Ansicht zeigen
     @Published var toast: Toast?
@@ -102,6 +103,7 @@ final class GlowrepEngine: ObservableObject {
             if s == nil { sheetDismissed = false }
             sheet = sheetDismissed ? nil : s
             timer = n.node("timer")
+            live = n.node("live")
             showWeb = n.bool("overlay") || (s?.bool("web") ?? false)
             if !ready { ready = true }
         case "tab":

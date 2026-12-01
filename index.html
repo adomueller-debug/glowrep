@@ -931,6 +931,19 @@ h2 .h2-link{float:right;font-family:var(--f);font-size:15px;font-weight:500;colo
 .wo-r .pr{background:var(--warn-soft);border-radius:10px;padding:4px 8px;justify-self:center;font-weight:700}
 .wo-tip{font-size:12px;margin-top:6px;text-align:center}
 button.hist{width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0}
+/* Live-Training */
+.live-go{margin-top:12px;height:54px;font-size:17px}
+.live-card{display:grid;grid-template-columns:14px 1fr;gap:10px;align-items:center;margin-top:12px}
+.lc-dot{width:10px;height:10px;border-radius:50%;background:var(--good);box-shadow:0 0 0 4px var(--good-soft);animation:lcPulse 1.6s ease-in-out infinite}
+@keyframes lcPulse{50%{box-shadow:0 0 0 8px transparent}}
+.live-bar{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 86px);z-index:40;display:none;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 16px 8px 8px;border-radius:22px;background:var(--glass,rgba(255,255,255,.8));-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);box-shadow:var(--glass-sh,0 6px 24px rgba(0,0,0,.12));border:.5px solid var(--glass-edge,rgba(0,0,0,.06));text-align:left;font:inherit;color:var(--ink);cursor:pointer;max-width:560px;margin:0 auto}
+.live-bar.show{display:grid}
+.live-bar .thumb{width:44px;height:44px;border-radius:12px;overflow:hidden}
+.live-bar .thumb .tile-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:#fff}
+.live-bar .lb-t{display:flex;flex-direction:column;min-width:0}
+.live-bar .lb-t b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-bar .lb-t small{font-size:13px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-bar .lb-time{font-size:22px;font-weight:700;color:var(--warn);font-variant-numeric:tabular-nums}
 /* ===== v34 Liquid Glass tab bar (see liquid.js) ===== */
 .tabs-in{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   transition:scale .5s var(--spring-soft),transform .5s var(--spring-soft),border-radius .4s,filter .4s}
@@ -2517,6 +2530,7 @@ function renderToday() {
   const isToday = d === today();
   let h = `<div class="view">${headHTML(d, key, ov)}`;
   h += weekStrip();
+  if (key in DAYS && !needsSetup()) h += liveCardHTML(d, key, S.sessions[sidFor(d, key)]);
   if (needsSetup() && !S.profile.isNew && DB.ready) { S.profile.isNew = 1; applyPlan(); persist('profile'); return renderToday(); }
   if (needsSetup() && !S.wzShown && !$('#sheet').classList.contains('show')) { S.wzShown = true; setTimeout(() => { if (needsSetup()) openWizard(); }, 250); }
   if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen bei Glowrep</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
@@ -2564,8 +2578,8 @@ function nextTraining() {
 const SH = { day: null, idx: null, warm: null, draft: {} };
 function openEx(day, idx) { SH.pick = false; SH.addMode = false; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
 function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
-function showSheet() { $('#sheet').classList.add('show'); $('#shBot').classList.add('show'); $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden'; wake(true); }
-function hideSheet() { SH.lib = false; SH.stat = null; SH.statFrom = null; SH.wo = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); }
+function showSheet() { setTimeout(() => { try { liveTick(); } catch (e) { } }); $('#sheet').classList.add('show'); $('#shBot').classList.add('show'); $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden'; wake(true); }
+function hideSheet() { SH.lib = false; SH.stat = null; SH.statFrom = null; SH.wo = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); try { liveTick(); } catch (e) { } }
 let wl = null;
 async function wake(on) { try { if (on && navigator.wakeLock && !wl) wl = await navigator.wakeLock.request('screen'); if (!on && wl) { wl.release(); wl = null; } } catch (e) { wl = null; } }
 function prefill(it, sid, i) {
@@ -2801,6 +2815,7 @@ function trSess(s) {
   let sets = 0, reps = 0, vol = 0; const ts = [];
   Object.keys(s.ex || {}).forEach(ex => { const t = (TRACK[ex] || {}).type; doneSets(s, ex).forEach(x => { sets++; const r = num(x.reps) || 0; if (t !== 'iso' && t !== 'cardio') reps += r; if (t === 'w') vol += (num(x.kg) || 0) * r; if (x.ts) ts.push(x.ts); }); });
   let min = ts.length > 1 ? (Math.max(...ts) - Math.min(...ts)) / 60000 + 3 : sets * 2.5;
+  if (s.started && s.finished && s.finished > s.started) min = (s.finished - s.started) / 60000;
   min = Math.round(Math.min(min, 240));
   const kcal = s.hr && s.hr.kcal ? +s.hr.kcal : Math.round(min * (bwNow() || 80) * 0.0875);
   return { sets, reps, vol, min, kcal, est: !(s.hr && s.hr.kcal) };
@@ -3645,6 +3660,69 @@ $('#sheet').addEventListener('click', e => {
   if (navigator.vibrate) navigator.vibrate(8);
 });
 $('#app').addEventListener('click', e => { const b = e.target.closest('[data-wo]'); if (!b) return; SH.lib = false; SH.stat = null; openWorkout(b.dataset.wo); showSheet(); });
+/* ---------- Live-Training ---------- */
+function liveSid() {
+  const td = today(), e = Object.entries(S.sessions).find(([, s]) => s && s.started && !s.finished && s.date === td && Date.now() - s.started < 8 * 3600e3);
+  return e ? e[0] : null;
+}
+const fmtEl = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sc = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(sc).padStart(2, '0'); };
+function liveInfo() {
+  const sid = liveSid(); if (!sid) return null;
+  const s = S.sessions[sid], key = s.day; if (!(key in DAYS)) return null;
+  const items = dayItems(key, s.date);
+  let idx = -1;
+  for (let i = 0; i < items.length; i++) { const it = itemFor(key, i, s.date); if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen' && !rehaOn())) continue; if (doneSets(s, it.ex).length < it.sets) { idx = i; break; } }
+  if (idx < 0) return { sid, key, idx: null, ex: null, name: 'Alle Übungen erledigt', next: 'Tippen und Training abschließen', start: s.started };
+  const it = itemFor(key, idx, s.date), n = doneSets(s, it.ex).length, v = prefill(it, sid, n) || {}, t = it.type;
+  const load = (t === 'w' || t === 'carry') && v.kg != null ? `${fmt(v.kg)} kg${t === 'w' ? ' × ' + (v.reps != null ? fmt(v.reps, 0) : it.reps) : ''}` : `${it.reps} ${unitOf(t)}`;
+  return { sid, key, idx, ex: it.ex, name: EX[it.ex].n, next: `Satz ${n + 1} von ${it.sets} · ${load}`, start: s.started };
+}
+let liveSig = '';
+function liveTick() {
+  let el = $('#liveBar');
+  if (!el) { el = document.createElement('button'); el.id = 'liveBar'; el.className = 'live-bar'; el.setAttribute('aria-label', 'Laufendes Training öffnen'); document.body.appendChild(el); el.addEventListener('click', liveOpen); }
+  const L = liveInfo();
+  if (!L) { el.classList.remove('show'); if (liveSig) { liveSig = ''; liveNative(null); } return; }
+  const sig = [L.sid, L.ex, L.next].join('|');
+  if (sig !== liveSig) {
+    liveSig = sig;
+    el.innerHTML = `<span class="thumb">${L.ex ? figSVG(L.ex) : tic('play', '#34C759')}</span><span class="lb-t"><b>${esc(L.name)}</b><small>${esc(L.next)}</small></span><span class="lb-time num"></span>`;
+    liveNative(L);
+  }
+  if (!window.GLOWREP_SWIFTUI) el.querySelector('.lb-time').textContent = fmtEl(Date.now() - L.start);
+  const sheetOpen = $('#sheet').classList.contains('show'), timerOn = !!document.querySelector('#timer.on');
+  el.classList.toggle('show', !sheetOpen && !timerOn);
+}
+function liveNative(L) {
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: 'Tag ' + L.key } : { type: 'live', start: 0 }); } catch (e) { }
+}
+function liveOpen() {
+  const L = liveInfo(); if (!L) return;
+  S.selDate = today();
+  if (S.tab !== 'today') setTab('today'); else renderToday();
+  if (L.idx != null) openEx(L.key, L.idx);
+  else { const f = $('#finish'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+}
+function liveStart() {
+  const d = curDate(), key = curDayKey(); if (d !== today() || !(key in DAYS)) return;
+  const sid = sidFor(d, key), s = sess(sid, key, d, true);
+  if (!s.started) s.started = Date.now();
+  s.updated = Date.now(); persist('session', sid);
+  renderToday(); liveSig = ''; liveTick();
+  const L = liveInfo(); if (L && L.idx != null) openEx(L.key, L.idx);
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+function liveCardHTML(d, key, s) {
+  if (d !== today()) return '';
+  if (s && s.finished) return '';
+  if (s && s.started) { const st = new Date(s.started); return `<div class="card pad live-card"><div class="lc-dot"></div><div><div class="row-name">Training läuft</div><div class="cap">Gestartet um ${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')} Uhr · tippe unten auf die Leiste, um weiterzumachen</div></div></div><button class="btn sec" id="liveResume">Weiter trainieren</button>`; }
+  return `<button class="btn pri live-go" id="liveStart">Training starten</button>`;
+}
+setInterval(liveTick, 1000);
+$('#app').addEventListener('click', e => {
+  const b = e.target.closest('#liveStart,#liveResume'); if (!b) return;
+  if (b.id === 'liveStart') liveStart(); else liveOpen();
+});
 
 /* ---------- events ---------- */
 function setTab(t) {
@@ -3973,6 +4051,7 @@ function nativeUIStart(post) {
       st.app.sub = S.tab === 'setup' && S.setupSec ? S.setupSec : null;
       st.sheet = sheetState();
       st.timer = timerState();
+      st.live = (() => { try { const L = liveInfo(); if (!L) return null; liveTick(); const el = D.getElementById('liveBar'); return { title: L.name, sub: L.next, start: L.start, act: el ? id(el) : null, img: el ? thumbOf(el) : null }; } catch (e) { return null; } })();
     }
     return st;
   }
@@ -4139,7 +4218,7 @@ html.native-btns #shBotIn{visibility:hidden}
     const r = webSummary.apply(this, arguments), s = S.sessions[sid];
     if (HK.on && s && s.finished && s.date >= addDays(today(), -2)) {
       const ts = []; Object.keys(s.ex || {}).forEach(q => doneSets(s, q).forEach(x => { if (x.ts) ts.push(x.ts); }));
-      if (ts.length) { const start = Math.min(...ts) - 5 * 60000, end = Math.max(s.finished, Math.max(...ts) + 60000); hk('saveWorkout', { id: 'glowrep-' + sid, start, end }).then(ok => { if (ok) toast('In Apple Health gespeichert'); }).catch(() => { }); }
+      if (ts.length) { const start = s.started || Math.min(...ts) - 5 * 60000, end = Math.max(s.finished, Math.max(...ts) + 60000); hk('saveWorkout', { id: 'glowrep-' + sid, start, end }).then(ok => { if (ok) toast('In Apple Health gespeichert'); }).catch(() => { }); }
     }
     return r;
   };

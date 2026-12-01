@@ -28,25 +28,64 @@ final class GlowrepRest {
         Task { for a in Activity<GlowrepRestAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) } }
     }
 
+    // Laufendes Training: {type: "live", start: <ms>, name, next, day}; start = 0 heißt: beendet
+    private var liveStart: Date?
+    private var liveName = ""
+    private var liveNext: String?
+    private var day = ""
+    private var restStart: Date?
+
+    func handleLive(_ body: [String: Any]) {
+        let ms = (body["start"] as? NSNumber)?.doubleValue ?? 0
+        if ms > 0 {
+            liveStart = Date(timeIntervalSince1970: ms / 1000)
+            liveName = body["name"] as? String ?? ""
+            liveNext = body["next"] as? String
+            if let d = body["day"] as? String, !d.isEmpty { day = d }
+        } else {
+            liveStart = nil
+        }
+        refresh()
+    }
+
     func handle(_ body: [String: Any]) {
         let endMs = (body["end"] as? NSNumber)?.doubleValue ?? 0
         guard endMs > 0 else { stop(); return }
         let total = (body["total"] as? NSNumber)?.doubleValue ?? 0
         let endDate = Date(timeIntervalSince1970: endMs / 1000)
         guard endDate > Date() else { stop(); return }
-        let startDate = endDate.addingTimeInterval(-max(total, 1))
+        restStart = endDate.addingTimeInterval(-max(total, 1))
         name = body["name"] as? String ?? ""
+        restNext = body["next"] as? String
+        if let d = body["day"] as? String, !d.isEmpty { day = d }
         end = endDate
-        let state = GlowrepRestAttributes.ContentState(start: startDate, end: endDate, exercise: name, next: body["next"] as? String)
-        let content = ActivityContent(state: state, staleDate: endDate)
         if UIApplication.shared.applicationState == .background { scheduleNote() }
+        refresh()
+    }
+    private var restNext: String?
+
+    // Pause hat Vorrang; ohne Pause zeigt die Activity das laufende Training, ohne beides endet sie.
+    private func refresh() {
+        let content: ActivityContent<GlowrepRestAttributes.ContentState>
+        if let end = end, let rs = restStart, end > Date() {
+            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true)
+            content = ActivityContent(state: state, staleDate: liveStart == nil ? end : nil)
+        } else if let ls = liveStart {
+            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false)
+            content = ActivityContent(state: state, staleDate: nil)
+        } else {
+            guard let a = activity else { return }
+            activity = nil
+            Task { await a.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
         if let a = activity, a.activityState == .active {
             Task { await a.update(content) }
             return
         }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         do {
-            activity = try Activity.request(attributes: GlowrepRestAttributes(day: body["day"] as? String ?? ""), content: content, pushType: nil)
+            activity = try Activity.request(attributes: GlowrepRestAttributes(day: day), content: content, pushType: nil)
         } catch {
             print("Glowrep Live Activity:", error)
         }
@@ -54,10 +93,9 @@ final class GlowrepRest {
 
     func stop() {
         end = nil
+        restStart = nil
         cancelNote()
-        guard let a = activity else { return }
-        activity = nil
-        Task { await a.end(nil, dismissalPolicy: .immediate) }
+        refresh()
     }
 
     private func scheduleNote() {

@@ -158,6 +158,8 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             haptics.impactOccurred()
         case "rest": // Pausen-Timer -> Live Activity (GlowrepRest.swift)
             GlowrepRest.shared.handle(body)
+        case "live": // laufendes Training -> Live Activity (GlowrepRest.swift)
+            GlowrepRest.shared.handleLive(body)
         case "buttons":
             let items = (body["items"] as? [Any] ?? []).compactMap(WebButton.init)
             tabsController?.buttonBar.update(items)
