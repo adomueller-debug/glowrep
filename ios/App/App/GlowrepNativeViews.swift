@@ -61,7 +61,7 @@ struct LoadingScreen: View {
 struct MainTabs: View {
     @EnvironmentObject var engine: GlowrepEngine
 
-    var body: some View {
+    private var tabView: some View {
         TabView(selection: Binding(get: { engine.tab }, set: { engine.selectTab($0) })) {
             ForEach(GlowrepTabBarController.tabs, id: \.id) { tab in
                 TabScreen(tabID: tab.id)
@@ -69,9 +69,41 @@ struct MainTabs: View {
                     .tag(tab.id)
             }
         }
+    }
+
+    // Laufendes Training: ab iOS 26 als Leiste an der Tab-Leiste, die beim Scrollen mit ihr kleiner wird.
+    @ViewBuilder private var tabs: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            if let live = engine.live {
+                tabView
+                    .tabViewBottomAccessory { LiveAccessory(node: live) }
+                    .tabBarMinimizeBehavior(.onScrollDown)
+            } else {
+                tabView
+            }
+        } else {
+            tabView
+        }
+        #else
+        tabView
+        #endif
+    }
+
+    private var usesAccessory: Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { return true }
+        #endif
+        return false
+    }
+
+    var body: some View {
+        tabs
         .overlay(alignment: .bottom) {
             if engine.sheet == nil, let timer = engine.timer {
-                TimerBar(node: timer).padding(.horizontal, 16).padding(.bottom, 92)
+                TimerBar(node: timer).padding(.horizontal, 16).padding(.bottom, usesAccessory && engine.live != nil ? 140 : 92)
+            } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
+                LiveBar(node: live).padding(.horizontal, 16).padding(.bottom, 92)
             }
         }
         .sheet(isPresented: engine.sheetShown) {
@@ -1961,3 +1993,85 @@ struct WoTableRow: View {
         }
     }
 }
+
+
+// MARK: - Laufendes Training
+
+struct LiveElapsed: View {
+    let node: UINode
+    var body: some View {
+        let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
+        Text(start, style: .timer)
+            .monospacedDigit()
+            .foregroundStyle(.orange)
+    }
+}
+
+struct LiveThumb: View {
+    let node: UINode
+    let side: CGFloat
+    var body: some View {
+        Group {
+            if let img = node.node("img") {
+                ImageNode(node: img, maxSide: side)
+            } else {
+                Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.green)
+            }
+        }
+        .frame(width: side, height: side)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: side / 4, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: side / 4, style: .continuous))
+    }
+}
+
+// Bis iOS 18: schwebende Leiste über der Tab-Leiste
+struct LiveBar: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        Button { engine.tap(node.str("act")) } label: {
+            HStack(spacing: 12) {
+                LiveThumb(node: node, side: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                LiveElapsed(node: node).font(.title3.weight(.bold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+#if compiler(>=6.2)
+// Ab iOS 26: Zubehör der Tab-Leiste. Ausgeklappt mit Übung und nächstem Satz, eingeklappt nur Übung und Zeit.
+@available(iOS 26, *)
+struct LiveAccessory: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    var body: some View {
+        Button { engine.tap(node.str("act")) } label: {
+            HStack(spacing: 10) {
+                LiveThumb(node: node, side: placement == .inline ? 26 : 34)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if placement != .inline {
+                        Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                LiveElapsed(node: node).font(placement == .inline ? .subheadline.weight(.bold) : .headline.weight(.bold))
+            }
+            .padding(.horizontal, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif
