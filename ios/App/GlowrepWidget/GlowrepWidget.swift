@@ -63,12 +63,12 @@ struct GlowProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (GlowEntry) -> Void) {
         let snap = GlowrepShared.loadSnapshot()
-        completion(GlowEntry(date: Date(), snap: context.isPreview && snap == nil ? .sample : snap, group: GlowrepShared.groupDefaults != nil))
+        completion(GlowEntry(date: Date(), snap: context.isPreview && snap == nil ? .sample : snap, group: GlowrepShared.canShare))
     }
 
     // Neu zeichnen zu jeder Supplement-Uhrzeit und um Mitternacht
     func getTimeline(in context: Context, completion: @escaping (Timeline<GlowEntry>) -> Void) {
-        let snap = GlowrepShared.loadSnapshot(), group = GlowrepShared.groupDefaults != nil
+        let snap = GlowrepShared.loadSnapshot(), group = GlowrepShared.canShare
         let now = Date(), cal = Calendar.current
         let midnight = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now.addingTimeInterval(3600)
         var dates = [now, midnight]
@@ -113,7 +113,7 @@ struct NeedsSetup: View {
                 .font(.title2).foregroundStyle(accent)
             Text(entry.group ? "Öffne Glowrep einmal" : "Widgets brauchen noch einen Schritt")
                 .font(.headline)
-            Text(entry.group ? "Dann erscheinen hier deine Daten." : "Siehe Anleitung: App Group einschalten.")
+            Text(entry.group ? "Dann erscheinen hier deine Daten." : "Siehe Anleitung: Widgets einschalten.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

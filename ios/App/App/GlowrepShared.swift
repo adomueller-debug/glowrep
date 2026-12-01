@@ -1,9 +1,11 @@
 import Foundation
+import Security
 
 // Gemeinsam für App und Widget: Daten, die Glowrep fürs Widget bereitlegt,
 // und Supplements, die im Widget oder in einer Mitteilung abgehakt wurden.
-// Beide teilen sich einen Speicher (App Group). Ohne App Group (kostenloses
-// Apple-Konto) bleibt alles in der App, das Widget zeigt dann einen Hinweis.
+// Geteilt wird über eine App Group (bezahltes Apple-Konto) oder, mit dem kostenlosen
+// Konto, über den gemeinsamen Schlüsselbund (Keychain Sharing). Geht beides nicht,
+// bleibt alles in der App und das Widget zeigt einen Hinweis.
 
 enum GlowrepShared {
     static let groupID = "group.com.adomueller.glowrep"
@@ -14,25 +16,46 @@ enum GlowrepShared {
         guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil else { return nil }
         return UserDefaults(suiteName: groupID)
     }
-    static var defaults: UserDefaults { groupDefaults ?? .standard }
+
+    // Können App und Widget Daten teilen?
+    static var canShare: Bool { groupDefaults != nil || Keychain.usable }
+
+    // MARK: Speicher (App Group > Schlüsselbund > nur App)
+
+    private static func read(_ key: String) -> Data? {
+        if let g = groupDefaults { return g.data(forKey: key) }
+        if Keychain.usable { return Keychain.read(key) }
+        return UserDefaults.standard.data(forKey: key)
+    }
+
+    private static func write(_ key: String, _ data: Data?) {
+        if let g = groupDefaults { g.set(data, forKey: key); return }
+        if Keychain.usable { Keychain.write(key, data); return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
 
     static func loadSnapshot() -> WidgetSnapshot? {
-        guard let data = defaults.data(forKey: snapshotKey) else { return nil }
+        guard let data = read(snapshotKey) else { return nil }
         return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
     }
 
     static func saveSnapshot(_ snap: WidgetSnapshot) {
-        if let data = try? JSONEncoder().encode(snap) { defaults.set(data, forKey: snapshotKey) }
+        if let data = try? JSONEncoder().encode(snap) { write(snapshotKey, data) }
+    }
+
+    private static func pendingList() -> [[String: Any]] {
+        guard let data = read(pendingKey) else { return [] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
     }
 
     // Abgehakt außerhalb der App: wird beim nächsten Öffnen in die Glowrep-Daten übernommen
     static func addPending(date: String, keys: [String], taken: Bool) {
-        var list = defaults.array(forKey: pendingKey) as? [[String: Any]] ?? []
+        var list = pendingList()
         for key in keys {
             list.removeAll { ($0["date"] as? String) == date && ($0["key"] as? String) == key }
             list.append(["date": date, "key": key, "v": taken ? 1 : 0])
         }
-        defaults.set(list, forKey: pendingKey)
+        write(pendingKey, try? JSONSerialization.data(withJSONObject: list))
         // Widget-Daten gleich mitziehen, damit das Häkchen sofort sichtbar ist
         if var snap = loadSnapshot(), date >= snap.suppDay {
             if date != snap.suppDay { // neuer Tag: alles wieder offen
@@ -45,8 +68,8 @@ enum GlowrepShared {
     }
 
     static func takePending() -> [[String: Any]] {
-        let list = defaults.array(forKey: pendingKey) as? [[String: Any]] ?? []
-        if !list.isEmpty { defaults.removeObject(forKey: pendingKey) }
+        let list = pendingList()
+        if !list.isEmpty { write(pendingKey, nil) }
         return list
     }
 
@@ -59,6 +82,50 @@ enum GlowrepShared {
         let d = day.split(separator: "-").compactMap { Int($0) }, t = time.split(separator: ":").compactMap { Int($0) }
         guard d.count == 3, t.count == 2 else { return nil }
         return Calendar.current.date(from: DateComponents(year: d[0], month: d[1], day: d[2], hour: t[0], minute: t[1]))
+    }
+}
+
+// Gemeinsamer Schlüsselbund von App und Widget. Die Gruppe ("<Team-ID>.com.adomueller.glowrep.shared")
+// steht in beiden Info.plist als GlowrepKeychainGroup, die Freigabe in den *-Keychain.entitlements.
+enum Keychain {
+    private static let service = "glowrep.shared"
+    private static var group: String? {
+        guard let g = Bundle.main.object(forInfoDictionaryKey: "GlowrepKeychainGroup") as? String,
+              !g.hasPrefix("$"), g.contains(".") else { return nil }
+        return g
+    }
+
+    // Einmal prüfen, ob die gemeinsame Gruppe erlaubt ist (fehlt die Freigabe, meldet iOS einen Fehler)
+    static let usable: Bool = {
+        guard group != nil else { return false }
+        return write("glowrep.probe", Data([1]))
+    }()
+
+    private static func query(_ key: String) -> [String: Any] {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: key]
+        if let g = group { q[kSecAttrAccessGroup as String] = g }
+        return q
+    }
+
+    static func read(_ key: String) -> Data? {
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    @discardableResult
+    static func write(_ key: String, _ data: Data?) -> Bool {
+        let q = query(key)
+        guard let data else { return SecItemDelete(q as CFDictionary) == errSecSuccess }
+        let attrs: [String: Any] = [kSecValueData as String: data,
+                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
+        var status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(q.merging(attrs) { $1 } as CFDictionary, nil) }
+        return status == errSecSuccess
     }
 }
 

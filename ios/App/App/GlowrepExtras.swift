@@ -25,7 +25,7 @@ enum GlowrepExtras {
                   let snap = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) else { return false }
             GlowrepShared.saveSnapshot(snap)
             WidgetCenter.shared.reloadAllTimelines()
-            return GlowrepShared.groupDefaults != nil
+            return GlowrepShared.canShare
         // Apple Health: Puls & Co.
         case "hkRequest": return try await GlowrepHeart.shared.request()
         case "hr": return try await GlowrepHeart.shared.heartRate(from: ms("start"), to: ms("end"))
