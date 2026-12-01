@@ -4542,14 +4542,22 @@ function basisQ(yv, zv, out) {
   _z.normalize(); _x.crossVectors(_y, _z);
   return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
 }
+const _gx = V3(), _gy = V3(), _gz = V3(), _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion();
+function gripQ(yv, g, out) { // hand basis that keeps the knuckle line exactly on g (handle stays level) and lets the wrist deviate a little; falls back to the forearm-exact basis when g runs along the forearm
+  _gx.copy(g).normalize(); _gz.crossVectors(_gx, yv); const sn = _gz.length() / (yv.length() || 1), w = clamp((sn - .25) / .3, 0, 1);
+  basisQ(yv, V3().crossVectors(g, yv), out); if (w <= 0) return out; // nearly along the forearm: keep the forearm-exact hand, blend smoothly into the level-handle hand
+  _gz.normalize(); _gy.crossVectors(_gz, _gx); _gq.setFromRotationMatrix(_gm.makeBasis(_gx, _gy, _gz)); return w >= 1 ? out.copy(_gq) : out.slerp(_gq, w * w * (3 - 2 * w));
+}
 function setWorldQ(obj, qw) { obj.parent.getWorldQuaternion(_q2); obj.quaternion.copy(_q2.invert().multiply(qw)); obj.updateMatrixWorld(true); }
-function solve2(up, low, L1, L2, T, pole) {
+const _pf = V3();
+function solve2(up, low, L1, L2, T, pole, fb) { // fb: fallback bend direction, blended in smoothly when the pole points almost along the limb (otherwise the elbow / knee would swing around)
   up.parent.updateMatrixWorld(true);
   const S = up.getWorldPosition(_a), D = _b.copy(T).sub(S);
   const len = D.length(), d = clamp(len, Math.abs(L1 - L2) + .01, (L1 + L2) * .999);
   const n = _n.copy(D).divideScalar(len || 1);
   const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
   const p = _p.copy(pole).addScaledVector(n, -pole.dot(n));
+  if (fb) { const pl = pole.length() || 1, q = p.length() / pl; if (q < .5) { const w = (1 - q / .5) ** 2; _pf.copy(fb).addScaledVector(n, -fb.dot(n)); if (_pf.lengthSq() > 1e-8) p.multiplyScalar(1 / pl).addScaledVector(_pf.normalize(), w); } }
   if (p.lengthSq() < 1e-8) p.set(0, 0, 1).addScaledVector(n, -n.z); p.normalize();
   const E = _c.copy(S).addScaledVector(n, a).addScaledVector(p, h), H = _d.copy(S).addScaledVector(n, d);
   basisQ(_e.copy(S).sub(E), p, _q); setWorldQ(up, _q);
@@ -4777,7 +4785,8 @@ function mixPose(A, B, t) {
   for (const key of new Set([...Object.keys(A), ...Object.keys(B)])) {
     const a = A[key] === undefined ? POSE0[key] : A[key], b = B[key] === undefined ? POSE0[key] : B[key];
     if (a === undefined) { o[key] = b; continue; } if (b === undefined) { o[key] = a; continue; }
-    if (Array.isArray(a) && Array.isArray(b)) o[key] = a.map((v, i) => typeof v === 'number' && typeof b[i] === 'number' ? lerp(v, b[i], t) : (t < .5 ? v : b[i]));
+    if (a && b && (a.mx || b.mx || (Array.isArray(a) && Array.isArray(b) && (a[3] || null) !== (b[3] || null) && /^[hf][RL]$/.test(key)))) o[key] = { mx: [a, b, t] }; // targets in different frames: blend the resolved world points
+    else if (Array.isArray(a) && Array.isArray(b)) o[key] = a.map((v, i) => typeof v === 'number' && typeof b[i] === 'number' ? lerp(v, b[i], t) : (t < .5 ? v : b[i]));
     else if (typeof a === 'number' && typeof b === 'number') o[key] = lerp(a, b, t);
     else o[key] = t < .5 ? a : b;
   }
@@ -4825,11 +4834,12 @@ function timeline(spec, t) {
 /* ---------- apply pose to rig ---------- */
 function resolveT(R, v) {
   if (!v) return null;
+  if (v.mx) { const [a, b, t] = v.mx; return resolveT(R, a).lerp(resolveT(R, b), t); }
   const out = V3(v[0], v[1], v[2]), f = v[3];
   if (f === 'c') return R.chest.localToWorld(out); if (f === 'p') return R.pelvis.localToWorld(out); if (f === 'l') return R.lumbar.localToWorld(out);
   return R.root.localToWorld(out);
 }
-const _fq = new THREE.Quaternion(), _eu = new THREE.Euler();
+const _fq = new THREE.Quaternion(), _eu = new THREE.Euler(), _fbA = V3(), _fbL = V3();
 function applyPose(R, P) {
   const r = P.r || [0, 0, 0], sp = P.sp || [0, 0, 0];
   R.pelvis.position.set(...(P.p || [0, .93, 0]));
@@ -4846,7 +4856,7 @@ function applyPose(R, P) {
     let T = resolveT(R, P['h' + K]);
     const pole = P['e' + K] ? V3(...P['e' + K]) : V3(s * .35, -.2, 1);
     if (!T) { A.ua.getWorldPosition(_a); T = _a.clone().add(V3(s * .04, -.56 * sc, .03)); }
-    solve2(A.ua, A.fa, .29 * sc, .27 * sc, T, pole);
+    solve2(A.ua, A.fa, .29 * sc, .27 * sc, T, pole, _fbA.set(s * .7, -.5, .5).transformDirection(R.chest.matrixWorld));
     A.hand.rotation.set(0, P['hr' + K] || 0, 0);
   }
   if (P.grip === 'bar' || (R.grip === 'bar' && P.grip == null)) { // hands close around a straight bar: knuckle line along the bar, palm facing forward
@@ -4855,12 +4865,12 @@ function applyPose(R, P) {
       const A = R.arm[1], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(), n = V3().crossVectors(yv, d);
       const iq = R.pelvis.getWorldQuaternion(new THREE.Quaternion()), f = yv.clone().negate().applyQuaternion(iq.clone().invert()), pro = V3(0, f.z, -f.y).applyQuaternion(iq);
       const want = P.gp === 'sup' ? -1 : 1; if (pro.lengthSq() > 1e-4 && Math.sign(n.dot(pro)) !== want) d.negate(); }
-    for (const s of [1, -1]) { const A = R.arm[s], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(); setWorldQ(A.hand, basisQ(yv, V3().crossVectors(yv, d), _fq)); }
+    for (const s of [1, -1]) { const A = R.arm[s], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(); setWorldQ(A.hand, gripQ(yv, V3().copy(d).negate(), _fq)); }
   } else for (const s of [1, -1]) { // ga / gaR / gaL: grip axis (knuckle line = dumbbell handle) as a direction [x,y,z,frame]; same vector for both hands = mirror-symmetric palms
     const g = P['ga' + side(s)] || P.ga; if (!g) continue;
     const A = R.arm[s], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(), own = !!P['ga' + side(s)], x = s > 0 || own ? V3(g[0], g[1], g[2]) : V3(g[0], -g[1], -g[2]); // left hand mesh is mirrored in x
     if (g[3] === 'c') x.transformDirection(R.chest.matrixWorld); else if (g[3] === 'p') x.transformDirection(R.pelvis.matrixWorld);
-    setWorldQ(A.hand, basisQ(yv, x.cross(yv), _fq));
+    setWorldQ(A.hand, gripQ(yv, x, _fq));
   }
   for (const s of [1, -1]) { const w = P['wf' + side(s)] ?? P.wf; if (w) { R.arm[s].hand.rotateX(w); R.arm[s].hand.updateMatrixWorld(true); } } // wf: wrist flexion (+ = palm side curls toward the forearm)
   for (const s of [1, -1]) {
@@ -4868,7 +4878,7 @@ function applyPose(R, P) {
     let T = resolveT(R, P['f' + K]);
     if (!T) { L.hip.getWorldPosition(_a); T = _a.clone().add(V3(s * .03, -.85 * sc, 0)); }
     const pole = P['k' + K] ? V3(...P['k' + K]) : V3(s * .12, 0, -1);
-    solve2(L.hip, L.knee, .44 * sc, .43 * sc, T, pole);
+    solve2(L.hip, L.knee, .44 * sc, .43 * sc, T, pole, _fbL.set(s * .1, 0, -1).transformDirection(R.pelvis.matrixWorld));
     legTwist(R, L);
     const tp = P['t' + K] || 0;
     if (P['fo' + K] === 'free' || (P['fo' + K] == null && T.y > .2)) L.foot.rotation.set(tp + (P['fp' + K] || 0), PI, 0);
@@ -4960,6 +4970,7 @@ const PROPS = {
     boxAt(G, MAT.pad, [x, h - .04, z], [o.w || .4, .08, d]); cylAt(G, MAT.metal, [x, (h - .08) / 2, z], .035, h - .08); boxAt(G, MAT.dark, [x, .02, z], [.55, .04, .5]);
     if (o.back != null) { const b = grp(G, [x, h, z + d / 2 + .02]); b.rotation.x = -deg(o.back); boxAt(b, MAT.pad, [0, .33, 0], [o.w || .4, .62, .08]); cylAt(G, MAT.metal, [x, h / 2, z + d / 2 + .06], .03, h); }
   },
+  stack(G, o) { const [x, z] = o.at, h = o.h || 1.5; boxAt(G, MAT.dark, [x, h / 2, z], [.12, h, .12]); boxAt(G, MAT.dark, [x, .02, z], [.45, .04, .4]); for (let i = 0; i < 7; i++) boxAt(G, MAT.metal, [x, .12 + i * .08, z + .12], [.28, .065, .12]); },
   pad(G, o) { const g = grp(G, o.c); if (o.rot) g.rotation.set(...o.rot); boxAt(g, MAT.pad, [0, 0, 0], o.s); if (o.post) cylAt(G, MAT.metal, [o.c[0], o.c[1] / 2, o.c[2]], .03, o.c[1]); },
   roller(G, o) { cylAt(G, MAT.pad, o.c, o.r || .05, o.w || .34, [0, 0, PI / 2]); },
   frame(G, o) { // generic upright frame posts + top bar
@@ -5057,14 +5068,35 @@ const DYN = {
   pedals(G, o) { const parts = [1, -1].map(s => boxAt(G, MAT.dark, [0, 0, 0], [.1, .02, .12]));
     return R => { [1, -1].forEach((s, i) => { R.leg[s].foot.localToWorld(parts[i].position.set(0, -.07, -.06)); }); }; },
   followPad(G, o) { // pad that follows a bone point (o.bone: 'shinR' etc.)
-    const m = cylAt(G, MAT.pad, [0, 0, 0], o.r || .05, o.w || .3, [0, 0, PI / 2]);
+    const m = cylAt(G, MAT.pad, [0, 0, 0], o.r || .05, o.w || .3, [0, 0, PI / 2]), lv = o.lever ? [mesh(CYL8, MAT.dark, G), mesh(CYL8, MAT.dark, G)] : null; // o.lever: [x,y,z] pivot of the machine arm (both sides)
+    if (o.lever) for (const sx of [1, -1]) cylAt(G, MAT.chrome, [sx * o.lever[0], o.lever[1], o.lever[2]], .045, .05, [0, 0, PI / 2]);
     return R => { const [part, side] = [o.bone.slice(0, -1), o.bone.endsWith('R') ? 1 : -1]; const b = part === 'shin' ? R.leg[side].knee : part === 'thigh' ? R.leg[side].hip : part === 'ua' ? R.arm[side].ua : R.leg[side].knee;
-      b.localToWorld(_g1.set(...o.off)); m.position.copy(_g1); if (o.mid) { m.position.x = 0; } }; },
-  footplate(G) { const g = grp(G); boxAt(g, MAT.dark, [0, 0, 0], [.6, .55, .05]);
-    return R => { R.leg[1].foot.localToWorld(_g1.set(0, -.07, -.05)); R.leg[-1].foot.localToWorld(_g2.set(0, -.07, -.05)); g.position.copy(_g1).add(_g2).multiplyScalar(.5); g.rotation.set(-PI / 4 + PI / 2, 0, 0); g.position.y -= .02; g.position.z -= .02; }; },
+      b.localToWorld(_g1.set(...o.off)); m.position.copy(_g1); if (o.mid) { m.position.x = 0; }
+      if (lv) { for (const [k, sx] of [[0, 1], [1, -1]]) stick(lv[k], _g2.set(sx * o.lever[0], o.lever[1], o.lever[2]), _g3.set(sx * o.lever[0], m.position.y, m.position.z), .022); } }; },
+  footplate(G, o = {}) { const g = grp(G); boxAt(g, MAT.dark, [0, 0, 0], [.6, .55, .05]); // o.one: only the right foot pushes (single-leg press)
+    return R => { R.leg[1].foot.localToWorld(_g1.set(0, -.07, -.05)); R.leg[-1].foot.localToWorld(_g2.set(0, -.07, -.05)); if (o.one) { _g1.x = 0; _g2.copy(_g1); } g.position.copy(_g1).add(_g2).multiplyScalar(.5); g.rotation.set(-PI / 4 + PI / 2, 0, 0); g.position.y -= .02; g.position.z -= .02; }; },
   seatUnder(G) { const g = boxAt(G, MAT.pad, [0, 0, 0], [.3, .06, .32]); return R => { R.pelvis.getWorldPosition(_g1); g.position.set(0, .26, _g1.z + .02); }; },
   boneBox(G, o) { const m = boxAt(G, MAT.pad, [0, 0, 0], o.s);
     return R => { const b = o.bone === 'chest' ? R.chest : o.bone === 'pelvis' ? R.pelvis : R.lumbar; b.localToWorld(m.position.set(...o.off)); b.getWorldQuaternion(m.quaternion); }; },
+  mach(G, o) { // selectorized machine: weight-stack column + a lever per side from a fixed pivot (o.piv, right side, mirrored) to the hand handle or an arm pad
+    // o.att 'hand' (handle along the knuckle line) | 'elbow' (pad on the outer upper arm) | 'fa' (pad along the forearm); o.stack [x,z] column; o.one: right arm only
+    const sides = o.one ? [1] : [1, -1], col = o.stack || [0, .75], ch = o.ch || 1.9;
+    boxAt(G, MAT.dark, [col[0], ch / 2, col[1]], [.14, ch, .14]); boxAt(G, MAT.dark, [col[0], .02, col[1]], [.6, .04, .5]);
+    for (let i = 0; i < 8; i++) boxAt(G, MAT.metal, [col[0] + (o.stackSide || 0), .12 + i * .08, col[1] + (o.stackDz ?? .14)], [.3, .065, .14]);
+    const piv = sides.map(s => V3(s * o.piv[0], o.piv[1], o.piv[2])), hub = sides.map((s, i) => cylAt(G, MAT.chrome, [piv[i].x, piv[i].y, piv[i].z], .04, .06, o.hubRot || [0, 0, PI / 2]));
+    const top = V3(col[0], o.piv[1] > ch ? o.piv[1] : ch, col[1]); for (const P of piv) { const b = mesh(CYL8, MAT.dark, G); stick(b, V3(col[0], Math.min(ch, P.y), col[1]), V3(P.x, P.y, P.z), .03); if (P.y > ch) { const c2 = mesh(CYL8, MAT.dark, G); stick(c2, V3(col[0], ch, col[1]), V3(col[0], P.y, col[1]), .05); } }
+    const lev = sides.map(() => mesh(CYL8, MAT.dark, G)), hd = sides.map(() => o.att === 'hand' || !o.att ? cylAt(G, MAT.pad, [0, 0, 0], .019, .15, null, CYL8) : boxAt(G, MAT.pad, [0, 0, 0], o.att === 'fa' ? [.07, .26, .07] : [.08, .18, .08]));
+    const A = V3(), Q = new THREE.Quaternion(), rz = new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), PI / 2);
+    return R => sides.forEach((s, i) => { const arm = R.arm[s];
+      if (o.att === 'elbow') { arm.ua.localToWorld(A.set(s * .075, -.2, 0)); arm.ua.getWorldQuaternion(Q); hd[i].position.copy(A); hd[i].quaternion.copy(Q); }
+      else if (o.att === 'fa') { arm.fa.localToWorld(A.set(0, -.12, .06)); arm.fa.getWorldQuaternion(Q); hd[i].position.copy(A); hd[i].quaternion.copy(Q); }
+      else { gripPoint(R, s, A); arm.hand.getWorldQuaternion(Q); hd[i].position.copy(A); hd[i].quaternion.copy(Q).multiply(rz); A.addScaledVector(_g3.set(1, 0, 0).applyQuaternion(Q), s * (o.hx ?? .085)); }
+      stick(lev[i], piv[i], A, .022); }); },
+  legpads(G, o) { // abductor / adductor machine: a pad on the outer (o.out) or inner side of each knee, each on an arm that turns under the seat
+    const pads = [1, -1].map(() => boxAt(G, MAT.pad, [0, 0, 0], [.06, .26, .2])), arms = [1, -1].map(() => mesh(CYL8, MAT.dark, G)), P = V3(), K = V3();
+    boxAt(G, MAT.dark, [0, .2, -.15], [.1, .36, .1]);
+    return R => [1, -1].forEach((s, i) => { const L = R.leg[s]; L.knee.getWorldPosition(K); L.hip.getWorldPosition(P); P.lerp(K, .85); P.x += s * (o.out ? .085 : -.085); pads[i].position.copy(P);
+      pads[i].rotation.set(0, Math.atan2(K.x - L.hip.getWorldPosition(_g3).x, -(K.z - _g3.z)) * -1, 0); stick(arms[i], _g1.set(0, .34, -.15), _g2.set(P.x, .34, P.z), .022); }); },
   sled(G) { const g = grp(G); boxAt(g, MAT.dark, [0, .05, 0], [.6, .1, .8]); for (const sx of [-1, 1]) { const p = mesh(CYL8, MAT.chrome, g); stick(p, V3(sx * .2, .1, .3), V3(sx * .2, 1.1, .45), .02); } cylAt(g, MAT.plate, [0, .2, 0], .22, .1, null, CYL8);
     return R => { gripPoint(R, 1, _g1); gripPoint(R, -1, _g2); g.position.set(0, 0, (_g1.z + _g2.z) / 2 - .48); }; },
 };
@@ -5088,6 +5120,14 @@ const SEAT = (...o) => O({ p: [0, .56, .06], r: [-.05, 0, 0] }, F2(.13, .08, -.4
 const SUP = (...o) => O({ p: [0, .6, -.2], r: [-PI / 2, 0, 0], hd: 0 }, F2(.28, .08, -.55), K2(.3, 1, -.2), ...o); // supine on flat bench
 const HK = (s = 1, o = {}) => O({ p: [0, .55, .04] }, s > 0 ? { fR: [.13, .08, -.42], kR: [.1, .3, -1], fL: [-.12, .07, .48], kL: [0, -1, -.2], foL: 'free', tL: 1.2 } : { fL: [-.13, .08, -.42], kL: [-.1, .3, -1], fR: [.12, .07, .48], kR: [0, -1, -.2], foR: 'free', tR: 1.2 }, o);
 const GA_PRO = { ga: [1, 0, 0] }, GA_SUP = { ga: [-1, 0, 0] }, GA_NEU = { ga: [0, 0, 1] }, GA_NEU_UP = { ga: [0, 0, -1] }; // grip axis presets: overhand (palms forward when pressing / back when hanging), underhand, neutral with hanging arm, neutral with raised forearm
+// foot (ankle) on a circle around a fixed knee K=[y,z] (machine leg exercises keep the knee on the joint axis): th from +y toward +z, PI = shin straight down, PI*1.5 = straight forward
+const kArc = (x, K, th, L = .43) => [x, K[0] + L * Math.cos(th), K[1] + L * Math.sin(th)];
+const arcKP = (x, K, ths) => ths.map((th, i) => [i / (ths.length - 1), F2(...kArc(x, K, th))]);
+// hand on a horizontal circle around a vertical machine axis C=[x,y,z] (pec deck, reverse fly): th from +x (side) toward -z (front)
+const hArc = (C, r, th) => [C[0] + r * Math.cos(th), C[1], C[2] - r * Math.sin(th)];
+const flyKP = (C, r, ths) => ths.map((th, i) => [i / (ths.length - 1), H2(...hArc(C, r, th))]);
+const PRESS = { wf: -.42 }, PRESSF = { wf: -.3 }; // pressing grip: bar / handle in the heel of the hand, wrist slightly extended (knuckles toward the ceiling), not hanging from the fingers
+const STACK = (x, z, h) => ['stack', { at: [x, z], h }];
 const LATM = [['latmachine', {}]], DBS = ['db', {}], BAR = ['bar', {}];
 const curlArc = (ex, ey, ez, th) => [ex, ey - .27 * Math.cos(th), ez - .27 * Math.sin(th)];
 const mirrorH = (h) => [-h[0], h[1], h[2], h[3]];
@@ -5128,8 +5168,8 @@ const MOT = {
     M: { r: [-.235, 0, 0], shy: -.012, hR: [.41, 1.35, -.02], hL: [-.41, 1.35, -.02], eR: [.48, -1.12, .28], eL: [-.48, -1.12, .28] },
     B: { r: [-.27, 0, 0], shy: -.012, hR: [.41, 1.1, -.07], hL: [-.41, 1.1, -.07], eR: [.4, -1.3, .3], eL: [-.4, -1.3, .3] },
     pr: [...LATM, ['cable', { p: [0, 2.4, .02], h: 'bar', len: 1.18 }]], cam: [1.0, .18], lb: ['Ziehen', 'Langsam hoch'], tc: 1.4, te: 2 },
-  latclose: { A: SEAT({ p: [0, .56, 0], r: [-.15, 0, 0], shy: .02 }, H2(.07, 1.64, -.2), E2(.5, -.2, .3), { ga: [0, 0, -1] }, F2(.12, .08, -.5), K2(0, .5, -1)),
-    B: O({ r: [-.28, 0, 0], shy: -.012 }, H2(.08, 1.12, -.14), E2(.15, -1, .5)), pr: [...LATM, ['cable', { p: [0, 2.4, .02], h: 'v' }]], cam: [1.0, .18], lb: ['Ziehen', 'Langsam hoch'] },
+  latclose: { A: SEAT({ p: [0, .56, 0], r: [-.15, 0, 0], shy: .02 }, H2(.07, 1.64, -.2), E2(.6, -.3, -.6), { ga: [0, 0, -1] }, F2(.12, .08, -.5), K2(0, .5, -1)),
+    B: O({ r: [-.28, 0, 0], shy: -.012 }, H2(.08, 1.12, -.14), E2(.4, -.6, -.4)), pr: [...LATM, ['cable', { p: [0, 2.4, .02], h: 'v' }]], cam: [1.0, .18], lb: ['Ziehen', 'Langsam hoch'] },
   pullup: { A: O({ p: [0, 1.17, .02], r: [-.05, 0, 0], shy: .03 }, H2(.36, 2.2, 0), E2(.6, 0, .3), F2(.09, .42, .28), K2(0, -.2, -1), { foR: 'free', foL: 'free', tR: .6, tL: .6 }),
     B: O({ p: [0, 1.48, .08], r: [-.25, 0, 0], shy: -.02 }, E2(.5, -1, .4), F2(.09, .72, .36)), pr: [['pullbar', { y: 2.25 }]], cam: [2.3, .05], lb: ['Hochziehen', 'Langsam runter'] },
   kneeraise: { A: O({ p: [0, 1.15, .02], r: [0, 0, 0] }, H2(.3, 2.2, 0), E2(.6, 0, .3), F2(.09, .3, .03), K2(0, 0, -1)),
@@ -5139,8 +5179,8 @@ const MOT = {
   /* ---------- back: rows ---------- */
   cablerow: { A: O({ p: [0, .45, .1], r: [.3, 0, 0] }, F2(.12, .3, -.66), K2(.1, .4, -1), H2(.11, .8, -.56), E2(.3, -.5, .8), { foR: 'g', foL: 'g', fpR: -.9, fpL: -.9 }),
     B: O({ r: [-.08, 0, 0], shy: -.01 }, H2(.14, .76, -.06), E2(.25, -.3, 1)), pr: [['bench', { h: .38, len: 1.1, z0: -.3 }], ['box', { at: [0, -.74], size: [.5, .4, .06] }], ['tower', { p: [0, .76, -1.0], back: -.1 }], ['cable', { p: [0, .76, -1.0], h: 'v' }]], cam: [2.3, .15], lb: ['Ziehen', 'Langsam vor'] },
-  rowmach: { A: SEAT({ p: [0, .57, .15], r: [.08, 0, 0] }, H2(.2, 1.03, -.56), E2(.5, -.3, .8)), B: O({ r: [-.05, 0, 0], shy: -.01 }, H2(.22, 1.0, -.1), E2(.4, -.3, 1)),
-    pr: [['seat', { at: [0, .15], h: .5 }], ['pad', { c: [0, .98, -.18], s: [.32, .32, .07], post: 1 }], ['frame', { z: -.7, w: .6, h: 1.3 }]], cam: [2.3, .2], lb: ['Ziehen', 'Langsam vor'] },
+  rowmach: { A: SEAT({ p: [0, .57, .15], r: [.08, 0, 0] }, H2(.2, 1.03, -.56), E2(.5, -.3, .8), { ga: [0, -1, 0] }), B: O({ r: [-.05, 0, 0], shy: -.01 }, H2(.22, 1.0, -.1), E2(.4, -.3, 1)),
+    pr: [['seat', { at: [0, .15], h: .5 }], ['pad', { c: [0, .98, -.18], s: [.32, .32, .07], post: 1 }], ['mach', { piv: [.3, .35, -.31], stack: [0, -.85], ch: 1.4 }]], cam: [2.3, .2], lb: ['Ziehen', 'Langsam vor'] },
   csrow: { A: O({ p: [0, .8, .15], r: [.95, 0, 0], hd: -.2 }, F2(.13, .08, .5), K2(.1, 0, -1), H2(.22, .53, -.31), E2(.3, .5, .8), GA_NEU), B: O({ shy: .0 }, H2(.25, .9, -.04), E2(.35, 1, .6)),
     pr: [['pad', { c: [0, .84, -.19], rot: [-.95, 0, 0], s: [.34, .78, .07] }], ['box', { at: [0, .12], size: [.4, .5, .1], mat: 'dark' }], DBS], cam: [2.2, .2], lb: ['Ziehen', 'Langsam ablassen'] },
   dbrow: { A: { p: [.02, .86, .25], r: [1.35, 0, 0], hd: -.3, fR: [.27, .08, .35], kR: [.1, 0, -1], fL: [-.1, .52, .68], kL: [0, -1, -.15], foL: 'free', tL: 1.1, hL: [-.2, .53, -.32], eL: [-.3, 0, 1], hR: [.24, .42, -.25], eR: [.2, .8, .5], gaR: [0, 0, 1] },
@@ -5152,25 +5192,26 @@ const MOT = {
   cablerow1: { A: HK(1, { r: [0, .2, 0], hR: [.2, 1.0, -.5], eR: [.3, -.3, 1], hL: [-.2, .62, -.05], eL: [-.4, 0, .6] }), B: { r: [0, -.08, 0], hR: [.24, .92, .02], eR: [.2, -.3, 1] },
     pr: [['tower', { p: [.22, .98, -1.1], back: -.1 }], ['cable', { p: [.22, .98, -1.1], to: 1 }], ['mat', { l: 1.5 }]], cam: [2.3, .15], lb: ['Ziehen', 'Langsam vor'] },
   /* ---------- chest ---------- */
-  dbbench: { A: SUP(H2(.34, .7, .27), E2(.8, -1, -.2), GA_PRO), B: H2(.16, 1.14, .3), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], DBS], cam: [1.6, .45], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  bbbench: { A: SUP(H2(.3, .79, .22), E2(.8, -1, -.3)), B: H2(.3, 1.13, .28), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], BAR], cam: [1.7, .4], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  dbbench: { A: SUP(H2(.42, .76, .2), E2(.6, -1, -.4), GA_PRO, PRESSF), B: H2(.16, 1.14, .3), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], DBS], cam: [1.6, .45], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  bbbench: { A: SUP(H2(.4, .79, .2), E2(.6, -1, -.4), PRESSF), B: H2(.4, 1.13, .29), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], BAR], cam: [1.7, .4], lb: ['Hochdrücken', 'Langsam ablassen'] },
   dbfly: { A: SUP(H2(.66, .66, .3), E2(.3, -1, .1), GA_NEU_UP), B: H2(.12, 1.12, .3), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], DBS], cam: [1.4, .55], lb: ['Zusammenführen', 'Langsam öffnen'] },
-  chestpress: { A: SEAT({ p: [0, .56, .08], r: [-.15, 0, 0] }, H2(.27, 1.03, -.05), E2(.8, -.4, 1)), B: H2(.2, 1.03, -.46), pr: [['seat', { at: [0, .08], back: 12 }]], cam: [2.2, .2], lb: ['Drücken', 'Langsam zurück'] },
-  pecdeck: { A: SEAT({ p: [0, .56, .08], r: [-.1, 0, 0] }, H2(.62, 1.12, .0), E2(.3, -1, .3)), B: H2(.12, 1.1, -.38), pr: [['seat', { at: [0, .08], back: 8 }]], cam: [2.7, .35], lb: ['Zusammenführen', 'Langsam öffnen'] },
+  chestpress: { A: SEAT({ p: [0, .56, .08], r: [-.15, 0, 0] }, H2(.27, 1.03, -.05), E2(.8, -.4, 1), GA_PRO, PRESS), B: H2(.2, 1.03, -.46), pr: [['seat', { at: [0, .08], back: 12 }], ['mach', { piv: [.4, 1.85, -.26], stack: [0, .62], ch: 1.95 }]], cam: [2.2, .2], lb: ['Drücken', 'Langsam zurück'] },
+  pecdeck: { A: SEAT({ p: [0, .56, .08], r: [-.1, 0, 0] }, H2(...hArc([.2, 1.12, .1], .55, -.05)), E2(.3, -1, .3), { ga: [0, -1, 0] }), KP: flyKP([.2, 1.12, .1], .55, [-.05, .4, .85, 1.3, 1.75]),
+    pr: [['seat', { at: [0, .08], back: 8 }], ['mach', { piv: [.2, 1.62, .1], stack: [0, .62], ch: 1.95, hubRot: [0, 0, 0] }]], cam: [2.7, .35], lb: ['Zusammenführen', 'Langsam öffnen'] },
   cablefly: { A: { p: [0, .92, .02], r: [.22, 0, 0], fR: [.14, .08, -.25], fL: [-.13, .1, .28], tL: .5, kR: [.1, 0, -1], kL: [-.1, 0, -1], hR: [.7, 1.42, .06], hL: [-.7, 1.42, .06], eR: [.2, -.3, 1], eL: [-.2, -.3, 1] },
     B: H2(.06, 1.15, -.48), pr: [['tower', { p: [1.0, 1.9, -.12] }], ['tower', { p: [-1.0, 1.9, -.12] }], ['cable', { p: [1.0, 1.9, -.12], to: 1, h: 'd' }], ['cable', { p: [-1.0, 1.9, -.12], to: -1, h: 'd' }]], cam: [2.6, .2], lb: ['Zusammenführen', 'Langsam öffnen'] },
   pushup: { A: O({ p: [0, .43, -.2], r: [1.2, 0, 0], hd: .3 }, F2(.1, .12, .6), K2(0, -1, 0), { foR: 'free', foL: 'free', tR: 1.35, tL: 1.35 }, H2(.3, .05, -.64), E2(.7, 1, .5)),
     B: O({ p: [0, .22, -.25], r: [1.45, 0, 0] }), pr: [['mat', { l: 1.9, at: [0, .05] }]], cam: [1.9, .25], con: 'BA', lb: ['Hochdrücken', 'Langsam ablassen'] },
   dips: { A: O({ p: [0, 1.25, .07], r: [.25, 0, 0] }, H2(.26, 1.17, -.05), E2(.2, .3, 1), F2(.08, .55, .36), K2(0, -.3, -1), { foR: 'free', foL: 'free', tR: .5, tL: .5 }),
     B: O({ p: [0, .96, .12], r: [.38, 0, 0] }, F2(.08, .28, .42)), pr: [['dipbars', { y: 1.15 }]], cam: [2.0, .1], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
-  incline: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.35, 1.04, .36), E2(.8, -1, .3), GA_PRO), B: H2(.16, 1.41, .11),
+  incline: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.42, 1.06, .3), E2(.6, -1, -.2), GA_PRO, PRESSF), B: H2(.16, 1.41, .11),
     pr: [['incline', { h: .47, ang: 35, back: .85, seat: .4 }], DBS], cam: [1.75, .3], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  bbincline: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.3, 1.08, .33), E2(.8, -1, .3)), B: H2(.3, 1.42, .12), pr: [['incline', { h: .47, ang: 35, back: .85 }], BAR], cam: [1.75, .3], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  inclinemach: { A: SEAT({ p: [0, .56, .1], r: [-.45, 0, 0] }, H2(.27, 1.05, .18), E2(.8, -1, .4)), B: H2(.2, 1.45, -.15), pr: [['seat', { at: [0, .1], back: 25 }]], cam: [2.0, .2], lb: ['Drücken', 'Langsam zurück'] },
+  bbincline: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.4, 1.07, .3), E2(.6, -1, -.2), PRESSF), B: H2(.4, 1.42, .12), pr: [['incline', { h: .47, ang: 35, back: .85 }], BAR], cam: [1.75, .3], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  inclinemach: { A: SEAT({ p: [0, .56, .1], r: [-.45, 0, 0] }, H2(.3, 1.05, .18), E2(.8, -1, .4), GA_PRO, PRESS), B: H2(.2, 1.45, -.15), pr: [['seat', { at: [0, .1], back: 25 }], ['mach', { piv: [.42, 1.8, .66], stack: [0, .85], ch: 1.8 }]], cam: [2.0, .2], lb: ['Drücken', 'Langsam zurück'] },
   /* ---------- shoulders ---------- */
   // DB press: bottom = dumbbells at ear level beside the head, forearms vertical, elbows slightly in front (scapular plane); press up and slightly in, dumbbells meet above the head
-  dbohp: { A: ST(H2(.43, 1.62, -.08), E2(1, -.35, -.35), GA_PRO), M: H2(.33, 1.84, -.06), B: H2(.17, 2.02, -.04), pr: [DBS], cam: [2.5, .1], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  shouldermach: { A: SEAT({ p: [0, .56, .05], r: [-.04, 0, 0] }, H2(.4, 1.26, -.1), E2(1, -.35, -.35), GA_PRO), M: H2(.31, 1.46, -.08), B: H2(.2, 1.65, -.06), pr: [['seat', { at: [0, .05], back: 6 }]], cam: [2.6, .15], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  dbohp: { A: ST(H2(.43, 1.62, -.08), E2(1, -.35, -.35), GA_PRO, PRESSF), M: H2(.33, 1.84, -.06), B: H2(.17, 2.02, -.04), pr: [DBS], cam: [2.5, .1], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  shouldermach: { A: SEAT({ p: [0, .56, .05], r: [-.04, 0, 0] }, H2(.4, 1.26, -.1), E2(1, -.35, -.35), GA_PRO, PRESS), M: H2(.31, 1.46, -.08), B: H2(.2, 1.65, -.06), pr: [['seat', { at: [0, .05], back: 6 }], ['mach', { piv: [.34, 1.49, .62], stack: [0, .72], ch: 1.6 }]], cam: [2.6, .15], lb: ['Hochdrücken', 'Langsam ablassen'] },
   // Arnold press: start with dumbbells in front of the chin, palms to the face; elbows open to the side while the palms turn forward, then press over the head
   arnold: { A: SEAT({ p: [0, .56, .05], r: [-.04, 0, 0] }, H2(.14, 1.26, -.22), E2(.15, -1, -.7), GA_SUP), M: O(H2(.4, 1.34, -.1), E2(1, -.4, -.2), { ga: [0, 0, -1] }), B: O(H2(.18, 1.66, -.04), E2(1, -.3, 0), GA_PRO), pr: [['seat', { at: [0, .05], back: 6 }], DBS], cam: [2.6, .15], lb: ['Drehen und drücken', 'Langsam zurück'] },
   landmine: { A: HK(-1, { hR: [.13, 1.0, -.17], eR: [.4, -1, .2], hL: [-.22, .62, -.05], eL: [-.4, 0, .6], gaR: [0, 0, 1] }), B: { hR: [.06, 1.32, -.48], eR: [.4, -1, .4], sp: [.05, .1, 0] },
@@ -5179,11 +5220,12 @@ const MOT = {
   // single-arm cable lateral raise: low pulley on the other side, cable runs in front of the body, hand starts in front of the hip
   cablelat: { A: ST({ hR: [.02, .95, -.22], eR: [.2, .4, 1], hL: [-.2, .12, -.02, 'p'], eL: [-.6, 0, .3], gaR: [0, 0, 1] }), M: { hR: [.45, 1.12, -.14] }, B: { hR: [.72, 1.4, -.1] },
     pr: [['tower', { p: [-.5, .1, -.3], back: .1 }], ['cable', { p: [-.5, .1, -.3], to: 1, h: 'd' }]], cam: [2.9, .1], lb: ['Seitlich heben', 'Langsam ablassen'] },
-  latraisemach: { A: SEAT({ p: [0, .56, .05] }, H2(.25, .88, -.22), E2(.3, -1, .3)), B: O(H2(.53, 1.08, -.27), E2(1, -.2, .2)), pr: [['seat', { at: [0, .05] }]], cam: [2.9, .15], lb: ['Seitlich heben', 'Langsam ablassen'] },
+  latraisemach: { A: SEAT({ p: [0, .56, .05] }, H2(.25, .88, -.22), E2(.3, -1, .3), GA_NEU_UP), B: O(H2(.53, 1.08, -.27), E2(1, -.2, .2)), pr: [['seat', { at: [0, .05] }], ['mach', { piv: [.24, 1.08, .26], stack: [0, .72], ch: 1.5, att: 'elbow', hubRot: [PI / 2, 0, 0] }]], cam: [2.9, .15], lb: ['Seitlich heben', 'Langsam ablassen'] },
   // face pull: rope to the face, hands end beside the ears, elbows high and out (external rotation)
   facepull: { A: ST({ r: [-.05, 0, 0] }, F2(.14, .08, 0), H2(.07, 1.6, -.62), E2(.6, -.3, .3), { ga: [0, 1, 0] }), M: O(H2(.16, 1.66, -.3), E2(1, .1, .3)), B: O(H2(.24, 1.71, -.02), E2(1, .35, .4)),
     pr: [['tower', { p: [0, 1.65, -1.1], back: -.1 }], ['cable', { p: [0, 1.65, -1.1], h: 'rope' }]], cam: [.7, .3], lb: ['Zum Gesicht ziehen', 'Langsam vor'] },
-  reversefly: { A: SEAT({ p: [0, .56, .05], r: [.08, 0, 0] }, H2(.12, 1.12, -.5), E2(.3, 1, .4)), B: H2(.72, 1.12, -.1), pr: [['seat', { at: [0, .05] }], ['pad', { c: [0, .95, -.2], s: [.3, .45, .07], post: 1 }]], cam: [.6, .4], lb: ['Arme öffnen', 'Langsam zurück'] },
+  reversefly: { A: SEAT({ p: [0, .56, .05], r: [.08, 0, 0] }, H2(...hArc([.16, 1.12, -.06], .5, 1.66)), E2(.3, 1, .4), GA_PRO), KP: flyKP([.16, 1.12, -.06], .5, [1.66, 1.25, .85, .45, .08]),
+    pr: [['seat', { at: [0, .05] }], ['pad', { c: [0, .95, -.2], s: [.3, .45, .07], post: 1 }], ['mach', { piv: [.16, 1.62, -.06], stack: [0, -.75], ch: 1.95, hubRot: [0, 0, 0] }]], cam: [.6, .4], lb: ['Arme öffnen', 'Langsam zurück'] },
   reardelt: { A: ST({ p: [0, .86, .12], r: [1.05, 0, 0], hd: -.2 }, F2(.14, .08, 0), K2(.1, 0, -1), H2(.17, .58, -.38), E2(.3, 1, .3), GA_NEU), B: H2(.7, 1.0, -.3), pr: [DBS], cam: [.5, .5], lb: ['Seitlich heben', 'Langsam ablassen'] },
   ytw: { mode: 'seq', seg: 1.3, K: [
     O({ p: [0, .15, 0], r: [PI / 2, 0, 0], hd: -.1, c: 0 }, F2(.1, .06, .84), K2(0, -1, 0), { foR: 'free', foL: 'free', tR: 1.2, tL: 1.2 }, H2(.45, .05, -.98), E2(.3, 1, .2)),
@@ -5203,7 +5245,7 @@ const MOT = {
   ohext: { A: ST({ r: [.38, 0, 0], fR: [.14, .08, -.3], fL: [-.13, .1, .25], tL: .5 }, H2(.17, 1.52, .0), E2(.7, .8, -1), { ga: [0, 1, 0] }), B: H2(.11, 1.86, -.6),
     pr: [['tower', { p: [0, 2.15, .6] }], ['cable', { p: [0, 2.15, .6], h: 'rope' }]], cam: [2.0, .1], lb: ['Nach vorn oben strecken', 'Langsam zurück'] },
   skull: { A: SUP(H2(.12, .78, .62), E2(.1, .5, -1)), B: H2(.12, 1.13, .44), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], ['bar', { len: 1.2, pr: .15 }]], cam: [1.6, .3], lb: ['Strecken', 'Zur Stirn senken'] },
-  dipmach: { A: SEAT({ p: [0, .56, .05] }, H2(.27, 1.0, .08), E2(.1, 0, 1)), B: H2(.27, .56, .1), pr: [['seat', { at: [0, .05], back: 5 }]], cam: [2.2, .15], lb: ['Nach unten drücken', 'Langsam hoch'] },
+  dipmach: { A: SEAT({ p: [0, .56, .05] }, H2(.27, .8, .16), E2(.1, 0, 1), GA_NEU), B: H2(.27, .56, .1), pr: [['seat', { at: [0, .05], back: 5 }], ['mach', { piv: [.36, .76, .66], stack: [0, .8], ch: 1.5 }]], cam: [2.2, .15], lb: ['Nach unten drücken', 'Langsam hoch'] },
   /* ---------- legs ---------- */
   gobletsq: { A: ST({ p: [0, .92, 0] }, F2(.2, .08, 0), K2(.35, 0, -1), H2(.06, .1, -.24, 'c'), E2(.2, -1, -.2), { fyR: -.3, fyL: .3 }), B: { p: [0, .5, .2], r: [.55, 0, 0], sp: [-.05, 0, 0] },
     pr: [['goblet', {}]], cam: [2.2, .1], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
@@ -5211,15 +5253,15 @@ const MOT = {
   frontsquat: { A: ST({ p: [0, .92, 0] }, F2(.17, .08, 0), K2(.3, 0, -1), H2(.2, .28, -.18, 'c'), E2(.2, .2, -1)), B: { p: [0, .5, .14], r: [.36, 0, 0] }, pr: [BAR], cam: [2.2, .1], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
   smithsquat: { A: ST({ p: [0, .92, 0] }, F2(.18, .08, -.12), K2(.3, 0, -1), H2(.42, .23, .155, 'c'), E2(.3, -1, .4)), B: { p: [0, .54, .14], r: [.45, 0, 0] }, pr: [BAR, ['smith', { z: .05 }]], cam: [2.2, .1], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
   hacksquat: { A: O({ p: [0, .98, .2], r: [-.42, 0, 0] }, F2(.15, .14, -.12), K2(.3, .2, -1), H2(.28, .26, -.02, 'c'), E2(.4, -1, .3), { foR: 'g', foL: 'g', fpR: -.3, fpL: -.3 }), B: { p: [0, .52, .5] },
-    pr: [['boneBox', { bone: 'chest', off: [0, .05, .2], s: [.42, .75, .06] }], ['pad', { c: [0, .07, -.12], rot: [-.3, 0, 0], s: [.6, .04, .5] }]], cam: [2.0, .15], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
+    pr: [['boneBox', { bone: 'chest', off: [0, .05, .2], s: [.42, .75, .06] }], ['pad', { c: [0, .07, -.12], rot: [-.3, 0, 0], s: [.6, .04, .5] }], ['rails', { a: [0, .2, 1.24], b: [0, 1.92, .11] }]], cam: [2.0, .15], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
   legpress: { A: O({ p: [0, .55, .3], r: [-1.0, 0, 0], hd: .3 }, F2(.15, 1.0, -.38), K2(.25, 1, .1), { foR: 'g', foL: 'g', fpR: -.8, fpL: -.8 }, H2(.32, .5, .35), E2(.3, 0, 1)), B: F2(.15, .72, -.05),
     pr: [['legpress', {}], ['footplate', {}]], cam: [1.8, .2], con: 'BA', lb: ['Wegdrücken', 'Langsam beugen'] },
-  legext: { A: SEAT({ p: [0, .6, .05], r: [-.1, 0, 0] }, F2(.11, .2, -.5), K2(0, 1, -.2), { foR: 'free', foL: 'free' }, H2(.3, .58, .05)), B: F2(.11, .6, -.88),
-    pr: [['seat', { at: [0, .08], h: .52, back: 10 }], ['followPad', { bone: 'shinR', off: [0, -.36, .08], mid: 1, w: .36 }]], cam: [1.9, .15], lb: ['Strecken', 'Langsam beugen'] },
-  legcurl: { A: O({ p: [0, .8, 0], r: [PI / 2, 0, 0], hd: .4 }, F2(.1, .75, .85), K2(0, -1, 0), { foR: 'free', foL: 'free' }, H2(.25, .6, -.72), E2(.3, 1, .4)), B: F2(.1, 1.2, .42),
-    pr: [['bench', { h: .66, len: 1.6, z0: -.6 }], ['followPad', { bone: 'shinR', off: [0, -.36, -.08], mid: 1, w: .36 }]], cam: [1.6, .15], lb: ['Fersen zum Po', 'Langsam strecken'] },
-  seatedcurl: { A: SEAT({ p: [0, .6, .05], r: [-.15, 0, 0] }, F2(.11, .58, -.86), K2(0, 1, -.1), { foR: 'free', foL: 'free' }, H2(.3, .6, .02)), B: F2(.11, .2, -.42),
-    pr: [['seat', { at: [0, .08], h: .52, back: 15 }], ['roller', { c: [0, .74, -.32], w: .4 }], ['followPad', { bone: 'shinR', off: [0, -.36, -.08], mid: 1, w: .36 }]], cam: [1.9, .15], lb: ['Nach unten beugen', 'Langsam strecken'] },
+  legext: { A: SEAT({ p: [0, .6, .05], r: [-.1, 0, 0] }, F2(...kArc(.11, [.62, -.39], PI + .26)), K2(0, 1, -.2), { foR: 'free', foL: 'free' }, H2(.3, .58, .05)), KP: arcKP(.11, [.62, -.39], [PI + .26, PI + .56, PI + .86, PI + 1.16, PI + 1.45]),
+    pr: [['seat', { at: [0, .08], h: .52, back: 10 }], ['followPad', { bone: 'shinR', off: [0, -.36, .08], mid: 1, w: .36, lever: [.24, .62, -.39] }], STACK(.42, .3, 1.3)], cam: [1.9, .15], lb: ['Strecken', 'Langsam beugen'] },
+  legcurl: { A: O({ p: [0, .8, 0], r: [PI / 2, 0, 0], hd: .4 }, F2(...kArc(.1, [.64, .43], 1.34)), K2(0, -1, 0), { foR: 'free', foL: 'free' }, H2(.25, .6, -.72), E2(.3, 1, .4)), KP: arcKP(.1, [.64, .43], [1.34, 1.0, .62, .25, -.1]),
+    pr: [['bench', { h: .66, len: 1.6, z0: -.6 }], ['followPad', { bone: 'shinR', off: [0, -.36, -.08], mid: 1, w: .36, lever: [.24, .64, .43] }], STACK(.45, -.4, 1.3)], cam: [1.6, .15], lb: ['Fersen zum Po', 'Langsam strecken'] },
+  seatedcurl: { A: SEAT({ p: [0, .6, .05], r: [-.15, 0, 0] }, F2(...kArc(.11, [.6, -.39], PI + 1.45)), K2(0, 1, -.1), { foR: 'free', foL: 'free' }, H2(.3, .6, .02)), KP: arcKP(.11, [.6, -.39], [PI + 1.45, PI + 1.0, PI + .55, PI + .1, PI - .3]),
+    pr: [['seat', { at: [0, .08], h: .52, back: 15 }], ['roller', { c: [0, .74, -.32], w: .4 }], ['followPad', { bone: 'shinR', off: [0, -.36, -.08], mid: 1, w: .36, lever: [.24, .6, -.39] }], STACK(.42, .3, 1.3)], cam: [1.9, .15], lb: ['Nach unten beugen', 'Langsam strecken'] },
   lunge: { A: ST(H2(.3, -.07, -.01, 'p'), E2(.2, 0, 1), GA_NEU, { p: [0, .92, -.25], fR: [.12, .08, -.25], fL: [-.12, .08, -.25] }, K2(.1, 0, -1)), M: { p: [0, .76, -.16], fL: [-.12, .22, .1] }, B: { p: [0, .5, .02], r: [.08, 0, 0], fL: [-.12, .12, .5], tL: .9, kL: [0, -.6, -1] },
     pr: [DBS], cam: [2.0, .1], con: 'BA', lb: ['Hochdrücken', 'Zurück und runter'] },
   walklunge: { A: ST(H2(.3, -.07, -.01, 'p'), E2(.2, 0, 1), GA_NEU, { p: [0, .92, .2], fR: [.12, .08, .2], fL: [-.12, .08, .2] }, K2(.1, 0, -1)), M: { p: [0, .78, .05], fR: [.12, .2, -.18] }, B: { p: [0, .5, -.06], r: [.06, 0, 0], fR: [.12, .08, -.5], tL: .9, kL: [0, -.6, -1] },
@@ -5243,7 +5285,7 @@ const MOT = {
   slrdl: { A: ST({ r: [0, 0, 0], hd: 0, fR: [.1, .08, 0], fL: [-.1, .14, .12], foL: 'free', hL: [-.27, .8, -.06], eL: [-.2, 0, 1], gaL: [0, 0, 1] }, K2(.1, 0, -1)), B: { p: [0, .88, .15], r: [1.3, 0, 0], fL: [-.1, .84, .72], kL: [0, -1, 0], hL: [-.12, .36, -.32], hd: .1 },
     pr: [['db', { s: -1 }]], cam: [2.0, .1], con: 'BA', lb: ['Hochkommen', 'Kippen, Bein nach hinten'] },
   goodmorning: { A: ST({ r: [0, 0, 0], hd: 0 }, F2(.15, .08, 0), K2(.1, 0, -1), H2(.42, .23, .155, 'c'), E2(.3, -1, .4)), B: { p: [0, .87, .15], r: [1.15, 0, 0] }, pr: [BAR], cam: [2.1, .1], con: 'BA', lb: ['Hochkommen', 'Hüfte nach hinten'] },
-  pullthrough: { A: ST({ p: [0, .85, .16], r: [1.0, 0, 0] }, F2(.2, .08, 0), K2(.3, 0, -1), H2(.03, .42, .22), E2(.2, 0, -1)), B: O({ p: [0, .93, 0], r: [0, 0, 0] }, H2(.04, .83, -.13)),
+  pullthrough: { A: ST({ p: [0, .8, .2], r: [1.25, 0, 0] }, F2(.2, .08, 0), K2(.3, 0, -1), H2(.04, .5, .08), E2(.2, 0, -1)), B: O({ p: [0, .93, 0], r: [0, 0, 0] }, H2(.05, .88, -.2)),
     pr: [['tower', { p: [0, .08, 1.1] }], ['cable', { p: [0, .08, 1.1], h: 'rope', rl: .2 }]], cam: [2.0, .1], lb: ['Hüfte nach vorn', 'Langsam zurück'] },
   trapdl: { A: ST({ p: [0, .62, .12], r: [.72, 0, 0], hd: .2 }, F2(.13, .08, -.02), K2(.2, 0, -1), H2(.28, .44, -.12), E2(.2, 0, 1)), B: O({ p: [0, .93, 0], r: [0, 0, 0], hd: 0 }, H2(.28, .9, -.01)),
     pr: [['trapbar', {}]], cam: [2.1, .1], lb: ['Hochdrücken', 'Langsam ablassen'] },
@@ -5253,8 +5295,8 @@ const MOT = {
     B: { p: [0, .35, -.04], r: [-2.07, 0, 0] }, pr: [['mat', { l: 1.8, at: [0, 0] }]], cam: [1.9, .2], lb: ['Hüfte hoch', 'Langsam senken'] },
   kickback: { A: ST({ p: [0, .9, .05], r: [.55, 0, 0], fL: [-.1, .08, 0], fR: [.12, .22, -.02], kR: [0, 0, -1] }, H2(.2, 1.15, -.55), E2(.2, -1, .5)), B: { fR: [.12, .62, .72], kR: [0, -1, 0] },
     pr: [['frame', { z: -.62, w: .6, h: 1.4 }], ['tower', { p: [.12, .12, -.75], back: -.1 }], ['cable', { p: [.12, .12, -.75], foot: 1 }]], cam: [1.8, .1], lb: ['Bein nach hinten', 'Langsam zurück'] },
-  abductor: { A: SEAT({ p: [0, .56, .05], r: [-.15, 0, 0] }, F2(.13, .2, -.42), K2(.1, 1, -1), H2(.3, .55, .0)), B: O(F2(.42, .22, -.36), K2(.6, 1, -1)), pr: [['seat', { at: [0, .05], back: 15 }]], cam: [3.0, .45], lb: ['Beine auseinander', 'Langsam zurück'] },
-  adductor: { A: SEAT({ p: [0, .56, .05], r: [-.15, 0, 0] }, F2(.42, .22, -.36), K2(.6, 1, -1), H2(.3, .55, .0)), B: O(F2(.14, .2, -.42), K2(.1, 1, -1)), pr: [['seat', { at: [0, .05], back: 15 }]], cam: [3.0, .45], lb: ['Beine zusammen', 'Langsam öffnen'] },
+  abductor: { A: SEAT({ p: [0, .56, .05], r: [-.15, 0, 0] }, F2(.13, .2, -.42), K2(.1, 1, -1), H2(.3, .55, .0)), B: O(F2(.42, .22, -.36), K2(.6, 1, -1)), pr: [['seat', { at: [0, .05], back: 15 }], ['legpads', { out: 1 }], STACK(0, .6, 1.3)], cam: [3.0, .45], lb: ['Beine auseinander', 'Langsam zurück'] },
+  adductor: { A: SEAT({ p: [0, .56, .05], r: [-.15, 0, 0] }, F2(.42, .22, -.36), K2(.6, 1, -1), H2(.3, .55, .0)), B: O(F2(.14, .2, -.42), K2(.1, 1, -1)), pr: [['seat', { at: [0, .05], back: 15 }], ['legpads', {}], STACK(0, .6, 1.3)], cam: [3.0, .45], lb: ['Beine zusammen', 'Langsam öffnen'] },
   hyperext: { A: O({ p: [0, .86, -.06], r: [2.1, 0, 0], hd: .2 }, F2(.1, .25, .55), K2(0, -1, -.3), H2(.06, .12, -.2, 'c'), E2(.3, -1, 0)), B: { r: [.8, 0, 0], hd: 0 },
     pr: [['pad', { c: [0, .78, -.2], rot: [-.785, 0, 0], s: [.4, .3, .08] }], ['roller', { c: [0, .33, .48] }], ['pad', { c: [0, .12, .2], rot: [-.785, 0, 0], s: [.5, .06, .9] }]], cam: [1.8, .15], lb: ['Oberkörper hoch', 'Langsam runter'] },
   /* ---------- core ---------- */
@@ -5266,7 +5308,7 @@ const MOT = {
     B: { p: [0, .21, -.11], r: [1.5, 0, 0], hR: [.12, .14, -1.15], hL: [-.12, .14, -1.15] }, pr: [['wheel', {}], ['mat', { l: 1.9, at: [0, -.1] }]], cam: [1.9, .2], con: 'BA', lb: ['Zurückrollen', 'Langsam ausrollen'] },
   cablecrunch: { A: O({ p: [0, .5, .1], r: [.25, 0, 0] }, F2(.12, .07, .52), K2(0, -1, -.2), { foR: 'free', foL: 'free', tR: 1.2, tL: 1.2 }, H2(.14, .37, -.2, 'c'), E2(.3, -.5, -1), { ga: [0, 1, 0] }), B: { p: [0, .45, .05], r: [.55, 0, 0], sp: [1.05, 0, 0] },
     pr: [['tower', { p: [0, 2.1, -.95], back: -.1 }], ['cable', { p: [0, 2.1, -.95], h: 'rope', rl: .26 }], ['mat', { l: 1.4 }]], cam: [2.0, .1], lb: ['Einrollen', 'Langsam hoch'] },
-  woodchop: { A: ST(F2(.25, .08, 0), K2(.3, 0, -1), { r: [.05, -.25, 0], sp: [0, -.55, 0] }, hRL([.55, 1.62, -.36]), E2(0, -1, .5)), B: O({ r: [.15, .25, 0], sp: [.1, .6, 0] }, hRL([-.42, .74, -.5])),
+  woodchop: { A: ST(F2(.25, .08, 0), K2(.3, 0, -1), { r: [.05, -.25, 0], sp: [0, -.55, 0] }, { hR: [.5, 1.55, -.3], hL: [.44, 1.52, -.32] }, E2(0, -1, .5)), B: O({ p: [0, .74, .08], r: [.45, .25, 0], sp: [.1, .6, 0] }, { hR: [-.36, .8, -.45], hL: [-.3, .78, -.42] }),
     pr: [['tower', { p: [.95, 1.95, -.4] }], ['cable', { p: [.95, 1.95, -.4], h: 'v' }]], cam: [2.6, .15], lb: ['Diagonal ziehen', 'Langsam zurück'] },
   pallof: { A: HK(1, O(H2(.04, .07, -.17, 'c'), E2(.5, -1, .3))), B: H2(.04, .09, -.56, 'c'), pr: [['tower', { p: [1.0, 1.05, -.25] }], ['cable', { p: [1.0, 1.05, -.25], h: 'v' }], ['mat', { l: 1.4 }]], cam: [2.7, .2], lb: ['Wegdrücken', 'Zurück zur Brust'] },
   copen: { A: { p: sidePlank(1.52, [-.56, .33, 0]), r: [0, 0, 1.52], hd: 0, hL: [-.58, .05, -.28], eL: [0, -1, .2], hR: [.2, .12, -.06, 'p'], eR: [.3, 1, 0], fR: [.9, .4, 0], kR: [0, 0, -1], fL: [.75, .08, .12], kL: [0, 0, -1], foR: 'free', foL: 'free' },
@@ -5281,8 +5323,8 @@ const MOT = {
   ninety: { A: { p: [0, .15, 0], r: [-.25, -.3, 0], hR: [.28, .04, .35], hL: [-.28, .04, .35], eR: [.3, 0, 1], eL: [-.3, 0, 1], fR: [-.05, .08, -.42], kR: [1, .2, -.3], fL: [-.55, .08, .25], kL: [-1, .2, -.6], foR: 'free', foL: 'free' },
     M: { r: [-.25, 0, 0], fR: [.22, .08, -.35], fL: [-.22, .08, -.35], kR: [0, 1, -.2], kL: [0, 1, -.2] },
     B: { r: [-.25, .3, 0], fL: [.05, .08, -.42], kL: [-1, .2, -.3], fR: [.55, .08, .25], kR: [1, .2, -.6] }, pr: [['mat', { l: 1.4 }]], cam: [2.6, .5], lb: ['Knie zur Seite', 'Zur anderen Seite'] },
-  openbook: { A: { p: [0, .3, 0], r: [0, 0, PI / 2], hd: 0, fR: [.45, .24, -.44], fL: [.45, .1, -.44], kR: [0, 0, -1], kL: [0, 0, -1], foR: 'free', foL: 'free', hL: [-.5, .06, -.5], eL: [0, -1, 0], hR: [-.5, .2, -.45], eR: [.5, .3, .2] },
-    M: { hR: [-.52, 1.08, 0], sp: [0, -.4, 0] }, B: { hR: [-.52, .25, .45], sp: [0, -.8, 0], eR: [.5, .5, -.2] }, pr: [['mat', { w: 1.6, l: 1.0, at: [0, 0] }]], cam: [4.55, .45], te: 1.6, lb: ['Arm öffnen', 'Zurück'] },
+  openbook: { A: { p: [0, .3, 0], r: [0, 0, PI / 2], hd: 0, fR: [.45, .24, -.44], fL: [.45, .1, -.44], kR: [0, 0, -1], kL: [0, 0, -1], foR: 'free', foL: 'free', hL: [-.5, .06, -.5], eL: [0, -1, 0], hR: [-.5, .2, -.45], eR: [1, .2, .1] },
+    M: { hR: [-.52, 1.08, 0], sp: [0, -.4, 0] }, B: { hR: [-.52, .25, .45], sp: [0, -.8, 0], eR: [1, .2, -.1] }, pr: [['mat', { w: 1.6, l: 1.0, at: [0, 0] }]], cam: [4.55, .45], te: 1.6, lb: ['Arm öffnen', 'Zurück'] },
   /* ---------- cardio / loops ---------- */
   erg: { mode: 'loop', per: .9, fn: f => { const ph = 2 * PI * f, C = [0, .33, -.26], P = { p: [0, 1.0, .12], r: [.35, 0, 0], hR: [.22, 1.07, -.43], hL: [-.22, 1.07, -.43], eR: [.4, -1, .4], eL: [-.4, -1, .4] };
     for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', PI]]) { P['f' + k] = [s * .13, C[1] + .17 * Math.sin(ph + o) + .07, C[2] - .17 * Math.cos(ph + o)]; P['k' + k] = [s * .06, .3, -1]; P['fo' + k] = 'g'; P['fp' + k] = -.15; }
@@ -5290,9 +5332,9 @@ const MOT = {
   crosstrainer: { mode: 'loop', per: 1.1, fn: f => { const ph = 2 * PI * f, P = { p: [0, 1.12 + .025 * Math.sin(2 * ph), 0], r: [.08, 0, 0] };
     for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', PI]]) { P['f' + k] = [s * .12, .3 + .08 * Math.sin(ph + o), -.05 + .24 * Math.cos(ph + o)]; P['k' + k] = [s * .05, 0, -1]; P['fo' + k] = 'g'; P['h' + k] = [s * .25, 1.2, -.32 - .14 * Math.cos(ph + o)]; P['e' + k] = [s * .3, -.5, 1]; }
     return { pose: P, c: .7 }; }, pr: [['frame', { z: -.6, w: .55, h: 1.25 }]], cam: [2.0, .1], lb: ['Gleichmäßig', ''] },
-  stepper: { mode: 'loop', per: 1.2, fn: f => { const ph = 2 * PI * f, P = { p: [0, 1.15 + .03 * Math.cos(2 * ph), 0], r: [.1, 0, 0], hR: [.26, 1.05, -.32], hL: [-.26, 1.05, -.32], eR: [.4, -1, .5], eL: [-.4, -1, .5] };
+  stepper: { mode: 'loop', per: 1.2, fn: f => { const ph = 2 * PI * f, P = { p: [0, 1.15 + .03 * Math.cos(2 * ph), 0], r: [.1, 0, 0], hR: [.26, 1.27, -.4], hL: [-.26, 1.27, -.4], eR: [.4, -1, .5], eL: [-.4, -1, .5] };
     for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', PI]]) { P['f' + k] = [s * .13, .35 + .12 * Math.sin(ph + o), -.08]; P['k' + k] = [s * .05, 0, -1]; P['fo' + k] = 'g'; }
-    return { pose: P, c: .7 }; }, pr: [['frame', { z: -.5, w: .6, h: 1.0 }], ['box', { at: [0, -.05], size: [.5, .25, .5], mat: 'dark' }]], cam: [2.0, .1], lb: ['Gleichmäßig', ''] },
+    return { pose: P, c: .7 }; }, pr: [['frame', { z: -.42, w: .6, h: 1.25 }], ['box', { at: [0, -.05], size: [.5, .25, .5], mat: 'dark' }]], cam: [2.0, .1], lb: ['Gleichmäßig', ''] },
   treadincline: { mode: 'loop', per: 1.15, fn: f => ({ pose: walkPose(f, { slope: .12, y0: .155, hip: .92 }), c: .65 + .2 * Math.sin(2 * PI * f) ** 2 }), pr: [['treadmill', { ang: 7 }]], cam: [1.75, .1], lb: ['Zügig gehen', ''] },
   farmer: { mode: 'loop', per: 1.15, fn: f => ({ pose: O(walkPose(f, { arms: false, stride: .25 }), GA_NEU), c: .85 }), pr: [DBS], cam: [2.1, .1], lb: ['Aufrecht gehen', ''] },
   sled: { mode: 'loop', per: .95, fn: f => ({ pose: walkPose(f, { lean: .75, hip: .85, z: .15, stride: .34, fz: .2, hands: () => O(H2(.2, 1.0, -.68), E2(.3, -1, .4)) }), c: .85 }), pr: [['sled', {}]], cam: [2.0, .1], lb: ['Kraftvoll schieben', ''] },
@@ -5416,10 +5458,10 @@ Object.assign(MOT, {
   pullapart: { A: ST(H2(.2, 1.42, -.6), E2(.3, -.3, 1)), B: H2(.72, 1.42, -.18), pr: [['band', { a: ['hand', 1], b: ['hand', -1] }]], cam: [2.6, .25], lb: ['Auseinanderziehen', 'Langsam zurück'] },
 });
 Object.assign(MOT, {
-  calfiso: O(MOT.calf, { mode: 'iso', A: O(MOT.calf.A, { p: [0, 1.06, .02], fR: [.12, .16, .04], fL: [-.12, .16, .04], tR: .5, tL: .5 }, H2(.24, .9, -.02)), B: { p: [0, 1.065, .02] }, pr: [], lb: ['Oben halten', ''] }),
-  heeldrop: { A: ST({ p: [0, 1.14, .02], fR: [.12, .3, .04], fL: [-.12, .36, .2], tR: .55, foL: 'free', kL: [0, 0, -1] }, H2(.24, .9, -.02)), B: { p: [0, 1.03, .03], fR: [.12, .2, .04], tR: -.45 },
+  calfiso: O(MOT.calf, { mode: 'iso', A: O(MOT.calf.A, { p: [0, 1.06, .02], fR: [.12, .16, .04], fL: [-.12, .16, .04], tR: .5, tL: .5 }, { hR: [.26, -.05, 0, 'p'], hL: [-.26, -.05, 0, 'p'] }), B: { p: [0, 1.065, .02] }, pr: [], lb: ['Oben halten', ''] }),
+  heeldrop: { A: ST({ p: [0, 1.14, .02], fR: [.12, .3, .04], fL: [-.12, .36, .2], tR: .55, foL: 'free', kL: [0, 0, -1] }, { hR: [.26, -.05, 0, 'p'], hL: [-.26, -.05, 0, 'p'] }), B: { p: [0, 1.03, .03], fR: [.12, .2, .04], tR: -.45 },
     pr: [['box', { at: [0, -.07], size: [.6, .12, .2] }]], cam: [1.9, .05], con: 'BA', te: 3, tc: 1, h2: .6, lb: ['Mit beiden Beinen hoch', 'Auf einem Bein langsam ab'] },
-  extender: { A: { p: [0, .14, 0], r: [-PI / 2, 0, 0], hd: .1, fL: [-.12, .07, -.86], kL: [0, 1, 0], fR: [.13, .5, -.68], kR: [0, 1, 0], foR: 'free', hR: [.18, .6, -.38], hL: [.06, .6, -.38], eR: [.6, 0, .4], eL: [-.3, 0, .4] },
+  extender: { A: { p: [0, .14, 0], r: [-PI / 2, 0, 0], hd: .1, fL: [-.12, .07, -.86], kL: [0, 1, 0], fR: [.13, .5, -.68], kR: [0, 1, 0], foR: 'free', hR: [.17, .3, .05], hL: [.08, .3, .05], eR: [.6, 0, .4], eL: [-.3, 0, .4] },
     B: { fR: [.13, .95, -.5] }, pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.9, .2], tc: 1.6, te: 1.6, lb: ['Bein strecken', 'Zurück'] },
   nordic: { A: { p: [0, .78, .08], r: [0, 0, 0], hd: 0, fR: [.12, .1, .5], fL: [-.12, .1, .5], kR: [0, -1, -.3], kL: [0, -1, -.3], foR: 'free', foL: 'free', tR: 1.3, tL: 1.3, hR: [.2, 1.15, -.15], hL: [-.2, 1.15, -.15], eR: [.3, -1, .3], eL: [-.3, -1, .3] },
     B: { p: [0, .42, -.3], r: [1.15, 0, 0], hR: [.25, .1, -.88], hL: [-.25, .1, -.88], eR: [.4, 1, .2], eL: [-.4, 1, .2] },
@@ -5461,9 +5503,9 @@ const SDL = RDL(BAR, .21); SDL.KP = SDL.KP.map(([c, d], i, a) => [c, O(d, d.p ? 
 const legInP = (x, a, L = .86) => [x, -L * Math.cos(a), -L * Math.sin(a), 'p']; // straight leg at hip-flexion angle a (pelvis frame)
 Object.assign(MOT, {
   /* chest */
-  declinebench: { A: O(DEC, H2(.3, .7, .19), E2(.8, -1, -.3)), B: H2(.3, 1.1, .22), pr: [...DECPR, BAR], cam: [1.7, .4], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  dbdecline: { A: O(DEC, H2(.34, .66, .2), E2(.8, -1, -.3), GA_PRO), B: H2(.16, 1.07, .22), pr: [...DECPR, DBS], cam: [1.7, .4], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  floorpress: { A: FLOOR(H2(.34, .26, .5), E2(.9, -1, -.1), GA_PRO), B: H2(.17, .72, .5), pr: [['mat', { l: 1.9, at: [0, .2] }], DBS], cam: [1.7, .45], h1: .4, lb: ['Hochdrücken', 'Ellbogen kurz ablegen'] },
+  declinebench: { A: O(DEC, H2(.4, .7, .19), E2(.6, -1, -.4), PRESSF), B: H2(.4, 1.1, .22), pr: [...DECPR, BAR], cam: [1.7, .4], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  dbdecline: { A: O(DEC, H2(.44, .7, .18), E2(.6, -1, -.4), GA_PRO, PRESSF), B: H2(.16, 1.07, .22), pr: [...DECPR, DBS], cam: [1.7, .4], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  floorpress: { A: FLOOR(H2(.46, .32, .44), E2(.8, -1, -.2), GA_PRO, PRESSF), B: H2(.17, .72, .5), pr: [['mat', { l: 1.9, at: [0, .2] }], DBS], cam: [1.7, .45], h1: .4, lb: ['Hochdrücken', 'Ellbogen kurz ablegen'] },
   inclinefly: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.7, 1.02, .4), E2(.3, -1, .2), GA_NEU_UP), B: H2(.12, 1.4, .12), pr: [['incline', { h: .47, ang: 35, back: .85, seat: .4 }], DBS], cam: [1.75, .3], lb: ['Zusammenführen', 'Langsam öffnen'] },
   lowcablefly: O(MOT.cablefly, { A: O(MOT.cablefly.A, { r: [.08, 0, 0] }, H2(.62, .92, -.1)), B: H2(.07, 1.36, -.42), pr: [['tower', { p: [1.0, .15, -.12] }], ['tower', { p: [-1.0, .15, -.12] }], ['cable', { p: [1.0, .15, -.12], to: 1, h: 'd' }], ['cable', { p: [-1.0, .15, -.12], to: -1, h: 'd' }]] }),
   highcablefly: O(MOT.cablefly, { A: O(MOT.cablefly.A, { r: [.3, 0, 0] }), B: H2(.07, 1.0, -.4) }),
@@ -5477,11 +5519,11 @@ Object.assign(MOT, {
   kneepush: { A: O({ p: [0, .4, .02], r: [1.18, 0, 0], hd: .25 }, F2(.1, .3, .62), K2(0, -1, .1), { foR: 'free', foL: 'free', tR: 1.2, tL: 1.2 }, H2(.3, .05, -.5), E2(.7, 1, .5)), B: { p: [0, .25, -.02], r: [1.42, 0, 0] },
     pr: [['mat', { l: 1.9, at: [0, .05] }]], cam: [1.9, .25], con: 'BA', lb: ['Hochdrücken', 'Langsam ablassen'] },
   /* back */
-  deadlift: { A: ST({ p: [0, .72, .28], r: [1.15, 0, 0], hd: .3 }, F2(.14, .08, 0), K2(.2, 0, -1), H2(.25, .245, -.12), E2(.2, 0, 1)), M: { p: [0, .84, .18], r: [.75, 0, 0], hR: [.25, .52, -.13], hL: [-.25, .52, -.13] }, B: { p: [0, .93, 0], r: [0, 0, 0], hd: 0, hR: [.25, .78, -.12], hL: [-.25, .78, -.12] },
+  deadlift: { A: ST({ p: [0, .64, .3], r: [1.2, 0, 0], hd: .3 }, F2(.14, .08, 0), K2(.2, 0, -1), H2(.25, .245, -.12), E2(.2, 0, 1)), M: { p: [0, .8, .2], r: [.85, 0, 0], hR: [.25, .52, -.13], hL: [-.25, .52, -.13] }, B: { p: [0, .93, 0], r: [0, 0, 0], hd: 0, hR: [.25, .88, -.1], hL: [-.25, .88, -.1] },
     pr: [BAR], cam: [2.0, .1], tc: 1.4, te: 1.8, lb: ['Hochziehen', 'Kontrolliert ablassen'] },
-  sumodl: { A: ST({ p: [0, .58, .22], r: [.95, 0, 0], hd: .3, fyR: -.5, fyL: .5 }, F2(.38, .08, 0), { kR: [1, 0, -.8], kL: [-1, 0, -.8] }, H2(.16, .245, -.13), E2(.1, 0, 1)), M: { p: [0, .74, .12], r: [.5, 0, 0], hR: [.16, .48, -.14], hL: [-.16, .48, -.13] }, B: { p: [0, .9, 0], r: [0, 0, 0], hd: 0, hR: [.16, .75, -.12], hL: [-.16, .75, -.12] },
+  sumodl: { A: ST({ p: [0, .52, .24], r: [1.0, 0, 0], hd: .3, fyR: -.5, fyL: .5 }, F2(.38, .08, 0), { kR: [1, 0, -.8], kL: [-1, 0, -.8] }, H2(.16, .245, -.13), E2(.1, 0, 1)), M: { p: [0, .7, .15], r: [.65, 0, 0], hR: [.16, .52, -.14], hL: [-.16, .52, -.14] }, B: { p: [0, .9, 0], r: [0, 0, 0], hd: 0, hR: [.16, .84, -.12], hL: [-.16, .84, -.12] },
     pr: [BAR], cam: [2.4, .1], tc: 1.4, te: 1.8, lb: ['Hochdrücken', 'Kontrolliert ablassen'] },
-  rackpull: { A: ST({ p: [0, .88, .16], r: [.72, 0, 0], hd: .15 }, F2(.14, .08, 0), K2(.15, 0, -1), H2(.25, .52, -.07), E2(.2, 0, 1)), B: { p: [0, .93, 0], r: [0, 0, 0], hd: 0, hR: [.25, .78, -.12], hL: [-.25, .78, -.12] },
+  rackpull: { A: ST({ p: [0, .78, .2], r: [.9, 0, 0], hd: .15 }, F2(.14, .08, 0), K2(.15, 0, -1), H2(.25, .52, -.14), E2(.2, 0, 1)), B: { p: [0, .93, 0], r: [0, 0, 0], hd: 0, hR: [.25, .88, -.1], hL: [-.25, .88, -.1] },
     pr: [BAR, ['box', { at: [.55, -.06], size: [.08, .42, .3], mat: 'dark' }], ['box', { at: [-.55, -.06], size: [.08, .42, .3], mat: 'dark' }]], cam: [2.0, .1], lb: ['Hüfte nach vorn', 'Langsam ablassen'] },
   pendlay: { A: ST({ p: [0, .74, .24], r: [1.45, 0, 0], hd: .3 }, F2(.16, .08, 0), K2(.2, 0, -1), H2(.28, .245, -.3), E2(.4, .5, 1)), B: O(H2(.28, .67, -.16), E2(.45, 1, .7)), pr: [BAR], cam: [2.1, .15], tc: .55, te: 1.2, h2: .6, lb: ['Explosiv ziehen', 'Ablegen'] },
   invrow: { A: { p: [0, .26, -.21], r: [-1.3, 0, 0], hd: 0, fR: [.1, .08, -1.02], fL: [-.1, .08, -1.02], tR: -.5, tL: -.5, foR: 'g', foL: 'g', kR: [0, 1, 0], kL: [0, 1, 0], hR: [.32, .96, .3], hL: [-.32, .96, .3], eR: [.7, -1, -.2], eL: [-.7, -1, -.2] }, B: { p: [0, .53, -.15], r: [-1.04, 0, 0] },
@@ -5490,23 +5532,23 @@ Object.assign(MOT, {
     pr: [['cable', { p: [.15, 2.35, -.95], to: 1, h: 'd', r: .012 }], ['cable', { p: [-.15, 2.35, -.95], to: -1, h: 'd', r: .012 }]], cam: [1.8, .15], lb: ['Zur Brust ziehen', 'Langsam zurück'] },
   meadows: { A: ST({ p: [0, .82, .16], r: [.95, .1, 0], hd: -.2 }, F2(.2, .08, -.02), K2(.2, 0, -1), { hR: [.22, .45, -.32], eR: [.3, .4, 1], hL: [-.18, .6, -.28], eL: [-.3, 0, 1], gaR: [0, 0, 1] }), B: { hR: [.27, .86, -.06], eR: [.4, 1, .5] },
     pr: [['landmine', { p: [-1.5, .05, -.3], s: 1, pl: .1, pr: .2 }]], cam: [2.2, .15], lb: ['Ellbogen hoch', 'Langsam ablassen'] },
-  highrow: { A: SEAT({ p: [0, .56, .06], r: [.06, 0, 0] }, H2(.3, 1.58, -.45), E2(.6, -.5, .3), GA_NEU_UP), B: O(H2(.28, 1.06, -.04), E2(.5, -1, .7)),
-    pr: [['seat', { at: [0, .06] }], ['pad', { c: [0, 1.05, -.24], s: [.32, .36, .07], post: 1 }], ['frame', { z: -.7, w: .7, h: 1.9 }]], cam: [2.3, .2], lb: ['Nach unten hinten ziehen', 'Langsam zurück'] },
-  singlelatpull: { A: SEAT({ p: [0, .56, 0], r: [-.15, -.1, 0], shy: .03, hR: [.22, 1.62, -.02], eR: [.6, -.2, .2], hL: [-.22, .64, -.18], eL: [-.4, 0, .6], gaR: [0, 0, -1] }, F2(.12, .08, -.5), K2(0, .5, -1)), B: { r: [-.22, .1, 0], shy: -.012, hR: [.3, 1.1, .02], eR: [.4, -1.3, .4] },
+  highrow: { A: SEAT({ p: [0, .56, .06], r: [.06, 0, 0] }, H2(.3, 1.58, -.45), E2(.6, -.5, .3), GA_NEU_UP), B: O(H2(.28, 1.02, -.2), E2(.5, -1, .7)),
+    pr: [['seat', { at: [0, .06] }], ['pad', { c: [0, 1.05, -.24], s: [.32, .36, .07], post: 1 }], ['mach', { piv: [.36, 1.85, .45], stack: [0, .7], ch: 1.85 }]], cam: [2.3, .2], lb: ['Nach unten hinten ziehen', 'Langsam zurück'] },
+  singlelatpull: { A: SEAT({ p: [0, .56, 0], r: [-.15, -.1, 0], shy: .03, hR: [.22, 1.62, -.02], eR: [.6, -.2, .2], hL: [-.22, .64, -.18], eL: [-.4, 0, .6], gaR: [0, 0, -1] }, F2(.12, .08, -.5), K2(0, .5, -1)), B: { r: [-.22, .1, 0], shy: -.012, hR: [.3, 1.12, -.12], eR: [.4, -1.3, .4] },
     pr: [...LATM, ['cable', { p: [0, 2.4, .02], to: 1, h: 'd' }]], cam: [1.0, .18], lb: ['Ellbogen zur Hüfte', 'Langsam hoch'] },
   dbshrug: { A: ST(H2(.28, -.34, 0, 'c'), E2(.2, 0, 1), GA_NEU), B: { shy: .075, hR: [.28, -.27, 0, 'c'], hL: [-.28, -.27, 0, 'c'] }, pr: [DBS], cam: [2.6, .1], h1: .9, lb: ['Schultern hoch', 'Langsam senken'] },
   bbshrug: { A: ST(H2(.24, -.35, -.13, 'c'), E2(.2, 0, 1)), B: { shy: .075, hR: [.24, -.28, -.13, 'c'], hL: [-.24, -.28, -.13, 'c'] }, pr: [BAR], cam: [2.6, .1], h1: .9, lb: ['Schultern hoch', 'Langsam senken'] },
   backextmach: { A: SEAT({ p: [0, .56, .06], r: [.45, 0, 0] }, H2(.08, .2, -.17, 'c'), E2(.6, -1, -.3)), B: { r: [-.18, 0, 0] }, pr: [['seat', { at: [0, .06] }], ['boneBox', { bone: 'chest', off: [0, .26, .18], s: [.4, .22, .08] }]], cam: [1.8, .15], lb: ['Nach hinten strecken', 'Langsam vor'] },
   superman: { A: PRONE(H2(.22, .06, -1.12), E2(.3, 1, .2)), B: O({ hd: .25, sp: [-.15, 0, 0] }, H2(.22, .26, -1.08), F2(.1, .24, .82)), pr: [['mat', { l: 1.9, at: [0, -.1] }]], cam: [1.7, .3], h1: 1.6, lb: ['Arme und Beine heben', 'Langsam ablegen'] },
   /* shoulders */
-  bbohp: { A: ST(H2(.27, 1.5, -.15), E2(.7, -1, -.7)), M: H2(.27, 1.79, -.17), B: H2(.27, 2.02, -.02), pr: [BAR], cam: [2.0, .1], lb: ['Hochdrücken', 'Langsam ablassen'] },
+  bbohp: { A: ST(H2(.27, 1.5, -.15), E2(.7, -1, -.7), PRESSF), M: H2(.27, 1.79, -.17), B: H2(.27, 2.02, -.02), pr: [BAR], cam: [2.0, .1], lb: ['Hochdrücken', 'Langsam ablassen'] },
   seatdbohp: O(MOT.shouldermach, { pr: [['seat', { at: [0, .05], back: 6 }], DBS] }),
-  smithohp: { A: SEAT({ p: [0, .56, .08], r: [-.06, 0, 0] }, H2(.32, 1.3, -.18), E2(.9, -1, -.5)), B: H2(.32, 1.66, -.16), pr: [['seat', { at: [0, .08], back: 6 }], BAR, ['smith', { z: -.17 }]], cam: [2.2, .15], lb: ['Hochdrücken', 'Bis Kinnhöhe senken'] },
-  pushpress: { A: ST(H2(.27, 1.5, -.15), E2(.7, -1, -.7)), KP: [[0, {}], [.22, O({ p: [0, .85, .03] }, H2(.27, 1.42, -.15))], [.45, O({ p: [0, .95, 0] }, H2(.27, 1.72, -.17))], [1, O({ p: [0, .93, 0] }, H2(.27, 2.02, -.02))]],
+  smithohp: { A: SEAT({ p: [0, .56, .08], r: [-.06, 0, 0] }, H2(.32, 1.3, -.18), E2(.9, -1, -.5), PRESSF), B: H2(.32, 1.66, -.16), pr: [['seat', { at: [0, .08], back: 6 }], BAR, ['smith', { z: -.17 }]], cam: [2.2, .15], lb: ['Hochdrücken', 'Bis Kinnhöhe senken'] },
+  pushpress: { A: ST(H2(.27, 1.5, -.15), E2(.7, -1, -.7), PRESSF), KP: [[0, {}], [.22, O({ p: [0, .85, .03] }, H2(.27, 1.42, -.15))], [.45, O({ p: [0, .95, 0] }, H2(.27, 1.72, -.17))], [1, O({ p: [0, .93, 0] }, H2(.27, 2.02, -.02))]],
     pr: [BAR], cam: [2.0, .1], tc: .9, lb: ['Dip und Drücken', 'Zur Schulter senken'] },
-  frontraise: { A: ST(H2(.2, .9, -.17), E2(.2, .3, 1), GA_PRO), M: H2(.2, 1.18, -.48), B: H2(.2, 1.48, -.6), pr: [DBS], cam: [1.9, .1], lb: ['Nach vorn heben', 'Langsam ablassen'] },
-  cablefront: { A: ST(H2(.1, .86, -.16), E2(.2, .3, 1)), M: H2(.1, 1.18, -.5), B: H2(.1, 1.48, -.6), pr: [['tower', { p: [0, .1, .5] }], ['cable', { p: [0, .1, .5], h: 'bar', len: .4 }]], cam: [1.9, .1], lb: ['Nach vorn heben', 'Langsam ablassen'] },
-  platefront: { A: ST(H2(.17, .92, -.14), E2(.4, .3, 1), { ga: [0, 1, 0] }), M: H2(.17, 1.22, -.5), B: H2(.17, 1.64, -.52), pr: [['plate', {}]], cam: [1.9, .1], lb: ['Bis Augenhöhe', 'Langsam ablassen'] },
+  frontraise: { A: ST(H2(.2, .9, -.17), E2(1, -.4, .3), GA_PRO), M: H2(.2, 1.18, -.48), B: O(H2(.2, 1.48, -.6), E2(1, -.5, 0)), pr: [DBS], cam: [1.9, .1], lb: ['Nach vorn heben', 'Langsam ablassen'] },
+  cablefront: { A: ST(H2(.1, .86, -.16), E2(1, -.4, .3)), M: H2(.1, 1.18, -.5), B: O(H2(.1, 1.48, -.6), E2(1, -.5, 0)), pr: [['tower', { p: [0, .1, .5] }], ['cable', { p: [0, .1, .5], h: 'bar', len: .4 }]], cam: [1.9, .1], lb: ['Nach vorn heben', 'Langsam ablassen'] },
+  platefront: { A: ST(H2(.17, .92, -.14), E2(1, -.4, .3), { ga: [0, -1, .6] }), M: H2(.17, 1.22, -.5), B: O(H2(.17, 1.64, -.52), E2(1, -.5, 0)), pr: [['plate', {}]], cam: [1.9, .1], lb: ['Bis Augenhöhe', 'Langsam ablassen'] },
   uprightrow: { A: ST(H2(.13, .8, -.14), E2(.6, .3, .6)), B: O(H2(.13, 1.3, -.16), E2(1, .7, .2)), pr: [['bar', { len: 1.2, pr: .15 }]], cam: [2.4, .1], lb: ['Ellbogen hoch', 'Langsam senken'] },
   cableupright: { A: ST(H2(.13, .82, -.15), E2(.6, .3, .6)), B: O(H2(.13, 1.3, -.17), E2(1, .7, .2)), pr: [['tower', { p: [0, .1, -.45], back: -.1 }], ['cable', { p: [0, .1, -.45], h: 'bar', len: .5 }]], cam: [2.4, .1], lb: ['Ellbogen hoch', 'Langsam senken'] },
   seatlatraise: { A: SEAT({ p: [0, .56, .05] }, H2(.31, .6, -.05), E2(.2, .4, 1), GA_NEU), M: H2(.56, .8, -.08), B: H2(.74, 1.06, -.1), pr: [['bench', { h: .47, len: .6, z0: -.25 }], DBS], cam: [2.8, .12], lb: ['Seitlich heben', 'Langsam ablassen'] },
@@ -5522,14 +5564,14 @@ Object.assign(MOT, {
     pr: [['pad', { c: [0, .84, -.19], rot: [-.95, 0, 0], s: [.34, .78, .07] }], ['box', { at: [0, .12], size: [.4, .5, .1], mat: 'dark' }], DBS], cam: [1.9, .2], lb: ['Hochcurlen', 'Langsam ablassen'] },
   ropehammer: O(MOT.cablecurl, { A: O(MOT.cablecurl.A, { ga: [0, 0, 1] }), pr: [['tower', { p: [0, .12, -.55], back: -.1 }], ['cable', { p: [0, .12, -.55], h: 'rope', rl: .25 }]] }),
   revcurl: O(MOT.bbcurl, { A: O(MOT.bbcurl.A, { gp: 'pro' }), pr: [['bar', { len: 1.2, pr: .15 }]] }),
-  zottman: { mode: 'seq', seg: 1.0, K: [O(ST(H2(...curlArc(.25, 1.17, -.04, .2)), E2(.15, 0, 1), GA_SUP), { c: 0 }), O({ c: 1 }, H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_SUP), O({ c: 1 }, H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_PRO), O({ c: .3 }, H2(...curlArc(.25, 1.17, -.04, .2)), GA_PRO)].map((k, i, a) => i ? O(a[0], k) : k), pr: [DBS], cam: [2.4, .1], lb: ['Hoch im Untergriff, runter im Obergriff', ''] },
+  zottman: { mode: 'seq', seg: .7, K: [O(ST(H2(...curlArc(.25, 1.17, -.04, .2)), E2(.15, 0, 1), GA_SUP), { c: 0 }), O({ c: 1 }, H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_SUP), O({ c: 1 }, H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_NEU_UP), O({ c: 1 }, H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_PRO), O({ c: .3 }, H2(...curlArc(.25, 1.17, -.04, .2)), GA_PRO), O({ c: .2 }, H2(...curlArc(.25, 1.17, -.04, .2)), GA_NEU)].map((k, i, a) => i ? O(a[0], k) : k), pr: [DBS], cam: [2.4, .1], lb: ['Hoch im Untergriff, runter im Obergriff', ''] },
   dbpreacher: O(MOT.preacher, { A: O(MOT.preacher.A, { hL: [-.16, .86, -.36], eL: [-.3, -1, .4], gaR: [-1, 0, 0] }), M: { hR: [.2, .82, -.62] }, B: { hR: [.2, 1.08, -.4] }, pr: [['seat', { at: [0, .05] }], ['pad', { c: [0, .82, -.3], rot: [-.75, 0, 0], s: [.42, .3, .06], post: 1 }], ['db', { s: 1 }]] }),
-  bayesian: { A: ST({ fR: [.14, .08, -.25], fL: [-.13, .1, .28], tL: .5, hR: [.26, .95, .22], eR: [.1, 0, 1], gaR: [-1, 0, 0], hL: [-.25, .9, -.04] }), B: { hR: [.26, 1.42, .04] }, pr: [['tower', { p: [.22, .14, .75] }], ['cable', { p: [.22, .14, .75], to: 1, h: 'd' }]], cam: [1.6, .1], lb: ['Hochcurlen', 'Ganz strecken'] },
+  bayesian: { A: ST({ fR: [.14, .08, -.25], fL: [-.13, .1, .28], tL: .5, hR: [.26, .95, .22], eR: [.1, 0, 1], gaR: [-1, 0, 0], hL: [-.25, .9, -.04] }), B: { hR: [.26, 1.36, -.08] }, pr: [['tower', { p: [.22, .14, .75] }], ['cable', { p: [.22, .14, .75], to: 1, h: 'd' }]], cam: [1.6, .1], lb: ['Hochcurlen', 'Ganz strecken'] },
   wristcurl: { A: SEAT({ p: [0, .56, .05], r: [.4, 0, 0], hd: -.3 }, F2(.16, .08, -.42), H2(.15, .57, -.62), E2(.1, 1, .3), GA_SUP, { wf: -.7 }), B: { wf: .7 }, pr: [['bench', { h: .45, len: .6, z0: -.2 }], DBS], cam: [2.2, .25], tc: .8, te: 1.2, lb: ['Handgelenk beugen', 'Langsam senken'] },
   deadhang: { mode: 'iso', A: O(MOT.pullup.A, { shy: .035 }), B: { shy: .005, p: [0, 1.19, .02] }, pr: [['pullbar', { y: 2.25 }]], cam: [2.3, .05], lb: ['Hängen', ''] },
   closebench: O(MOT.bbbench, { A: O(MOT.bbbench.A, H2(.19, .78, .2), E2(.4, -1, -.6)), B: H2(.19, 1.13, .28) }),
   diamondpush: O(MOT.pushup, { A: O(MOT.pushup.A, H2(.06, .05, -.52), E2(.3, 1, 1)) }),
-  benchdip: { A: O({ p: [0, .72, .16], r: [-.05, 0, 0], hd: 0 }, F2(.13, .08, -.72), K2(.1, 1, -1), { tR: -.4, tL: -.4 }, H2(.2, .47, .38), E2(.1, .3, 1)), B: { p: [0, .42, .2], r: [.05, 0, 0] },
+  benchdip: { A: O({ p: [0, .5, .17], r: [-.05, 0, 0], hd: 0 }, F2(.13, .08, -.62), K2(.1, 1, -1), { tR: -.4, tL: -.4 }, H2(.2, .47, .38), E2(.1, .3, 1)), B: { p: [0, .27, .2], r: [.05, 0, 0] },
     pr: [['box', { at: [0, .5], size: [1.1, .45, .35] }]], cam: [1.9, .15], con: 'BA', lb: ['Hochdrücken', 'Langsam senken'] },
   dbohext: { A: ST(H2(.03, 1.52, .3), E2(.4, 1, -.5)), M: H2(.03, 1.98, .27), B: H2(.03, 2.14, .08), pr: [['goblet', { hang: .02 }]], cam: [1.9, .1], con: 'BA', lb: ['Ganz strecken', 'Hinter den Kopf senken'] },
   trikick: O(MOT.dbrow, { A: O(MOT.dbrow.A, { hR: [.24, .66, .02], eR: [.1, 1, 1] }), B: { hR: [.24, .98, .28], eR: [.1, 1, 1], r: [1.35, 0, 0] }, lb: ['Arm nach hinten strecken', 'Langsam beugen'] }),
@@ -5538,7 +5580,7 @@ Object.assign(MOT, {
   /* legs */
   sumosq: { A: ST({ p: [0, .92, 0], fyR: -.55, fyL: .55 }, F2(.38, .08, 0), K2(.9, 0, -1), H2(.04, -.2, -.24, 'p'), E2(.3, 0, 1)), B: { p: [0, .58, .06], r: [.25, 0, 0] }, pr: [['goblet', { hang: 1 }]], cam: [2.5, .1], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
   airsquat: O(MOT.gobletsq, { A: O(MOT.gobletsq.A, H2(.2, .24, -.6, 'c'), E2(.3, -1, .3)), pr: [] }),
-  jumpsq: { mode: 'seq', seg: .5, K: [O(MOT.gobletsq.A, H2(.24, -.1, -.3, 'c'), E2(.3, -1, .5), { c: 0 }), { p: [0, .66, .14], r: [.45, 0, 0], hR: [.26, -.25, .1, 'c'], hL: [-.26, -.25, .1, 'c'], c: .8 }, { p: [0, 1.2, 0], r: [0, 0, 0], fR: [.2, .32, .02], fL: [-.2, .32, .02], foR: 'free', foL: 'free', tR: .6, tL: .6, hR: [.24, .3, -.45, 'c'], hL: [-.24, .3, -.45, 'c'], c: 1 }, { p: [0, .78, .08], r: [.25, 0, 0], c: .6 }].map((k, i, a) => i ? O(a[0], k) : k),
+  jumpsq: { mode: 'seq', seg: .5, K: [O(MOT.gobletsq.A, H2(.24, -.1, -.3, 'c'), E2(1, -.3, .4), { c: 0 }), { p: [0, .66, .14], r: [.45, 0, 0], hR: [.26, -.25, .1, 'c'], hL: [-.26, -.25, .1, 'c'], c: .8 }, { p: [0, 1.2, 0], r: [0, 0, 0], fR: [.2, .32, .02], fL: [-.2, .32, .02], foR: 'free', foL: 'free', tR: .6, tL: .6, hR: [.24, .3, -.45, 'c'], hL: [-.24, .3, -.45, 'c'], c: 1 }, { p: [0, .78, .08], r: [.25, 0, 0], c: .6 }].map((k, i, a) => i ? O(a[0], k) : k),
     cam: [2.0, .1], lb: ['Explosiv springen', ''] },
   beltsquat: O(MOT.gobletsq, { A: O(MOT.gobletsq.A, H2(.38, .02, -.25, 'p'), E2(.5, 0, .6)), B: O(MOT.gobletsq.B, { r: [.2, 0, 0], p: [0, .52, .1] }),
     pr: [['beltw', {}], ['box', { at: [.4, 0], size: [.4, .1, .9], mat: 'dark' }], ['box', { at: [-.4, 0], size: [.4, .1, .9], mat: 'dark' }]] }),
@@ -5551,7 +5593,7 @@ Object.assign(MOT, {
   bblunge: O(MOT.lunge, { A: O(MOT.lunge.A, H2(.42, .23, .155, 'c'), E2(.3, -1, .4)), pr: [BAR] }),
   curtsy: O(MOT.lunge, { B: O(MOT.lunge.B, { fL: [.2, .12, .44], r: [.08, .15, 0] }) }),
   cossack: O(MOT.latlunge, { A: O(MOT.latlunge.A, F2(.36, .08, 0), H2(.05, .1, -.38, 'c')), B: O(MOT.latlunge.B, { p: [.4, .42, .12], fR: [.66, .08, 0], fL: [-.36, .08, 0], tL: -.5, foL: 'g' }) }),
-  boxjump: { mode: 'seq', seg: .55, K: [O(ST(H2(.26, .92, .05), E2(.2, 0, 1)), { c: 0 }), { p: [0, .68, .16], r: [.5, 0, 0], hR: [.26, .72, .25], hL: [-.26, .72, .25], c: .7 }, { p: [0, 1.35, -.3], r: [.1, 0, 0], fR: [.13, .75, -.38], fL: [-.13, .75, -.38], foR: 'free', foL: 'free', tR: .5, tL: .5, hR: [.26, 1.45, -.6], hL: [-.26, 1.45, -.6], c: 1 },
+  boxjump: { mode: 'seq', seg: .55, K: [O(ST(H2(.26, .92, .05), E2(.8, -.3, .5)), { c: 0 }), { p: [0, .68, .16], r: [.5, 0, 0], hR: [.26, .72, .25], hL: [-.26, .72, .25], c: .7 }, { p: [0, 1.35, -.3], r: [.1, 0, 0], fR: [.13, .75, -.38], fL: [-.13, .75, -.38], foR: 'free', foL: 'free', tR: .5, tL: .5, hR: [.26, 1.45, -.6], hL: [-.26, 1.45, -.6], c: 1 },
     { p: [0, 1.05, -.42], r: [.45, 0, 0], fR: [.13, .53, -.55], fL: [-.13, .53, -.55], foR: 'g', foL: 'g', tR: 0, tL: 0, hR: [.26, 1.15, -.75], hL: [-.26, 1.15, -.75], c: .6 }, { p: [0, 1.38, -.55], r: [0, 0, 0], hR: [.26, 1.36, -.52], hL: [-.26, 1.36, -.52], c: .2 },
     { p: [0, 1.1, -.25], r: [.05, 0, 0], fR: [.13, .53, -.55], fL: [-.13, .1, 0], foL: 'free', c: 0 }].map((k, i, a) => i ? O(a[0], k) : k), pr: [['box', { at: [0, -.6], size: [.6, .45, .45] }]], cam: [1.75, .1], lb: ['Springen, weich landen', ''] },
   adductcable: { A: ST({ fR: [.12, .08, 0], fL: [-.36, .14, -.02], foL: 'free', kL: [0, 0, -1], hL: [-.62, 1.2, -.05], eL: [-.4, -1, .3], hR: [.2, .12, -.02, 'p'], eR: [.6, 0, .3] }), B: { fL: [.1, .14, -.16] },
@@ -5560,7 +5602,7 @@ Object.assign(MOT, {
     pr: [['tower', { p: [-.95, .12, 0] }], ['cable', { p: [-.95, .12, 0], foot: 1 }]], cam: [3.0, .15], lb: ['Bein seitlich weg', 'Langsam zurück'] },
   /* posterior chain */
   stiffdl: SDL,
-  kbdl: { A: ST({ p: [0, .62, .12], r: [.72, 0, 0], hd: .2 }, F2(.22, .08, 0), K2(.3, 0, -1), H2(.06, .4, -.08), E2(.3, 0, 1)), B: O({ p: [0, .93, 0], r: [0, 0, 0], hd: 0 }, H2(.06, .78, -.14)), pr: [['kb', {}]], cam: [2.1, .1], lb: ['Aufrichten', 'Hüfte nach hinten'] },
+  kbdl: { A: ST({ p: [0, .62, .12], r: [.72, 0, 0], hd: .2 }, F2(.22, .08, 0), K2(.3, 0, -1), H2(.06, .4, -.08), E2(.3, 0, 1)), B: O({ p: [0, .93, 0], r: [0, 0, 0], hd: 0 }, H2(.06, .84, -.14)), pr: [['kb', {}]], cam: [2.1, .1], lb: ['Aufrichten', 'Hüfte nach hinten'] },
   kbswing: { A: ST({ p: [0, .93, 0], r: [0, 0, 0] }, F2(.2, .08, 0), K2(.25, 0, -1), H2(.06, 1.42, -.6), E2(.2, -.3, 1)), M: O({ r: [.2, 0, 0] }, H2(.06, .9, -.32)), B: O({ p: [0, .82, .2], r: [.95, 0, 0], hd: .2 }, H2(.06, .5, .18)),
     pr: [['kb', {}]], cam: [1.75, .1], con: 'BA', tc: .55, te: .6, h1: .05, h2: .05, lb: ['Hüfte explosiv vor', 'Hüfte nach hinten'] },
   hipthrust1: O(MOT.hipthrust, { A: O(MOT.hipthrust.A, { fL: [-.12, -.82, -.28, 'p'], kL: [0, 1, 0], foL: 'free' }, HIPS), pr: [['box', { at: [0, .5], size: [1.1, .44, .32] }]] }),
@@ -5583,30 +5625,30 @@ Object.assign(MOT, {
     pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .3], lb: ['Becken einrollen', 'Langsam senken'] },
   legraise: { A: { p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: .05, fR: legInP(.1, .02), fL: legInP(-.1, .02), kR: [0, 1, 0], kL: [0, 1, 0], foR: 'free', foL: 'free', hR: [.24, .03, -.02], hL: [-.24, .03, -.02], eR: [.4, .2, 0], eL: [-.4, .2, 0] }, M: { fR: legInP(.1, .8), fL: legInP(-.1, .8) }, B: { fR: legInP(.1, 1.5), fL: legInP(-.1, 1.5) },
     pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .3], lb: ['Beine heben', 'Langsam senken'] },
-  hanglegraise: { A: HANG({ fR: legInP(.09, .02), fL: legInP(-.09, .02), foR: 'free', foL: 'free', tR: .5, tL: .5 }), M: { fR: legInP(.09, .8), fL: legInP(-.09, .8) }, B: { p: [0, 1.17, .06], r: [-.2, 0, 0], fR: legInP(.09, 1.55), fL: legInP(-.09, 1.55) }, pr: [['pullbar', { y: 2.25 }]], cam: [1.9, .05], lb: ['Beine hoch', 'Langsam senken'] },
+  hanglegraise: { A: HANG({ fR: legInP(.09, .02), fL: legInP(-.09, .02), foR: 'free', foL: 'free', tR: .5, tL: .5 }), M: O({ fR: legInP(.09, .8), fL: legInP(-.09, .8) }, K2(.1, .72, -.7)), B: O({ p: [0, 1.17, .06], r: [-.2, 0, 0], fR: legInP(.09, 1.55), fL: legInP(-.09, 1.55) }, K2(.1, .98, .18)), pr: [['pullbar', { y: 2.25 }]], cam: [1.9, .05], lb: ['Beine hoch', 'Langsam senken'] },
   captain: { A: { p: [0, 1.0, .06], r: [0, 0, 0], hd: 0, fR: [.1, .16, .06], fL: [-.1, .16, .06], foR: 'free', foL: 'free', tR: .5, tL: .5, kR: [0, 0, -1], kL: [0, 0, -1], hR: [.23, 1.32, -.3], hL: [-.23, 1.32, -.3], eR: [.2, -1, .2], eL: [-.2, -1, .2] }, B: O({ r: [-.12, 0, 0], sp: [.3, 0, 0] }, F2(.1, .78, -.36), K2(0, .7, -1)),
     pr: [['pad', { c: [.25, 1.2, -.12], s: [.1, .06, .36] }], ['pad', { c: [-.25, 1.2, -.12], s: [.1, .06, .36] }], ['pad', { c: [0, 1.25, .2], s: [.42, .6, .06] }], ['frame', { z: .26, w: .6, h: 1.55 }]], cam: [2.0, .1], lb: ['Knie zur Brust', 'Langsam senken'] },
-  toestobar: { A: HANG({ fR: legInP(.09, .02), fL: legInP(-.09, .02), foR: 'free', foL: 'free', tR: .5, tL: .5 }), M: { r: [-.15, 0, 0], fR: legInP(.09, 1.0), fL: legInP(-.09, 1.0) }, B: { p: [0, 1.2, .1], r: [-.5, 0, 0], sp: [.4, 0, 0], fR: legInP(.09, 2.3), fL: legInP(-.09, 2.3) }, pr: [['pullbar', { y: 2.25 }]], cam: [1.9, .05], lb: ['Füße zur Stange', 'Langsam senken'] },
+  toestobar: { A: HANG({ fR: legInP(.09, .02), fL: legInP(-.09, .02), foR: 'free', foL: 'free', tR: .5, tL: .5 }), M: O({ r: [-.15, 0, 0], fR: legInP(.09, 1.0), fL: legInP(-.09, 1.0) }, K2(.1, .91, -.41)), B: O({ p: [0, 1.2, .1], r: [-.5, 0, 0], sp: [.4, 0, 0], fR: legInP(.09, 2.3), fL: legInP(-.09, 2.3) }, K2(.1, .52, .86)), pr: [['pullbar', { y: 2.25 }]], cam: [1.9, .05], lb: ['Füße zur Stange', 'Langsam senken'] },
   russian: { mode: 'alt', A: O({ p: [0, .14, .05], r: [-.55, 0, 0], hd: .1 }, F2(.13, .1, -.42), K2(.1, 1, -.4), H2(.1, -.04, -.33, 'c'), E2(.6, -1, .3), { ga: [0, 1, 0] }), B: { sp: [.05, .7, 0] }, C: { sp: [.05, -.7, 0] }, pr: [['mat', { l: 1.4 }], ['plate', { r: .17 }]], cam: [2.6, .3], tc: .8, te: .8, lb: ['Zur Seite drehen', 'Zur Mitte'] },
   bicycle: { mode: 'alt', A: FLOOR(TEMPLE, { sp: [.4, 0, 0], fR: [.1, -.45, -.44, 'p'], fL: [-.1, -.45, -.44, 'p'], kR: [0, -1, -.3], kL: [0, -1, -.3], foR: 'free', foL: 'free' }), B: { sp: [.5, .45, 0], fR: legInP(.1, .5), fL: [-.1, -.15, -.48, 'p'] }, C: { sp: [.5, -.45, 0], fL: legInP(-.1, .5), fR: [.1, -.15, -.48, 'p'] },
     pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [2.0, .35], tc: .8, te: .8, lb: ['Ellbogen zum Knie', 'Seite wechseln'] },
   mountain: { mode: 'loop', per: .7, fn: f => { const P = O(MOT.pushup.A), s = Math.sin(2 * PI * f);
     P.fR = s > 0 ? [.1, .12 + .3 * s, .6 - .62 * s] : [.1, .12, .6]; P.fL = s < 0 ? [-.1, .12 - .3 * s, .6 + .62 * s] : [-.1, .12, .6]; P.kR = [0, -1, -.3]; P.kL = [0, -1, -.3]; P.foR = s > .05 ? 'free' : 'free'; return { pose: P, c: .8 }; }, pr: [['mat', { l: 1.9, at: [0, .05] }]], cam: [1.9, .25], lb: ['Knie abwechselnd zur Brust', ''] },
   hollow: { mode: 'iso', A: O({ p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: .25, sp: [.35, 0, 0] }, H2(.16, .45, .95), E2(.4, .3, 0), { fR: legInP(.08, .35), fL: legInP(-.08, .35), kR: [0, 1, 0], kL: [0, 1, 0], foR: 'free', foL: 'free', tR: .6, tL: .6 }), B: { sp: [.38, 0, 0] }, pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .2], lb: ['Halten', ''] },
-  vup: { A: O({ p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: 0 }, H2(.2, .1, 1.05), E2(.5, .3, 0), { fR: legInP(.08, .05), fL: legInP(-.08, .05), kR: [0, 1, 0], kL: [0, 1, 0], foR: 'free', foL: 'free', tR: .6, tL: .6 }), B: O({ p: [0, .1, .02], r: [-.75, 0, 0], sp: [.3, 0, 0], hd: .2, fR: legInP(.08, 1.9), fL: legInP(-.08, 1.9) }, H2(.2, .66, -.42)),
+  vup: { A: O({ p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: 0 }, H2(.2, .1, 1.05), E2(.5, .3, 0), { fR: legInP(.08, .05), fL: legInP(-.08, .05), kR: [0, 1, 0], kL: [0, 1, 0], foR: 'free', foL: 'free', tR: .6, tL: .6 }), M: O({ p: [0, .11, .01], r: [-1.15, 0, 0], sp: [.15, 0, 0], fR: legInP(.08, 1.0), fL: legInP(-.08, 1.0) }, H2(.2, .85, .35)), B: O({ p: [0, .1, .02], r: [-.75, 0, 0], sp: [.3, 0, 0], hd: .2, fR: legInP(.08, 1.9), fL: legInP(-.08, 1.9) }, H2(.2, .66, -.42)),
     pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .2], lb: ['Hände zu den Füßen', 'Kontrolliert ablegen'] },
   abmach: { A: SEAT({ p: [0, .56, .06], r: [-.08, 0, 0] }, H2(.2, .32, -.12, 'c'), E2(.6, -.3, -.5), { ga: [0, 1, 0] }), B: { r: [.2, 0, 0], sp: [.85, 0, 0] }, pr: [['seat', { at: [0, .06], back: 4 }], ['boneBox', { bone: 'chest', off: [0, .3, -.2], s: [.42, .1, .08] }]], cam: [1.8, .15], lb: ['Rippen zum Becken', 'Langsam zurück'] },
   sidebend: { A: ST({ hR: [.27, -.33, .0, 'c'], eR: [.2, 0, 1], gaR: [0, 0, 1], hL: [-.2, .12, -.02, 'p'], eL: [-.6, 0, .3] }), B: { sp: [0, 0, -.42] }, pr: [['db', { s: 1 }]], cam: [3.14, .1], lb: ['Seitlich runter', 'Mit der anderen Seite hoch'] },
   suitcase: O(MOT.farmer, { pr: [['db', { s: 1 }]] }),
-  landminerot: { mode: 'alt', A: ST(F2(.22, .08, 0), K2(.25, 0, -1), H2(.04, 1.25, -.55), E2(.4, -1, .3)), B: O({ r: [.05, -.35, 0], sp: [0, -.5, 0], fyL: .4 }, hRL([.42, .9, -.42])), C: O({ r: [.05, .35, 0], sp: [0, .5, 0], fyR: -.4 }, hRL([-.42, .9, -.42])),
+  landminerot: { mode: 'alt', A: ST(F2(.22, .08, 0), K2(.25, 0, -1), H2(.04, 1.2, -.48), E2(.4, -1, .3)), B: O({ r: [.05, -.35, 0], sp: [0, -.5, 0], fyL: .4 }, H2(.04, -.05, -.4, 'c')), C: O({ r: [.05, .35, 0], sp: [0, .5, 0], fyR: -.4 }, H2(.04, -.05, -.4, 'c')),
     pr: [['landmine', { p: [0, .05, -1.9], mid: 1, pl: -.3, pr: .17 }]], cam: [2.7, .15], tc: 1.1, te: 1.1, lb: ['Zur Seite führen', 'Über die Mitte'] },
   plankreach: { mode: 'alt', A: O(MOT.pushup.A, { p: [0, .48, -.18], r: [1.2, 0, 0] }, F2(.16, .12, .6)), B: { hR: [-.2, .28, -.1, 'c'], eR: [.2, -1, .3], r: [1.2, 0, .04] }, C: { hL: [.2, .28, -.1, 'c'], eL: [-.2, -1, .3], r: [1.2, 0, -.04] }, pr: [['mat', { l: 1.9, at: [0, .05] }]], cam: [2.2, .3], tc: .7, te: .7, lb: ['Schulter antippen', 'Hand zurück'] },
   /* full body / conditioning */
   thruster: { mode: 'seq', seg: .7, K: [O(MOT.gobletsq.A, H2(.27, .33, -.12, 'c'), E2(.6, -1, -.6), GA_NEU_UP, { c: .2 }), { p: [0, .52, .18], r: [.5, 0, 0], c: .9 }, { p: [0, .86, .03], r: [.15, 0, 0], c: 1 }, { p: [0, .93, 0], r: [0, 0, 0], hR: [.18, .8, -.04, 'c'], hL: [-.18, .8, -.04, 'c'], ga: [1, 0, 0], c: .8 }].map((k, i, a) => i ? O(a[0], k) : k),
     pr: [DBS], cam: [2.0, .1], lb: ['Kniebeuge und Drücken', ''] },
-  burpee: { mode: 'seq', seg: .5, K: [O(ST(H2(.26, .92, 0), E2(.2, 0, 1)), { c: 0 }), { p: [0, .5, .12], r: [1.0, 0, 0], hR: [.3, .05, -.4], hL: [-.3, .05, -.4], eR: [.7, 1, .5], eL: [-.7, 1, .5], c: .5 },
+  burpee: { mode: 'seq', seg: .5, K: [O(ST(H2(.26, .92, 0), E2(.2, 0, 1)), { c: 0 }), { p: [0, .5, .12], r: [1.0, 0, 0], hR: [.3, .05, -.4], hL: [-.3, .05, -.4], eR: [.7, 1, .5], eL: [-.7, 1, .5], kR: [.1, -.3, -1], kL: [-.1, -.3, -1], c: .5 },
     O(MOT.pushup.A, { c: .8 }), { p: [0, .5, .12], r: [1.0, 0, 0], hR: [.3, .05, -.4], hL: [-.3, .05, -.4], eR: [.7, 1, .5], eL: [-.7, 1, .5], fR: [.13, .08, .12], fL: [-.13, .08, .12], kR: [.1, 0, -1], kL: [-.1, 0, -1], foR: 'g', foL: 'g', tR: 0, tL: 0, c: .6 },
-    { p: [0, 1.15, 0], r: [0, 0, 0], fR: [.13, .3, 0], fL: [-.13, .3, 0], foR: 'free', foL: 'free', tR: .6, tL: .6, hR: [.24, 2.05, -.05], hL: [-.24, 2.05, -.05], eR: [.6, 0, .3], eL: [-.6, 0, .3], c: 1 }].map((k, i, a) => i ? O(a[0], k) : k),
+    { p: [0, 1.15, 0], r: [0, 0, 0], fR: [.13, .3, 0], fL: [-.13, .3, 0], foR: 'free', foL: 'free', tR: .6, tL: .6, hR: [.24, 1.98, -.3], hL: [-.24, 1.98, -.3], eR: [.6, 0, .3], eL: [-.6, 0, .3], c: 1 }, O(H2(.26, 1.5, -.55), E2(.5, -1, .3), { c: .4 })].map((k, i, a) => i ? O(a[0], k) : k),
     pr: [['mat', { l: 1.9, at: [0, -.1] }]], cam: [1.9, .15], lb: ['Stütz – hoch – springen', ''] },
   jumpjack: { mode: 'loop', per: .9, fn: f => { const s = .5 - .5 * Math.cos(2 * PI * f), th = .25 + s * 2.6, P = { p: [0, .93 + .06 * Math.sin(PI * s), 0], r: [0, 0, 0], hd: 0 };
     for (const [k, x] of [['R', 1], ['L', -1]]) { P['f' + k] = [x * (.12 + .26 * s), .08 + .04 * Math.sin(PI * s), 0]; P['k' + k] = [x * .1, 0, -1]; P['fo' + k] = 'g'; P['t' + k] = .3 * Math.sin(PI * s); P['h' + k] = [x * (.24 + .58 * Math.sin(th)), 1.47 - .58 * Math.cos(th), -.04]; P['e' + k] = [x * .2, -.3, 1]; }
@@ -5620,7 +5662,7 @@ Object.assign(MOT, {
   run: { mode: 'loop', per: .72, fn: f => ({ pose: walkPose(f, { stride: .42, lift: .26, lean: .1, y0: .155, hip: .9, slope: .12, hands: ph => ({ hR: [.2, 1.06 + .05 * Math.cos(ph), -.08 - .2 * Math.cos(ph)], hL: [-.2, 1.06 - .05 * Math.cos(ph), -.08 + .2 * Math.cos(ph)], eR: [.2, -.2, 1], eL: [-.2, -.2, 1] }) }), c: .75 }), pr: [['treadmill', { ang: 2 }]], cam: [1.75, .1], lb: ['Locker laufen', ''] },
   airbike: { mode: 'loop', per: .9, fn: f => { const r = MOT.erg.fn(f), ph = 2 * PI * f; r.pose.hR = [.24, 1.1, -.4 - .13 * Math.cos(ph)]; r.pose.hL = [-.24, 1.1, -.4 + .13 * Math.cos(ph)]; return r; },
     pr: [['bike', { c: [0, .33, -.26], s: [0, .95, .14], b: [0, 1.06, -.45] }], ['pedals', {}]], cam: [2.0, .1], lb: ['Arme und Beine zusammen', ''] },
-  skierg: { A: ST({ p: [0, .93, .02] }, F2(.15, .08, 0), K2(.15, 0, -1), H2(.22, 1.95, -.38), E2(.4, -.6, .5), GA_NEU_UP), B: O({ p: [0, .84, .14], r: [.6, 0, 0] }, H2(.22, .82, .06), E2(.3, 0, 1)),
+  skierg: { A: ST({ p: [0, .93, .02] }, F2(.15, .08, 0), K2(.15, 0, -1), H2(.22, 1.95, -.38), E2(.4, -.6, .5), GA_NEU_UP), M: O({ p: [0, .9, .06], r: [.3, 0, 0] }, H2(.22, 1.3, -.55), E2(.4, -1, .3)), B: O({ p: [0, .84, .14], r: [.6, 0, 0] }, H2(.22, .82, .06), E2(.3, 0, 1)),
     pr: [['frame', { z: -.6, w: .5, h: 2.3 }], ['cable', { p: [.2, 2.2, -.6], to: 1, h: 'd' }], ['cable', { p: [-.2, 2.2, -.6], to: -1, h: 'd' }]], cam: [1.8, .1], tc: .6, te: .9, h1: .05, h2: .1, lb: ['Kraftvoll runterziehen', 'Hoch strecken'] },
   sledpull: { mode: 'loop', per: 1.1, fn: f => ({ pose: walkPose(1 - f, { lean: -.15, hip: .84, stride: .22, hands: () => O(H2(.14, 1.0, -.42), E2(.3, -1, .4), { ga: [0, 1, 0] }) }), c: .8 }),
     pr: [['box', { at: [0, -2.2], size: [.6, .2, .8], mat: 'dark' }], ['cable', { p: [0, .2, -1.8], r: .012 }]], cam: [2.0, .1], lb: ['Rückwärts ziehen', ''] },
@@ -5644,6 +5686,20 @@ Object.assign(MOT, {
   ezcurl: O(MOT.bbcurl, { A: O(MOT.bbcurl.A, H2(...curlArc(.165, 1.17, -.06, .32))), M: H2(...curlArc(.165, 1.17, -.06, 1.4)), B: H2(...curlArc(.165, 1.17, -.06, 2.3)), pr: [['bar', { len: 1.2, plates: 1, pr: .15, ez: 1 }]] }),
   onearmpush: O(MOT.pushdown, { A: O(MOT.pushdown.A, { hL: [-.2, .12, -.02, 'p'], eL: [-.6, 0, .3], gaR: [0, 0, 1] }), M: { hR: MOT.pushdown.M.hR }, B: { hR: MOT.pushdown.B.hR },
     pr: [['tower', { p: [.1, 2.05, -.45], back: -.1 }], ['cable', { p: [.1, 2.05, -.45], h: 'd', to: 1 }]] }),
+});
+
+// v32: variants that need their own equipment or one-sided legs (they used to borrow the base motion unchanged)
+Object.assign(MOT, {
+  smithbench: O(MOT.bbbench, { pr: [...MOT.bbbench.pr, ['smith', { z: .26 }]] }),
+  squeezepress: O(MOT.dbbench, { A: O(MOT.dbbench.A, H2(.085, .84, .24), E2(.5, -1, -.1), { ga: [0, 0, -1] }), B: H2(.085, 1.12, .28) }),
+  dbskull: O(MOT.skull, { A: O(MOT.skull.A, H2(.16, .78, .62), { ga: [0, .6, -.8] }), B: H2(.16, 1.13, .44), pr: [MOT.skull.pr[0], DBS] }),
+  bbbridge: O(MOT.bridge, { A: O(MOT.bridge.A, H2(.32, .05, -.2, 'p'), E2(.6, -.5, .3)), pr: [...MOT.bridge.pr, ['bar', { pr: .2 }]] }),
+  smiththrust: O(MOT.hipthrust, { pr: [...MOT.hipthrust.pr, ['smith', { z: -.25 }]] }),
+  smithcalf: O(MOT.calf, { A: O(MOT.calf.A, H2(.42, .23, .155, 'c'), E2(.3, -1, .4)), pr: [MOT.calf.pr[0], BAR, ['smith', { z: .12 }]] }),
+  calf1: O(MOT.calf, { A: O(MOT.calf.A, { fL: [-.1, .42, .16], kL: [0, 0, -1], foL: 'free', tL: .5, hL: [-.3, 1.2, -.42], eL: [-.4, -1, .3], hR: [.3, -.07, -.01, 'p'], eR: [.2, 0, 1], gaR: [0, 0, 1] }), B: { p: [0, 1.14, .02], fR: [.12, .3, .04], tR: .55 },
+    pr: [MOT.calf.pr[0], ['db', { s: 1 }], ['frame', { z: -.47, w: .8, h: 1.2 }]] }),
+  legpress1: O(MOT.legpress, { A: O(MOT.legpress.A, { fL: [-.32, .06, -.08], kL: [-.3, 1, -.4], foL: 'g', fpL: 0 }), B: { fR: [.15, .72, -.05] }, pr: [['legpress', {}], ['footplate', { one: 1 }]] }),
+  legext1: O(MOT.legext, { KP: MOT.legext.KP.map(([t, d]) => [t, O(d, { fL: MOT.legext.A.fL })]) }),
 });
 /* ---------- runtime: scenes, camera, stage UI, thumbnails ---------- */
 const LIKE = {}; try { LIB.forEach(e => LIKE[e[0]] = e[2]); } catch (e) { }
