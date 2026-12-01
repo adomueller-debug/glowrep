@@ -8,10 +8,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.rootViewController = GlowrepTabBarController() // native Tab-Leiste, darin die Web-App (GlowrepTabs.swift)
+        // Neue Ansicht ganz in SwiftUI (GlowrepNative.swift) oder die bisherige (GlowrepTabs.swift).
+        // Umschalten: in der App unter Ziele, oder Einstellungen → Glowrep.
+        window?.rootViewController = GlowrepMode.makeRoot()
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+    }
+
+    // Zurück aus den iOS-Einstellungen: gewählte Ansicht übernehmen
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        if let window = window, !GlowrepMode.isCurrent(window.rootViewController) {
+            window.rootViewController = GlowrepMode.makeRoot()
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

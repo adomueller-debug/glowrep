@@ -65,6 +65,20 @@ Eigene Änderungen in Xcode speicherst du über GitHub Desktop: unten links eine
 Beschreibung eintragen → **Commit** → **Push origin**. Sie betreffen nur den Ordner `ios/`
 und ändern an der Web-App nichts.
 
+## Neue Ansicht: die ganze App in SwiftUI
+
+Seit diesem Update zeichnet iOS die **komplette App selbst**: echte Tab-Leiste, große Titel, Listen wie in der
+Einstellungen-App, Sheets zum Wegwischen, Schalter, Auswahlmenüs, Wischen zum Tauschen/Entfernen und ab iOS 26
+Buttons aus Liquid Glass. Die Web-App läuft unsichtbar dahinter weiter und liefert Inhalt und Logik
+(`GlowrepNative.swift`, `GlowrepNativeViews.swift`). Änderungen an der Web-App landen also weiterhin automatisch
+in der iPhone-App.
+
+- **Umschalten:** In der App ganz unten unter *Ziele → Bisherige Ansicht verwenden*, zurück über
+  **Einstellungen (iPhone) → Glowrep → Neue Ansicht**.
+- Einführung, Apple-Health-Frage und die 3D-Vollbildansicht zeigen kurz die Web-Ansicht.
+- Die App braucht jetzt **iOS 17 oder neuer**.
+- Fehler beim Bauen in Xcode? Screenshot der roten Meldung an Claude schicken.
+
 ## Was in der iPhone-App nativ ist
 
 - **Tab-Leiste** (Training, Fortschritt, Ziele): echte iOS-Leiste aus `ios/App/App/GlowrepTabs.swift`.

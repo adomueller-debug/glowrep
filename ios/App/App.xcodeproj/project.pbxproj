@@ -19,6 +19,9 @@
 		7B1C2D3E4F5061728394A5B7 /* GlowrepTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B1C2D3E4F5061728394A5B6 /* GlowrepTabs.swift */; };
 		8C2D3E4F506172839405B6C2 /* GlowrepButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C2D3E4F506172839405B6C1 /* GlowrepButtons.swift */; };
 		8C2D3E4F506172839405B6C4 /* GlowrepHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C2D3E4F506172839405B6C3 /* GlowrepHealth.swift */; };
+		9D1E2F30415263748596A7B2 /* GlowrepNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D1E2F30415263748596A7B1 /* GlowrepNative.swift */; };
+		9D1E2F30415263748596A7B4 /* GlowrepNativeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */; };
+		9D1E2F30415263748596A7B6 /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 9D1E2F30415263748596A7B5 /* Settings.bundle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +38,9 @@
 		7B1C2D3E4F5061728394A5B6 /* GlowrepTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepTabs.swift; sourceTree = "<group>"; };
 		8C2D3E4F506172839405B6C1 /* GlowrepButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepButtons.swift; sourceTree = "<group>"; };
 		8C2D3E4F506172839405B6C3 /* GlowrepHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepHealth.swift; sourceTree = "<group>"; };
+		9D1E2F30415263748596A7B1 /* GlowrepNative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepNative.swift; sourceTree = "<group>"; };
+		9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepNativeViews.swift; sourceTree = "<group>"; };
+		9D1E2F30415263748596A7B5 /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		8C2D3E4F506172839405B6C5 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		9D3E4F5061728394A5B6C7D1 /* release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = release.xcconfig; path = ../release.xcconfig; sourceTree = SOURCE_ROOT; };
@@ -77,6 +83,9 @@
 				7B1C2D3E4F5061728394A5B6 /* GlowrepTabs.swift */,
 				8C2D3E4F506172839405B6C1 /* GlowrepButtons.swift */,
 				8C2D3E4F506172839405B6C3 /* GlowrepHealth.swift */,
+				9D1E2F30415263748596A7B1 /* GlowrepNative.swift */,
+				9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */,
+				9D1E2F30415263748596A7B5 /* Settings.bundle */,
 				8C2D3E4F506172839405B6C5 /* App.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -160,6 +169,7 @@
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
+				9D1E2F30415263748596A7B6 /* Settings.bundle in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
@@ -201,6 +211,8 @@
 				7B1C2D3E4F5061728394A5B7 /* GlowrepTabs.swift in Sources */,
 				8C2D3E4F506172839405B6C2 /* GlowrepButtons.swift in Sources */,
 				8C2D3E4F506172839405B6C4 /* GlowrepHealth.swift in Sources */,
+				9D1E2F30415263748596A7B2 /* GlowrepNative.swift in Sources */,
+				9D1E2F30415263748596A7B4 /* GlowrepNativeViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -284,7 +296,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -344,7 +356,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -362,7 +374,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -387,7 +399,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
