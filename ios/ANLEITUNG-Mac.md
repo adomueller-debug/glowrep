@@ -134,14 +134,11 @@ Damit App und Widget Daten teilen, gibt es zwei Wege. Die Einstellung steht in d
 - `GLOWREP_WIDGETS = 1`: App Group. Das geht erst mit dem bezahlten Konto (99 $). Mit dem
   kostenlosen Konto meldet Xcode „Entitlement com.apple.security.application-groups not found“.
 
-So probierst du es aus:
+Eingestellt ist **2** (Schlüsselbund), das klappt mit dem kostenlosen Konto. Mit dem bezahlten
+Konto kannst du auf 1 wechseln, nötig ist das aber nicht.
 
-1. In **widgets.xcconfig** `GLOWREP_WIDGETS = 2` eintragen und speichern (⌘S).
-2. Auf **Run** drücken. Zeigt Xcode bei *Signing & Capabilities* noch einen roten Fehler, dort auf
-   **Try Again** klicken.
-3. **Klappt es:** Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget hinzufügen**, nach
-   „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im Widget.
-   **Gibt es einen Fehler:** wieder `0` eintragen und mir einen Screenshot schicken.
+Widget hinzufügen: Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget hinzufügen**,
+nach „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im Widget.
 
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).
