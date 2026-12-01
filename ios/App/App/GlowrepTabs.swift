@@ -18,6 +18,7 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
     ]
 
     let bridgeVC = GlowrepBridgeViewController()
+    let buttonBar = GlassButtonBar() // native Buttons unten in der Übungs-Ansicht (GlowrepButtons.swift)
     private var containers: [TabContainer] = []
 
     override func viewDidLoad() {
@@ -35,6 +36,20 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
         bridgeVC.tabsController = self
         containers[0].embed(bridgeVC)
         setBarVisible(false, animated: false) // erst zeigen, wenn die Web-App bereit ist (nicht auf dem Login)
+
+        view.addSubview(buttonBar)
+        buttonBar.onTap = { [weak self] index in self?.bridgeVC.tapWebButton(index) }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // Gleiche Stelle wie die Buttons der Web-App: 10 pt über dem unteren Bildschirmrand, max. 560 pt breit
+        let bottomInset = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
+        let side = max(16, view.window?.safeAreaInsets.left ?? 0)
+        let width = min(view.bounds.width - 2 * side, 560)
+        buttonBar.frame = CGRect(x: (view.bounds.width - width) / 2, y: view.bounds.height - bottomInset - 10 - 52,
+                                 width: width, height: 52)
+        view.bringSubviewToFront(buttonBar)
     }
 
     // Tipp auf einen Tab in der nativen Leiste
@@ -112,7 +127,7 @@ final class TabContainer: UIViewController {
 }
 
 // Capacitor-WebView mit einem kleinen Nachrichtenkanal zur Web-App ("glowrepNative").
-final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
+final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
     weak var tabsController: GlowrepTabBarController?
     private let haptics = UIImpactFeedbackGenerator(style: .light)
 
@@ -122,6 +137,8 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
         webView?.backgroundColor = .glowrepBackground
         webView?.scrollView.backgroundColor = .glowrepBackground
         webView?.configuration.userContentController.add(WeakMessageHandler(self), name: "glowrepNative")
+        // Anfragen mit Antwort (Menüs, Apple Health): in JS ein Promise
+        webView?.configuration.userContentController.addScriptMessageHandler(WeakReplyHandler(self), contentWorld: .page, name: "glowrepAsk")
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -133,8 +150,74 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             tabsController?.setBarVisible((body["visible"] as? Bool) ?? true)
         case "haptic":
             haptics.impactOccurred()
+        case "buttons":
+            let items = (body["items"] as? [Any] ?? []).compactMap(WebButton.init)
+            tabsController?.buttonBar.update(items)
         default:
             break
+        }
+    }
+
+    func tapWebButton(_ index: Int) {
+        webView?.evaluateJavaScript("window.glowrepNative && glowrepNative.tapButton(\(index))")
+    }
+
+    // MARK: Anfragen mit Antwort
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else {
+            replyHandler(nil, "ungültig"); return
+        }
+        Task { @MainActor in
+            do {
+                switch type {
+                case "menu": replyHandler(await self.showMenu(body), nil)
+                case "health": replyHandler(try await self.health(body), nil)
+                default: replyHandler(nil, "unbekannt")
+                }
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
+        }
+    }
+
+    // Natives iOS-Menü (Aktionsblatt, ab iOS 26 im Liquid-Glass-Stil). Antwort: Index der Wahl, -1 = Abbrechen
+    @MainActor private func showMenu(_ body: [String: Any]) async -> Int {
+        let items = body["items"] as? [[String: Any]] ?? []
+        let sheet = UIAlertController(title: body["title"] as? String, message: body["message"] as? String, preferredStyle: .actionSheet)
+        return await withCheckedContinuation { cont in
+            var done = false
+            let finish = { (i: Int) in if !done { done = true; cont.resume(returning: i) } }
+            for (index, item) in items.enumerated() {
+                let style: UIAlertAction.Style = (item["role"] as? String) == "destructive" ? .destructive : .default
+                sheet.addAction(UIAlertAction(title: item["label"] as? String ?? "", style: style) { _ in finish(index) })
+            }
+            sheet.addAction(UIAlertAction(title: "Abbrechen", style: .cancel) { _ in finish(-1) })
+            if let pop = sheet.popoverPresentationController { // iPad
+                pop.sourceView = view
+                pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
+            }
+            haptics.impactOccurred()
+            let presenter: UIViewController = tabsController ?? self
+            presenter.present(sheet, animated: true)
+        }
+    }
+
+    private func health(_ body: [String: Any]) async throws -> Any {
+        let hk = GlowrepHealth.shared
+        switch body["action"] as? String ?? "" {
+        case "status": return hk.status()
+        case "request": return try await hk.requestAccess()
+        case "saveWorkout":
+            guard let id = body["id"] as? String, let s = body["start"] as? Double, let e = body["end"] as? Double else { return false }
+            return try await hk.saveWorkout(id: id, start: Date(timeIntervalSince1970: s / 1000), end: Date(timeIntervalSince1970: e / 1000))
+        case "saveWeight":
+            guard let d = body["date"] as? String, let kg = body["kg"] as? Double else { return false }
+            return try await hk.saveWeight(day: d, kilograms: kg)
+        case "readWeights":
+            return try await hk.readWeights(days: body["days"] as? Int ?? 60)
+        default: return false
         }
     }
 
@@ -149,6 +232,16 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     init(_ target: WKScriptMessageHandler) { self.target = target }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+private final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply {
+    weak var target: WKScriptMessageHandlerWithReply?
+    init(_ target: WKScriptMessageHandlerWithReply) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let target = target else { replyHandler(nil, "weg"); return }
+        target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
     }
 }
 
