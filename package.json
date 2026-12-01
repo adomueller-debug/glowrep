@@ -1,0 +1,17 @@
+{
+  "name": "glowrep",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Glowrep: Web-App (GitHub Pages) und iOS-App (Capacitor) aus denselben Dateien",
+  "scripts": {
+    "ios:sync": "bash ios/web-kopieren.sh && npx cap sync ios",
+    "ios:open": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.4.3",
+    "@capacitor/ios": "^8.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.4.3"
+  }
+}

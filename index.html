@@ -894,6 +894,7 @@ body.gated .tabs{display:none}
 
 <script>
 // Öffentliche Verbindungsdaten (dürfen öffentlich sein, die Daten schützt die Zeilen-Sicherheit in der Datenbank).
+window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.pathname : 'https://adomueller-debug.github.io/glowrep/'; // in der iOS-App (capacitor://) zeigen Links auf die Web-App
 window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: 'sb_publishable_iJcSihRAIbPHDPVe6TMKVg_xRdO0QXi' };
 
 /* Glowrep web edition: login (Supabase Auth, email + password) and a small adapter
@@ -1051,7 +1052,7 @@ window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: '
       if (mode === 'code') { const ok = await rpc('glowrep_redeem', { c: code }, await token()); if (ok === false) throw Object.assign(new Error('invite'), { code: 'invite' }); location.reload(); return; }
       if (mode === 'register' && (await rpc('glowrep_check_invite', { c: code })) === false) throw Object.assign(new Error('invite'), { code: 'invite' });
       if (mode === 'newpw') { await authCall('user', { password: pw }, 'PUT', session.access_token); history.replaceState(null, '', location.pathname); openApp(); return; }
-      if (mode === 'forgot') { await authCall('recover', { email: mail, redirect_to: location.origin + location.pathname }); msg.textContent = 'Link ist unterwegs. Schau in dein Postfach (auch im Spam).'; btn.disabled = false; return; }
+      if (mode === 'forgot') { await authCall('recover', { email: mail, redirect_to: window.GB_APP_URL }); msg.textContent = 'Link ist unterwegs. Schau in dein Postfach (auch im Spam).'; btn.disabled = false; return; }
       const s = mode === 'register' ? await authCall('signup', { email: mail, password: pw }) : await authCall('token?grant_type=password', { email: mail, password: pw });
       if (!s.access_token) { mode = 'login'; window.__gbMail = mail; renderGate('Fast geschafft: Bitte bestätige deine E-Mail über den Link im Postfach und melde dich dann an.'); return; }
       saveSession(withExp(s));
@@ -3881,7 +3882,7 @@ async function sharePlan() {
   const days = Object.keys(DAYS).map(k => ({ wd: DAYS[k].wd, title: DAYS[k].title, items: DAYS[k].items.filter(it => it.ex !== 'copen').map(planItem) })).filter(d => d.items.length);
   if (!days.length) { toast('Dein Plan hat noch keine Übungen'); return; }
   const cust = {}; days.forEach(d => d.items.forEach(it => { const c = (S.profile.custom || {})[it.ex]; if (c) cust[it.ex] = c; }));
-  const url = location.origin + location.pathname + '#plan=' + b64e(JSON.stringify({ v: 1, n: userName(), days, cust }));
+  const url = (window.GB_APP_URL || location.origin + location.pathname) + '#plan=' + b64e(JSON.stringify({ v: 1, n: userName(), days, cust }));
   try { if (navigator.share) { await navigator.share({ title: 'Mein Glowrep-Trainingsplan', text: 'Hier ist mein Trainingsplan für Glowrep:', url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch (e) { prompt('Plan-Link', url); }
 }
