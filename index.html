@@ -848,6 +848,20 @@ html.g3lock .sheet{top:0;border-radius:0}
 .btn.danger{background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 55%),var(--bad-soft)}
 .btn{text-align:center;line-height:1.2}
 .dd-opts .btn{height:54px}
+
+/* ===== v38 Fehlerbehebungen (Jonas 2026-12-01) ===== */
+/* iPhone-App: WebView läuft unter die Statusleiste, Inhalt erst darunter beginnen lassen (im Browser ist der Wert 0) */
+.app{padding-top:calc(12px + env(safe-area-inset-top,0px))}
+/* Eingabefelder als sichtbares Feld: weiß mit feinem Rand auf grauem Grund, grau mit Rand in weißen Karten */
+.inp{background:var(--card);border:1px solid color-mix(in srgb,var(--ink) 16%,transparent);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.card .inp,.sheet .card .inp{background:var(--fill2)}
+.inp:focus{border-color:var(--accent);background:var(--card);box-shadow:0 0 0 3px var(--accent-soft)}
+.pe-sel,.pe-t,.pe-n{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 16%,transparent)}
+/* Tag verschieben: immer eine Zeile, auch bei 5 bis 7 Trainingstagen */
+.ovr-seg{gap:0}
+.ovr-seg button{min-width:0;padding:0}
+/* Trennlinie nicht über dem ersten Eintrag einer Liste (grauer Strich über "Sportart eintragen") */
+.list>.add-row:first-child::before{display:none}
 /* ===== v34 Liquid Glass tab bar (see liquid.js) ===== */
 .tabs-in{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   transition:scale .5s var(--spring-soft),transform .5s var(--spring-soft),border-radius .4s,filter .4s}
@@ -894,9 +908,9 @@ body.gated .tabs{display:none}
 
 <script>
 // Öffentliche Verbindungsdaten (dürfen öffentlich sein, die Daten schützt die Zeilen-Sicherheit in der Datenbank).
-window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.pathname : 'https://adomueller-debug.github.io/glowrep/'; // in der iOS-App (capacitor://) zeigen Links auf die Web-App
 window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: 'sb_publishable_iJcSihRAIbPHDPVe6TMKVg_xRdO0QXi' };
 
+window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.pathname : 'https://adomueller-debug.github.io/glowrep/'; // in der iOS-App (capacitor://) zeigen Links auf die Web-App
 /* Glowrep web edition: login (Supabase Auth, email + password) and a small adapter
    that offers the same storage interface the app used inside Claude (window.claude.use('db' | 'user')).
    Data lives in one table, gymbuch_docs(user_id, path, data); row level security limits every user to own rows. */
@@ -2462,7 +2476,7 @@ function renderToday() {
   } else if (actsFor(d).length) {
     h += actSection(d);
   } else {
-    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p>${Object.keys(DAYS).length ? '<p>Training verschoben? Leg es auf diesen Tag:</p>' : ''}<div class="seg" style="grid-template-columns:repeat(${Math.min(4, Math.max(1, Object.keys(DAYS).length))},1fr)">${Object.keys(DAYS).map(k => `<button data-ovr="${k}"><b>${k}</b><small>${DAYS[k].short}</small></button>`).join('')}</div></div>`;
+    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p>${Object.keys(DAYS).length ? '<p>Training verschoben? Leg es auf diesen Tag:</p>' : ''}<div class="seg ovr-seg" style="grid-template-columns:repeat(${Math.max(1, Object.keys(DAYS).length)},1fr)">${Object.keys(DAYS).map(k => `<button data-ovr="${k}"><b>${k}</b><small>${DAYS[k].short}</small></button>`).join('')}</div></div>`;
     h += actSection(d);
   }
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
@@ -4635,7 +4649,8 @@ const TOUR_CSS = `
 .t8-lk{position:absolute;left:50%;top:-6px;height:26px;padding:0 10px;margin-left:-62px;width:124px;border-radius:999px;background:var(--card);box-shadow:0 4px 14px -4px rgba(0,0,0,.25);font-size:11px;font-weight:600;color:var(--ink2);display:flex;align-items:center;gap:5px;opacity:0;animation-name:t8l}
 .t8-lk svg{width:12px;height:12px;color:var(--accent)}
 @keyframes t8l{0%,18%{opacity:0;transform:translateY(-36px) scale(.7)}26%,36%{opacity:1;transform:translateY(0) scale(1)}48%{opacity:0;transform:translateY(34px) scale(.5)}100%{opacity:0}}
-.t8 .tm-fing{left:calc(50% - 17px);bottom:calc(72px + 12px + 2px);animation-name:t8f}
+.t8-btn{position:relative}
+.t8 .tm-fing{left:calc(50% - 17px);top:calc(50% - 17px);animation-name:t8f}
 @keyframes t8f{0%,8%{opacity:0;transform:scale(1.3)}12%,18%{opacity:1;transform:scale(1)}24%,100%{opacity:0}}
 `;
 const TRI = {
@@ -4681,8 +4696,8 @@ const TOUR = [
     m: `<div class="t7"><div class="tm-c t7-top"><span class="tm-n">Kalender</span><span class="t7-ok">${TRI.check.replace('#fff', 'currentColor').replace('<svg', '<svg width="14" height="14"')}Abonniert</span><span class="t7-sync">${TRI.sync}</span></div>
       <div class="tm-c t7-cal">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(d => `<span>${d}</span>`).join('')}${['A', '', 'B', '', 'C', '', 'D'].map((k, i) => `<div class="t7-col">${k ? `<i class="t7-ev${i === 4 ? ' mv' : ''}" style="top:${i === 6 ? 18 : 40}%;animation-delay:${i * .06}s${i === 4 ? ';--t0:40%;--t1:58%' : ''}">Tag ${k}<small>${i === 6 ? '11:00' : i === 4 ? '16:30' : '16:30'}</small></i>` : ''}</div>`).join('')}</div></div>` },
   { t: 'Plan teilen', p: 'Schick deinen Plan per Link an Freunde. Wer ihn öffnet, übernimmt ihn mit einem Tipp und kann sofort loslegen. Deine Werte bleiben privat.',
-    m: `<div class="t8"><div class="tm-c t8-p"><div class="tm-lbl">Mein Trainingsplan</div><div class="t8-d"><i>A</i><i>B</i><i>C</i><i>D</i></div><div class="t8-btn">${TRI.share}Plan mit Freunden teilen</div></div>
-      <div class="t8-fr"><span class="t8-lk">${TRI.link}glowrep · Plan</span><span class="t8-av" style="background:#FF9500">L<i>${TRI.check}</i></span><span class="t8-av" style="background:#34C759">M<i>${TRI.check}</i></span><span class="t8-av" style="background:#AF52DE">S<i>${TRI.check}</i></span></div><i class="tm-fing"></i></div>` },
+    m: `<div class="t8"><div class="tm-c t8-p"><div class="tm-lbl">Mein Trainingsplan</div><div class="t8-d"><i>A</i><i>B</i><i>C</i><i>D</i></div><div class="t8-btn">${TRI.share}Plan mit Freunden teilen<i class="tm-fing"></i></div></div>
+      <div class="t8-fr"><span class="t8-lk">${TRI.link}glowrep · Plan</span><span class="t8-av" style="background:#FF9500">L<i>${TRI.check}</i></span><span class="t8-av" style="background:#34C759">M<i>${TRI.check}</i></span><span class="t8-av" style="background:#AF52DE">S<i>${TRI.check}</i></span></div></div>` },
 ];
 const TR = { i: 0, el: null, auto: 0 };
 function tourMount() {
@@ -5312,6 +5327,8 @@ function basisQ(yv, zv, out) {
   return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
 }
 const _gx = V3(), _gy = V3(), _gz = V3(), _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion();
+// v38: the hand mesh (buildHand) has its palm on local -z and the thumb on +x; grip logic (ga presets, bar rule) means palm = +z, knuckle line from thumb side = -x.
+// So while a grip is applied the mesh is turned 180° about the forearm axis (hand2.rotation.y = PI). Grip point (0,-.05,0) and props are unaffected.
 function gripQ(yv, g, out) { // hand basis that keeps the knuckle line exactly on g (handle stays level) and lets the wrist deviate a little; falls back to the forearm-exact basis when g runs along the forearm
   _gx.copy(g).normalize(); _gz.crossVectors(_gx, yv); const sn = _gz.length() / (yv.length() || 1), w = clamp((sn - .25) / .3, 0, 1);
   basisQ(yv, V3().crossVectors(g, yv), out); if (w <= 0) return out; // nearly along the forearm: keep the forearm-exact hand, blend smoothly into the level-handle hand
@@ -5626,7 +5643,7 @@ function applyPose(R, P) {
     const pole = P['e' + K] ? V3(...P['e' + K]) : V3(s * .35, -.2, 1);
     if (!T) { A.ua.getWorldPosition(_a); T = _a.clone().add(V3(s * .04, -.56 * sc, .03)); }
     solve2(A.ua, A.fa, .29 * sc, .27 * sc, T, pole, _fbA.set(s * .7, -.5, .5).transformDirection(R.chest.matrixWorld));
-    A.hand.rotation.set(0, P['hr' + K] || 0, 0);
+    A.hand.rotation.set(0, P['hr' + K] || 0, 0); A.hand2.rotation.y = 0;
   }
   if (P.grip === 'bar' || (R.grip === 'bar' && P.grip == null)) { // hands close around a straight bar: knuckle line along the bar, palm facing forward
     R.arm[1].hand.getWorldPosition(_a); const d = R.arm[-1].hand.getWorldPosition(V3()).sub(_a).negate().normalize();
@@ -5634,14 +5651,14 @@ function applyPose(R, P) {
       const A = R.arm[1], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(), n = V3().crossVectors(yv, d);
       const iq = R.pelvis.getWorldQuaternion(new THREE.Quaternion()), f = yv.clone().negate().applyQuaternion(iq.clone().invert()), pro = V3(0, f.z, -f.y).applyQuaternion(iq);
       const want = P.gp === 'sup' ? -1 : 1; if (pro.lengthSq() > 1e-4 && Math.sign(n.dot(pro)) !== want) d.negate(); }
-    for (const s of [1, -1]) { const A = R.arm[s], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(); setWorldQ(A.hand, gripQ(yv, V3().copy(d).negate(), _fq)); }
+    for (const s of [1, -1]) { const A = R.arm[s], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(); setWorldQ(A.hand, gripQ(yv, V3().copy(d).negate(), _fq)); A.hand2.rotation.y = Math.PI; }
   } else for (const s of [1, -1]) { // ga / gaR / gaL: grip axis (knuckle line = dumbbell handle) as a direction [x,y,z,frame]; same vector for both hands = mirror-symmetric palms
     const g = P['ga' + side(s)] || P.ga; if (!g) continue;
     const A = R.arm[s], hp = A.hand.getWorldPosition(V3()), yv = A.fa.getWorldPosition(V3()).sub(hp).normalize(), own = !!P['ga' + side(s)], x = s > 0 || own ? V3(g[0], g[1], g[2]) : V3(g[0], -g[1], -g[2]); // left hand mesh is mirrored in x
     if (g[3] === 'c') x.transformDirection(R.chest.matrixWorld); else if (g[3] === 'p') x.transformDirection(R.pelvis.matrixWorld);
-    setWorldQ(A.hand, gripQ(yv, x, _fq));
+    setWorldQ(A.hand, gripQ(yv, x, _fq)); A.hand2.rotation.y = Math.PI;
   }
-  for (const s of [1, -1]) { const w = P['wf' + side(s)] ?? P.wf; if (w) { R.arm[s].hand.rotateX(w); R.arm[s].hand.updateMatrixWorld(true); } } // wf: wrist flexion (+ = palm side curls toward the forearm)
+  for (const s of [1, -1]) { const w = P['wf' + side(s)] ?? P.wf; if (w) { R.arm[s].hand.rotateX(R.arm[s].hand2.rotation.y ? -w : w); R.arm[s].hand.updateMatrixWorld(true); } } // wf: wrist flexion (+ = palm side curls toward the forearm)
   for (const s of [1, -1]) {
     const L = R.leg[s], K = side(s);
     let T = resolveT(R, P['f' + K]);
@@ -6001,8 +6018,8 @@ const MOT = {
     O({ c: 1 }, H2(.45, .28, -.98)), O({ c: 1 }, H2(.8, .25, -.5)), O({ c: 1 }, H2(.45, .26, -.52), E2(.3, .3, 1))].map((k, i, a) => i ? O(a[0], k) : k),
     pr: [['mat', { l: 1.9, at: [0, -.1] }]], cam: [.9, .6], lb: ['Y – T – W', ''] },
   /* ---------- arms ---------- */
-  // supinating curl: neutral beside the thighs, palms turn up while curling, elbows stay at the sides
-  curl: { A: ST(H2(...curlArc(.27, 1.17, -.04, .2)), E2(.15, 0, 1), GA_NEU), M: O(H2(...curlArc(.25, 1.17, -.04, 1.4)), GA_SUP), B: O(H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_SUP), pr: [DBS], cam: [2.2, .1], lb: ['Hochcurlen', 'Langsam ablassen'] },
+  // dumbbell curl: underhand the whole rep (palms forward at the bottom, up / toward the shoulders at the top), elbows stay at the sides
+  curl: { A: ST(H2(...curlArc(.33, 1.17, -.06, .2)), E2(.15, 0, 1), GA_SUP), M: O(H2(...curlArc(.29, 1.17, -.05, 1.4)), GA_SUP), B: O(H2(...curlArc(.22, 1.17, -.04, 2.3)), GA_SUP), pr: [DBS], cam: [2.2, .1], lb: ['Hochcurlen', 'Langsam ablassen'] },
   bbcurl: { A: ST(H2(...curlArc(.19, 1.17, -.06, .32)), E2(.15, 0, 1), { gp: 'sup' }), M: H2(...curlArc(.19, 1.17, -.06, 1.4)), B: H2(...curlArc(.19, 1.17, -.06, 2.3)), pr: [['bar', { len: 1.2, plates: 1, pr: .15 }]], cam: [2.2, .1], lb: ['Hochcurlen', 'Langsam ablassen'] },
   cablecurl: { A: ST(H2(...curlArc(.18, 1.17, -.05, .38)), E2(.15, 0, 1), { gp: 'sup' }), M: H2(...curlArc(.18, 1.17, -.05, 1.4)), B: H2(...curlArc(.18, 1.17, -.05, 2.3)), pr: [['tower', { p: [0, .12, -.55], back: -.1 }], ['cable', { p: [0, .12, -.55], h: 'bar', len: .5 }]], cam: [2.2, .1], lb: ['Hochcurlen', 'Langsam ablassen'] },
   preacher: { A: SEAT({ p: [0, .56, .05], r: [.25, 0, 0], gp: 'sup' }, H2(.2, .66, -.5), E2(.1, -.8, .6)), M: H2(.2, .82, -.62), B: H2(.2, 1.08, -.4), pr: [['seat', { at: [0, .05] }], ['pad', { c: [0, .82, -.3], rot: [-.75, 0, 0], s: [.42, .3, .06], post: 1 }], ['bar', { len: 1.0, plates: 1, pr: .14 }]], cam: [2.0, .2], lb: ['Hochcurlen', 'Langsam ablassen'] },
@@ -6138,7 +6155,8 @@ MOT.latpull = LATPULL_V2;
 // variants that reuse a technique
 Object.assign(MOT, {
   latpullmach: MOT.latpull, assistpull: MOT.pullup, chinup: O(MOT.pullup, { A: O(MOT.pullup.A, H2(.2, 2.2, 0)) }), seatedrow: MOT.cablerow, bike: MOT.erg, gobletslow: O(MOT.gobletsq, { te: 3 }),
-  hammer: O(MOT.curl, { A: O(MOT.curl.A, GA_NEU), M: O(MOT.curl.M, GA_NEU), B: O(MOT.curl.B, GA_NEU) }), ropepush: O(MOT.pushdown, { pr: [['tower', { p: [0, 2.05, -.45], back: -.1 }], ['cable', { p: [0, 2.05, -.45], h: 'rope' }]] }),
+  // hammer curl: neutral grip (palms face each other, thumbs up), handle stays vertical-ish along the forearm's plane: knuckle line turns with the forearm angle a -> [0, -sin a, cos a]
+  hammer: O(MOT.curl, { A: O(MOT.curl.A, { ga: [0, -Math.sin(.2), Math.cos(.2)] }), M: O(MOT.curl.M, { ga: [0, -Math.sin(1.4), Math.cos(1.4)] }), B: O(MOT.curl.B, { ga: [0, -Math.sin(2.3), Math.cos(2.3)] }) }), ropepush: O(MOT.pushdown, { pr: [['tower', { p: [0, 2.05, -.45], back: -.1 }], ['cable', { p: [0, 2.05, -.45], h: 'rope' }]] }),
   smithincline: O(MOT.bbincline, { pr: [['incline', { h: .47, ang: 35, back: .85 }], BAR, ['smith', { z: .15 }]] }), glutemach: O(MOT.hipthrust, { pr: [['box', { at: [0, .5], size: [1.1, .44, .32] }], ['bar', { plates: 0 }]] }),
 });
 
