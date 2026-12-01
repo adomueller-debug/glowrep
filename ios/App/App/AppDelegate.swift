@@ -7,7 +7,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Supplement-Mitteilungen: "Genommen" und "Später" auch bei geschlossener App (GlowrepExtras.swift)
+        GlowrepReminders.shared.setup()
         return true
     }
 

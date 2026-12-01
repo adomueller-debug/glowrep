@@ -1,0 +1,11 @@
+// Widgets brauchen eine "App Group", damit App und Widget Daten teilen.
+// Ob das mit dem kostenlosen Apple-Konto geht, zeigt Xcode beim Bauen.
+// 0 = Widgets ohne Daten (klappt immer), 1 = Widgets an. Anleitung: ios/ANLEITUNG-Mac.md, Abschnitt "Widgets".
+GLOWREP_WIDGETS = 0
+
+GLOWREP_APP_ENT = $(GLOWREP_APP_ENT_$(GLOWREP_WIDGETS))
+GLOWREP_APP_ENT_0 = App/App.entitlements
+GLOWREP_APP_ENT_1 = App/App-Widgets.entitlements
+GLOWREP_WIDGET_ENT = $(GLOWREP_WIDGET_ENT_$(GLOWREP_WIDGETS))
+GLOWREP_WIDGET_ENT_0 =
+GLOWREP_WIDGET_ENT_1 = GlowrepWidget/GlowrepWidget.entitlements

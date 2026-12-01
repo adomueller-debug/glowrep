@@ -180,6 +180,7 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
                 switch type {
                 case "menu": replyHandler(await self.showMenu(body), nil)
                 case "health": replyHandler(try await self.health(body), nil)
+                case "extra": replyHandler(try await GlowrepExtras.handle(body), nil) // GlowrepExtras.swift
                 default: replyHandler(nil, "unbekannt")
                 }
             } catch {

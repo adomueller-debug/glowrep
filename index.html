@@ -5518,6 +5518,298 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   window.lgTabs = { place };
 })();
 
+/* ---------- iPhone-App: Supplement-Mitteilungen, Puls aus Apple Health, Widget-Daten ----------
+   Nur aktiv in der iOS-App (Kanal webkit.messageHandlers.glowrepAsk, Swift: GlowrepExtras.swift).
+   Im Browser passiert hier nichts. Erweitert app.js nur von außen (Wraps), damit app.js unberührt bleibt. */
+(function nativeExtras() {
+  const W = window.webkit && webkit.messageHandlers;
+  if (!W || !W.glowrepAsk || !window.glowrepNative) return;
+  const N = window.glowrepNative, X = N.extra = {};
+  const ask = (action, data) => W.glowrepAsk.postMessage(Object.assign({ type: 'extra', action }, data || {}));
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+  const healthOn = () => lsGet('glowrep.health') === 'on';
+  const st = document.createElement('style');
+  st.textContent = `.hr-stats{grid-template-columns:repeat(3,1fr)!important}
+.hr-ins{margin:10px 0 0;font-size:14px;line-height:1.4;color:var(--ink2)}
+.hr-sets{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.hr-sets span{font-size:12px;font-weight:650;padding:3px 8px;border-radius:999px;background:rgba(255,45,85,.1);color:#FF2D55}
+.hr-heart{color:#FF2D55}`;
+  document.head.appendChild(st);
+  const HEART = '<svg class="hr-heart" width="13" height="13" viewBox="0 0 24 24" style="vertical-align:-1px"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.9 4.5 6.6 4.5c2.2 0 3.6 1.2 5.4 3.2 1.8-2 3.2-3.2 5.4-3.2 3.7 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg>';
+
+  /* ===== Supplements: echte iPhone-Mitteilungen ===== */
+  const notifyOn = () => lsGet('glowrep.suppNotify') !== 'off';
+  let notifyState = 'ask';
+  ask('notifyStatus').then(s => { notifyState = s || 'ask'; }).catch(() => { });
+  const hasTimes = () => suppList().some(s => (s.times || []).some(Boolean));
+  async function suppSync(askPerm) {
+    const td = today(), log = S.profile.suppLog || {}, taken = {};
+    Object.keys(log).forEach(d => { if (d >= td) taken[d] = log[d]; });
+    const supps = suppList().map(s => ({ id: s.id, n: s.n || '', dose: s.dose || '', times: (s.times || []).filter(Boolean) }));
+    try {
+      const st = await ask('notifySync', { on: notifyOn(), ask: !!askPerm, supps, taken });
+      if (st && st !== notifyState) { notifyState = st; if (S.tab === 'setup' && document.getElementById('suppNotif')) renderSetup(); }
+    } catch (e) { }
+  }
+  // Einmal fragen, sobald es Supplements mit Uhrzeit gibt (iOS zeigt dann seine Erlaubnis-Abfrage)
+  const firstAsk = () => { if (notifyOn() && hasTimes() && !lsGet('glowrep.suppAsked')) { lsSet('glowrep.suppAsked', '1'); return true; } return false; };
+
+  // Karte in Ziele > Supplements statt der Siri-Anleitung
+  const webSuppSetup = suppSetupHTML;
+  suppSetupHTML = function () {
+    let h = webSuppSetup.apply(this, arguments);
+    const i = h.indexOf('<div class="card pad cap supp-info"'); if (i >= 0) h = h.slice(0, i);
+    const on = notifyOn();
+    const txt = !on ? 'Aus. Du hakst deine Supplements nur in der App ab.'
+      : notifyState === 'denied' ? 'Mitteilungen sind in den iPhone-Einstellungen für Glowrep ausgeschaltet.'
+        : notifyState === 'on' ? 'Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn Glowrep geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.'
+          : 'Dein iPhone erinnert dich zu jeder Uhrzeit. Beim Einschalten fragt es einmal, ob Glowrep Mitteilungen schicken darf.';
+    h += `<div class="card pad" id="suppNotif"><label class="tgl"><span><span class="row-name">Mitteilungen</span><span class="cap" style="display:block;margin-top:2px">${esc(txt)}</span></span><input type="checkbox" id="suppNotifTgl" ${on ? 'checked' : ''}><i></i></label>${on && notifyState === 'denied' ? '<button class="btn ghost" id="suppNotifSet" style="margin-top:10px">In den Einstellungen erlauben</button>' : ''}</div>`;
+    return h;
+  };
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'suppNotifTgl') return;
+    lsSet('glowrep.suppNotify', e.target.checked ? 'on' : 'off');
+    suppSync(e.target.checked).then(() => { if (S.tab === 'setup') renderSetup(); });
+  }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('#suppNotifSet'); if (!b) return;
+    e.preventDefault(); ask('notifySettings').catch(() => { });
+  }, true);
+
+  // Im Widget oder in der Mitteilung abgehakt -> in die Glowrep-Daten übernehmen
+  let pendBusy = false;
+  async function applyPending() {
+    if (!S.syncSettled || pendBusy) return; pendBusy = true;
+    try {
+      const list = await ask('pending');
+      if (list && list.length) {
+        const log = S.profile.suppLog = Object.assign({}, S.profile.suppLog);
+        list.forEach(p => {
+          if (!p || !p.date || !p.key) return;
+          const day = log[p.date] = Object.assign({}, log[p.date]);
+          if (p.v) day[p.key] = 1; else delete day[p.key];
+          if (!Object.keys(day).length) delete log[p.date];
+        });
+        persist('profile');
+        if (S.tab === 'today') rerender();
+      }
+    } catch (e) { }
+    pendBusy = false;
+  }
+
+  /* ===== Widget-Daten ===== */
+  function dayInfo(d) {
+    const key = dayKeyFor(d);
+    if (key in DAYS) {
+      const items = dayItems(key, d), s = S.sessions[sidFor(d, key)];
+      let exDone = 0, exTotal = 0;
+      items.forEach((it, i) => {
+        if (isSkipped(s, i)) return; exTotal++;
+        const r = itemFor(key, i, d); if (s && doneSets(s, r.ex).length >= r.sets) exDone++;
+      });
+      const any = !!(s && Object.keys(s.ex || {}).some(q => doneSets(s, q).length));
+      let dur = DAYS[key].dur || ''; if (!dur) { try { dur = 'ca. ' + fmtMin(dayDur(key).total); } catch (e) { } }
+      return { d, kind: 'train', title: DAYS[key].title || 'Training', sub: 'Tag ' + key + (dur ? ' · ' + dur : ''), done: any, exDone, exTotal };
+    }
+    if (key === 'Y') { const s = S.sessions[sidFor(d, 'Y')]; return { d, kind: 'yoga', title: 'Yoga', sub: 'Kurs, 60 min', done: !!(s && s.yoga), exDone: 0, exTotal: 0 }; }
+    return { d, kind: 'rest', title: 'Ruhetag', sub: '', done: false, exDone: 0, exTotal: 0 };
+  }
+  let lastSnap = '', lastDay = '';
+  function widgetSync() {
+    try {
+      if (!S.syncSettled) return;
+      const td = today(), mon = monday(td);
+      const days = Array.from({ length: 14 }, (_, i) => dayInfo(addDays(mon, i)));
+      const supps = suppDue(td).map(x => ({ key: x.s.id + '_' + x.t, t: x.t, n: x.s.n || 'Supplement', dose: x.s.dose || '', taken: !!x.taken }));
+      const body = { date: td, days, supps };
+      const j = JSON.stringify(body); if (j === lastSnap) return; lastSnap = j; lastDay = td;
+      ask('widget', { snap: JSON.stringify(Object.assign(body, { updated: Date.now() })) }).catch(() => { });
+    } catch (e) { }
+  }
+  X.widgetSync = widgetSync;
+
+  // Nach jeder Änderung: Mitteilungen neu planen und Widget aktualisieren
+  let tSupp = 0, tWid = 0;
+  const webPersist = persist;
+  persist = function (kind) {
+    const r = webPersist.apply(this, arguments);
+    if (kind === 'profile') { clearTimeout(tSupp); tSupp = setTimeout(() => suppSync(firstAsk()), 900); }
+    clearTimeout(tWid); tWid = setTimeout(widgetSync, 1000);
+    return r;
+  };
+
+  /* ===== Puls aus Apple Health ===== */
+  const hrTry = (() => { try { return JSON.parse(lsGet('glowrep.hr.try') || '{}'); } catch (e) { return {}; } })();
+  const setTs = s => { const ts = []; Object.keys(s.ex || {}).forEach(q => doneSets(s, q).forEach(x => { if (x.ts) ts.push(x.ts); })); return ts; };
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  // Pulswerte holen und jedem abgehakten Satz zuordnen:
+  // hr = höchster Puls im Satz (60 s vor bis 15 s nach dem Abhaken), hrr = wie stark er in der Minute danach fällt
+  async function hrFill(sid) {
+    const s = S.sessions[sid]; if (!s || !healthOn()) return false;
+    const ts = setTs(s); if (!ts.length) return false;
+    const t0 = Math.min(...ts), t1 = Math.max(...ts);
+    let pts; try { pts = await ask('hr', { start: t0 - 10 * 60000, end: t1 + 5 * 60000 }); } catch (e) { return false; }
+    if (!pts || pts.length < 3) return false;
+    const vals = (a, b) => pts.filter(p => p[0] >= a && p[0] <= b).map(p => p[1]);
+    let found = 0;
+    const ex = {};
+    Object.keys(s.ex || {}).forEach(q => {
+      ex[q] = (s.ex[q] || []).map(x => {
+        if (!x || !x.d || !x.ts) return x;
+        const w = vals(x.ts - 60000, x.ts + 15000); if (!w.length) return x;
+        const peak = Math.max(...w), after = vals(x.ts + 45000, x.ts + 80000);
+        const y = Object.assign({}, x, { hr: Math.round(peak) }); found++;
+        if (after.length && peak - Math.min(...after) > 0) y.hrr = Math.round(peak - Math.min(...after)); else delete y.hrr;
+        return y;
+      });
+    });
+    if (!found) return false;
+    const all = vals(t0 - 3 * 60000, t1 + 60000);
+    let kcal = 0; try { kcal = await ask('kcal', { start: t0 - 5 * 60000, end: t1 + 60000 }); } catch (e) { }
+    const cur = S.sessions[sid]; if (!cur) return false;
+    cur.ex = Object.assign({}, cur.ex, ex);
+    cur.hr = { avg: Math.round(avg(all) || 0), max: Math.round(Math.max(...all, 0)), last: t1 };
+    if (kcal > 0) cur.hr.kcal = Math.round(kcal);
+    persist('session', sid);
+    return true;
+  }
+  X.hrFill = hrFill;
+  // Trainings der letzten 7 Tage ohne Puls nachtragen (die Uhr überträgt manchmal erst später)
+  let hrBusy = false;
+  async function hrBackfill() {
+    if (!healthOn() || !S.syncSettled || hrBusy) return; hrBusy = true;
+    const from = addDays(today(), -7), now = Date.now();
+    for (const [sid, s] of sessionsSorted()) {
+      if (s.date < from || !(s.day in DAYS)) continue;
+      const ts = setTs(s); if (!ts.length) continue;
+      const last = Math.max(...ts);
+      if (s.hr && s.hr.last >= last) continue;
+      if (now - last < 3 * 60000 || (hrTry[sid] || 0) >= 6) continue;
+      const ok = await hrFill(sid);
+      if (!ok) { hrTry[sid] = (hrTry[sid] || 0) + 1; lsSet('glowrep.hr.try', JSON.stringify(hrTry)); }
+      else if (S.tab === 'progress') rerender();
+    }
+    hrBusy = false;
+  }
+  // Neue Health-Freigaben (Puls, Kalorien, Ruhepuls) einmal anfragen
+  async function hkAskOnce() {
+    if (!healthOn() || lsGet('glowrep.health.hr') === '1') return;
+    if (document.documentElement.classList.contains('sheet-open') || document.querySelector('.hk-ov,.tour.show')) return;
+    lsSet('glowrep.health.hr', '1');
+    try { await ask('hkRequest'); } catch (e) { }
+    hrBackfill();
+  }
+
+  // Ruhepuls (einmal pro Tag laden)
+  let rest = null, restDay = '';
+  async function restLoad() {
+    if (!healthOn() || restDay === today()) return; restDay = today();
+    try { const r = await ask('resting', { days: 60 }); rest = r && r.length ? r : null; if (rest && S.tab === 'progress') rerender(); } catch (e) { }
+  }
+
+  // Puls pro Übung über die Trainings hinweg
+  function hrHistory(ex) {
+    const t = (TRACK[ex] || {}).type;
+    return exHistory(ex).map(h => {
+      const w = h.sets.filter(x => x.hr);
+      if (!w.length) return null;
+      const r = w.filter(x => x.hrr);
+      return { sid: h.sid, date: h.date, hr: Math.round(avg(w.map(x => x.hr))), hrr: r.length ? Math.round(avg(r.map(x => x.hrr))) : null, load: t === 'w' ? h.best.e : metricOf(h.best, t), best: h.best, sets: w };
+    }).filter(Boolean);
+  }
+  function hrInsight(H) {
+    if (H.length < 2) return 'Ab dem zweiten Training mit Uhr siehst du hier, wie sich dein Puls bei dieser Übung verändert.';
+    const a = H[Math.max(0, H.length - 5)], b = H[H.length - 1], d = b.hr - a.hr, same = b.load == null || a.load == null || b.load >= a.load - 0.01;
+    if (same && d <= -4) return `Bei gleichem oder mehr Gewicht ist dein Puls um ${-d} Schläge gesunken. Dein Körper kommt mit der Belastung immer besser klar.`;
+    if (d >= 6 && !(b.load > a.load)) return `Dein Puls war ${d} Schläge höher als am ${shortDate(a.date)}. Wenig Schlaf, Stress oder kurze Pausen können das erklären.`;
+    if (b.hrr != null && a.hrr != null && b.hrr - a.hrr >= 4) return `Dein Puls erholt sich nach dem Satz schneller als früher (${b.hrr} statt ${a.hrr} Schläge in einer Minute). Gutes Zeichen für deine Fitness.`;
+    if (b.load != null && a.load != null && b.load > a.load && Math.abs(d) < 6) return 'Mehr Gewicht bei etwa gleichem Puls: Du wirst stärker, ohne dich mehr zu verausgaben.';
+    return 'Dein Puls ist bei dieser Übung stabil.';
+  }
+  const loadTxt = (b, ex) => { const t = (TRACK[ex] || {}).type; return !b ? '' : (t === 'w') ? `${fmt(b.kg)} kg × ${fmt(b.reps, 0)}` : t === 'carry' ? `${fmt(b.kg)} kg` : t === 'iso' ? `${fmt(b.sec, 0)} s` : t === 'bw' ? `${fmt(b.reps, 0)} Wdh` : ''; };
+
+  // Übungsansicht: Karte "Puls bei dieser Übung" vor "So geht's"
+  const webRenderSheet = renderSheet;
+  renderSheet = function () {
+    const r = webRenderSheet.apply(this, arguments);
+    try {
+      if (SH.pick || SH.wpick || SH.warm != null || SH.day == null) return r;
+      const it = itemFor(SH.day, SH.idx, curDate()), H = hrHistory(it.ex);
+      const s = S.sessions[sidFor(curDate(), SH.day)], now = s ? ((s.ex || {})[it.ex] || []).filter(x => x && x.d && x.hr) : [];
+      if (!H.length && !now.length) return r;
+      const h2 = [...document.querySelectorAll('#sheetIn h2')].find(x => /So geht/.test(x.textContent));
+      const rows = H.slice(-4).reverse().map(x => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(x.date))}</div><div class="pv">${esc(loadTxt(x.best, it.ex))}${x.hrr != null ? ` · Erholung <b>−${x.hrr}</b> in 1 min` : ''}</div></div><div class="num" style="font-weight:750;font-size:17px">${HEART} ${x.hr}</div></div>`).join('');
+      const today_ = now.length ? `<div class="pad" style="padding-bottom:4px"><div class="cap">Heute pro Satz</div><div class="hr-sets">${now.map((x, i) => `<span class="num">${i + 1}: ${x.hr}</span>`).join('')}</div></div>` : '';
+      const html = `<h2>Puls bei dieser Übung</h2><div class="card hr-ex">${today_}${rows}<div class="pad" style="padding-top:4px"><p class="hr-ins">${esc(hrInsight(H))}</p></div></div>`;
+      if (h2) h2.insertAdjacentHTML('beforebegin', html); else $('#sheetIn').insertAdjacentHTML('beforeend', html);
+    } catch (e) { }
+    return r;
+  };
+
+  // Zusammenfassung nach dem Training: Puls, Kalorien, Puls pro Übung
+  function summaryHR(sid) {
+    const s = S.sessions[sid]; if (!s || !s.hr || document.getElementById('hrSum')) return;
+    const stats = document.querySelector('#sheetIn .stats'); if (!stats) return;
+    const exs = Object.keys(s.ex || {}).map(q => { const w = (s.ex[q] || []).filter(x => x && x.d && x.hr); if (!w.length || !EX[q]) return null; const rr = w.filter(x => x.hrr); return { q, hr: Math.round(avg(w.map(x => x.hr))), hrr: rr.length ? Math.round(avg(rr.map(x => x.hrr))) : null }; }).filter(Boolean);
+    let h = `<div id="hrSum"><h2>Puls</h2><div class="stats hr-stats"><div class="card stat"><b class="num">${s.hr.avg || '–'}</b><span>Ø Puls</span></div><div class="card stat"><b class="num">${s.hr.max || '–'}</b><span>Höchster</span></div><div class="card stat"><b class="num">${s.hr.kcal || '–'}</b><span>kcal aktiv</span></div></div>`;
+    if (exs.length) h += `<div class="card" style="margin-top:10px">${exs.map(x => `<div class="prow"><span class="thumb">${figSVG(x.q)}</span><div><div class="row-name" style="font-size:15px">${esc(EX[x.q].n)}</div><div class="pv">Ø Spitze <b>${x.hr}</b>${x.hrr != null ? ` · Erholung <b>−${x.hrr}</b> in 1 min` : ''}</div></div><div class="hr-heart">${HEART}</div></div>`).join('')}</div>`;
+    stats.insertAdjacentHTML('afterend', h + '</div>');
+  }
+  const webSummary = openSummary;
+  openSummary = function (sid) {
+    const r = webSummary.apply(this, arguments);
+    summaryHR(sid);
+    const s = S.sessions[sid];
+    if (healthOn() && s && !(s.hr && s.hr.last >= Math.max(0, ...setTs(s)))) {
+      // Die Uhr braucht oft ein, zwei Minuten, bis der Puls auf dem iPhone ist
+      [0, 60000, 180000].forEach(t => setTimeout(() => { const c = S.sessions[sid]; if (c && c.hr && c.hr.last >= Math.max(0, ...setTs(c))) return; hrFill(sid).then(ok => { if (ok) summaryHR(sid); }); }, t));
+    }
+    return r;
+  };
+
+  // Fortschritt: Puls im Training und Ruhepuls
+  const webProgress = renderProgress;
+  renderProgress = function () {
+    const r = webProgress.apply(this, arguments);
+    try {
+      const list = sessionsSorted().filter(([, s]) => s.hr && s.hr.avg).slice(-6).reverse();
+      if (!list.length && !rest) { if (healthOn()) restLoad(); return r; }
+      let h = '<h2>Puls</h2><div class="card">';
+      if (rest && rest.length) {
+        const last = rest[rest.length - 1], first = rest.find(x => x.d >= addDays(today(), -30)) || rest[0], d = Math.round(last.bpm - first.bpm);
+        h += `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">Ruhepuls</div><div class="pv">${first.d !== last.d ? `${d < 0 ? 'Gesunken' : d > 0 ? 'Gestiegen' : 'Gleich'} seit ${esc(shortDate(first.d))}${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}. ${d < 0 ? 'Gutes Zeichen für deine Ausdauer.' : ''}` : 'Heute'}</div></div><div class="num" style="font-weight:750;font-size:17px">${HEART} ${Math.round(last.bpm)}</div></div>`;
+      }
+      h += list.map(([sid, s]) => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(s.date))} · Tag ${esc(s.day)}</div><div class="pv">Ø <b>${s.hr.avg}</b> · Höchster <b>${s.hr.max}</b>${s.hr.kcal ? ` · <b>${s.hr.kcal}</b> kcal` : ''}</div></div><div class="hr-heart">${HEART}</div></div>`).join('');
+      h += `</div>${list.length ? '' : '<div class="cap" style="margin:6px 4px 0">Trainiere mit deiner Apple Watch (Workout „Krafttraining“), dann siehst du hier deinen Puls pro Training und pro Übung.</div>'}`;
+      const anchor = [...document.querySelectorAll('#app h2')].find(x => /Körpergewicht/.test(x.textContent));
+      if (anchor) anchor.insertAdjacentHTML('beforebegin', h); else { const v = $('#app .view'); if (v) v.insertAdjacentHTML('beforeend', h); }
+    } catch (e) { }
+    restLoad();
+    return r;
+  };
+
+  /* ===== Start und Wecker ===== */
+  const tick = () => {
+    if (!S.syncSettled) return;
+    applyPending();
+    if (lastDay && lastDay !== today()) { lastSnap = ''; suppSync(false); }
+    widgetSync();
+  };
+  const boot = setInterval(() => {
+    if (!S.syncSettled) return; clearInterval(boot);
+    suppSync(firstAsk()); applyPending(); widgetSync();
+    setTimeout(hkAskOnce, 2500); setTimeout(hrBackfill, 4000);
+  }, 500);
+  setInterval(tick, 15000);
+  setInterval(hrBackfill, 5 * 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    tick(); restDay = ''; setTimeout(hrBackfill, 1500); setTimeout(hkAskOnce, 1500);
+  });
+})();
+
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">

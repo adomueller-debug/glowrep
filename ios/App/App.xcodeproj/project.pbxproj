@@ -22,7 +22,36 @@
 		9D1E2F30415263748596A7B2 /* GlowrepNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D1E2F30415263748596A7B1 /* GlowrepNative.swift */; };
 		9D1E2F30415263748596A7B4 /* GlowrepNativeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */; };
 		9D1E2F30415263748596A7B6 /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 9D1E2F30415263748596A7B5 /* Settings.bundle */; };
+		A7E1C0DE0000000000000008 /* GlowrepShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000001 /* GlowrepShared.swift */; };
+		A7E1C0DE0000000000000009 /* GlowrepExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000002 /* GlowrepExtras.swift */; };
+		A7E1C0DE000000000000000A /* GlowrepShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000001 /* GlowrepShared.swift */; };
+		A7E1C0DE000000000000000B /* GlowrepWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000004 /* GlowrepWidget.swift */; };
+		A7E1C0DE000000000000000C /* GlowrepWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A7E1C0DE0000000000000013 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A7E1C0DE000000000000000E;
+			remoteInfo = GlowrepWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A7E1C0DE0000000000000012 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A7E1C0DE000000000000000C /* GlowrepWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -44,6 +73,14 @@
 		8C2D3E4F506172839405B6C5 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		9D3E4F5061728394A5B6C7D1 /* release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = release.xcconfig; path = ../release.xcconfig; sourceTree = SOURCE_ROOT; };
+		A7E1C0DE0000000000000001 /* GlowrepShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepShared.swift; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000002 /* GlowrepExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepExtras.swift; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000003 /* App-Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "App-Widgets.entitlements"; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000004 /* GlowrepWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepWidget.swift; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GlowrepWidget.entitlements; sourceTree = "<group>"; };
+		A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GlowrepWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7E1C0DE0000000000000030 /* widgets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = widgets.xcconfig; path = ../widgets.xcconfig; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -55,6 +92,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A7E1C0DE0000000000000010 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -63,7 +107,9 @@
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				9D3E4F5061728394A5B6C7D1 /* release.xcconfig */,
+				A7E1C0DE0000000000000030 /* widgets.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				A7E1C0DE000000000000000D /* GlowrepWidget */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -72,6 +118,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -85,8 +132,11 @@
 				8C2D3E4F506172839405B6C3 /* GlowrepHealth.swift */,
 				9D1E2F30415263748596A7B1 /* GlowrepNative.swift */,
 				9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */,
+				A7E1C0DE0000000000000001 /* GlowrepShared.swift */,
+				A7E1C0DE0000000000000002 /* GlowrepExtras.swift */,
 				9D1E2F30415263748596A7B5 /* Settings.bundle */,
 				8C2D3E4F506172839405B6C5 /* App.entitlements */,
+				A7E1C0DE0000000000000003 /* App-Widgets.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -99,6 +149,16 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		A7E1C0DE000000000000000D /* GlowrepWidget */ = {
+			isa = PBXGroup;
+			children = (
+				A7E1C0DE0000000000000004 /* GlowrepWidget.swift */,
+				A7E1C0DE0000000000000005 /* Info.plist */,
+				A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */,
+			);
+			path = GlowrepWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -109,11 +169,13 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				A7E1C0DE0000000000000012 /* Embed Foundation Extensions */,
 				6A1B2C3D4E5F60718293A4B5 /* Web-App aktualisieren */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A7E1C0DE0000000000000014 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -122,6 +184,23 @@
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A7E1C0DE000000000000000E /* GlowrepWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A7E1C0DE0000000000000017 /* Build configuration list for PBXNativeTarget "GlowrepWidgetExtension" */;
+			buildPhases = (
+				A7E1C0DE000000000000000F /* Sources */,
+				A7E1C0DE0000000000000010 /* Frameworks */,
+				A7E1C0DE0000000000000011 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GlowrepWidgetExtension;
+			productName = GlowrepWidgetExtension;
+			productReference = A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -136,6 +215,10 @@
 					504EC3031FED79650016851F = {
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1100;
+						ProvisioningStyle = Automatic;
+					};
+					A7E1C0DE000000000000000E = {
+						CreatedOnToolsVersion = 26.0;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -157,6 +240,7 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				A7E1C0DE000000000000000E /* GlowrepWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -173,6 +257,13 @@
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A7E1C0DE0000000000000011 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -213,10 +304,29 @@
 				8C2D3E4F506172839405B6C4 /* GlowrepHealth.swift in Sources */,
 				9D1E2F30415263748596A7B2 /* GlowrepNative.swift in Sources */,
 				9D1E2F30415263748596A7B4 /* GlowrepNativeViews.swift in Sources */,
+				A7E1C0DE0000000000000008 /* GlowrepShared.swift in Sources */,
+				A7E1C0DE0000000000000009 /* GlowrepExtras.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A7E1C0DE000000000000000F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7E1C0DE000000000000000B /* GlowrepWidget.swift in Sources */,
+				A7E1C0DE000000000000000A /* GlowrepShared.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A7E1C0DE0000000000000014 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A7E1C0DE000000000000000E /* GlowrepWidgetExtension */;
+			targetProxy = A7E1C0DE0000000000000013 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -370,7 +480,7 @@
 			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(GLOWREP_APP_ENT)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
@@ -395,7 +505,7 @@
 			baseConfigurationReference = 9D3E4F5061728394A5B6C7D1 /* release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(GLOWREP_APP_ENT)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
@@ -411,6 +521,60 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+			};
+			name = Release;
+		};
+		A7E1C0DE0000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = "$(GLOWREP_WIDGET_ENT)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GlowrepWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.adomueller.glowrep.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A7E1C0DE0000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9D3E4F5061728394A5B6C7D1 /* release.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = "$(GLOWREP_WIDGET_ENT)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GlowrepWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.adomueller.glowrep.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -431,6 +595,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A7E1C0DE0000000000000017 /* Build configuration list for PBXNativeTarget "GlowrepWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7E1C0DE0000000000000015 /* Debug */,
+				A7E1C0DE0000000000000016 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

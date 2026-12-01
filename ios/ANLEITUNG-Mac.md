@@ -103,6 +103,43 @@ Meldet Xcode, dass dein „Personal Team“ HealthKit nicht unterstützt, entfer
 vorerst mit dem Papierkorb-Symbol. Die App läuft dann ohne Health weiter, und mit dem
 bezahlten Developer-Account fügst du es wieder hinzu (*+ Capability → HealthKit*).
 
+### Supplement-Mitteilungen
+
+Zu jeder Uhrzeit, die du in *Ziele → Supplements* einträgst, schickt das iPhone eine echte
+Mitteilung, auch wenn Glowrep geschlossen ist (`GlowrepExtras.swift`). Beim ersten Mal fragt iOS,
+ob Glowrep Mitteilungen senden darf. In der Mitteilung (lange drücken oder nach unten ziehen)
+tippst du **Genommen** oder **In 15 Minuten erinnern**. Abgehakt wird beim nächsten Öffnen der App
+übernommen. Ein- und ausschalten: *Ziele → Supplements → Mitteilungen*. Geplant wird für die
+nächsten bis zu 14 Tage, das frischt die App bei jedem Öffnen auf.
+
+### Puls aus Apple Health
+
+Glowrep liest Puls, aktive Kalorien und Ruhepuls (beim nächsten Start fragt iOS einmal nach den
+neuen Freigaben). Den Puls im Training misst praktisch nur die **Apple Watch**: starte auf der Uhr
+das Workout **Krafttraining** und hake in Glowrep wie gewohnt die Sätze ab. Glowrep ordnet jedem
+Satz den höchsten Puls zu und misst, wie stark er in der Minute danach fällt (Erholung). Zu sehen:
+in der Übung („Puls bei dieser Übung“), in der Zusammenfassung nach dem Training und im
+Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt Glowrep kein zweites an.
+
+## Widgets (Home- und Sperrbildschirm)
+
+Drei Widgets: **Heutiges Training**, **Wochenfortschritt** und **Supplements** (zum Abhaken direkt
+im Widget). Sie stecken im Ziel `GlowrepWidgetExtension` (Ordner `ios/App/GlowrepWidget`).
+
+Damit App und Widget Daten teilen, braucht es eine **App Group**. Ob dein kostenloses Konto das
+kann, zeigt Xcode. So probierst du es aus:
+
+1. In Xcode links die Datei **widgets.xcconfig** öffnen und `GLOWREP_WIDGETS = 0` auf
+   `GLOWREP_WIDGETS = 1` ändern.
+2. Oben links auf das blaue Projekt **App** klicken, dann bei *Targets* **GlowrepWidgetExtension**
+   wählen, Reiter *Signing & Capabilities*: bei *Team* deine Apple-ID wählen (einmalig).
+3. Auf **Run** drücken.
+   - **Klappt es:** Auf dem iPhone den Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget
+     hinzufügen**, nach „Glowrep“ suchen. Gib mir kurz Bescheid, dann stelle ich die 1 fest ein.
+   - **Meldet Xcode einen Fehler zu „App Groups“:** die Zeile wieder auf `0` stellen. Die App läuft
+     normal weiter, die Widgets zeigen dann nur einen Hinweis. Mit dem bezahlten Konto (99 $)
+     klappt es sicher.
+
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).
 
