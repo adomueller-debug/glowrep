@@ -1,0 +1,103 @@
+import Foundation
+import HealthKit
+
+// Apple Health: Workouts speichern, Gewicht speichern und lesen.
+// Die Web-App fragt über den Kanal "glowrepAsk" an (siehe nativeTabs() in app.js).
+
+final class GlowrepHealth {
+    static let shared = GlowrepHealth()
+    private let store = HKHealthStore()
+    private let kg = HKUnit.gramUnit(with: .kilo)
+
+    var available: Bool { HKHealthStore.isHealthDataAvailable() }
+    private var bodyMass: HKQuantityType { HKQuantityType(.bodyMass) }
+
+    func status() -> [String: Any] {
+        guard available else { return ["available": false] }
+        return [
+            "available": true,
+            "workouts": store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized,
+            "weight": store.authorizationStatus(for: bodyMass) == .sharingAuthorized
+        ]
+    }
+
+    // Zeigt Apples Health-Freigabe-Fenster (nur beim ersten Mal, danach in der Health-App änderbar)
+    func requestAccess() async throws -> [String: Any] {
+        guard available else { return status() }
+        try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), bodyMass],
+                                             read: [bodyMass, HKObjectType.workoutType()])
+        return status()
+    }
+
+    // Krafttraining als Workout speichern. id verhindert doppelte Einträge.
+    func saveWorkout(id: String, start: Date, end: Date) async throws -> Bool {
+        guard available, end > start else { return false }
+        if try await samples(HKObjectType.workoutType(), externalID: id).isEmpty == false { return false }
+        let config = HKWorkoutConfiguration()
+        config.activityType = .traditionalStrengthTraining
+        config.locationType = .indoor
+        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        try await builder.beginCollection(at: start)
+        try await builder.addMetadata([HKMetadataKeyExternalUUID: id, HKMetadataKeyIndoorWorkout: true])
+        try await builder.endCollection(at: end)
+        _ = try await builder.finishWorkout()
+        return true
+    }
+
+    // Gewicht eines Tages speichern (ersetzt einen älteren Glowrep-Eintrag desselben Tages)
+    func saveWeight(day: String, kilograms: Double) async throws -> Bool {
+        guard available, kilograms > 0, let date = Self.noon(of: day) else { return false }
+        let id = "glowrep-bw-\(day)"
+        let old = try await samples(bodyMass, externalID: id)
+        if let q = old.first as? HKQuantitySample, old.count == 1, abs(q.quantity.doubleValue(for: kg) - kilograms) < 0.01 { return false }
+        if !old.isEmpty { try await store.delete(old) }
+        let sample = HKQuantitySample(type: bodyMass, quantity: HKQuantity(unit: kg, doubleValue: kilograms),
+                                      start: date, end: date, metadata: [HKMetadataKeyExternalUUID: id])
+        try await store.save(sample)
+        return true
+    }
+
+    // Gewichte der letzten Tage aus anderen Quellen (Waage, andere Apps), je Tag der letzte Wert
+    func readWeights(days: Int) async throws -> [[String: Any]] {
+        guard available else { return [] }
+        let from = Calendar.current.date(byAdding: .day, value: -max(1, days), to: Date()) ?? Date()
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForSamples(withStart: from, end: Date()),
+            NSCompoundPredicate(notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default()))
+        ])
+        let found = try await query(bodyMass, predicate: predicate, limit: HKObjectQueryNoLimit)
+        var perDay: [String: Double] = [:]
+        for case let s as HKQuantitySample in found.sorted(by: { $0.startDate < $1.startDate }) {
+            perDay[Self.day(s.startDate)] = s.quantity.doubleValue(for: kg)
+        }
+        return perDay.keys.sorted().map { ["d": $0, "kg": perDay[$0]!] }
+    }
+
+    // MARK: - Hilfen
+
+    private func samples(_ type: HKSampleType, externalID: String) async throws -> [HKSample] {
+        let byID = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: [externalID])
+        let mine = HKQuery.predicateForObjects(from: HKSource.default())
+        return try await query(type, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [byID, mine]), limit: 10)
+    }
+
+    private func query(_ type: HKSampleType, predicate: NSPredicate, limit: Int) async throws -> [HKSample] {
+        try await withCheckedThrowingContinuation { cont in
+            let q = HKSampleQuery(sampleType: type, predicate: predicate, limit: limit, sortDescriptors: nil) { _, results, error in
+                if let error = error { cont.resume(throwing: error) } else { cont.resume(returning: results ?? []) }
+            }
+            store.execute(q)
+        }
+    }
+
+    private static func day(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private static func noon(of day: String) -> Date? {
+        let p = day.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+    }
+}

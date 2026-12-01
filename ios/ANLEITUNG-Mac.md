@@ -65,6 +65,23 @@ und ändern an der Web-App nichts.
   Mit **Xcode 26** und **iOS 26** bekommt sie automatisch Apples Liquid-Glass-Look. Die Web-App
   blendet ihre eigene Leiste in der iPhone-App aus, im Browser bleibt sie wie gehabt.
 - **Vibration (Haptik)** bei Tipps läuft in der App über den echten Taptic-Motor.
+- **Buttons unten in der Übungs-Ansicht** („Nächste Übung“, „Fertig“, Zurück-Pfeil) sind echte
+  iOS-Buttons (`GlowrepButtons.swift`), ab iOS 26 aus Liquid Glass.
+- **Rückfragen beim Löschen** (Training entfernen, Sportart entfernen, alle Daten zurücksetzen)
+  kommen als natives iOS-Menü von unten.
+- **Apple Health** (`GlowrepHealth.swift`): nach dem Einrichten bzw. beim ersten Start fragt die App
+  einmal, ob sie sich verbinden soll. Danach: jedes beendete Training wird als Workout
+  (Krafttraining) gespeichert, dein eingetragenes Gewicht landet in Health, und Gewichte aus
+  Health (z. B. von deiner Waage) übernimmt Glowrep. Später ein- oder ausschalten: *Ziele → Apple Health*,
+  Freigaben ändern: Health-App → Profilbild → Apps → Glowrep.
+
+### Apple Health in Xcode
+
+Die Berechtigung (HealthKit) ist im Projekt schon eingetragen. Nach dem Pull einmal prüfen:
+*App → Signing & Capabilities*: dort steht **HealthKit**, und bei *Team* ist deine Apple-ID gewählt.
+Meldet Xcode, dass dein „Personal Team“ HealthKit nicht unterstützt, entferne HealthKit dort
+vorerst mit dem Papierkorb-Symbol. Die App läuft dann ohne Health weiter, und mit dem
+bezahlten Developer-Account fügst du es wieder hinzu (*+ Capability → HealthKit*).
 
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).

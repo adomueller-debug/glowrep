@@ -3393,24 +3393,153 @@ function setTab(t) {
   rerender(); window.scrollTo(0, 0);
 }
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { if (b.dataset.tab === 'setup') S.setupSec = null; setTab(b.dataset.tab); } });
-/* ---------- iPhone-App: native Tab-Leiste (Liquid Glass, in Swift gebaut) ---------- */
+/* ---------- iPhone-App: native Teile (Swift) – Tab-Leiste, Glas-Buttons, Menüs, Apple Health ---------- */
+/* Nur aktiv in der iOS-App (Kanal webkit.messageHandlers.glowrepNative); im Browser passiert hier nichts. */
 (function nativeTabs() {
-  const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (!h) return; // nur in der iOS-App
+  const W = window.webkit && webkit.messageHandlers, h = W && W.glowrepNative; if (!h) return;
   const post = m => { try { h.postMessage(m); } catch (e) { } };
-  document.documentElement.classList.add('native-tabs');
-  const st = document.createElement('style'); st.textContent = 'html.native-tabs .tabs{display:none!important}'; document.head.appendChild(st);
+  const ask = m => W.glowrepAsk ? W.glowrepAsk.postMessage(m) : Promise.reject(new Error('alt')); // Anfrage mit Antwort (Promise)
+  const R = document.documentElement; R.classList.add('native-tabs', 'native-btns');
+  const st = document.createElement('style');
+  st.textContent = `html.native-tabs .tabs{display:none!important}
+html.native-btns #shBotIn{visibility:hidden}
+.hk-ov{position:fixed;inset:0;z-index:95;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(env(safe-area-inset-top,0px) + 24px) 24px calc(env(safe-area-inset-bottom,0px) + 24px);text-align:center;opacity:0;transition:opacity .3s}
+.hk-ov.show{opacity:1}
+.hk-ic{width:84px;height:84px;border-radius:22px;background:#fff;box-shadow:0 0 0 1px var(--line),var(--shadow);display:flex;align-items:center;justify-content:center}
+.hk-ov h1{font-size:28px;margin:6px 0 0;letter-spacing:-.02em}
+.hk-ov ul{list-style:none;padding:0;margin:6px 0 10px;max-width:360px;display:flex;flex-direction:column;gap:12px;text-align:left}
+.hk-ov li{display:flex;gap:12px;align-items:flex-start;font-size:16px;line-height:1.4;color:var(--ink2)}
+.hk-ov li b{color:var(--ink);font-weight:650}
+.hk-ov li i{font-style:normal;font-size:22px;line-height:1.1}
+.hk-ov .btn{max-width:360px}`;
+  document.head.appendChild(st);
+  const HEART = '<svg width="58%" height="58%" viewBox="0 0 24 24"><path fill="#FF2D55" d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.9 4.5 6.6 4.5c2.2 0 3.6 1.2 5.4 3.2 1.8-2 3.2-3.2 5.4-3.2 3.7 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg>';
+
+  /* --- Tab-Leiste --- */
   const webSetTab = setTab;
   setTab = function (t) { webSetTab(t); post({ type: 'tab', tab: t }); };
-  window.glowrepNative = { selectTab(t) { if (t === 'setup') S.setupSec = null; if (S.tab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (t !== 'setup') return; } webSetTab(t); } };
+  const N = window.glowrepNative = { selectTab(t) { if (t === 'setup') S.setupSec = null; if (S.tab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (t !== 'setup') return; } webSetTab(t); } };
+
+  /* --- Glas-Buttons: die Buttons unten im Blatt (#shBotIn) zeichnet iOS nativ, Tipp löst den Web-Button aus --- */
+  const botBtns = () => [...document.querySelectorAll('#shBotIn > button')];
+  N.tapButton = i => { const b = botBtns()[i]; if (b && !b.disabled) b.click(); };
+  let lastBtns = '';
+  const syncBtns = () => {
+    const open = R.classList.contains('sheet-open') && $('#shBot').classList.contains('show') && !document.querySelector('.stage.g3full');
+    const items = open ? botBtns().map(b => ({ label: b.classList.contains('icon-btn') ? '' : b.textContent.replace(/\s+/g, ' ').trim(), icon: b.classList.contains('icon-btn') ? 'chevron.left' : '', kind: b.classList.contains('pri') ? 'pri' : b.classList.contains('danger') ? 'danger' : b.classList.contains('icon-btn') ? 'icon' : 'sec', disabled: b.disabled })) : [];
+    const j = JSON.stringify(items); if (j !== lastBtns) { lastBtns = j; post({ type: 'buttons', items }); }
+  };
+
+  /* --- Native Menüs (iOS-Aktionsblatt) für Lösch-Rückfragen --- */
+  // items: [{ label, role: 'destructive'|'' }] -> Index der Wahl, -1 = Abbrechen
+  N.menu = (title, message, items) => ask({ type: 'menu', title, message, items }).catch(() => null);
+  document.addEventListener('click', async e => {
+    const t = e.target.closest && e.target.closest('button'); if (!t || !W.glowrepAsk) return;
+    if (t.id === 'dayDel') {
+      e.stopImmediatePropagation(); e.preventDefault();
+      const d = curDate(), key = curDayKey(), w = key === 'Y' ? 'Yoga' : 'Training';
+      const s = Object.values(S.sessions).filter(x => x && x.date === d && (x.day in DAYS || x.day === 'Y'));
+      const logged = s.some(x => Object.keys(x.ex || {}).some(q => doneSets(x, q).length) || x.yoga);
+      const c = await N.menu(w + ' entfernen?', 'Fällt nur an diesem Tag weg. Dein Wochenplan bleibt, wie er ist.' + (logged ? ' Die schon eingetragenen Sätze werden mit gelöscht.' : ''), [{ label: w + ' entfernen', role: 'destructive' }, { label: 'Stattdessen Sportart eintragen' }]);
+      if (c === 0) dayDel(d); else if (c === 1) { dayDel(d); openAct(null, 'day'); } else if (c == null) openDayDel();
+      return;
+    }
+    if (t.id === 'asDel') {
+      const a = actList().find(x => x.id === AS.id); if (!(a && actWeekly(a) && AS.mode === 'day')) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const c = await N.menu(actName(a) + ' entfernen?', 'Das ist ein fester Termin jede Woche am ' + WD[a.wd] + '.', [{ label: 'Nur am ' + shortDate(AS.date) + ' entfernen', role: 'destructive' }, { label: 'Jede Woche entfernen', role: 'destructive' }]);
+      if (c === 0) delAct('day'); else if (c === 1) delAct('all'); else if (c == null) { AS.del = true; renderAct(); }
+      return;
+    }
+    if (t.id === 'reset' && !S.confirmReset) {
+      e.stopImmediatePropagation(); e.preventDefault();
+      const c = await N.menu('Alle Daten zurücksetzen?', 'Alle Trainings, Ziele und Gewichte werden gelöscht. Das lässt sich nicht rückgängig machen.', [{ label: 'Alles löschen', role: 'destructive' }]);
+      if (c === 0) { S.confirmReset = true; t.click(); } else if (c == null) { S.confirmReset = true; renderSetup(); }
+    }
+  }, true);
+
+  /* --- Apple Health --- */
+  const HK = { on: false, ok: false };
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+  const hk = (action, data) => ask(Object.assign({ type: 'health', action }, data || {}));
+  N.health = hk;
+  hk('status').then(r => { HK.ok = !!(r && r.available); HK.on = HK.ok && lsGet('glowrep.health') === 'on'; if (HK.on) setTimeout(hkSync, 1500); }).catch(() => { });
+  // Gewicht: Glowrep -> Health (eigene Einträge) und Health -> Glowrep (z. B. Waage), Workouts beim Abschluss
+  async function hkSync() {
+    if (!HK.on || !S.syncSettled) return;
+    try {
+      const got = await hk('readWeights', { days: 60 }); let add = 0;
+      const have = new Set((S.profile.bw || []).map(x => x.d));
+      (got || []).forEach(x => { if (x && x.d && x.kg && !have.has(x.d) && x.d <= today()) { S.profile.bw = (S.profile.bw || []).concat([{ d: x.d, kg: Math.round(x.kg * 10) / 10, src: 'health' }]); add++; } });
+      if (add) { if (S.profile.bwStart == null) S.profile.bwStart = bwNow(); webPersist('profile'); rerender(); }
+      const own = (S.profile.bw || []).filter(x => x && x.src !== 'health' && x.d >= addDays(today(), -60));
+      const sent = JSON.parse(lsGet('glowrep.health.bw') || '{}'), next = {};
+      for (const x of own) { next[x.d] = x.kg; if (sent[x.d] !== x.kg) await hk('saveWeight', { date: x.d, kg: x.kg }); }
+      lsSet('glowrep.health.bw', JSON.stringify(next));
+    } catch (e) { }
+  }
+  const webPersist = persist;
+  persist = function (kind, id) { const r = webPersist.apply(this, arguments); if (HK.on && kind === 'profile') { clearTimeout(HK.t); HK.t = setTimeout(hkSync, 1200); } return r; };
+  const webSummary = openSummary;
+  openSummary = function (sid) {
+    const r = webSummary.apply(this, arguments), s = S.sessions[sid];
+    if (HK.on && s && s.finished && s.date >= addDays(today(), -2)) {
+      const ts = []; Object.keys(s.ex || {}).forEach(q => doneSets(s, q).forEach(x => { if (x.ts) ts.push(x.ts); }));
+      if (ts.length) { const start = Math.min(...ts) - 5 * 60000, end = Math.max(s.finished, Math.max(...ts) + 60000); hk('saveWorkout', { id: 'glowrep-' + sid, start, end }).then(ok => { if (ok) toast('In Apple Health gespeichert'); }).catch(() => { }); }
+    }
+    return r;
+  };
+  async function hkConnect() {
+    try { const r = await hk('request'); lsSet('glowrep.health', 'on'); HK.on = true; hkSync(); return r; } catch (e) { toast('Apple Health ist nicht verfügbar'); return null; }
+  }
+  function hkSheet() {
+    if (document.querySelector('.hk-ov')) return;
+    const o = document.createElement('div'); o.className = 'hk-ov';
+    o.innerHTML = `<div class="hk-ic">${HEART}</div><h1>Mit Apple Health verbinden</h1><ul><li><i>🏋️</i><span><b>Workouts</b> landen nach dem Training in Health und zählen für deine Aktivität.</span></li><li><i>⚖️</i><span><b>Gewicht</b> wird abgeglichen, auch von deiner Waage oder anderen Apps.</span></li><li><i>🔒</i><span>Deine Health-Daten bleiben auf dem iPhone. Freigaben änderst du jederzeit in der Health-App.</span></li></ul><button class="btn pri" id="hkYes">Verbinden</button><button class="btn ghost" id="hkNo">Später</button>`;
+    document.body.appendChild(o); requestAnimationFrame(() => o.classList.add('show'));
+    const close = () => { o.classList.remove('show'); setTimeout(() => o.remove(), 300); };
+    o.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'hkNo') { lsSet('glowrep.health', 'later'); close(); }
+      if (b.id === 'hkYes') { b.disabled = true; await hkConnect(); close(); if (HK.on) toast('Mit Apple Health verbunden'); if (S.tab === 'setup') renderSetup(); }
+    });
+  }
+  N.healthSheet = hkSheet;
+  // Einmal fragen: nach dem Einrichten (Onboarding) bzw. beim ersten Start der App, sobald nichts anderes offen ist
+  let calm = 0;
+  const maybeAsk = () => {
+    if (!HK.ok || lsGet('glowrep.health') || !S.syncSettled || needsSetup()) { calm = 0; return; }
+    if (document.body.classList.contains('gated') || R.classList.contains('sheet-open') || document.querySelector('.tour.show,.hk-ov')) { calm = 0; return; }
+    if (++calm >= 4) { calm = -1e9; hkSheet(); }
+  };
+  // Karte in "Ziele"
+  const webSetup = renderSetup;
+  renderSetup = function () {
+    const r = webSetup.apply(this, arguments);
+    const list = HK.ok && S.tab === 'setup' && !S.setupSec && $('#app .slist');
+    if (list && !$('#hkCard')) list.insertAdjacentHTML('beforeend', `<button class="srow" id="hkCard"><span class="tile-ic" style="background:#FF2D55"><svg viewBox="0 0 24 24"><path fill="#fff" d="M12 20s-6.8-4.2-8.7-8.3C2 8.6 3.8 5 7.1 5c2 0 3.3 1.1 4.9 2.9C13.6 6.1 14.9 5 16.9 5c3.3 0 5.1 3.6 3.8 6.7C18.8 15.8 12 20 12 20z"/></svg></span><span class="srow-t">Apple Health</span><span class="srow-v">${HK.on ? 'Verbunden' : 'Verbinden'}</span>${CHEV_R}</button>`);
+    return r;
+  };
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('#hkCard'); if (!b) return;
+    if (HK.on) { hkConnect().then(r => r && toast('Mit Apple Health abgeglichen')); } else hkSheet();
+  });
+
+  /* --- Sichtbarkeit der Tab-Leiste + Buttons laufend melden --- */
   let vis = null, started = false;
   const check = () => {
-    const v = !document.body.classList.contains('gated') && !document.documentElement.classList.contains('sheet-open') && !document.querySelector('.tour.show');
     if (!started) return;
+    const v = !document.body.classList.contains('gated') && !R.classList.contains('sheet-open') && !document.querySelector('.tour.show,.hk-ov');
     if (v !== vis) { vis = v; post({ type: 'bar', visible: v }); }
+    syncBtns();
   };
-  new MutationObserver(check).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  new MutationObserver(check).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  setTimeout(() => { started = true; check(); setInterval(check, 400); }, 700); // kurz warten, bis Login-Prüfung fertig ist (kein Aufblitzen)
+  const mo = new MutationObserver(check);
+  mo.observe(R, { attributes: true, attributeFilter: ['class'] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  mo.observe($('#shBot'), { attributes: true, attributeFilter: ['class'] });
+  mo.observe($('#shBotIn'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'class'] });
+  setTimeout(() => { started = true; check(); setInterval(() => { check(); maybeAsk(); }, 400); }, 700); // kurz warten, bis Login-Prüfung fertig ist (kein Aufblitzen)
 })();
 $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
