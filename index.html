@@ -862,6 +862,17 @@ html.g3lock .sheet{top:0;border-radius:0}
 .ovr-seg button{min-width:0;padding:0}
 /* Trennlinie nicht über dem ersten Eintrag einer Liste (grauer Strich über "Sportart eintragen") */
 .list>.add-row:first-child::before{display:none}
+
+/* v39 Trainingsmodus und Leisten (Analyse 2026-12-01) */
+/* Kopfzeile in Sheets bleibt oben stehen und bekommt einen Glas-Hintergrund, damit beim Scrollen kein Text darunter durchscheint */
+.sheet-in>.sh-top{position:sticky;top:0;z-index:6;height:52px;margin:0 calc(-1 * max(16px,env(safe-area-inset-left,0px))) -6px;padding:0 max(16px,env(safe-area-inset-left,0px));background:color-mix(in srgb,var(--bg) 84%,transparent);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+/* untere Leiste: weicher Verlauf hinter Buttons und Pausen-Timer statt Knöpfen direkt auf Text */
+.sh-bot::before{content:"";position:absolute;left:0;right:0;top:-28px;bottom:0;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 0%,transparent),color-mix(in srgb,var(--bg) 92%,transparent) 40%,var(--bg));pointer-events:none;z-index:-1}
+body:has(#timer.on) .sheet-in{padding-bottom:calc(230px + env(safe-area-inset-bottom,0px))}
+/* Meldungen im Sheet unter der Kopfzeile statt darüber */
+body:has(#sheet.show) .toast{top:calc(env(safe-area-inset-top,0px) + 58px)}
+/* Übung im Training: Figur kompakt, die Sätze rücken nach oben */
+.stage.stage-ex:not(.g3full){height:min(30vh,250px)}
 /* ===== v34 Liquid Glass tab bar (see liquid.js) ===== */
 .tabs-in{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   transition:scale .5s var(--spring-soft),transform .5s var(--spring-soft),border-radius .4s,filter .4s}
@@ -2563,12 +2574,14 @@ function renderSheet() {
     const sets = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0;
     const n = Math.max(it.sets, sets);
     h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Tag ${key} · ${SH.idx + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
-    h += `<div class="stage" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
-    h += `${it.ss ? '<div class="ss" style="margin-bottom:-10px">Supersatz</div>' : ''}<h1 class="ex-name">${esc(ex.n)}</h1>${varSelHTML(it.ex, 'data-var="1"')}${musLegendHTML(it.ex)}`;
+    // Trainingsmodus: Figur kompakt, gleich darunter Titel, Ziel und Sätze; Variante, Muskeln, Notiz und Anleitung folgen unter den Sätzen
+    h += `<div class="stage stage-ex" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
+    h += `${it.ss ? '<div class="ss" style="margin-bottom:-10px">Supersatz</div>' : ''}<h1 class="ex-name">${esc(ex.n)}</h1>`;
+    const details = varSelHTML(it.ex, 'data-var="1"') + musLegendHTML(it.ex);
     // swapping only via swipe right on the Training list (Jonas, 2026-11-30)
     h += `<div class="chips"><span class="chip num">ca. ${fmtMin(exSec(it))}</span>${t === 'cardio' ? `<span class="chip acc">${esc(it.reps)}</span>` : `<span class="chip acc num">${it.sets} Sätze</span><span class="chip num">${esc(it.reps)} ${unitOf(t)}${it.side ? ' / Seite' : ''}</span>${it.rir !== '–' ? `<span class="chip num">RIR ${esc(it.rir)}</span>` : ''}${it.rest ? `<span class="chip num">Pause ${Math.floor(it.rest / 60)}:${String(it.rest % 60).padStart(2, '0')}</span>` : '<span class="chip">direkt weiter</span>'}`}</div>`;
     const EXX = exExtrasHTML(it);
-    h += hintFor(it, sid) + EXX.note;
+    h += hintFor(it, sid);
     let after = `<h2 style="margin-top:6px">So geht’s</h2><ul class="cues">${ex.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
     if (it.note) after += `<div class="note">${esc(it.note)}</div>`;
     if (it.ex === 'copen') after += `<div class="note"><b>Deine Stufe: ${S.profile.copen || 1}</b> · ${esc(COPEN[(S.profile.copen || 1) - 1])}. Steigern erst nach 3 Sätzen mit höchstens 2/10 Schmerz, auch am nächsten Morgen.</div>`;
@@ -2577,7 +2590,7 @@ function renderSheet() {
       const v = prefill(it, sid, i), done = !!(s && s.ex && s.ex[it.ex] && s.ex[it.ex][i] && s.ex[it.ex][i].d);
       h += `<div class="sswp" data-sswp="${i}"><button class="sswp-del" data-sdel="${i}" aria-label="Satz ${i + 1} löschen" tabindex="-1">${SWP_DEL}<span>Löschen</span></button><div class="set ${fl.length === 1 ? 'one' : ''} ${done ? 'done' : ''}" data-set="${i}"><span class="idx num">${i + 1}</span>${fl.map(f => stepperHTML(f[0], v[f[0]], f[1], i)).join('')}<button class="ok" data-ok="${i}" aria-label="Satz ${i + 1} ${done ? 'zurücknehmen' : 'abhaken'}" aria-pressed="${done}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></div>`;
     }
-    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satz nach links wischen, um ihn zu löschen</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + EXX.opts + after;
+    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satz nach links wischen, um ihn zu löschen</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + EXX.note + details + EXX.opts + after;
     const last = SH.idx === dayItems(key).length - 1;
     bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="shNext">${last ? 'Fertig' : 'Nächste Übung'}</button>`;
   }
@@ -2644,14 +2657,19 @@ function toggleSet(i) {
 /* ---------- rest timer ---------- */
 const TM = { end: 0, total: 0, id: null };
 function startTimer(sec, name) {
-  clearTimeout(TM.hideT); TM.total = sec; TM.end = Date.now() + sec * 1000; $('#tl').textContent = 'Pause · ' + name; $('#timer').classList.add('on');
-  clearInterval(TM.id); TM.id = setInterval(tick, 250); tick();
+  clearTimeout(TM.hideT); TM.total = sec; TM.end = Date.now() + sec * 1000; TM.name = name; $('#tl').textContent = 'Pause · ' + name; $('#timer').classList.add('on');
+  clearInterval(TM.id); TM.id = setInterval(tick, 250); tick(); restNative(true);
+}
+// iPhone-App: Pause als Live Activity (Sperrbildschirm, Dynamic Island) und Ende-Zeitpunkt für die native Timer-Leiste
+function restNative(on) {
+  $('#timer').dataset.end = on ? TM.end : 0;
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? 'Tag ' + SH.day : '' } : { type: 'rest', end: 0 }); } catch (e) { }
 }
 function tick(silent) {
   const left = Math.max(0, Math.round((TM.end - Date.now()) / 1000));
   $('#tt').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   $('#tbar').style.width = (100 - left / TM.total * 100) + '%';
-  if (left <= 0) { clearInterval(TM.id); if (silent !== true) chime(); $('#tl').textContent = 'Los, nächster Satz'; TM.hideT = setTimeout(() => $('#timer').classList.remove('on'), 4000); }
+  if (left <= 0) { clearInterval(TM.id); restNative(false); if (silent !== true) chime(); $('#tl').textContent = 'Los, nächster Satz'; TM.hideT = setTimeout(() => $('#timer').classList.remove('on'), 4000); }
 }
 
 /* ---------- celebration ---------- */
@@ -3688,7 +3706,8 @@ function nativeUIStart(post) {
   }
   function timerState() {
     const t = D.getElementById('timer'); if (!t || !has(t, 'on')) return null;
-    return { time: one(D.getElementById('tt')), label: one(D.getElementById('tl')), pct: (parseFloat(D.getElementById('tbar').style.width) || 0) / 100, plus: id(D.getElementById('tPlus')), skip: id(D.getElementById('tSkip')) };
+    // end/total: iOS zählt selbst runter (time/pct bleiben als Rückfall)
+    return { time: one(D.getElementById('tt')), label: one(D.getElementById('tl')), pct: (parseFloat(D.getElementById('tbar').style.width) || 0) / 100, end: TM.end, total: TM.total, plus: id(D.getElementById('tPlus')), skip: id(D.getElementById('tSkip')) };
   }
   function build() {
     const gated = D.body.classList.contains('gated');
@@ -3734,10 +3753,11 @@ function nativeUIStart(post) {
   }
 
   /* ---- Beobachten ---- */
-  const mo = new MutationObserver(rs => { if (rs.some(r => !(r.target.closest ? r.target : r.target.parentElement || D.body).closest('.stage,.g3-ui'))) NUI.schedule(); });
+  // Sekunden-Ticks des Pausen-Timers (#tt, #tbar) lösen keinen Neuaufbau aus: iOS zählt selbst (timer.end)
+  const mo = new MutationObserver(rs => { if (rs.some(r => !(r.target.closest ? r.target : r.target.parentElement || D.body).closest('.stage,.g3-ui,#tt,#tbar'))) NUI.schedule(); });
   // Die 3D-Figur zeigt iOS in einer eigenen Ansicht; hier im Hintergrund nicht animieren
   startAnim = function (el, id) { if (el) el.dataset.fx = id; };
-  ['app', 'sheet', 'shBot', 'gate', 'timer'].forEach(i => { const e = D.getElementById(i); if (e) mo.observe(e, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-pressed', 'disabled', 'open', 'hidden', 'style', 'value'] }); });
+  ['app', 'sheet', 'shBot', 'gate', 'timer'].forEach(i => { const e = D.getElementById(i); if (e) mo.observe(e, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-pressed', 'disabled', 'open', 'hidden', 'style', 'value', 'data-end'] }); });
   mo.observe(R, { attributes: true, attributeFilter: ['class'] });
   mo.observe(D.body, { attributes: true, attributeFilter: ['class'], childList: true });
   D.addEventListener('input', NUI.schedule, true);
@@ -4044,7 +4064,7 @@ $('#shBot').addEventListener('click', e => {
     return;
   }
   if (t.id === 'tSkip') { TM.end = Date.now(); tick(true); $('#timer').classList.remove('on'); return; }
-  if (t.id === 'tPlus') { TM.end += 15000; TM.total += 15; tick(); return; }
+  if (t.id === 'tPlus') { TM.end += 15000; TM.total += 15; tick(); restNative(true); return; }
   if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.warm - 1; while (n > 0 && warmSkipped(sk, WARM[n])) n--; openWarm(n); } else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
   if (t.id === 'shNext') { const sk = S.sessions[sidFor(curDate(), SH.day)]; const L = dayItems(SH.day).length; let n = SH.idx + 1; while (n < L && isSkipped(sk, n)) n++; if (n < L) { SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else hideSheet(); return; }
   if (t.id === 'warmDone') {
@@ -7252,7 +7272,9 @@ const PHL = { hold: 'Halten', hold0: '' };
 function frame(now) {
   if (!MOUNT) return;
   ST8.raf = requestAnimationFrame(frame);
-  if (document.hidden || ST8.frozen) { ST8.last = now; return; }
+  // nichts rechnen, wenn die Figur nicht zu sehen ist (weggescrollt, App im Hintergrund) und höchstens 30 Bilder pro Sekunde (Akku)
+  if (document.hidden || ST8.frozen || ST8.off) { ST8.last = now; return; }
+  if (ST8.last && now - ST8.last < 30) return;
   sizeLive();
   const dt = Math.min(.05, (now - (ST8.last || now)) / 1000); ST8.last = now;
   const reduce = MOUNT.reduce;
@@ -7326,6 +7348,8 @@ const G3D = {
       Object.assign(ST8, { t: 0, tc: 0, last: 0, camInit: false, ph: null, cue: null, w: 0, h: 0, yawU: 0, pitchU: 0, zoomU: 0, auto: true });
       CANVAS.onpointerdown = onDown; CANVAS.onpointermove = onMove; CANVAS.onpointerup = CANVAS.onpointercancel = onUp; CANVAS.ondblclick = onDbl;
       CANVAS.style.touchAction = 'none';
+      ST8.off = false;
+      if (window.IntersectionObserver) { MOUNT.io = new IntersectionObserver(es => { ST8.off = !es[es.length - 1].isIntersecting; }, { threshold: .05 }); MOUNT.io.observe(el); }
       syncUI(); sizeLive();
       ST8.raf = requestAnimationFrame(frame);
       return true;
@@ -7333,7 +7357,7 @@ const G3D = {
   },
   unmount() {
     if (ST8.raf) cancelAnimationFrame(ST8.raf); ST8.raf = 0;
-    if (MOUNT) { MOUNT.el.classList.remove('g3on', 'g3full'); document.documentElement.classList.remove('g3lock'); MOUNT.ui.remove(); MOUNT = null; }
+    if (MOUNT) { if (MOUNT.io) MOUNT.io.disconnect(); MOUNT.el.classList.remove('g3on', 'g3full'); document.documentElement.classList.remove('g3lock'); MOUNT.ui.remove(); MOUNT = null; }
     if (CANVAS && CANVAS.parentNode) CANVAS.remove();
   },
   // debug / tests: render a fixed state
