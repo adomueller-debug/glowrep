@@ -554,6 +554,16 @@ struct RowView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
 
+    static func tint(_ name: String?) -> Color {
+        switch name {
+        case "purple": return .purple
+        case "gray": return .gray
+        case "blue": return .blue
+        case "orange": return .orange
+        default: return .green
+        }
+    }
+
     var body: some View {
         let subs = node.strings("sub")
         let swipe = node.list("swipe")
@@ -576,11 +586,19 @@ struct RowView: View {
                         .frame(width: 44, height: 44)
                         .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else if let ic = node.str("ic") {
+                    // Info-Zeile wie in Einstellungen: farbige Kachel mit weißem Symbol
+                    Image(systemName: ic)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Self.tint(node.str("icTint")), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else if let sf = node.str("sf") {
                     Image(systemName: sf).font(.title2).foregroundStyle(.tint)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(node.str("title") ?? "")
+                        .font(node.bool("info") ? .headline : .body)
                         .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, s in
                         Text(s).font(i == 0 ? .subheadline : .footnote)

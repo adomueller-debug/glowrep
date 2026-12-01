@@ -2478,7 +2478,7 @@ function renderToday() {
   } else if (actsFor(d).length) {
     h += actSection(d);
   } else {
-    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p>${Object.keys(DAYS).length ? '<p>Training verschoben? Leg es auf diesen Tag:</p>' : ''}<div class="seg ovr-seg" style="grid-template-columns:repeat(${Math.max(1, Object.keys(DAYS).length)},1fr)">${Object.keys(DAYS).map(k => `<button data-ovr="${k}"><b>${k}</b><small>${DAYS[k].short}</small></button>`).join('')}</div></div>`;
+    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p></div>`;
     h += actSection(d);
   }
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
@@ -3617,6 +3617,7 @@ function nativeUIStart(post) {
     if (has(e, 'setup-grid')) return { t: 'fieldsRow', items: fieldsIn(e) };
     if (has(e, 'tchips')) return { t: 'times', items: [...e.querySelectorAll('.tchip:not(.add)')].map(c => { const i = c.querySelector('input'), x = c.querySelector('button'); return { v: i ? i.value : '', act: i ? id(i) : null, del: x ? id(x) : null }; }), add: e.querySelector('.tchip.add') ? id(e.querySelector('.tchip.add')) : null };
     if (has(e, 'pe-day')) return peDay(e);
+    if (has(e, 'card') && has(e, 'rest')) { const t = one(e.querySelector('.row-name')), ic = /Yoga/.test(t) ? ['figure.mind.and.body', 'purple'] : /entfernt/.test(t) ? ['calendar.badge.minus', 'gray'] : /Rad|Cross/.test(t) ? ['figure.outdoor.cycle', 'green'] : ['figure.walk', 'green']; return { t: 'section', items: [{ t: 'row', title: t, sub: [...e.querySelectorAll(':scope > p')].map(one).filter(Boolean), ic: ic[0], icTint: ic[1], info: true }].concat([...e.querySelectorAll(':scope > button')].filter(vis).map(button)) }; }
     if (has(e, 'supp-ed')) return { t: 'section', items: nodes(e, ctx) };
     if (tag === 'LABEL' && has(e, 'btn')) return button(e);
     if (has(e, 'field') && e.querySelector('.tchips')) { const l = e.querySelector('label'); const tn = node(e.querySelector('.tchips'), ctx, [], 0); tn.label = l ? one(l) : ''; return tn; }
