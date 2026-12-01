@@ -5749,11 +5749,11 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   }
   // Neue Health-Freigaben (Puls, Kalorien, Ruhepuls) einmal anfragen
   async function hkAskOnce() {
-    if (!healthOn() || lsGet('glowrep.health.hr') === '1') return;
+    if (!healthOn() || lsGet('glowrep.health.v3') === '1') return;
     if (document.documentElement.classList.contains('sheet-open') || document.querySelector('.hk-ov,.tour.show')) return;
-    lsSet('glowrep.health.hr', '1');
+    lsSet('glowrep.health.v3', '1');
     try { await ask('hkRequest'); } catch (e) { }
-    hrBackfill();
+    hrBackfill(); dailyLoad(true);
   }
 
   // Ruhepuls (einmal pro Tag laden)
@@ -5761,6 +5761,73 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   async function restLoad() {
     if (!healthOn() || restDay === today()) return; restDay = today();
     try { const r = await ask('resting', { days: 60 }); rest = r && r.length ? r : null; if (rest && S.tab === 'progress') rerender(); } catch (e) { }
+  }
+
+  /* ===== Erholung: Schlaf, HRV, Ruhepuls, Schritte ===== */
+  let daily = null, dailyKey = '';
+  async function dailyLoad(force) {
+    if (!healthOn()) return;
+    const k = today() + ':' + new Date().getHours(); if (!force && dailyKey === k) return; dailyKey = k;
+    try {
+      const r = await ask('daily', { days: 40 }), j = JSON.stringify(r || []);
+      if (j === JSON.stringify(daily || [])) return;
+      daily = r || [];
+      if (S.tab === 'today' || S.tab === 'progress') rerender();
+    } catch (e) { }
+  }
+  const hm = min => `${Math.floor(min / 60)} h${Math.round(min % 60) ? ' ' + Math.round(min % 60) + ' min' : ''}`;
+  const avgOf = (list, k) => { const v = list.map(x => x[k]).filter(x => x > 0); return v.length ? avg(v) : null; };
+  // Erholung heute: HRV und Ruhepuls im Vergleich zu deinen letzten 30 Tagen, dazu der Schlaf der letzten Nacht
+  function recovery() {
+    if (!daily || !daily.length) return null;
+    const td = today(), t = daily.find(x => x.d === td) || {};
+    const past = daily.filter(x => x.d < td && x.d >= addDays(td, -30));
+    const base = k => past.filter(x => x[k] > 0).length >= 5 ? avgOf(past, k) : null;
+    const hrvB = base('hrv'), rhrB = base('rhr');
+    if (!(t.sleep > 0) && !(t.hrv > 0 && hrvB)) return null;
+    let pts = 0; const why = [], bad = [];
+    if (t.sleep > 0) { why.push('Schlaf ' + hm(t.sleep)); if (t.sleep >= 420) pts++; else if (t.sleep < 300) { pts -= 2; bad.push('kurzer Schlaf'); } else if (t.sleep < 360) { pts--; bad.push('wenig Schlaf'); } }
+    if (t.hrv > 0 && hrvB) { const r = t.hrv / hrvB; why.push(`HRV ${Math.round(t.hrv)} ms (sonst ${Math.round(hrvB)})`); if (r >= 1.05) pts++; else if (r < 0.8) { pts -= 2; bad.push('niedrige HRV'); } else if (r < 0.9) { pts--; bad.push('etwas niedrigere HRV'); } }
+    if (t.rhr > 0 && rhrB) { const d = t.rhr - rhrB; why.push(`Ruhepuls ${Math.round(t.rhr)}`); if (d >= 5) { pts--; bad.push('erhöhter Ruhepuls'); } else if (d <= -2) pts++; }
+    const lvl = pts <= -2 ? 'low' : pts < 1 ? 'mid' : 'good';
+    return { lvl, why, bad };
+  }
+  const REC = { good: ['Gut erholt', '#34C759'], mid: ['Normal erholt', '#FF9500'], low: ['Wenig erholt', '#FF3B30'] };
+  function recoveryHTML() {
+    const r = recovery(); if (!r) return '';
+    const train = curDayKey() in DAYS;
+    const tip = r.lvl === 'good' ? (train ? 'Gute Voraussetzungen: Heute darfst du steigern.' : 'Dein Körper ist bereit. Genieß den Tag.')
+      : r.lvl === 'mid' ? (train ? 'Normal trainieren. Steigere nur, wenn sich die ersten Sätze gut anfühlen.' : 'Ein ganz normaler Tag. Früh schlafen hilft für morgen.')
+        : (train ? `Dein Körper ist heute weniger erholt (${r.bad.join(', ')}). Gewichte halten, eher einen Satz weniger und sauber auf Technik achten.` : `Gut, dass heute Ruhetag ist (${r.bad.join(', ')}). Viel trinken und früh schlafen.`);
+    const [t, c] = REC[r.lvl];
+    return `<div class="card pad" id="recCard"><div style="display:flex;gap:12px;align-items:center"><span class="tile-ic" style="background:${c};flex:none"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="#fff" d="M12 20s-6.8-4.2-8.7-8.3C2 8.6 3.8 5 7.1 5c2 0 3.3 1.1 4.9 2.9C13.6 6.1 14.9 5 16.9 5c3.3 0 5.1 3.6 3.8 6.7C18.8 15.8 12 20 12 20z"/></svg></span><div style="min-width:0"><div class="row-name" style="font-size:16px">${t}</div><div class="cap">${esc(r.why.join(' · '))}</div></div></div><p class="hr-ins">${esc(tip)}</p></div>`;
+  }
+  const webToday = renderToday;
+  renderToday = function () {
+    const r = webToday.apply(this, arguments);
+    try {
+      if (curDate() === today() && !document.getElementById('recCard')) {
+        const h = recoveryHTML(), wk = document.querySelector('#app .wk');
+        if (h && wk) wk.insertAdjacentHTML('afterend', h);
+      }
+    } catch (e) { }
+    dailyLoad();
+    return r;
+  };
+  // Zeilen für den Fortschritt: Schlaf, HRV, Schritte (letzte 7 Tage im Vergleich zu den 7 davor)
+  function dailyRows() {
+    if (!daily || !daily.length) return '';
+    const td = today(), w1 = daily.filter(x => x.d < td && x.d >= addDays(td, -7)), w0 = daily.filter(x => x.d < addDays(td, -7) && x.d >= addDays(td, -14));
+    const w1s = daily.filter(x => x.d <= td && x.d > addDays(td, -7)), w0s = daily.filter(x => x.d <= addDays(td, -7) && x.d > addDays(td, -14));
+    const row = (name, now, before, fmtV, betterUp, unit) => {
+      if (now == null) return '';
+      const d = before != null ? now - before : null;
+      const trend = d == null || Math.abs(d) < (unit === 'min' ? 10 : unit === 'ms' ? 2 : 300) ? '' : ` · ${(d > 0) === betterUp ? 'besser' : 'schlechter'} als die Woche davor`;
+      return `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${name}</div><div class="pv">Ø letzte 7 Tage${trend}</div></div><div class="num" style="font-weight:750;font-size:17px">${fmtV(now)}</div></div>`;
+    };
+    return row('Schlaf', avgOf(w1s, 'sleep'), avgOf(w0s, 'sleep'), hm, true, 'min')
+      + row('Herzfrequenzvariabilität', avgOf(w1, 'hrv'), avgOf(w0, 'hrv'), v => Math.round(v) + ' ms', true, 'ms')
+      + row('Schritte', avgOf(w1, 'steps'), avgOf(w0, 'steps'), v => Math.round(v).toLocaleString('de-DE'), true, 'steps');
   }
 
   // Puls pro Übung über die Trainings hinweg
@@ -5829,8 +5896,9 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     const r = webProgress.apply(this, arguments);
     try {
       const list = sessionsSorted().filter(([, s]) => s.hr && s.hr.avg).slice(-6).reverse();
-      if (!list.length && !rest) { if (healthOn()) restLoad(); return r; }
-      let h = '<h2>Puls</h2><div class="card">';
+      const dr = dailyRows();
+      if (!list.length && !rest && !dr) { if (healthOn()) { restLoad(); dailyLoad(); } return r; }
+      let h = `<h2>${dr ? 'Puls & Erholung' : 'Puls'}</h2><div class="card">` + dr;
       if (rest && rest.length) {
         const last = rest[rest.length - 1], first = rest.find(x => x.d >= addDays(today(), -30)) || rest[0], d = Math.round(last.bpm - first.bpm);
         h += `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">Ruhepuls</div><div class="pv">${first.d !== last.d ? `${d < 0 ? 'Gesunken' : d > 0 ? 'Gestiegen' : 'Gleich'} seit ${esc(shortDate(first.d))}${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}. ${d < 0 ? 'Gutes Zeichen für deine Ausdauer.' : ''}` : 'Heute'}</div></div><div class="num" style="font-weight:750;font-size:17px">${HEART} ${Math.round(last.bpm)}</div></div>`;
@@ -5840,7 +5908,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
       const anchor = [...document.querySelectorAll('#app h2')].find(x => /Körpergewicht/.test(x.textContent));
       if (anchor) anchor.insertAdjacentHTML('beforebegin', h); else { const v = $('#app .view'); if (v) v.insertAdjacentHTML('beforeend', h); }
     } catch (e) { }
-    restLoad();
+    restLoad(); dailyLoad();
     return r;
   };
 
@@ -5860,7 +5928,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   setInterval(hrBackfill, 5 * 60000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    tick(); restDay = ''; setTimeout(hrBackfill, 1500); setTimeout(hkAskOnce, 1500);
+    tick(); restDay = ''; dailyKey = ''; setTimeout(hrBackfill, 1500); setTimeout(hkAskOnce, 1500); setTimeout(dailyLoad, 800);
   });
 })();
 

@@ -121,6 +121,11 @@ Satz den höchsten Puls zu und misst, wie stark er in der Minute danach fällt (
 in der Übung („Puls bei dieser Übung“), in der Zusammenfassung nach dem Training und im
 Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt Glowrep kein zweites an.
 
+**Erholung:** Glowrep liest außerdem Schlaf, Herzfrequenzvariabilität (HRV) und Schritte. Auf der
+Training-Seite steht jeden Tag ein kurzer Hinweis (gut, normal oder wenig erholt), berechnet aus dem
+Schlaf der letzten Nacht und deiner HRV und deinem Ruhepuls im Vergleich zu den letzten 30 Tagen.
+Im Fortschritt siehst du unter „Puls & Erholung“ die Wochenwerte.
+
 ## Widgets (Home- und Sperrbildschirm)
 
 Drei Widgets: **Heutiges Training**, **Wochenfortschritt** und **Supplements** (zum Abhaken direkt
@@ -134,14 +139,11 @@ Damit App und Widget Daten teilen, gibt es zwei Wege. Die Einstellung steht in d
 - `GLOWREP_WIDGETS = 1`: App Group. Das geht erst mit dem bezahlten Konto (99 $). Mit dem
   kostenlosen Konto meldet Xcode „Entitlement com.apple.security.application-groups not found“.
 
-So probierst du es aus:
+Eingestellt ist **2** (Schlüsselbund), das klappt mit dem kostenlosen Konto. Mit dem bezahlten
+Konto kannst du auf 1 wechseln, nötig ist das aber nicht.
 
-1. In **widgets.xcconfig** `GLOWREP_WIDGETS = 2` eintragen und speichern (⌘S).
-2. Auf **Run** drücken. Zeigt Xcode bei *Signing & Capabilities* noch einen roten Fehler, dort auf
-   **Try Again** klicken.
-3. **Klappt es:** Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget hinzufügen**, nach
-   „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im Widget.
-   **Gibt es einen Fehler:** wieder `0` eintragen und mir einen Screenshot schicken.
+Widget hinzufügen: Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget hinzufügen**,
+nach „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im Widget.
 
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).

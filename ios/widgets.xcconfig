@@ -3,7 +3,7 @@
 // 1 = App Group (braucht das bezahlte Apple-Konto)
 // 2 = gemeinsamer Schlüsselbund (sollte auch mit dem kostenlosen Konto gehen)
 // Anleitung: ios/ANLEITUNG-Mac.md, Abschnitt "Widgets".
-GLOWREP_WIDGETS = 0
+GLOWREP_WIDGETS = 2
 
 GLOWREP_APP_ENT = $(GLOWREP_APP_ENT_$(GLOWREP_WIDGETS))
 GLOWREP_APP_ENT_0 = App/App.entitlements

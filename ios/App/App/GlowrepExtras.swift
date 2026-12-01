@@ -31,6 +31,7 @@ enum GlowrepExtras {
         case "hr": return try await GlowrepHeart.shared.heartRate(from: ms("start"), to: ms("end"))
         case "kcal": return try await GlowrepHeart.shared.activeEnergy(from: ms("start"), to: ms("end"))
         case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: Int(num("days")))
+        case "daily": return try await GlowrepHeart.shared.daily(days: Int(num("days")))
         default: return false
         }
     }
@@ -165,11 +166,14 @@ final class GlowrepHeart {
     private var heart: HKQuantityType { HKQuantityType(.heartRate) }
     private var energy: HKQuantityType { HKQuantityType(.activeEnergyBurned) }
     private var resting: HKQuantityType { HKQuantityType(.restingHeartRate) }
+    private var hrv: HKQuantityType { HKQuantityType(.heartRateVariabilitySDNN) }
+    private var steps: HKQuantityType { HKQuantityType(.stepCount) }
+    private var sleep: HKCategoryType { HKCategoryType(.sleepAnalysis) }
 
-    // Fragt nur nach den neuen Daten (Puls, Kalorien, Ruhepuls). Bereits erlaubte fragt iOS nicht noch einmal.
+    // Fragt nur nach den neuen Daten (Puls, Kalorien, Ruhepuls, HRV, Schritte, Schlaf). Bereits erlaubte fragt iOS nicht noch einmal.
     func request() async throws -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
-        try await store.requestAuthorization(toShare: [], read: [heart, energy, resting, HKObjectType.workoutType()])
+        try await store.requestAuthorization(toShare: [], read: [heart, energy, resting, hrv, steps, sleep, HKObjectType.workoutType()])
         return true
     }
 
@@ -201,6 +205,46 @@ final class GlowrepHeart {
             if let v = s.averageQuantity()?.doubleValue(for: self.bpm) { out.append(["d": GlowrepShared.day(s.startDate), "bpm": v.rounded()]) }
         }
         return out
+    }
+
+    // Tageswerte für den Erholungs-Hinweis: [{d, steps, hrv (ms), rhr, sleep (Minuten, Nacht vor diesem Morgen)}]
+    func daily(days: Int) async throws -> [[String: Any]] {
+        guard HKHealthStore.isHealthDataAvailable() else { return [] }
+        let cal = Calendar.current, end = Date()
+        let start = cal.date(byAdding: .day, value: -max(1, days), to: cal.startOfDay(for: end)) ?? end
+        var out: [String: [String: Any]] = [:]
+        for (key, values) in [("steps", try await perDay(steps, .cumulativeSum, .count(), from: start, to: end)),
+                              ("hrv", try await perDay(hrv, .discreteAverage, .secondUnit(with: .milli), from: start, to: end)),
+                              ("rhr", try await perDay(resting, .discreteAverage, bpm, from: start, to: end)),
+                              ("sleep", try await sleepMinutes(from: start, to: end))] {
+            for (d, v) in values { out[d, default: ["d": d]][key] = v }
+        }
+        return out.keys.sorted().compactMap { out[$0] }
+    }
+
+    private func perDay(_ type: HKQuantityType, _ options: HKStatisticsOptions, _ unit: HKUnit, from: Date, to: Date) async throws -> [String: Double] {
+        let cal = Calendar.current
+        let q = HKStatisticsCollectionQueryDescriptor(predicate: .quantitySample(type: type, predicate: HKQuery.predicateForSamples(withStart: from, end: to)),
+                                                      options: options, anchorDate: cal.startOfDay(for: to), intervalComponents: DateComponents(day: 1))
+        var result: [String: Double] = [:]
+        try await q.result(for: store).enumerateStatistics(from: from, to: to) { s, _ in
+            let qty = options.contains(.cumulativeSum) ? s.sumQuantity() : s.averageQuantity()
+            if let v = qty?.doubleValue(for: unit) { result[GlowrepShared.day(s.startDate)] = v.rounded() }
+        }
+        return result
+    }
+
+    // Schlaf je Morgen (Tag des Aufwachens). Pro Quelle (Uhr, iPhone, App) summiert, die Quelle mit dem meisten Schlaf zählt.
+    private func sleepMinutes(from: Date, to: Date) async throws -> [String: Double] {
+        let q = HKSampleQueryDescriptor(predicates: [.categorySample(type: sleep, predicate: HKQuery.predicateForSamples(withStart: from.addingTimeInterval(-12 * 3600), end: to))],
+                                        sortDescriptors: [], limit: 20000)
+        let asleep = HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue)
+        var perSource: [String: [String: Double]] = [:]
+        for s in try await q.result(for: store) where asleep.contains(s.value) {
+            let day = GlowrepShared.day(s.endDate), src = s.sourceRevision.source.bundleIdentifier
+            perSource[day, default: [:]][src, default: 0] += s.endDate.timeIntervalSince(s.startDate) / 60
+        }
+        return perSource.mapValues { ($0.values.max() ?? 0).rounded() }
     }
 
     // Hat schon eine andere App (z. B. die Apple Watch) ein Workout in diesem Zeitraum gespeichert?
