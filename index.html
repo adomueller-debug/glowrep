@@ -4080,6 +4080,221 @@ document.addEventListener('change', e => {
   if (t.dataset.pevar) { const [k, i] = t.dataset.pevar.split(':'), id = t.value; if (!EX[id]) return; peEdit(Pl => { const it = Pl.days[k] && Pl.days[k].items[+i]; if (!it) return; it.ex = id; const tr = TRACK[id] || {}; it.side = tr.side ? 1 : 0; if (it.type !== 'cardio') it.type = VT[id] || tr.type || it.type; }); }
 });
 
+/* ---------- onboarding: "Dein Plan wird erstellt" (0–100 %) + result page with animated progress graph ----------
+   Only for the first setup of a new account: wizard (days, focus, experience, warm-up, reha) -> goal questions
+   -> generation screen -> result page. The wizard's own plan preview step is skipped there, the result page replaces it.
+   Re-runs (other template, goal assistant from the Ziele tab) keep their old behaviour. */
+const PG_CSS = `
+.pg{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:calc(100dvh - 120px);gap:26px;padding:8px 0 30px;text-align:center}
+.pg-stage{position:relative;width:min(100%,380px);aspect-ratio:.92;display:grid;place-items:center}
+.pg-chip{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;font-weight:600;padding:6px 11px;border-radius:999px;color:var(--ink2);background:color-mix(in srgb,var(--card) 70%,transparent);box-shadow:0 0 0 .5px var(--line),0 4px 14px rgba(20,30,80,.06);opacity:0;animation:pgFloat 7s ease-in-out infinite alternate;animation-delay:var(--d);transition:opacity .6s ease,color .4s,background .4s,box-shadow .4s,filter .6s;filter:blur(1.5px)}
+.pg-chip.on{opacity:.9;filter:none}
+.pg-chip.hot{color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent),0 6px 22px color-mix(in srgb,var(--accent) 22%,transparent);opacity:1}
+.pg-chip.done{opacity:.42}
+@keyframes pgFloat{from{translate:0 -5px}to{translate:0 6px}}
+.pg-orb{position:relative;width:52%;aspect-ratio:1;display:grid;place-items:center;z-index:1}
+.pg-blob{position:absolute;inset:0;border-radius:46% 54% 52% 48%/50% 44% 56% 50%;background:radial-gradient(120% 120% at 30% 25%,color-mix(in srgb,var(--accent) 38%,#fff) 0%,var(--accent) 45%,color-mix(in srgb,var(--accent) 70%,#3a1d8f) 100%);animation:pgMorph 9s ease-in-out infinite,pgSpin 22s linear infinite;box-shadow:0 30px 70px -18px color-mix(in srgb,var(--accent) 70%,transparent),inset 0 -18px 40px rgba(0,0,0,.18),inset 0 14px 30px rgba(255,255,255,.35)}
+.pg-blob.b2{inset:-7%;opacity:.28;filter:blur(18px);animation-duration:11s,30s;animation-direction:alternate,reverse}
+@keyframes pgMorph{0%,100%{border-radius:46% 54% 52% 48%/50% 44% 56% 50%}33%{border-radius:56% 44% 42% 58%/44% 58% 42% 56%}66%{border-radius:42% 58% 55% 45%/57% 46% 54% 43%}}
+@keyframes pgSpin{to{rotate:360deg}}
+.pg-dots{position:absolute;inset:8%;border-radius:50%;overflow:hidden}
+.pg-dots i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;background:#fff;opacity:0;animation:pgDot var(--t) ease-in-out infinite;animation-delay:var(--d)}
+@keyframes pgDot{0%{opacity:0;transform:translate(0,0) scale(.6)}25%{opacity:.85}75%{opacity:.6}100%{opacity:0;transform:translate(var(--mx),var(--my)) scale(1.1)}}
+.pg-ring{position:absolute;inset:-9%;width:118%;height:118%;rotate:-90deg;overflow:visible}
+.pg-ring circle{fill:none;stroke-width:3;stroke-linecap:round}
+.pg-ring .bg{stroke:var(--fill)}
+.pg-ring .fg{stroke:var(--accent);transition:stroke-dashoffset .25s linear}
+.pg-in{position:relative;z-index:2;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;text-shadow:0 1px 12px rgba(0,0,0,.18)}
+.pg-lbl{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.92;min-height:14px;transition:opacity .25s}
+.pg-pct{font-family:var(--fd);font-size:56px;font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.pg-pct small{font-size:.5em;font-weight:700;margin-left:2px}
+.pg-sub{font-size:15px;color:var(--ink2);max-width:320px;line-height:1.4;min-height:42px;text-wrap:balance}
+.pg-sub b{color:var(--ink);font-weight:650}
+/* result */
+.pr-pill{display:inline-flex;align-items:center;gap:6px;align-self:center;font-size:12.5px;font-weight:650;color:var(--accent);background:var(--accent-soft);padding:5px 11px;border-radius:999px}
+.pr-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pr-h{text-align:center;margin:4px 0 0;font-size:30px;line-height:1.1}
+.pr-p{text-align:center;color:var(--ink2);font-size:15px;margin:2px 6px 0;line-height:1.45;text-wrap:balance}
+.pr-up{animation:prUp .6s cubic-bezier(.2,.9,.25,1) both;animation-delay:var(--d,0s)}
+@keyframes prUp{from{opacity:0;transform:translateY(14px)}}
+.pr-g{padding:16px 16px 12px}
+.pr-gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pr-gh b{font-size:15px}
+.pr-gh span{font-size:13px;font-weight:650;color:var(--accent)}
+.pr-leg{display:flex;gap:14px;margin-top:4px;font-size:12px;color:var(--ink2)}
+.pr-leg i{display:inline-block;width:14px;height:0;border-top:2.5px solid var(--accent);vertical-align:middle;margin-right:5px;border-radius:2px}
+.pr-leg i.no{border-top:2px dashed var(--ink3,#9aa0aa)}
+.pr-svg{display:block;width:100%;height:auto;margin-top:8px;overflow:visible}
+.pr-svg .ln{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.pr-svg .no{fill:none;stroke:var(--ink3,#9aa0aa);stroke-width:2;stroke-dasharray:5 6;stroke-linecap:round;opacity:.8}
+.pr-svg .gr{stroke:var(--line);stroke-width:1}
+.pr-svg text{font-family:inherit;font-size:10.5px;fill:var(--ink2)}
+.pr-svg .ms text{font-size:10px;font-weight:600}
+.pr-svg .tag rect{fill:var(--accent)}
+.pr-svg .tag text{fill:var(--accent-ink);font-weight:700;font-size:11px}
+.pr-svg .ar{opacity:0}
+.pr-svg.go .ln{animation:prDraw 1.9s cubic-bezier(.45,.05,.25,1) .25s both}
+.pr-svg.go .no{animation:prFade .8s ease .2s both}
+.pr-svg.go .ar{animation:prFade 1s ease 1.2s both}
+.pr-svg.go .pop{animation:prPop .45s cubic-bezier(.3,1.6,.5,1) both;animation-delay:var(--d)}
+.pr-svg.go .end{animation:prPop .5s cubic-bezier(.3,1.6,.5,1) 2.05s both,prPulse 2.2s ease-in-out 2.6s infinite}
+@keyframes prDraw{from{stroke-dashoffset:var(--L)}to{stroke-dashoffset:0}}
+@keyframes prFade{from{opacity:0}to{opacity:1}}
+@keyframes prPop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+@keyframes prPulse{50%{filter:drop-shadow(0 0 6px var(--accent))}}
+.pr-svg .pop,.pr-svg .end{transform-box:fill-box;transform-origin:center;opacity:0}
+.pr-note{font-size:12px;color:var(--ink2);margin-top:6px}
+.pr-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pr-tile{background:var(--card);border-radius:16px;padding:12px 10px;text-align:center;box-shadow:0 0 0 .5px var(--line)}
+.pr-tile b{display:block;font-family:var(--fd);font-size:22px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pr-tile span{font-size:12px;color:var(--ink2)}
+@media (prefers-reduced-motion: reduce){.pg-blob,.pg-chip,.pg-dots i{animation:none!important}.pg-dots{display:none}.pr-up,.pr-svg *{animation:none!important;opacity:1!important}}
+`;
+const PG = { on: 0, done: 0, skipGA: 0, raf: 0 };
+(function () { const s = document.createElement('style'); s.textContent = PG_CSS; document.head.appendChild(s); })();
+const pgFirstRun = () => !WZ.sw && !S.profile.plan;
+const PG_STAGES = [[0, 'Ziele analysieren'], [.2, 'Übungen auswählen'], [.46, 'Trainingstage verteilen'], [.7, 'Startwerte berechnen'], [.9, 'Plan fertigstellen']];
+const PG_GOAL = { recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskeln aufbauen', fat: 'Fett verlieren', strength: 'Stärker werden' };
+const pgSpan = a => a.span === '7' ? '7 Wochen' : a.span === '13' ? '3 Monate' : a.span === '26' ? '6 Monate' : '';
+const pgSpanIn = a => a.span === '7' ? 'in 7 Wochen' : a.span === '13' ? 'in 3 Monaten' : a.span === '26' ? 'in 6 Monaten' : '';
+function pgFacts() { // the user's answers, shown as chips around the orb; stage = which step lights them up
+  const a = GA.a, ds = Object.values(DAYS).map(d => d.wd).sort((x, y) => WD_ORDER.indexOf(x) - WD_ORDER.indexOf(y)), F = [];
+  const focus = (FOCUS.find(f => f[0] === S.profile.focus) || [])[1], lvl = (LVL.find(l => l[0] === (a.exp || S.profile.exp)) || [])[1];
+  const nEx = Object.values(DAYS).reduce((s, d) => s + d.items.length, 0);
+  if (a.goal) F.push([0, PG_GOAL[a.goal]]);
+  if (pgSpanIn(a)) F.push([0, 'Ziel ' + pgSpanIn(a)]);
+  if (num(a.bw) != null) F.push([0, fmt(num(a.bw)) + ' kg']);
+  if (focus && S.profile.focus !== 'empty') F.push([1, focus]);
+  if (lvl) F.push([1, lvl]);
+  if (nEx) F.push([1, nEx + ' Übungen']);
+  F.push([2, ds.length + ' Tage pro Woche']);
+  F.push([2, ds.map(w => WD[w].slice(0, 2)).join(' · ')]);
+  const warm = (WARM_OPT.find(w => w[0] === S.profile.warm) || [])[1]; if (warm) F.push([3, warm]);
+  if (rehaOn()) F.push([3, rehaAreas().map(k => (REHA[k] || {}).t).filter(Boolean).join(', ')]);
+  else if (S.profile.mob !== false) F.push([3, 'Mobilisation']);
+  F.push([4, 'Ziele pro Übung']);
+  return F;
+}
+// spots around the orb (percent of the stage): long texts centred above/below, medium ones in the corners, short ones at the sides
+const PG_SPOTS = { l: [[50, 3], [50, 97]], m: [[27, 12.5], [73, 12.5], [27, 87.5], [73, 87.5], [19, 23], [81, 23], [19, 77], [81, 77]], s: [[13, 38], [87, 38], [13, 62], [87, 62], [13, 50], [87, 50]] };
+function pgPlace(F) {
+  const used = new Set(), out = [];
+  F.forEach(f => {
+    const k = f[1].length > 20 ? 'l' : f[1].length > 8 ? 'm' : 's';
+    const order = k === 'l' ? ['l'] : k === 'm' ? ['m', 'l'] : ['s', 'm', 'l'];
+    for (const g of order) { const sp = PG_SPOTS[g].find(x => !used.has(x)); if (sp) { used.add(sp); out.push([f, sp]); return; } }
+  });
+  return out;
+}
+function pgDotsHTML() {
+  let h = ''; for (let i = 0; i < 26; i++) { const r = Math.random, s = 2 + r() * 3.5; h += `<i style="--x:${(8 + r() * 84).toFixed(1)}%;--y:${(8 + r() * 84).toFixed(1)}%;--s:${s.toFixed(1)}px;--t:${(2.6 + r() * 3).toFixed(1)}s;--d:-${(r() * 5).toFixed(1)}s;--mx:${((r() - .5) * 60).toFixed(0)}px;--my:${((r() - .5) * 60).toFixed(0)}px"></i>`; }
+  return h;
+}
+function pgRun() {
+  const F = pgFacts(), C = 2 * Math.PI * 56;
+  $('#sheetIn').innerHTML = `<div class="pg" aria-live="polite"><div class="pg-stage">${pgPlace(F).map(([[st, t], p], i) => { return `<span class="pg-chip" data-st="${st}" style="--x:${p[0]}%;--y:${p[1]}%;--d:-${(i * .9).toFixed(1)}s">${esc(t)}</span>`; }).join('')}
+    <div class="pg-orb"><div class="pg-blob b2"></div><div class="pg-blob"></div><div class="pg-dots">${pgDotsHTML()}</div>
+    <svg class="pg-ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="56"/><circle class="fg" cx="60" cy="60" r="56" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"/></svg>
+    <div class="pg-in"><div class="pg-lbl"></div><div class="pg-pct num">0<small>%</small></div></div></div></div>
+    <div class="pg-sub"></div></div>`;
+  $('#shBotIn').innerHTML = '';
+  const el = $('#sheetIn'), pct = el.querySelector('.pg-pct'), lbl = el.querySelector('.pg-lbl'), ring = el.querySelector('.pg-ring .fg'), sub = el.querySelector('.pg-sub'), chips = [...el.querySelectorAll('.pg-chip')];
+  const nDays = Object.keys(DAYS).length, nEx = Object.values(DAYS).reduce((s, d) => s + d.items.length, 0);
+  const SUB = [`Wir werten deine Antworten aus.`, `Passende Übungen für <b>${esc((FOCUS.find(f => f[0] === S.profile.focus) || [, 'deinen Körper'])[1])}</b>.`, `<b>${nEx} Übungen</b> auf <b>${nDays} Tage</b> verteilt, mit Pausen dazwischen.`, `Aufwärmen${rehaOn() ? ', Reha' : ''} und Startwerte für jede Übung.`, `Gleich ist dein Plan fertig.`];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, DUR = reduce ? 1800 : 6200;
+  // uneven pace like a real job: quick start, short holds between steps, slow finish
+  const ease = t => { const k = [[0, 0], [.12, .05], [.3, .26], [.38, .29], [.55, .5], [.63, .52], [.8, .74], [.88, .9], [.95, .94], [1, 1]]; for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const [x0, y0] = k[i - 1], [x1, y1] = k[i], u = (t - x0) / (x1 - x0); return y0 + (y1 - y0) * (u * u * (3 - 2 * u)); } return 1; };
+  let st = -1; const t0 = performance.now();
+  cancelAnimationFrame(PG.raf);
+  const tick = now => {
+    if (!el.querySelector('.pg')) return; // sheet closed or changed
+    const t = Math.min(1, (now - t0) / DUR), p = ease(t), n = Math.round(p * 100);
+    pct.firstChild.nodeValue = n; ring.style.strokeDashoffset = (C * (1 - p)).toFixed(1);
+    let s = 0; PG_STAGES.forEach(([from], i) => { if (p >= from) s = i; });
+    if (s !== st) {
+      st = s; lbl.style.opacity = 0; setTimeout(() => { lbl.textContent = PG_STAGES[s][1]; lbl.style.opacity = 1; }, 160);
+      sub.innerHTML = SUB[s];
+      chips.forEach(c => { const cs = +c.dataset.st; c.classList.toggle('on', cs <= s + 1); c.classList.toggle('hot', cs === s); c.classList.toggle('done', cs < s); });
+      if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
+    }
+    if (t < 1) { PG.raf = requestAnimationFrame(tick); return; }
+    chips.forEach(c => { c.classList.remove('hot'); c.classList.add('done'); });
+    setTimeout(() => { if (el.querySelector('.pg')) { PG.done = 1; pgResult(); $('#sheet').scrollTop = 0; } }, 550);
+  };
+  PG.raf = requestAnimationFrame(tick);
+}
+
+function pgGraph(a) { // expected progress: body weight when losing fat, otherwise strength in %
+  const weeks = +a.span || 7, bw = num(a.bw), bwg = bwGoalFrom(a);
+  const exp = { 1: 1.5, 2: 1, 3: .6 }[a.exp || S.profile.exp] || 1, gf = { muscle: 1, strength: 1.15, fat: .6, recomp: .8 }[a.goal] || 1;
+  const str = Math.round(Math.min(.3, .012 * exp * gf * weeks) * 100);
+  const W = 320, H = 168, L = 8, R = 312, T = 26, B = 136;
+  const down = bwg != null && bw != null && bwg < bw;
+  const curve = t => 1 - Math.pow(1 - t, down ? 1.25 : 1.7);
+  // strength rises from the bottom; body weight falls from the top (without a plan it stays about the same)
+  const Y = v => down ? T + (B - T) * v : B - (B - T) * v;
+  const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push([L + (R - L) * t, Y(curve(t))]); }
+  const noPts = [[L, Y(0)], [R, Y(down ? .06 : .1)]];
+  const path = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const len = pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+  const at = t => pts[Math.round(t * 24)];
+  const MS = [[.2, 'Grundlage'], [.55, 'Erste Veränderungen']], my = p => p[1] - 11;
+  const endTxt = down ? `${fmt(bwg)} kg` : `+${str} % Kraft`, startTxt = down ? `${fmt(bw)} kg` : 'Heute';
+  const ty = e => e[1] - 30;
+  const tw = endTxt.length * 6.6 + 16, e = pts[24];
+  let s = `<svg class="pr-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Erwarteter Verlauf: ${esc(startTxt)} bis ${esc(endTxt)} in ${weeks} Wochen">
+  <defs><linearGradient id="prA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+  ${[T, (T + B) / 2, B].map(y => `<line class="gr" x1="${L}" x2="${R}" y1="${y}" y2="${y}" ${y !== B ? 'stroke-dasharray="2 4"' : ''}/>`).join('')}
+  <path class="ar" d="${path} L ${R} ${B} L ${L} ${B} Z" fill="url(#prA)"/>
+  <path class="no" d="M${noPts[0][0]} ${noPts[0][1]} L ${noPts[1][0]} ${noPts[1][1].toFixed(1)}"/>
+  <text x="${R}" y="${(noPts[1][1] + (down ? -8 : 14)).toFixed(1)}" text-anchor="end" class="ar">Ohne Plan</text>
+  <path class="ln" d="${path}" style="--L:${len.toFixed(0)};stroke-dasharray:${len.toFixed(0)}"/>
+  <g class="ms">${MS.map(([t, l], i) => { const p = at(t); return `<g class="pop" style="--d:${(.25 + 1.9 * t * .9).toFixed(2)}s"><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.5" fill="var(--card)" stroke="var(--accent)" stroke-width="2.5"/></g><text class="pop" style="--d:${(.35 + 1.9 * t * .9).toFixed(2)}s" x="${p[0].toFixed(1)}" y="${my(p).toFixed(1)}" text-anchor="${down ? 'start' : 'middle'}" dx="${down ? 7 : 0}">${l}</text>`; }).join('')}</g>
+  <circle class="pop" style="--d:.15s" cx="${L}" cy="${Y(0)}" r="4" fill="var(--accent)"/>${down ? `<text class="pop" style="--d:.2s;font-weight:650" x="${L + 9}" y="${Y(0) - 8}">${esc(startTxt)}</text>` : ''}
+  <g class="end"><circle cx="${e[0]}" cy="${e[1].toFixed(1)}" r="6" fill="var(--accent)" stroke="var(--card)" stroke-width="2.5"/></g>
+  <g class="tag pop" style="--d:2.2s"><rect x="${(e[0] - tw).toFixed(1)}" y="${ty(e).toFixed(1)}" width="${tw.toFixed(1)}" height="20" rx="10"/><text x="${(e[0] - tw / 2).toFixed(1)}" y="${(ty(e) + 14).toFixed(1)}" text-anchor="middle">${esc(endTxt)}</text></g>
+  <text x="${L}" y="${H - 6}">Heute</text><text x="${(L + R) / 2}" y="${H - 6}" text-anchor="middle">Woche ${Math.round(weeks / 2)}</text><text x="${R}" y="${H - 6}" text-anchor="end">Woche ${weeks}</text>
+  </svg>`;
+  return { svg: s, title: down ? 'Erwartetes Körpergewicht' : 'Erwartete Kraft', str, down, kg: down ? bw - bwg : 0 };
+}
+function pgResult() {
+  const a = GA.a, g = pgGraph(a), keys = Object.keys(DAYS), nEx = keys.reduce((s, k) => s + DAYS[k].items.length, 0);
+  const avg = keys.length ? Math.round(keys.reduce((s, k) => s + dayDur(k).total, 0) / keys.length) : 0, weeks = +a.span || 7;
+  const focus = (FOCUS.find(f => f[0] === S.profile.focus) || [])[1];
+  let h = `<div class="pr-pill pr-up">Für dich erstellt</div><h1 class="ex-name pr-h pr-up" style="--d:.05s">Dein Plan ist bereit${a.name ? ', ' + esc(a.name) : ''}</h1>
+  <p class="pr-p pr-up" style="--d:.1s">Abgestimmt auf ${keys.length} Trainingstage pro Woche${focus && S.profile.focus !== 'empty' ? `, Schwerpunkt ${esc(focus)}` : ''} und dein Ziel: ${esc(PG_GOAL[a.goal] || '')}.</p>
+  <div class="card pr-g pr-up" style="--d:.15s"><div class="pr-gh"><b>${g.title}</b><span>${pgSpan(a)}</span></div><div class="pr-leg"><span><i></i>Mit deinem Plan</span><span><i class="no"></i>Ohne Plan</span></div>${g.svg}<div class="pr-note">Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.</div></div>
+  <div class="pr-tiles pr-up" style="--d:.25s"><div class="pr-tile"><b class="num" data-cnt="${weeks * keys.length}">0</b><span>Trainings</span></div><div class="pr-tile"><b class="num">${g.down ? '−' : '+'}<span data-cnt="${g.down ? Math.round(g.kg * 10) / 10 : g.str}" style="font:inherit;color:inherit">0</span>${g.down ? ' kg' : ' %'}</b><span>${g.down ? 'Körpergewicht' : 'Kraft'}</span></div><div class="pr-tile"><b class="num">${avg ? mins(avg) + '<small style="font-size:.6em;font-weight:700"> min</small>' : '–'}</b><span>pro Training</span></div></div>
+  <h2 class="pr-up" style="--d:.3s;margin-top:6px">Deine Trainingstage</h2><div class="card pr-up" style="--d:.35s">${keys.map(k => { const d = DAYS[k], first = (d.items[0] || {}).ex; return `<div class="prow" style="grid-template-columns:48px 1fr"><span class="thumb">${first ? figSVG(first) : `<b>${k}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(d.title)}</div><div class="cap">${d.items.length ? `${d.items.length} Übungen · ca. ${fmtMin(dayDur(k).total)}` : 'Noch keine Übungen'}</div></div></div>`; }).join('')}</div>`;
+  // goals per exercise: reuse the goal assistant's own summary
+  _pgRenderGA(); const tmp = document.createElement('div'); tmp.innerHTML = $('#sheetIn').innerHTML;
+  tmp.querySelectorAll('.eyebrow,h1').forEach(x => x.remove());
+  h += `<details class="fold pr-up" style="--d:.4s"><summary><span class="fold-t">Deine Ziele pro Übung</span>${CHEV_R}</summary><div class="fold-b">${tmp.innerHTML}</div></details>`;
+  h += `<div class="cap pr-up" style="--d:.45s">Übungen, Sätze und Wiederholungen änderst du jederzeit im Tab „Ziele“ unter „Mein Trainingsplan“. Deine Daten siehst nur du.</div>`;
+  $('#sheetIn').innerHTML = h;
+  $('#shBotIn').innerHTML = `<button class="icon-btn" id="gaBack" aria-label="Zurück">${CHEV_L}</button><button class="btn pri" id="gaSave">Los geht’s</button>`;
+  const svg = $('#sheetIn').querySelector('.pr-svg'); requestAnimationFrame(() => requestAnimationFrame(() => svg && svg.classList.add('go')));
+  $('#sheetIn').querySelectorAll('[data-cnt]').forEach(n => { const to = +n.dataset.cnt, dec = to % 1 ? 1 : 0, t0 = performance.now() + 500; const f = now => { const t = Math.max(0, Math.min(1, (now - t0) / 1400)), v = to * (1 - Math.pow(1 - t, 3)); n.textContent = dec ? fmt(Math.round(v * 10) / 10) : Math.round(v); if (t < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+}
+
+// hooks into the wizard and the goal assistant (app.js stays unchanged)
+const _pgRenderWizard = renderWizard, _pgSaveWizard = saveWizard, _pgOpenGA = openGoalAssistant, _pgRenderGA = renderGA;
+renderWizard = function () {
+  if (pgFirstRun() && WZ.step >= 5) { // first setup: no plan list here, the result page after the goal questions shows it
+    PG.skipGA = 1; const hs = hideSheet, ts = toast; hideSheet = () => {}; toast = () => {};
+    try { _pgSaveWizard(); } finally { hideSheet = hs; toast = ts; }
+    PG.on = 1; PG.done = 0; _pgOpenGA(); $('#sheet').scrollTop = 0; return;
+  }
+  _pgRenderWizard();
+  if (pgFirstRun()) { const c = $('#sheetIn .sh-top .cap'), b = $('#sheetIn .prog i'); if (c) c.textContent = `Schritt ${WZ.step + 1} von 5`; if (b) b.style.width = (WZ.step + 1) / 5 * 100 + '%'; }
+};
+openGoalAssistant = function () { if (PG.skipGA) { PG.skipGA = 0; return; } PG.on = 0; return _pgOpenGA(); };
+renderGA = function () {
+  if (PG.on && GA.step >= gaSteps().length) { if (PG.done) pgResult(); else pgRun(); return; }
+  _pgRenderGA();
+};
+document.addEventListener('click', e => { if (e.target.closest('#gaSave')) PG.on = 0; }, true);
+
 /* ---------- app tour: short animated slideshow after onboarding, again under Ziele › App-Einführung ---------- */
 const TOUR_CSS = `
 .tour{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;flex-direction:column;opacity:0;pointer-events:none;transition:opacity .28s ease;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
