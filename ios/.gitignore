@@ -12,3 +12,6 @@ xcuserdata
 capacitor-cordova-ios-plugins
 
 # capacitor.config.json und config.xml sind eingecheckt, damit Xcode ohne Node.js baut
+
+# Lokales Apple-Team (siehe Build-Phase "Web-App aktualisieren")
+App/Team.xcconfig

@@ -22,6 +22,12 @@ und drückst in Xcode auf ▶.
    Falls Xcode meldet, dass der *Bundle Identifier* schon vergeben ist, hänge etwas an,
    z. B. `com.adomueller.glowrep.jonas`.
 
+**Dein Team wird lokal gemerkt:** Beim ersten ▶ nach dem Auswählen speichert Xcode dein Team in
+`ios/App/Team.xcconfig`. Die Datei liegt nur auf deinem Mac und nicht im Repo. Danach in GitHub Desktop
+die Änderung an `project.pbxproj` verwerfen (Rechtsklick → *Discard Changes*). Das Team bleibt trotzdem
+gewählt, und künftige Pulls laufen ohne Fehler. Meldet Xcode „Update to recommended settings“,
+einfach auf *Don't Show Again* klicken, die Einstellungen sind schon im Projekt.
+
 ## Auf dein iPhone spielen
 
 1. iPhone per Kabel an den Mac, entsperren, „Diesem Computer vertrauen“ bestätigen.

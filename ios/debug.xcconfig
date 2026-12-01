@@ -1,1 +1,4 @@
 CAPACITOR_DEBUG = true
+
+// Dein Team (lokal, nicht im Repo). Legt Xcode beim ersten Build automatisch an.
+#include? "App/Team.xcconfig"
