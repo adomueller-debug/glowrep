@@ -203,12 +203,72 @@ struct SheetScreen: View {
 
 struct LoginScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
+    // App-Logo aus der Web-App (public/icon-192.png)
+    private static let logo: UIImage? = Bundle.main.url(forResource: "icon-192", withExtension: "png", subdirectory: "public")
+        .flatMap { try? Data(contentsOf: $0) }.flatMap { UIImage(data: $0) }
+
     var body: some View {
-        NavigationStack {
-            NodeList(nodes: engine.gate?.list("nodes") ?? [], eyebrow: nil, showModeSwitch: false)
-                .navigationTitle(engine.gate?.str("title") ?? "Glowrep")
-                .navigationBarTitleDisplayMode(.large)
+        let gate = engine.gate
+        ScrollView {
+            VStack(spacing: 0) {
+                Group {
+                    if let logo = Self.logo {
+                        Image(uiImage: logo).resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "bolt.heart.fill").resizable().scaledToFit().padding(18).foregroundStyle(.orange)
+                    }
+                }
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+                .padding(.top, 56)
+
+                Text(gate?.str("title") ?? "Glowrep")
+                    .font(.largeTitle.bold())
+                    .padding(.top, 20)
+                if let t = gate?.str("text") {
+                    Text(t).font(.body).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 6)
+                        .padding(.horizontal, 24)
+                }
+
+                VStack(spacing: 0) {
+                    ForEach(Array((gate?.list("fields") ?? []).enumerated()), id: \.offset) { i, f in
+                        if i > 0 { Divider().padding(.leading, 16) }
+                        FieldView(node: f.with(["label": ""]))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 50)
+                    }
+                }
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.top, 28)
+
+                if let msg = gate?.str("msg") {
+                    Text(msg).font(.footnote).foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 12)
+                }
+
+                if let submit = gate?.node("submit") {
+                    GlowButton(node: submit.with(["style": "pri"]))
+                        .padding(.top, 20)
+                }
+
+                VStack(spacing: 14) {
+                    ForEach(Array((gate?.list("links") ?? []).enumerated()), id: \.offset) { _, l in
+                        Button(l.str("label") ?? "") { engine.tap(l.str("act")) }
+                            .font(.subheadline.weight(.medium))
+                    }
+                }
+                .padding(.top, 18)
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }
 }
 
@@ -219,6 +279,7 @@ struct Block: Identifiable {
     var header: UINode?
     var nodes: [UINode]
     var bare: Bool   // ohne Kartenhintergrund (Begrüßung, Buttons, Hinweise …)
+    var footer: String? = nil
 }
 
 enum Blocks {
@@ -285,7 +346,27 @@ enum Blocks {
             i += 1
         }
         if let h = header { out.append(Block(id: out.count, header: h, nodes: [], bare: true)) }
-        return out
+        return polish(out)
+    }
+
+    // Feinschliff wie in Apples Apps
+    static func polish(_ input: [Block]) -> [Block] {
+        var out = input
+        // Schalter: kurzer Titel in der Zeile, die lange Erklärung klein darunter (Abschnitts-Fußzeile)
+        for k in out.indices where !out[k].bare && out[k].nodes.allSatisfy({ $0.t == "toggle" }) {
+            let long = out[k].nodes.compactMap { $0.str("sub") }.filter { $0.count > 50 }
+            if !long.isEmpty {
+                out[k].footer = long.joined(separator: "\n\n")
+                out[k].nodes = out[k].nodes.map { ($0.str("sub")?.count ?? 0) > 50 ? $0.with(["sub": NSNull()]) : $0 }
+            }
+        }
+        // Übung: „So geht’s“ direkt unter die Muskeln, damit man es sofort sieht
+        if let how = out.firstIndex(where: { ($0.header?.str("text") ?? "").hasPrefix("So geht") }),
+           let anchor = out.firstIndex(where: { $0.nodes.contains(where: { $0.t == "muscles" }) }), anchor + 1 < how {
+            let block = out.remove(at: how)
+            out.insert(block, at: anchor + 1)
+        }
+        return out.enumerated().map { i, b in Block(id: i, header: b.header, nodes: b.nodes, bare: b.bare, footer: b.footer) }
     }
 
     // Karte aus der Web-App: Überschriften in der Karte werden zu Abschnitten wie in der Einstellungen-App
@@ -359,6 +440,8 @@ struct NodeList: View {
                     }
                 } header: {
                     if let h = block.header { SectionHeader(node: h) }
+                } footer: {
+                    if let f = block.footer { Text(f) }
                 }
             }
             if showModeSwitch {
@@ -456,9 +539,17 @@ struct NodeRow: View {
         case "chips": ChipsView(node: node)
         case "toggle":
             Toggle(isOn: Binding(get: { node.bool("on") }, set: { engine.set(node.str("act"), $0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(node.str("label") ?? "")
-                    if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
+                HStack(spacing: 12) {
+                    if let img = node.node("img") {
+                        ImageNode(node: img, maxSide: 44)
+                            .frame(width: 44, height: 44)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.str("label") ?? "")
+                        if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
+                    }
                 }
             }
         case "select": SelectView(node: node)
@@ -500,6 +591,16 @@ struct RowView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
 
+    static func tint(_ name: String?) -> Color {
+        switch name {
+        case "purple": return .purple
+        case "gray": return .gray
+        case "blue": return .blue
+        case "orange": return .orange
+        default: return .green
+        }
+    }
+
     var body: some View {
         let subs = node.strings("sub")
         let swipe = node.list("swipe")
@@ -522,11 +623,19 @@ struct RowView: View {
                         .frame(width: 44, height: 44)
                         .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else if let ic = node.str("ic") {
+                    // Info-Zeile wie in Einstellungen: farbige Kachel mit weißem Symbol
+                    Image(systemName: ic)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Self.tint(node.str("icTint")), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else if let sf = node.str("sf") {
                     Image(systemName: sf).font(.title2).foregroundStyle(.tint)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(node.str("title") ?? "")
+                        .font(node.bool("info") ? .headline : .body)
                         .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, s in
                         Text(s).font(i == 0 ? .subheadline : .footnote)
@@ -550,6 +659,9 @@ struct RowView: View {
                         .padding(.horizontal, 9).padding(.vertical, 3)
                         .background(Color.orange.opacity(0.15), in: Capsule())
                         .foregroundStyle(.orange)
+                }
+                if node.bool("sel") {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
                 }
                 if node.bool("chev") {
                     Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
@@ -911,15 +1023,29 @@ struct TilesView: View {
 struct SegView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var picked: Int? = nil   // sofort zeigen, was getippt wurde, bis die Web-App bestätigt
+
     var body: some View {
         let items = node.list("items")
         let simple = items.count <= 5 && items.allSatisfy { $0.str("sub") == nil && ($0.str("label") ?? "").count <= 14 }
+        let current = items.firstIndex(where: { $0.bool("on") }) ?? -1
         if simple {
-            Picker("", selection: Binding(get: { items.firstIndex(where: { $0.bool("on") }) ?? -1 },
-                                          set: { i in if items.indices.contains(i) { engine.tap(items[i].str("act")) } })) {
+            Picker("", selection: Binding(get: { picked ?? current },
+                                          set: { i in
+                                              guard items.indices.contains(i), i != current else { return }
+                                              picked = i
+                                              engine.tap(items[i].str("act"))
+                                          })) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, s in Text(s.str("label") ?? "").tag(i) }
             }
             .pickerStyle(.segmented)
+            .onChange(of: current) { _, _ in picked = nil }
+            .task(id: picked) {
+                // falls die Web-App nicht umschaltet: nach kurzer Zeit wieder den echten Stand zeigen
+                guard picked != nil else { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                picked = nil
+            }
         } else {
             ChipsView(node: node)
         }
