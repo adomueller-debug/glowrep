@@ -110,7 +110,10 @@ struct SheetScreen: View {
 
     var body: some View {
         let sheet = engine.sheet
-        let bottom = sheet?.list("bottom") ?? []
+        let allBottom = sheet?.list("bottom") ?? []
+        // Nur ein Haupt-Button (z. B. „Eintragen“): wie bei Apple oben rechts, verdeckt dann nichts
+        let confirm = allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
+        let bottom = confirm == nil ? allBottom : []
         NavigationStack {
             NodeList(nodes: sheet?.list("nodes") ?? [], eyebrow: nil, showModeSwitch: false)
                 .navigationTitle(sheet?.str("title") ?? "")
@@ -135,6 +138,13 @@ struct SheetScreen: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ForEach(Array((sheet?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
                             ToolbarButton(node: b)
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if let c = confirm {
+                            Button(c.str("label") ?? "Fertig") { engine.tap(c.str("act")) }
+                                .fontWeight(.semibold)
+                                .disabled(c.bool("disabled"))
                         }
                     }
                 }
@@ -183,8 +193,11 @@ struct Block: Identifiable {
 }
 
 enum Blocks {
-    static let bareTypes: Set<String> = ["greet", "title", "seg", "chips", "tiles", "button", "buttons", "text"]
-    static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper"]
+    // ohne Kartenhintergrund
+    static let bareTypes: Set<String> = ["greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    // Einstellungs-Zeilen: hintereinander in EINE Karte
+    static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
+    static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
 
     // Bausteine in Abschnitte (Sections) aufteilen
     static func make(_ nodes: [UINode], eyebrow: String?) -> [Block] {
@@ -192,6 +205,7 @@ enum Blocks {
         var header: UINode?
         var i = 0
         func add(_ items: [UINode], bare: Bool) {
+            guard !items.isEmpty else { return }
             out.append(Block(id: out.count, header: header, nodes: items, bare: bare))
             header = nil
         }
@@ -212,17 +226,62 @@ enum Blocks {
             case "text" where n.str("style") == "cap" && (n.str("text") ?? "").count < 44 && next.map({ fieldTypes.contains($0.t) || ($0.t == "button" && $0.bool("icon")) }) == true:
                 header = UINode(["t": "header", "text": n.str("text") ?? ""])
             case "section":
-                let items = flatten(n.list("items"))
-                if !items.isEmpty { add(items, bare: false) }
+                // Zwischenüberschriften (z. B. „Brust“, „Gleiche Bewegung“) werden eigene Abschnitte
+                var part: [UINode] = []
+                for item in flatten(n.list("items")) {
+                    if item.t == "header" { add(part, bare: false); part = []; header = item } else { part.append(item) }
+                }
+                add(part, bare: false)
+            case "card":
+                addCard(n.list("items"), into: &out, header: &header)
             case "fold", "group", "sets":
                 add(flatten([n]), bare: false)
+            case "list" where n.bool("ordered"):
+                add(n.strings("items").enumerated().map { UINode(["t": "step", "n": $0.offset + 1, "text": $0.element]) }, bare: false)
+            case "peDay":
+                header = UINode(["t": "peHeader", "key": n.str("key") ?? "", "day": n.raw["day"] ?? NSNull(), "del": n.str("del") ?? ""])
+                var items: [UINode] = []
+                if let name = n.node("name") { items.append(name.with(["label": "Name"])) }
+                items.append(contentsOf: n.list("rows"))
+                items.append(contentsOf: n.list("extra").map { $0.with(["style": "ghost"]) })
+                add(items, bare: false)
             default:
-                add([n], bare: bareTypes.contains(n.t))
+                if controlTypes.contains(n.t), header == nil, let last = out.last, !last.bare,
+                   last.nodes.allSatisfy({ controlTypes.contains($0.t) }) {
+                    out[out.count - 1].nodes.append(n)
+                } else {
+                    add([n], bare: bareTypes.contains(n.t))
+                }
             }
             i += 1
         }
         if let h = header { out.append(Block(id: out.count, header: h, nodes: [], bare: true)) }
         return out
+    }
+
+    // Karte aus der Web-App: Überschriften in der Karte werden zu Abschnitten wie in der Einstellungen-App
+    static func addCard(_ items: [UINode], into out: inout [Block], header: inout UINode?) {
+        var current: [UINode] = []
+        func flush() {
+            if !current.isEmpty { out.append(Block(id: out.count, header: header, nodes: current, bare: false)); header = nil }
+            current = []
+        }
+        let flat = flatten(items)
+        let isHead: (UINode) -> Bool = { $0.t == "text" && $0.str("style") == "head" && ($0.str("text") ?? "").count < 50 }
+        let split = flat.filter(isHead).count >= 2 || (flat.first.map { !isHead($0) } ?? false) && flat.contains(where: isHead) && flat.contains(where: { $0.t == "toggle" })
+        for (k, n) in flat.enumerated() {
+            if split, isHead(n), k > 0, !current.isEmpty {
+                flush()
+                header = UINode(["t": "header", "text": n.str("text") ?? ""])
+                continue
+            }
+            if n.t == "list", n.bool("ordered") {
+                current.append(contentsOf: n.strings("items").enumerated().map { UINode(["t": "step", "n": $0.offset + 1, "text": $0.element]) })
+                continue
+            }
+            current.append(k == 0 && n.t == "text" && n.str("style") == "head" ? n.with(["t": "cardTitle"]) : n)
+        }
+        flush()
     }
 
     // Aufklappbare Teile, Supersatz-Gruppen und Satz-Tabellen werden zu einzelnen Listenzeilen
@@ -232,7 +291,11 @@ enum Blocks {
             switch n.t {
             case "fold":
                 out.append(n.with(["t": "foldHead"]))
-                if n.bool("open") { out.append(contentsOf: flatten(n.list("items"))) }
+                if n.bool("open") {
+                    var inner = flatten(n.list("items").flatMap { $0.t == "card" ? $0.list("items") : [$0] })
+                    if let first = inner.first, first.t == "text", first.str("text") == n.str("title") { inner.removeFirst() }
+                    out.append(contentsOf: inner)
+                }
             case "group":
                 out.append(UINode(["t": "groupHead", "text": n.str("label") ?? ""]))
                 out.append(contentsOf: flatten(n.list("items")).map { $0.with(["grouped": true]) })
@@ -240,6 +303,8 @@ enum Blocks {
                 out.append(UINode(["t": "setsHead", "head": n.strings("head")]))
                 out.append(contentsOf: n.list("rows").map { $0.with(["t": "setRow"]) })
             case "section":
+                out.append(contentsOf: flatten(n.list("items")))
+            case "card":
                 out.append(contentsOf: flatten(n.list("items")))
             default:
                 out.append(n)
@@ -279,6 +344,7 @@ struct NodeList: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
     }
@@ -303,8 +369,14 @@ struct SectionHeader: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
+        if node.t == "peHeader" { PlanDayHeader(node: node) } else { plain }
+    }
+    private var plain: some View {
         HStack {
             Text(node.str("text") ?? "")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
+                .textCase(nil)
             Spacer()
             if let act = node.str("act") {
                 Button(node.str("value") ?? "Ändern") { engine.tap(act) }
@@ -326,7 +398,7 @@ struct NodeRow: View {
         switch node.t {
         case "row": RowView(node: node)
         case "button":
-            if bare { GlowButton(node: node, full: !node.bool("icon")) } else { ButtonRow(node: node) }
+            if bare || node.str("style") == "pri" { GlowButton(node: node, full: !node.bool("icon")) } else { ButtonRow(node: node) }
         case "buttons":
             HStack {
                 VStack(alignment: .leading) {
@@ -368,10 +440,20 @@ struct NodeRow: View {
         case "list": ListNode(node: node)
         case "stage":
             StageView(exercise: node.str("ex") ?? "")
-                .frame(height: 300)
-                .listRowInsets(EdgeInsets())
+                .frame(height: 320)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         case "img": ImageNode(node: node)
         case "foldHead": FoldHead(node: node)
+        case "cardTitle": Text(node.str("text") ?? "").font(.headline)
+        case "step": StepRow(node: node)
+        case "muscles": MusclesView(node: node)
+        case "grid": SportGrid(node: node)
+        case "pager": PagerView(node: node)
+        case "menu": MenuRow(node: node)
+        case "fieldsRow": FieldsRow(items: node.list("items"))
+        case "setupRow": SetupRow(node: node)
+        case "times": TimesRow(node: node)
+        case "peRow": PlanRow(node: node)
         case "groupHead":
             Label(node.str("text") ?? "", systemImage: "arrow.triangle.2.circlepath")
                 .font(.caption.weight(.semibold))
@@ -434,6 +516,12 @@ struct RowView: View {
                     .frame(width: 20, height: 20)
                 }
                 if let v = node.str("value") { Text(v).foregroundStyle(.secondary) }
+                if let b = node.str("badge") {
+                    Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.orange)
+                }
                 if node.bool("chev") {
                     Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
                         .font(.footnote.weight(.semibold))
@@ -703,17 +791,25 @@ struct DurView: View {
 
 struct StatsView: View {
     let node: UINode
+    static let tints: [Color] = [.orange, .blue, .green, .purple]
     var body: some View {
-        HStack(alignment: .top) {
-            ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, s in
-                VStack(spacing: 2) {
-                    Text(s.str("big") ?? "").font(.title2.bold()).monospacedDigit()
-                    Text(s.str("label") ?? "").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            ForEach(Array(node.list("items").enumerated()), id: \.offset) { i, s in
+                let parts = (s.str("big") ?? "").split(separator: "/", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text((s.str("label") ?? "").uppercased())
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Self.tints[i % Self.tints.count])
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(parts.first ?? "").font(.title.bold()).monospacedDigit()
+                        if parts.count > 1 { Text("/ " + parts[1]).font(.headline).foregroundStyle(.secondary) }
+                    }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }
-        .padding(.vertical, 6)
     }
 }
 
@@ -758,16 +854,16 @@ struct TilesView: View {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, t in
                 Button { engine.tap(t.str("act")) } label: {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            ZStack {
-                                Circle().fill(Color(css: t.str("color")) ?? .blue)
-                                if let img = t.node("img") { ImageNode(node: img, maxSide: 22) }
-                            }
-                            .frame(width: 32, height: 32)
-                            Spacer()
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
+                            if let img = t.node("img") { ImageNode(node: img, maxSide: 20) }
                         }
-                        Text(t.str("title") ?? "").font(.subheadline).foregroundStyle(.secondary)
-                        Text(t.str("big") ?? "").font(.title2.bold()).foregroundStyle(.primary)
+                        .frame(width: 30, height: 30)
+                        Text(t.str("title") ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(t.str("big") ?? "").font(.title.bold()).foregroundStyle(.primary)
+                            if let u = t.str("unit") { Text(u).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                        }
                         if let s = t.str("sub") { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -805,23 +901,24 @@ struct ChipsView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, c in
+        FlowLayout(spacing: 8) {
+            ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, c in
+                if node.bool("info") || c.str("act") == nil {
+                    Text(c.str("label") ?? "")
+                        .font(.subheadline.weight(c.bool("on") ? .semibold : .regular))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                } else {
                     Button { engine.tap(c.str("act")) } label: {
-                        VStack(spacing: 0) {
-                            Text(c.str("label") ?? "").font(.subheadline.weight(.medium))
-                            if let s = c.str("sub") { Text(s).font(.caption2).opacity(0.8) }
-                        }
+                        Text([c.str("label"), c.str("sub")].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline.weight(.medium))
                     }
                     .glowStyle(prominent: c.bool("on"))
-                    .controlSize(.small)
-                    .disabled(c.str("act") == nil)
+                    .controlSize(.regular)
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
         }
+        .padding(.vertical, 2)
     }
 }
 
@@ -1095,5 +1192,378 @@ extension Color {
         let parts = css[css.index(after: open)..<close].split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         guard parts.count >= 3 else { return nil }
         self = Color(.sRGB, red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, opacity: parts.count > 3 ? parts[3] : 1)
+    }
+}
+
+// MARK: - Neue Bausteine (Überarbeitung nach Apples Fitness-, Health- und Einstellungen-App)
+
+// Zeilenumbruch für Marken und Chips (statt abgeschnitten)
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, lineH: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > width { x = 0; y += lineH + spacing; lineH = 0 }
+            x += s.width + spacing
+            lineH = max(lineH, s.height)
+            maxX = max(maxX, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? maxX, height: y + lineH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, lineH: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + s.width > bounds.maxX { x = bounds.minX; y += lineH + spacing; lineH = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            lineH = max(lineH, s.height)
+        }
+    }
+}
+
+// Nummerierter Schritt („So geht’s“)
+struct StepRow: View {
+    let node: UINode
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(Int(node.num("n") ?? 1))")
+                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Color.blue))
+            Text(node.str("text") ?? "").padding(.top, 3)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// Haupt- und Hilfsmuskeln als farbige Marken
+struct MusclesView: View {
+    let node: UINode
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, group in
+                let primary = group.str("kind") == "p"
+                ForEach(Array(group.strings("names").enumerated()), id: \.offset) { _, name in
+                    HStack(spacing: 5) {
+                        if primary { Circle().fill(Color.orange).frame(width: 7, height: 7) }
+                        Text(name)
+                    }
+                    .font(.subheadline.weight(primary ? .semibold : .regular))
+                    .foregroundStyle(primary ? Color(red: 0.9, green: 0.35, blue: 0.05) : Color.orange)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .background(Color.orange.opacity(primary ? 0.18 : 0.09), in: Capsule())
+                    .accessibilityLabel((group.str("label") ?? "") + ": " + name)
+                }
+            }
+        }
+    }
+}
+
+// Sportarten als Kacheln
+struct SportGrid: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+            ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, it in
+                let on = it.bool("on")
+                Button { engine.tap(it.str("act")) } label: {
+                    VStack(spacing: 5) {
+                        Text(it.str("icon") ?? "•").font(.system(size: 28))
+                            .frame(maxWidth: .infinity, minHeight: 62)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.blue, lineWidth: on ? 2.5 : 0))
+                        Text(it.str("label") ?? "").font(.caption.weight(on ? .semibold : .regular))
+                            .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// ‹ Zeitraum ›
+struct PagerView: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        HStack {
+            Button { engine.tap(node.str("prev")) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 22) }
+                .glowStyle(prominent: false).buttonBorderShape(.circle).disabled(node.str("prev") == nil)
+            Spacer()
+            VStack(spacing: 1) {
+                Text(node.str("title") ?? "").font(.headline)
+                if let s = node.str("sub") { Text(s).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Button { engine.tap(node.str("next")) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 22) }
+                .glowStyle(prominent: false).buttonBorderShape(.circle).disabled(node.str("next") == nil)
+        }
+    }
+}
+
+// Auswahl als Menü-Zeile („Gewichtsschritt   2,5 kg ⌃⌄“)
+struct MenuRow: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        let items = node.list("items")
+        let unit = node.str("unit") ?? ""
+        let current = items.first(where: { $0.bool("on") })
+        HStack {
+            Text(node.str("label") ?? "")
+            Spacer()
+            Menu {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                    Button { engine.tap(it.str("act")) } label: {
+                        if it.bool("on") { Label((it.str("label") ?? "") + unit, systemImage: "checkmark") } else { Text((it.str("label") ?? "") + unit) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(current.map { ($0.str("label") ?? "") + unit } ?? "Wählen")
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                }
+            }
+        }
+    }
+}
+
+// Mehrere kleine Felder nebeneinander (Start kg · Start Wdh · Ziel kg)
+struct FieldsRow: View {
+    let items: [UINode]
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, f in CompactField(node: f) }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+struct CompactField: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        let kb = node.str("kb") ?? "text"
+        VStack(alignment: .leading, spacing: 4) {
+            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            TextField(node.str("ph") ?? "", text: $text)
+                .keyboardType(kb == "decimal" ? .decimalPad : kb == "number" ? .numberPad : .default)
+                .font(.body.weight(.semibold).monospacedDigit())
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .focused($focused)
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear { text = node.str("value") ?? "" }
+        .onChange(of: node.str("value") ?? "") { _, v in if !focused && v != text { text = v } }
+        .onChange(of: text) { _, v in if v != (node.str("value") ?? "") { engine.set(node.str("act"), v) } }
+        .onChange(of: focused) { _, f in if !f { engine.blur(node.str("act")) } }
+    }
+}
+
+// Startwerte: Übung mit Bild und drei Feldern darunter
+struct SetupRow: View {
+    let node: UINode
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                if let img = node.node("img") {
+                    ImageNode(node: img, maxSide: 40).frame(width: 40, height: 40)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(node.str("title") ?? "").font(.body.weight(.semibold))
+                    if let s = node.str("sub") { Text(s).font(.subheadline).foregroundStyle(.secondary) }
+                }
+            }
+            FieldsRow(items: node.list("fields"))
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// Uhrzeiten (Supplements)
+struct TimesRow: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary) }
+            FlowLayout(spacing: 8) {
+                ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, t in
+                    HStack(spacing: 2) {
+                        DatePicker("", selection: Binding(get: { FieldView.date(t.str("v") ?? "", "time") },
+                                                          set: { engine.set(t.str("act"), FieldView.string($0, "time")) }),
+                                   displayedComponents: .hourAndMinute)
+                            .labelsHidden()
+                        if let del = t.str("del") {
+                            Button { engine.tap(del) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Uhrzeit entfernen")
+                        }
+                    }
+                }
+                if let add = node.str("add") {
+                    Button { engine.tap(add) } label: { Label("Uhrzeit", systemImage: "plus") }
+                        .glowStyle(prominent: false).controlSize(.small)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// Trainingsplan: Kopf eines Tages mit Wochentag-Menü
+struct PlanDayHeader: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        let day = node.node("day")
+        HStack {
+            Text("Tag " + (node.str("key") ?? "")).font(.title3.weight(.bold)).foregroundStyle(.primary)
+            Spacer()
+            Menu {
+                if let day = day {
+                    ForEach(Array(day.list("options").enumerated()), id: \.offset) { _, o in
+                        Button {
+                            engine.set(day.str("act"), o.str("v") ?? "")
+                        } label: {
+                            if o.str("v") == day.str("value") { Label(o.str("label") ?? "", systemImage: "checkmark") } else { Text(o.str("label") ?? "") }
+                        }
+                    }
+                }
+                if let del = node.str("del") {
+                    Divider()
+                    Button(role: .destructive) { engine.tap(del) } label: { Label("Tag entfernen", systemImage: "trash") }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(day.flatMap { d in d.list("options").first(where: { $0.str("v") == d.str("value") })?.str("label") } ?? "Wochentag")
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                }
+                .font(.body)
+            }
+        }
+        .textCase(nil)
+    }
+}
+
+// Trainingsplan: eine Übung als Zeile, Tipp öffnet die Bearbeitung
+struct PlanRow: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var editing = false
+    var body: some View {
+        let sets = node.node("sets")?.str("v") ?? "–"
+        let reps = node.node("reps")?.str("v") ?? "–"
+        let variant = node.node("variant")
+        let variantName = variant.flatMap { v in v.list("options").first(where: { $0.str("v") == v.str("value") })?.str("label") }
+        let sub = [node.str("group"), variantName].compactMap { $0 }.joined(separator: " · ")
+        Button { editing = true } label: {
+            HStack(spacing: 12) {
+                if let g = node.str("group") {
+                    Capsule().fill(Color.orange).frame(width: 3, height: 36).accessibilityLabel(g)
+                }
+                if let img = node.node("img") {
+                    ImageNode(node: img, maxSide: 40).frame(width: 40, height: 40)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(node.str("title") ?? "").foregroundStyle(.primary)
+                    if !sub.isEmpty {
+                        Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 6)
+                Text("\(sets) × \(reps)").foregroundStyle(.secondary).monospacedDigit()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            if let del = node.str("del") {
+                Button(role: .destructive) { engine.tap(del) } label: { Label("Entfernen", systemImage: "trash") }
+            }
+        }
+        .sheet(isPresented: $editing) {
+            PlanEditSheet(node: node, done: { editing = false })
+                .environmentObject(engine)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+struct PlanEditSheet: View {
+    let node: UINode
+    let done: () -> Void
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if let s = node.node("sets") {
+                        CompactLine(label: "Sätze", act: s.str("act"), value: s.str("v") ?? "", number: true)
+                    }
+                    if let r = node.node("reps") {
+                        CompactLine(label: node.str("unit") == "Wdh" || node.str("unit") == nil ? "Wiederholungen" : (node.str("unit") ?? ""), act: r.str("act"), value: r.str("v") ?? "", number: false)
+                    }
+                    if let v = node.node("variant") { SelectView(node: v.with(["label": v.str("label") ?? "Gerät"])) }
+                    if let link = node.node("link") {
+                        Toggle("Supersatz mit nächster Übung", isOn: Binding(get: { link.bool("on") }, set: { _ in engine.tap(link.str("act")) }))
+                    }
+                }
+                Section {
+                    Button { engine.tap(node.str("up")); done() } label: { Label("Nach oben", systemImage: "arrow.up") }
+                        .disabled(node.str("up") == nil)
+                    Button { engine.tap(node.str("down")); done() } label: { Label("Nach unten", systemImage: "arrow.down") }
+                        .disabled(node.str("down") == nil)
+                    Button(role: .destructive) { engine.tap(node.str("del")); done() } label: { Label("Aus dem Plan entfernen", systemImage: "trash") }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(node.str("title") ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig", action: done).fontWeight(.semibold) }
+            }
+        }
+    }
+}
+
+// Zahl direkt in der Zeile eintippen („Sätze   [ 4 ]“)
+struct CompactLine: View {
+    let label: String
+    let act: String?
+    let value: String
+    let number: Bool
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack {
+            Text(label)
+            Spacer()
+            TextField("–", text: $text)
+                .keyboardType(number ? .numberPad : .numbersAndPunctuation)
+                .multilineTextAlignment(.trailing)
+                .font(.body.weight(.semibold).monospacedDigit())
+                .frame(width: 90)
+                .focused($focused)
+        }
+        .onAppear { text = value }
+        .onChange(of: text) { _, v in if v != value { engine.set(act, v) } }
+        .onChange(of: focused) { _, f in if !f { engine.blur(act) } }
     }
 }
