@@ -62,16 +62,16 @@ final class GlowrepRest {
 
     private func scheduleNote() {
         guard let end = end, end > Date().addingTimeInterval(1) else { return }
-        let center = UNUserNotificationCenter.current()
         let label = name, id = Self.noteID
-        center.getNotificationSettings { s in
+        // Den Notification-Center im Callback neu holen statt ihn einzufangen (Swift-Concurrency-Warnung)
+        UNUserNotificationCenter.current().getNotificationSettings { s in
             guard s.authorizationStatus == .authorized || s.authorizationStatus == .provisional else { return }
             let c = UNMutableNotificationContent()
             c.title = "Pause vorbei"
             c.body = label.isEmpty ? "Weiter mit dem nächsten Satz." : "Weiter mit \(label)."
             c.sound = .default
             let t = UNTimeIntervalNotificationTrigger(timeInterval: max(1, end.timeIntervalSinceNow), repeats: false)
-            center.add(UNNotificationRequest(identifier: id, content: c, trigger: t))
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: t))
         }
     }
 
