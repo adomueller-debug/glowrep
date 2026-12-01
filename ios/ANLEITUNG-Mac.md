@@ -59,6 +59,16 @@ Eigene Änderungen in Xcode speicherst du über GitHub Desktop: unten links eine
 Beschreibung eintragen → **Commit** → **Push origin**. Sie betreffen nur den Ordner `ios/`
 und ändern an der Web-App nichts.
 
+## Was in der iPhone-App nativ ist
+
+- **Tab-Leiste** (Training, Fortschritt, Ziele): echte iOS-Leiste aus `ios/App/App/GlowrepTabs.swift`.
+  Mit **Xcode 26** und **iOS 26** bekommt sie automatisch Apples Liquid-Glass-Look. Die Web-App
+  blendet ihre eigene Leiste in der iPhone-App aus, im Browser bleibt sie wie gehabt.
+- **Vibration (Haptik)** bei Tipps läuft in der App über den echten Taptic-Motor.
+
+Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
+eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).
+
 ## Für später (optional, braucht Node.js)
 
 Nur wenn Capacitor-Plugins dazukommen (z. B. für Apple Health): Node.js installieren

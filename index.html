@@ -3393,6 +3393,25 @@ function setTab(t) {
   rerender(); window.scrollTo(0, 0);
 }
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { if (b.dataset.tab === 'setup') S.setupSec = null; setTab(b.dataset.tab); } });
+/* ---------- iPhone-App: native Tab-Leiste (Liquid Glass, in Swift gebaut) ---------- */
+(function nativeTabs() {
+  const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (!h) return; // nur in der iOS-App
+  const post = m => { try { h.postMessage(m); } catch (e) { } };
+  document.documentElement.classList.add('native-tabs');
+  const st = document.createElement('style'); st.textContent = 'html.native-tabs .tabs{display:none!important}'; document.head.appendChild(st);
+  const webSetTab = setTab;
+  setTab = function (t) { webSetTab(t); post({ type: 'tab', tab: t }); };
+  window.glowrepNative = { selectTab(t) { if (t === 'setup') S.setupSec = null; if (S.tab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (t !== 'setup') return; } webSetTab(t); } };
+  let vis = null, started = false;
+  const check = () => {
+    const v = !document.body.classList.contains('gated') && !document.documentElement.classList.contains('sheet-open') && !document.querySelector('.tour.show');
+    if (!started) return;
+    if (v !== vis) { vis = v; post({ type: 'bar', visible: v }); }
+  };
+  new MutationObserver(check).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(check).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  setTimeout(() => { started = true; check(); setInterval(check, 400); }, 700); // kurz warten, bis Login-Prüfung fertig ist (kein Aufblitzen)
+})();
 $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'exportBk') { exportBackup(); return; }
@@ -4607,6 +4626,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   let hl = null;
   function haptic() {
     try {
+      const nh = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (nh) { nh.postMessage({ type: 'haptic' }); return; } // iPhone-App: echtes Taptic-Feedback
       if (navigator.vibrate) { navigator.vibrate(8); return; }
       if (!hl) { hl = D.createElement('label'); hl.setAttribute('aria-hidden', 'true'); hl.style.display = 'none'; const i = D.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1; hl.appendChild(i); D.body.appendChild(hl); }
       hl.click();
