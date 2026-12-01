@@ -33,6 +33,8 @@ final class GlowrepHealth {
     func saveWorkout(id: String, start: Date, end: Date) async throws -> Bool {
         guard available, end > start else { return false }
         if try await samples(HKObjectType.workoutType(), externalID: id).isEmpty == false { return false }
+        // Hat die Apple Watch (oder eine andere App) das Training schon aufgezeichnet, kein zweites Workout anlegen
+        if await GlowrepHeart.shared.otherWorkout(from: start, to: end) { return false }
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
         config.locationType = .indoor

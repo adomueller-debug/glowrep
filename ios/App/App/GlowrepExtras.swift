@@ -1,0 +1,220 @@
+import Foundation
+import HealthKit
+import UIKit
+import UserNotifications
+import WidgetKit
+
+// Supplement-Mitteilungen, Puls aus Apple Health und Daten fürs Widget.
+// Die Web-App fragt über "glowrepAsk" mit {type: "extra", action: ...} an (native-extras.js).
+
+enum GlowrepExtras {
+    @MainActor static func handle(_ body: [String: Any]) async throws -> Any {
+        let num = { (k: String) in (body[k] as? NSNumber)?.doubleValue ?? 0 }
+        let ms = { (k: String) in Date(timeIntervalSince1970: num(k) / 1000) }
+        switch body["action"] as? String ?? "" {
+        // Mitteilungen
+        case "notifyStatus": return await GlowrepReminders.shared.status()
+        case "notifySync": return await GlowrepReminders.shared.sync(body)
+        case "notifySettings":
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { _ = await UIApplication.shared.open(url) }
+            return true
+        case "pending": return GlowrepShared.takePending()
+        // Widget
+        case "widget":
+            guard let json = body["snap"] as? String, let data = json.data(using: .utf8),
+                  let snap = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) else { return false }
+            GlowrepShared.saveSnapshot(snap)
+            WidgetCenter.shared.reloadAllTimelines()
+            return GlowrepShared.groupDefaults != nil
+        // Apple Health: Puls & Co.
+        case "hkRequest": return try await GlowrepHeart.shared.request()
+        case "hr": return try await GlowrepHeart.shared.heartRate(from: ms("start"), to: ms("end"))
+        case "kcal": return try await GlowrepHeart.shared.activeEnergy(from: ms("start"), to: ms("end"))
+        case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: Int(num("days")))
+        default: return false
+        }
+    }
+}
+
+// MARK: - Supplement-Mitteilungen
+
+final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = GlowrepReminders()
+    private let center = UNUserNotificationCenter.current()
+    private static let category = "glowrep.supp"
+    private static let prefix = "glowrep.supp."
+    private static let snoozePrefix = "glowrep.snooze."
+
+    // Früh beim App-Start (AppDelegate), damit Tipps auf "Genommen" auch bei geschlossener App ankommen
+    func setup() {
+        center.delegate = self
+        let take = UNNotificationAction(identifier: "take", title: "Genommen", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle"))
+        let later = UNNotificationAction(identifier: "later", title: "In 15 Minuten erinnern", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.category, actions: [take, later], intentIdentifiers: [], options: [])])
+    }
+
+    func status() async -> String {
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return "on"
+        case .denied: return "denied"
+        default: return "ask"
+        }
+    }
+
+    // body: { on, ask, supps: [{id, n, dose, times}], taken: {"YYYY-MM-DD": {"id_HH:MM": 1}} }
+    func sync(_ body: [String: Any]) async -> String {
+        struct Supp { let id: String, n: String, dose: String, times: [String] }
+        var supps: [Supp] = []
+        for s in body["supps"] as? [[String: Any]] ?? [] {
+            let name = s["n"] as? String ?? ""
+            let item = Supp(id: s["id"] as? String ?? "", n: name.isEmpty ? "Supplement" : name, dose: s["dose"] as? String ?? "",
+                            times: (s["times"] as? [String] ?? []).filter { $0.count == 5 })
+            if !item.id.isEmpty && !item.times.isEmpty { supps.append(item) }
+        }
+        let taken = body["taken"] as? [String: [String: Any]] ?? [:]
+        let on = (body["on"] as? Bool ?? true) && !supps.isEmpty
+
+        let pending = await center.pendingNotificationRequests()
+        let old = pending.map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
+        center.removePendingNotificationRequests(withIdentifiers: old)
+        // Später-Erinnerungen löschen, wenn inzwischen abgehakt
+        let doneSnoozes = pending.filter { r in
+            guard r.identifier.hasPrefix(Self.snoozePrefix), let d = r.content.userInfo["date"] as? String,
+                  let keys = r.content.userInfo["keys"] as? [String] else { return false }
+            return !on || keys.allSatisfy { taken[d]?[$0] != nil }
+        }.map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers: doneSnoozes)
+        guard on else { return await status() }
+
+        var st = await status()
+        if st == "ask", body["ask"] as? Bool == true {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            st = await status()
+        }
+        guard st == "on" else { return st }
+
+        // iOS erlaubt höchstens 64 geplante Mitteilungen: so viele Tage wie hineinpassen (max. 14)
+        var byTime: [String: [(id: String, n: String, dose: String)]] = [:]
+        for s in supps { for t in Set(s.times) { byTime[t, default: []].append((id: s.id, n: s.n, dose: s.dose)) } }
+        let times = byTime.keys.sorted()
+        let days = max(1, min(14, 60 / max(1, times.count)))
+        let now = Date(), cal = Calendar.current
+        for offset in 0..<days {
+            guard let dayDate = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }
+            let day = GlowrepShared.day(dayDate)
+            for t in times {
+                let items = byTime[t] ?? []
+                let keys = items.map { "\($0.id)_\(t)" }
+                if keys.allSatisfy({ taken[day]?[$0] != nil }) { continue }
+                guard let fire = GlowrepShared.date(day, time: t), fire > now else { continue }
+                let content = Self.content(items: items, time: t, day: day, keys: keys)
+                let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+                let req = UNNotificationRequest(identifier: "\(Self.prefix)\(day).\(t)", content: content,
+                                                trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+                try? await center.add(req)
+            }
+        }
+        return st
+    }
+
+    private static func content(items: [(id: String, n: String, dose: String)], time: String, day: String, keys: [String]) -> UNMutableNotificationContent {
+        let c = UNMutableNotificationContent()
+        c.title = items.count == 1 ? "Zeit für \(items[0].n)" : "Zeit für deine Supplements"
+        c.body = items.map { $0.dose.isEmpty ? $0.n : "\($0.n) · \($0.dose)" }.joined(separator: "\n")
+        c.sound = .default
+        c.categoryIdentifier = category
+        c.threadIdentifier = "glowrep.supp"
+        c.userInfo = ["date": day, "time": time, "keys": keys]
+        return c
+    }
+
+    // Mitteilung auch zeigen, wenn Glowrep gerade offen ist
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let content = response.notification.request.content
+        guard let day = content.userInfo["date"] as? String, let keys = content.userInfo["keys"] as? [String] else {
+            completionHandler(); return
+        }
+        switch response.actionIdentifier {
+        case "take":
+            GlowrepShared.addPending(date: day, keys: keys, taken: true)
+            WidgetCenter.shared.reloadAllTimelines()
+            completionHandler()
+        case "later":
+            let again = (content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+            let req = UNNotificationRequest(identifier: "\(Self.snoozePrefix)\(day).\(content.userInfo["time"] as? String ?? "")",
+                                            content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 15 * 60, repeats: false))
+            center.add(req) { _ in completionHandler() }
+        default:
+            completionHandler()
+        }
+    }
+}
+
+// MARK: - Puls, Kalorien, Ruhepuls aus Apple Health
+
+final class GlowrepHeart {
+    static let shared = GlowrepHeart()
+    private let store = HKHealthStore()
+    private let bpm = HKUnit.count().unitDivided(by: .minute())
+    private var heart: HKQuantityType { HKQuantityType(.heartRate) }
+    private var energy: HKQuantityType { HKQuantityType(.activeEnergyBurned) }
+    private var resting: HKQuantityType { HKQuantityType(.restingHeartRate) }
+
+    // Fragt nur nach den neuen Daten (Puls, Kalorien, Ruhepuls). Bereits erlaubte fragt iOS nicht noch einmal.
+    func request() async throws -> Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return false }
+        try await store.requestAuthorization(toShare: [], read: [heart, energy, resting, HKObjectType.workoutType()])
+        return true
+    }
+
+    // Alle Pulswerte im Zeitraum: [[Zeit in ms, Schläge pro Minute]]
+    func heartRate(from: Date, to: Date) async throws -> [[Double]] {
+        guard HKHealthStore.isHealthDataAvailable(), to > from else { return [] }
+        let q = HKSampleQueryDescriptor(predicates: [.quantitySample(type: heart, predicate: HKQuery.predicateForSamples(withStart: from, end: to))],
+                                        sortDescriptors: [SortDescriptor(\.startDate)], limit: 5000)
+        return try await q.result(for: store).map { [($0.startDate.timeIntervalSince1970 * 1000).rounded(), $0.quantity.doubleValue(for: bpm).rounded()] }
+    }
+
+    // Aktive Kalorien im Zeitraum (kcal)
+    func activeEnergy(from: Date, to: Date) async throws -> Double {
+        guard HKHealthStore.isHealthDataAvailable(), to > from else { return 0 }
+        let q = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: energy, predicate: HKQuery.predicateForSamples(withStart: from, end: to, options: .strictStartDate)),
+                                            options: .cumulativeSum)
+        return (try await q.result(for: store)?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0).rounded()
+    }
+
+    // Ruhepuls je Tag: [{d, bpm}]
+    func restingHeartRate(days: Int) async throws -> [[String: Any]] {
+        guard HKHealthStore.isHealthDataAvailable() else { return [] }
+        let cal = Calendar.current, end = Date()
+        let start = cal.date(byAdding: .day, value: -max(1, days), to: cal.startOfDay(for: end)) ?? end
+        let q = HKStatisticsCollectionQueryDescriptor(predicate: .quantitySample(type: resting, predicate: HKQuery.predicateForSamples(withStart: start, end: end)),
+                                                      options: .discreteAverage, anchorDate: cal.startOfDay(for: end), intervalComponents: DateComponents(day: 1))
+        var out: [[String: Any]] = []
+        try await q.result(for: store).enumerateStatistics(from: start, to: end) { s, _ in
+            if let v = s.averageQuantity()?.doubleValue(for: self.bpm) { out.append(["d": GlowrepShared.day(s.startDate), "bpm": v.rounded()]) }
+        }
+        return out
+    }
+
+    // Hat schon eine andere App (z. B. die Apple Watch) ein Workout in diesem Zeitraum gespeichert?
+    func otherWorkout(from: Date, to: Date) async -> Bool {
+        let p = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForSamples(withStart: from.addingTimeInterval(-3600), end: to.addingTimeInterval(3600)),
+            NSCompoundPredicate(notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default()))
+        ])
+        let q = HKSampleQueryDescriptor(predicates: [.workout(p)], sortDescriptors: [], limit: 20)
+        guard let found = try? await q.result(for: store) else { return false }
+        let mine = to.timeIntervalSince(from)
+        return found.contains { w in
+            let overlap = min(w.endDate, to).timeIntervalSince(max(w.startDate, from))
+            return mine > 0 && overlap / mine > 0.5
+        }
+    }
+}
