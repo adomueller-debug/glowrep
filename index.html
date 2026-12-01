@@ -848,6 +848,34 @@ html.g3lock .sheet{top:0;border-radius:0}
 .btn.danger{background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 55%),var(--bad-soft)}
 .btn{text-align:center;line-height:1.2}
 .dd-opts .btn{height:54px}
+/* ===== v34 Liquid Glass tab bar (see liquid.js) ===== */
+.tabs-in{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  transition:scale .5s var(--spring-soft),transform .5s var(--spring-soft),border-radius .4s,filter .4s}
+.tabs-in.lg-press{scale:1.035}
+.tabs button{position:relative;z-index:1;background:none!important;transition:color .3s var(--ease-out),opacity .2s}
+/* the drop: tinted pill at rest, clear glass while touched */
+.lg-lens{position:absolute;left:0;top:6px;height:52px;border-radius:999px;z-index:2;pointer-events:none;will-change:transform;font-style:normal;
+  background:var(--accent-soft);transform-origin:50% 50%;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 .5px color-mix(in srgb,var(--accent) 18%,transparent);
+  transition:background .3s var(--ease-out),box-shadow .3s var(--ease-out),opacity .2s}
+.lg-view{position:absolute;inset:0;border-radius:inherit;overflow:hidden;opacity:0;transition:opacity .18s var(--ease-out);filter:url(#lg-refract)}
+.lg-row{position:absolute;left:0;top:-6px;display:grid;grid-template-columns:repeat(3,1fr);padding:6px;box-sizing:border-box}
+.lg-row button{color:var(--accent)!important;pointer-events:none}
+.lg-lens::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .2s;
+  background:radial-gradient(120% 70% at 50% -10%,rgba(255,255,255,.55),rgba(255,255,255,0) 55%),
+             radial-gradient(90% 60% at 50% 115%,rgba(255,255,255,.28),rgba(255,255,255,0) 60%)}
+.lg-lens.lg-on{background:rgba(255,255,255,.10);
+  box-shadow:inset 0 1.5px 1px rgba(255,255,255,.85),inset 0 -1px 1px rgba(255,255,255,.35),inset 0 0 0 .75px rgba(255,255,255,.55),
+             inset 2px 0 3px -1px rgba(255,80,120,.25),inset -2px 0 3px -1px rgba(80,200,255,.28),
+             0 8px 22px -6px rgba(0,0,0,.30),0 1px 3px rgba(0,0,0,.10)}
+.lg-lens.lg-on::after{opacity:1}
+.lg-lens.lg-on .lg-view{opacity:1}
+/* frosted inner layer: softens the real icons under the drop so only the magnified copy reads sharp */
+.lg-bg{position:absolute;inset:0;border-radius:inherit;opacity:0;background:color-mix(in srgb,var(--bar) 55%,transparent);transition:opacity .18s var(--ease-out);
+  -webkit-backdrop-filter:blur(6px) saturate(170%);backdrop-filter:blur(6px) saturate(170%)}
+.lg-lens.lg-on .lg-bg{opacity:1}
+@media (prefers-color-scheme: dark){.lg-lens.lg-on{background:rgba(255,255,255,.07)}}
+@media (prefers-reduced-motion: reduce){.tabs-in.lg-press{scale:1}}
 </style>
 <style>
 #gate{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom));overflow:auto}
@@ -4479,43 +4507,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   D.addEventListener('touchstart', () => { }, { passive: true }); // enables :active on iOS (toggle thumb stretch)
   D.addEventListener('contextmenu', e => { if (e.target.closest(PRESS)) e.preventDefault(); });
 
-  /* ---------- tab bar lens ---------- */
-  const tabsIn = D.querySelector('.tabs-in');
-  let ind = null;
-  function placeLens(animate) {
-    if (!tabsIn || !ind) return;
-    const b = tabsIn.querySelector('button[aria-current="page"]');
-    if (!b) { ind.style.opacity = '0'; return; }
-    ind.style.opacity = '';
-    const x = b.offsetLeft, w = b.offsetWidth, prev = ind.__x;
-    ind.style.width = w + 'px';
-    ind.style.transform = 'translateX(' + x + 'px)';
-    if (animate && prev != null && prev !== x && !RM.matches) {
-      try {
-        ind.animate([
-          { transform: 'translateX(' + prev + 'px) scale(1,1)' },
-          { transform: 'translateX(' + (prev + (x - prev) * .55) + 'px) scale(1.18,.9)', offset: .35 },
-          { transform: 'translateX(' + x + 'px) scale(1,1)' }
-        ], { duration: 560, easing: SS });
-      } catch (e) { }
-    }
-    ind.__x = x;
-  }
-  if (tabsIn) {
-    ind = D.createElement('i'); ind.className = 'tab-ind'; ind.setAttribute('aria-hidden', 'true'); tabsIn.prepend(ind);
-    new MutationObserver(() => placeLens(true)).observe(tabsIn, { attributes: true, subtree: true, attributeFilter: ['aria-current'] });
-    addEventListener('resize', () => placeLens(false));
-    requestAnimationFrame(() => placeLens(false));
-    let lensA = null;
-    tabsIn.addEventListener('pointerdown', e => {
-      const b = e.target.closest('button'); if (!b || RM.matches || !canScale) return;
-      if (b.getAttribute('aria-current') === 'page') { try { lensA = ind.animate([{ scale: '1' }, { scale: '1.07 1.12' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }); } catch (x) { } }
-    }, { passive: true });
-    const lensUp = () => { if (!lensA) return; const a = lensA; lensA = null; a.cancel(); try { ind.animate([{ scale: '1.07 1.12' }, { scale: '1' }], { duration: 560, easing: SP }); } catch (x) { } };
-    tabsIn.addEventListener('pointerup', lensUp, { passive: true });
-    tabsIn.addEventListener('pointercancel', lensUp, { passive: true });
-    tabsIn.addEventListener('pointerleave', lensUp, { passive: true });
-  }
+  /* tab bar lens: moved to liquid.js (v34 Liquid Glass tab bar) */
 
   /* ---------- page transitions (tab switch, Ziele push/pop) ---------- */
   const app = D.getElementById('app');
@@ -4595,6 +4587,191 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     sh.addEventListener('touchend', end, { passive: true });
     sh.addEventListener('touchcancel', end, { passive: true });
   }
+})();
+
+/* ===== Glowrep Liquid Glass tab bar (v34) =====
+   Behaves like the iOS 26 tab bar: press -> the selection turns into a clear glass drop that floats above the bar,
+   drag sideways -> the drop follows the finger and magnifies/refracts the icons under it, release -> it springs
+   onto the nearest tab and settles back into a tinted pill.
+   Refraction filter reused from liquid-glass-react 1.1.1 (MIT, (c) 2025 Max Rovensky, npmjs.com/package/liquid-glass-react):
+   rounded-rect SDF displacement map ("shader" mode) + RGB-split edge aberration. We apply it with filter:url() to a
+   magnified copy of the tab row inside the drop, because iOS Safari ignores SVG filters in backdrop-filter. */
+(function () {
+  'use strict';
+  const D = document, tabsIn = D.querySelector('.tabs-in');
+  if (!tabsIn) return;
+  const RM = matchMedia('(prefers-reduced-motion: reduce)');
+  const NS = 'http://www.w3.org/2000/svg';
+  const tick = () => { try { window.uiHaptic && window.uiHaptic(); } catch (e) { } };
+  const btns = () => Array.prototype.slice.call(tabsIn.querySelectorAll(':scope>button'));
+
+  /* ---------- liquid-glass-react (MIT): displacement map generator ---------- */
+  function smoothStep(a, b, t) { t = Math.max(0, Math.min(1, (t - a) / (b - a))); return t * t * (3 - 2 * t); }
+  function roundedRectSDF(x, y, w, h, r) { const qx = Math.abs(x) - w + r, qy = Math.abs(y) - h + r; return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r; }
+  /* fragment tuned for a pill-shaped drop (pixel space): flat, evenly magnified centre, light bends only in a rim band */
+  function pillGlass(x, y, w, h) { const r = h / 2, d = roundedRectSDF(x - w / 2, y - h / 2, w / 2, h / 2, r); const s = 1 - .16 * smoothStep(-r * .34, 0, d); return [w / 2 + (x - w / 2) * s, h / 2 + (y - h / 2) * s]; }
+  function makeMap(w, h) {
+    const c = D.createElement('canvas'); c.width = w; c.height = h; const ctx = c.getContext('2d');
+    const raw = new Float32Array(w * h * 2); let max = 0, k = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = pillGlass(x + .5, y + .5, w, h); const dx = p[0] - x - .5, dy = p[1] - y - .5; max = Math.max(max, Math.abs(dx), Math.abs(dy)); raw[k++] = dx; raw[k++] = dy; }
+    max = Math.max(max, 1);
+    const img = ctx.createImageData(w, h), px = img.data; k = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const e = Math.min(1, Math.min(x, y, w - x - 1, h - y - 1) / 2), dx = raw[k++] * e, dy = raw[k++] * e, i = (y * w + x) * 4;
+      px[i] = (dx / max + .5) * 255; px[i + 1] = px[i + 2] = (dy / max + .5) * 255; px[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return { url: c.toDataURL(), scale: max };
+  }
+  /* liquid-glass-react GlassFilter, ported to plain SVG */
+  function buildFilter(id, w, h, map, ab) {
+    const m = map.scale, el = (n, a, kids) => { const e = D.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (kids || []).forEach(c => e.appendChild(c)); return e; };
+    const ch = (r, g, b) => `${r} 0 0 0 0 0 ${g} 0 0 0 0 0 ${b} 0 0 0 0 0 1 0`;
+    return el('filter', { id, x: 0, y: 0, width: w, height: h, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' }, [
+      el('feImage', { x: 0, y: 0, width: w, height: h, href: map.url, preserveAspectRatio: 'none', result: 'MAP' }),
+      el('feColorMatrix', { in: 'MAP', type: 'matrix', values: '.3 .3 .3 0 0 .3 .3 .3 0 0 .3 .3 .3 0 0 0 0 0 1 0', result: 'EI' }),
+      el('feComponentTransfer', { in: 'EI', result: 'EM' }, [el('feFuncA', { type: 'discrete', tableValues: `0 ${ab * .05} 1` })]),
+      el('feOffset', { in: 'SourceGraphic', dx: 0, dy: 0, result: 'CO' }),
+      el('feDisplacementMap', { in: 'SourceGraphic', in2: 'MAP', scale: m, xChannelSelector: 'R', yChannelSelector: 'B', result: 'RD' }),
+      el('feColorMatrix', { in: 'RD', type: 'matrix', values: ch(1, 0, 0), result: 'RC' }),
+      el('feDisplacementMap', { in: 'SourceGraphic', in2: 'MAP', scale: m * (1 - ab * .05), xChannelSelector: 'R', yChannelSelector: 'B', result: 'GD' }),
+      el('feColorMatrix', { in: 'GD', type: 'matrix', values: ch(0, 1, 0), result: 'GC' }),
+      el('feDisplacementMap', { in: 'SourceGraphic', in2: 'MAP', scale: m * (1 - ab * .1), xChannelSelector: 'R', yChannelSelector: 'B', result: 'BD' }),
+      el('feColorMatrix', { in: 'BD', type: 'matrix', values: ch(0, 0, 1), result: 'BC' }),
+      el('feBlend', { in: 'GC', in2: 'BC', mode: 'screen', result: 'GB' }),
+      el('feBlend', { in: 'RC', in2: 'GB', mode: 'screen', result: 'RGB' }),
+      el('feGaussianBlur', { in: 'RGB', stdDeviation: Math.max(.1, .5 - ab * .1), result: 'AB' }),
+      el('feComposite', { in: 'AB', in2: 'EM', operator: 'in', result: 'EA' }),
+      el('feComponentTransfer', { in: 'EM', result: 'IM' }, [el('feFuncA', { type: 'table', tableValues: '1 0' })]),
+      el('feComposite', { in: 'CO', in2: 'IM', operator: 'in', result: 'CC' }),
+      el('feComposite', { in: 'EA', in2: 'CC', operator: 'over' })
+    ]);
+  }
+
+  /* ---------- DOM: drop with a magnified copy of the tab row ---------- */
+  const old = tabsIn.querySelector('.tab-ind'); if (old) old.remove();
+  const lens = D.createElement('i'); lens.className = 'lg-lens'; lens.setAttribute('aria-hidden', 'true');
+  const view = D.createElement('span'); view.className = 'lg-view';
+  const row = D.createElement('span'); row.className = 'lg-row';
+  btns().forEach(b => { const c = b.cloneNode(true); c.removeAttribute('id'); c.removeAttribute('aria-current'); c.tabIndex = -1; c.setAttribute('aria-hidden', 'true'); row.appendChild(c); });
+  const bg = D.createElement('span'); bg.className = 'lg-bg';
+  view.appendChild(row); lens.appendChild(bg); lens.appendChild(view); tabsIn.prepend(lens);
+  const svg = D.createElementNS(NS, 'svg'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+  svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+  const defs = D.createElementNS(NS, 'defs'); svg.appendChild(defs); D.body.appendChild(svg);
+
+  let W = 0, H = 52, TOP = 6, fw = 0;
+  function measure() {
+    const bs = btns(); if (!bs.length) return;
+    W = bs[0].offsetWidth; H = bs[0].offsetHeight; TOP = bs[0].offsetTop;
+    lens.style.width = W + 'px'; lens.style.height = H + 'px'; lens.style.top = TOP + 'px';
+    row.style.width = tabsIn.clientWidth + 'px'; row.style.height = tabsIn.clientHeight + 'px'; row.style.top = -TOP + 'px';
+    if (W && W !== fw) {
+      fw = W; defs.textContent = '';
+      defs.appendChild(buildFilter('lg-refract', W, H, makeMap(W, H), .8));
+      view.style.filter = 'none'; void view.offsetWidth; view.style.filter = '';
+    }
+  }
+
+  /* ---------- spring physics (one rAF loop for position + shape) ---------- */
+  const st = { x: 0, vx: 0, s: 1, vs: 0, tx: 0, ts: 1, raf: 0, last: 0 };
+  const MAG = 1.1; // magnification of the icons under the drop
+  function paint() {
+    const v = Math.min(.22, Math.abs(st.vx) / 9000);           // stretch with speed
+    const sx = st.s * (1 + v), sy = st.s * (1 - v * .45);
+    lens.style.transform = `translateX(${st.x}px) scale(${sx},${sy})`;
+    row.style.left = -st.x + 'px';
+    row.style.transformOrigin = `${st.x + W / 2}px ${TOP + H / 2}px`;
+    row.style.transform = `scale(${MAG / sx},${MAG / sy})`;
+  }
+  function step(t) {
+    const dt = Math.min(.032, st.last ? (t - st.last) / 1000 : .016); st.last = t;
+    const k = 520, c = 34, ks = 600, cs = 26;                   // stiffness / damping
+    st.vx += (k * (st.tx - st.x) - c * st.vx) * dt; st.x += st.vx * dt;
+    st.vs += (ks * (st.ts - st.s) - cs * st.vs) * dt; st.s += st.vs * dt;
+    paint();
+    if (Math.abs(st.tx - st.x) < .2 && Math.abs(st.vx) < 5 && Math.abs(st.ts - st.s) < .002 && Math.abs(st.vs) < .01) {
+      st.x = st.tx; st.s = st.ts; st.vx = st.vs = 0; paint(); st.raf = 0; st.last = 0; return;
+    }
+    st.raf = requestAnimationFrame(step);
+  }
+  function go(x, s, jump) {
+    st.tx = x; if (s != null) st.ts = s;
+    if (jump || RM.matches) { st.x = st.tx; st.s = st.ts; st.vx = st.vs = 0; paint(); return; }
+    if (!st.raf) st.raf = requestAnimationFrame(step);
+  }
+  const cur = () => tabsIn.querySelector(':scope>button[aria-current="page"]');
+  function place(jump) {
+    measure();
+    const b = cur(); lens.style.opacity = b ? '' : '0';
+    if (b) go(b.offsetLeft, null, jump);
+  }
+
+  /* ---------- touch: press, drag between tabs, release ---------- */
+  const PRESS_S = 1.26;            // drop grows above the bar while touched
+  let drag = null, swallow = 0;
+  const minX = () => btns()[0].offsetLeft, maxX = () => { const b = btns(); return b[b.length - 1].offsetLeft; };
+  const nearest = x => { let best = null, d = 1e9; btns().forEach(b => { const e = Math.abs(b.offsetLeft - x); if (e < d) { d = e; best = b; } }); return best; };
+  function pressOn() { tabsIn.classList.add('lg-press'); lens.classList.add('lg-on'); go(st.tx, PRESS_S); }
+  function pressOff() { tabsIn.classList.remove('lg-press'); lens.classList.remove('lg-on'); go(st.tx, 1); }
+
+  tabsIn.addEventListener('pointerdown', e => {
+    if (e.button > 0 || !e.isPrimary) return;
+    const b = e.target.closest('button'); if (!b || !tabsIn.contains(b)) return;
+    measure();
+    const onCur = b === cur();
+    drag = { id: e.pointerId, x0: e.clientX, lx0: st.tx, on: false, over: nearest(st.tx), fromCur: onCur };
+    if (onCur) pressOn();
+  }, { passive: true });
+
+  tabsIn.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const z = tabsIn.getBoundingClientRect().width / (tabsIn.offsetWidth || 1) || 1; // page zoom / scale
+    const dx = (e.clientX - drag.x0) / z;
+    if (!drag.on) {
+      if (Math.abs(dx) < 8) return;
+      drag.on = true; try { tabsIn.setPointerCapture(e.pointerId); } catch (x) { }
+      if (!drag.fromCur) { // started on another tab: the drop jumps under the finger
+        const r = tabsIn.getBoundingClientRect(); drag.lx0 = (e.clientX - r.left) / z - W / 2 - dx; drag.x0 = e.clientX - dx * z;
+      }
+      pressOn();
+    }
+    let x = drag.lx0 + dx;
+    const lo = minX(), hi = maxX();
+    if (x < lo) x = lo - Math.sqrt(lo - x) * 2.2; else if (x > hi) x = hi + Math.sqrt(x - hi) * 2.2; // rubber band
+    go(x);
+    const n = nearest(x); if (n !== drag.over) { drag.over = n; tick(); }
+  }, { passive: true });
+
+  function release(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const d = drag; drag = null;
+    if (d.on) {
+      const b = nearest(st.tx); swallow = Date.now() + 450;
+      if (b && b !== cur()) { swallow = 0; b.click(); swallow = Date.now() + 450; }
+      place(false);
+    }
+    pressOff();
+  }
+  tabsIn.addEventListener('pointerup', release, { passive: true });
+  tabsIn.addEventListener('pointercancel', release, { passive: true });
+  tabsIn.addEventListener('lostpointercapture', release, { passive: true });
+  tabsIn.addEventListener('click', e => { if (swallow && Date.now() < swallow && e.isTrusted) { e.stopPropagation(); e.preventDefault(); swallow = 0; } }, true);
+
+  /* tap on another tab: drop flies over with a brief swell, like iOS */
+  new MutationObserver(() => {
+    const b = cur(); if (!b) { lens.style.opacity = '0'; return; }
+    lens.style.opacity = '';
+    if (drag && drag.on) return;
+    if (Math.abs(b.offsetLeft - st.tx) > 1 && !RM.matches) {
+      lens.classList.add('lg-on'); go(b.offsetLeft, 1.18);
+      clearTimeout(place.t); place.t = setTimeout(() => { if (!drag) { lens.classList.remove('lg-on'); go(st.tx, 1); } }, 260);
+    } else place(false);
+  }).observe(tabsIn, { attributes: true, subtree: true, attributeFilter: ['aria-current'] });
+
+  addEventListener('resize', () => place(true));
+  requestAnimationFrame(() => place(true));
+  window.lgTabs = { place };
 })();
 
 </script>
