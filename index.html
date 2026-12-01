@@ -3419,6 +3419,7 @@ function nativeUIStart(post) {
   const D = document, R = D.documentElement;
   const txt = e => (e ? (e.innerText != null && e.isConnected && e.offsetParent !== null ? e.innerText : e.textContent) : '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
   const one = e => txt(e).replace(/\n+/g, ' ');
+  const raw = e => e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; // ohne CSS-Großschreibung
   const vis = e => { if (!e || !e.isConnected) return false; if (e.hidden) return false; const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && !(cs.opacity === '0' && !e.closest('.sheet')); };
   const has = (e, c) => e.classList && e.classList.contains(c);
   const id = e => { if (!e) return null; if (!e.dataset.nid) { e.dataset.nid = 'n' + (++nid); } els.set(e.dataset.nid, e); return e.dataset.nid; };
@@ -3483,13 +3484,13 @@ function nativeUIStart(post) {
     o.title = tEl ? (txt(tEl).split('\n')[0] || '') : '';
     if (tEl && txt(tEl).includes('\n')) { const rest = txt(tEl).split('\n').slice(1).join(' '); if (rest) o.sub0 = rest; }
     const sub = [];
-    e.querySelectorAll('.row-meta,.row-last,.cap,.supp-t,.pick-m,.hist-m,small,.sub').forEach(s => { if (s === tEl || (tEl && (tEl.contains(s) || s.contains(tEl)))) return; if (s.closest('.srow-v,.dots')) return; const v = one(s); if (v && !sub.includes(v)) sub.push(v); });
+    const vEl = e.querySelector('.srow-v,.fold-m,.num.cap,.val');
+    e.querySelectorAll('.row-meta,.row-last,.cap,.supp-t,.pick-m,.hist-m,small,.sub').forEach(s => { if (s === tEl || s === vEl || (tEl && (tEl.contains(s) || s.contains(tEl)))) return; if (s.closest('.srow-v,.dots')) return; const v = one(s); if (v && !sub.includes(v)) sub.push(v); });
     if (!o.title) { const all = txt(e).split('\n').filter(Boolean); o.title = all[0] || e.getAttribute('aria-label') || ''; all.slice(1).forEach(v => { if (!sub.includes(v)) sub.push(v); }); }
     if (o.sub0) { sub.unshift(o.sub0); delete o.sub0; }
     if (sub.length) o.sub = sub.slice(0, 3);
     if (has(e, 'add-row') || e.id === 'addEx') o.sf = 'plus.circle.fill';
-    const v = e.querySelector('.srow-v,.fold-m,.num.cap,.val');
-    if (v && v !== tEl && !sub.includes(one(v))) o.value = one(v);
+    if (vEl && vEl !== tEl && !sub.includes(one(vEl))) { o.value = one(vEl); if (/^\d+\s*\/\s*\d+$/.test(o.value)) { o.badge = o.value.replace(/\s*\/\s*/, ' / '); delete o.value; } }
     const th = e.querySelector('.thumb svg,.tile-ic svg,.add-ic svg,.pick-th svg,.row-ic svg');
     if (th) { o.img = svgImg(th); const ic = th.closest('.tile-ic,.add-ic'); if (ic) { o.icBg = bgColor(ic); } }
     const dots = e.querySelector('.dots');
@@ -3517,12 +3518,13 @@ function nativeUIStart(post) {
   }
   function field(f) {
     const inp = f.matches('input,textarea,select') ? f : f.querySelector('input,textarea,select');
-    const lab = f.querySelector('label') || (inp && inp.id && D.querySelector(`label[for="${inp.id}"]`));
+    const lab0 = f.querySelector('label') || (inp && inp.id && D.querySelector(`label[for="${inp.id}"]`)) || f.querySelector('.var-k');
+    const lab = lab0 && lab0 !== f ? lab0 : null;
     if (!inp) return null;
-    if (inp.tagName === 'SELECT') return { t: 'select', label: lab ? one(lab) : '', value: inp.value, options: [...inp.options].map(o => ({ v: o.value, label: o.text })), act: id(inp) };
-    if (inp.type === 'checkbox') return { t: 'toggle', label: lab ? one(lab) : one(f), on: inp.checked, act: id(inp) };
+    if (inp.tagName === 'SELECT') return { t: 'select', label: lab ? raw(lab) : '', value: inp.value, options: [...inp.options].map(o => ({ v: o.value, label: o.text })), act: id(inp) };
+    if (inp.type === 'checkbox') return { t: 'toggle', label: lab ? raw(lab) : one(f), on: inp.checked, act: id(inp) };
     const im = inp.getAttribute('inputmode'), ty = inp.type;
-    return { t: 'field', label: lab ? one(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA' };
+    return { t: 'field', label: lab ? raw(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA' };
   }
   function setsNode(s) {
     const head = [...s.querySelectorAll('.sets-h span')].map(one).filter(Boolean).filter(x => x !== '#');
@@ -3534,14 +3536,43 @@ function nativeUIStart(post) {
     return { t: 'sets', head, rows };
   }
   function tilesNode(e) {
-    return { t: 'tiles', items: [...e.querySelectorAll('.tile')].map(ti => { const ic = ti.querySelector('.tile-ic'); return { title: one(ti.querySelector('.tile-t')), big: one(ti.querySelector('.tile-big')), sub: one(ti.querySelector('.tile-sub')), color: ic ? bgColor(ic) : null, img: ic && ic.querySelector('svg') ? svgImg(ic.querySelector('svg')) : null, act: ti.tagName === 'BUTTON' ? id(ti) : null }; }) };
+    return { t: 'tiles', items: [...e.querySelectorAll('.tile')].map(ti => { const ic = ti.querySelector('.tile-ic'); const bg = ti.querySelector('.tile-big'), u = bg && bg.querySelector('small'), bc = bg && bg.cloneNode(true); if (bc) bc.querySelectorAll('small').forEach(x => x.remove()); return { title: one(ti.querySelector('.tile-t')), big: bc ? one(bc) : '', unit: u ? one(u) : null, sub: one(ti.querySelector('.tile-sub')), color: ic ? bgColor(ic) : null, img: ic && ic.querySelector('svg') ? svgImg(ic.querySelector('svg')) : null, act: ti.tagName === 'BUTTON' ? id(ti) : null }; }) };
   }
   function statsNode(e) { return { t: 'stats', items: [...e.querySelectorAll('.stat')].map(s => { const lines = txt(s).split('\n').filter(Boolean), n = s.querySelector('.num') || s.firstElementChild; return { big: lines.slice(0, -1).join(' ') || lines[0] || '', label: lines.length > 1 ? lines[lines.length - 1] : '', color: n ? color(n) : null }; }) }; }
   function barsNode(e) {
     return { t: 'bars', items: [...e.querySelectorAll('.mrow')].map(r => { const f = r.querySelector('.fill'), bd = r.querySelector('.band'); return { label: one(r.querySelector('.ml')), sub: one(r.querySelector('.mt')), frac: f ? (parseFloat(f.style.width) || 0) / 100 : 0, color: f ? bgColor(f) : null, band: bd ? [(parseFloat(bd.style.left) || 0) / 100, (parseFloat(bd.style.width) || 0) / 100] : null, value: one(r.querySelector('.mv')) }; }) };
   }
   function segNode(e) { return { t: 'seg', items: [...e.querySelectorAll(':scope > button,:scope > label')].map(b => ({ label: one(b.querySelector('b')) || one(b), sub: b.querySelector('small') ? one(b.querySelector('small')) : null, on: b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-selected') === 'true' || has(b, 'on') || !!(b.querySelector('input:checked')), act: id(b.querySelector('input') || b) })) }; }
-  function chipsNode(e) { return { t: 'chips', items: [...e.children].filter(vis).map(c => ({ label: one(c), on: has(c, 'acc') || has(c, 'on') || c.getAttribute('aria-pressed') === 'true', act: c.tagName === 'BUTTON' ? id(c) : null })) }; }
+  function chipsNode(e) { return { t: 'chips', info: !e.querySelector('button'), items: [...e.children].filter(vis).map(c => ({ label: one(c), on: has(c, 'acc') || has(c, 'on') || c.getAttribute('aria-pressed') === 'true', act: c.tagName === 'BUTTON' ? id(c) : null })) }; }
+  function toggleNode(e, inp) {
+    const t = e.querySelector('.row-name,.tgl-t,b'), c = e.querySelector('.cap,small');
+    return { t: 'toggle', label: t ? one(t) : one(e), sub: c && c !== t ? one(c) : null, on: !!(inp && inp.checked), act: id(inp || e) };
+  }
+  function fieldsIn(e) { return [...e.querySelectorAll('.field')].filter(vis).map(f => field(f)).filter(Boolean); }
+  function stepperNode(e, label) {
+    const bs = [...e.querySelectorAll('button')], v = e.querySelector('b,.num');
+    return { t: 'stepper', label: label || '', value: v ? one(v) : '', dec: bs[0] ? id(bs[0]) : null, inc: bs[bs.length - 1] ? id(bs[bs.length - 1]) : null };
+  }
+  function peRow(r, link) {
+    const sel = r.querySelector('select'), ins = r.querySelectorAll('.pe-n'), bs = r.querySelectorAll('.pe-btns button'), unit = r.querySelectorAll('.pe-f .cap');
+    const th = r.querySelector('.thumb svg');
+    return { t: 'peRow', title: one(r.querySelector('.row-name')), img: th ? svgImg(th) : null,
+      variant: sel ? field(r.querySelector('label.var-sel') || sel) : null,
+      sets: ins[0] ? { v: ins[0].value, act: id(ins[0]) } : null, reps: ins[1] ? { v: ins[1].value, act: id(ins[1]) } : null, unit: unit[1] ? one(unit[1]) : 'Wdh',
+      up: bs[0] && !bs[0].disabled ? id(bs[0]) : null, down: bs[1] && !bs[1].disabled ? id(bs[1]) : null, del: bs[2] ? id(bs[2]) : null,
+      link: link ? { on: link.getAttribute('aria-pressed') === 'true', act: id(link), label: one(link) } : null };
+  }
+  function peDay(e) {
+    const h = e.querySelector('.pe-h'), sel = h && h.querySelector('select'), x = h && h.querySelector('button'), name = e.querySelector(':scope > input.pe-t');
+    const o = { t: 'peDay', key: h ? one(h.querySelector('.pe-k')) : '', day: sel ? field(sel) : null, del: x ? id(x) : null, name: name ? field(name) : null, rows: [], extra: [] };
+    const addRows = (cont, group) => { const kids = [...cont.children]; kids.forEach((k, i) => { if (has(k, 'pe-row')) { const nx = kids[i + 1]; const r = peRow(k, nx && has(nx, 'pe-link') ? nx : null); if (group) r.group = group; o.rows.push(r); } }); };
+    [...e.children].forEach(k => {
+      if (has(k, 'pe-row')) { const nx = k.nextElementSibling; o.rows.push(peRow(k, nx && has(nx, 'pe-link') ? nx : null)); }
+      else if (has(k, 'pe-ss')) addRows(k, one(k.querySelector('.pe-ss-h span')) || 'Supersatz');
+      else if (k.tagName === 'BUTTON' && !has(k, 'pe-link') && vis(k)) o.extra.push(button(k));
+    });
+    return o;
+  }
   function tone(e) { return has(e, 'good') ? 'good' : /bad/.test(e.getAttribute('style') || '') ? 'bad' : /warn/.test(e.getAttribute('style') || '') ? 'warn' : has(e, 'note') ? 'note' : 'info'; }
 
   // Hauptübersetzung: Kinder eines Containers -> Liste von Bausteinen
@@ -3562,7 +3593,21 @@ function nativeUIStart(post) {
   function node(e, ctx, kids, k) {
     const tag = e.tagName;
     // besondere Teile
-    if (has(e, 'wk-h')) { const wk = kids[k + 1] && has(kids[k + 1], 'wk') ? kids[k + 1] : null; if (wk) { kids[k + 1] = D.createElement('i'); return weekNodes(e, wk); } return { t: 'buttons', items: [...e.querySelectorAll('button')].map(button), title: one(e.querySelector('b,.wk-t')), sub: one(e.querySelector('.cap')) }; }
+    if (e.id === 'sync' || (has(e, 'card') && /Als App auf dem iPhone|Erinnerungen aufs iPhone/.test(e.textContent))) return SKIP;
+    if (has(e, 'mleg')) return { t: 'muscles', items: [...e.children].filter(vis).map(d => { const b = d.querySelector('b'), c = d.cloneNode(true); c.querySelectorAll('b,span').forEach(x => x.remove()); return { kind: d.querySelector('.mdot.p') ? 'p' : 's', label: b ? one(b) : '', names: c.textContent.split(/,\s*/).map(x => x.trim()).filter(Boolean) }; }) };
+    if (has(e, 'sp-grid')) return { t: 'grid', items: [...e.querySelectorAll('button')].filter(vis).map(b => ({ icon: one(b.querySelector('span')), label: one(b.querySelector('b')) || one(b), on: b.getAttribute('aria-pressed') === 'true', act: id(b) })) };
+    if (has(e, 'as-dur') || has(e, 'ex-rest')) return stepperNode(e);
+    if (has(e, 'as-h') || has(e, 'pe-sub')) return { t: 'header', text: one(e) };
+    if (has(e, 'fold-sub')) { const c = e.querySelector('.cap'), cl = e.cloneNode(true); cl.querySelectorAll('.cap').forEach(x => x.remove()); return { t: 'header', text: one(cl) + (c ? ' · ' + one(c) : '') }; }
+    if (has(e, 'ex-o')) { const l = one(e.querySelector(':scope > .cap')).replace(/\s*\((kg)\)/, ''), sg = e.querySelector('.seg'); if (sg) { const it = segNode(sg).items; return { t: 'menu', label: l, unit: /kg/.test(one(e.querySelector(':scope > .cap'))) ? ' kg' : '', items: it }; } const st = e.querySelector('.ex-rest'); return st ? stepperNode(st, l.replace(/ nach jedem Satz/, '')) : nodes(e, ctx); }
+    if (has(e, 'setup-row')) { const th = e.querySelector('.thumb svg'); return { t: 'setupRow', title: one(e.querySelector('.row-name')), sub: one(e.querySelector('.cap')), img: th ? svgImg(th) : null, fields: fieldsIn(e) }; }
+    if (has(e, 'setup-grid')) return { t: 'fieldsRow', items: fieldsIn(e) };
+    if (has(e, 'tchips')) return { t: 'times', items: [...e.querySelectorAll('.tchip:not(.add)')].map(c => { const i = c.querySelector('input'), x = c.querySelector('button'); return { v: i ? i.value : '', act: i ? id(i) : null, del: x ? id(x) : null }; }), add: e.querySelector('.tchip.add') ? id(e.querySelector('.tchip.add')) : null };
+    if (has(e, 'pe-day')) return peDay(e);
+    if (has(e, 'supp-ed')) return { t: 'section', items: nodes(e, ctx) };
+    if (tag === 'LABEL' && has(e, 'btn')) return button(e);
+    if (has(e, 'field') && e.querySelector('.tchips')) { const l = e.querySelector('label'); const tn = node(e.querySelector('.tchips'), ctx, [], 0); tn.label = l ? one(l) : ''; return tn; }
+    if (has(e, 'wk-h')) { const wk = kids[k + 1] && has(kids[k + 1], 'wk') ? kids[k + 1] : null; if (wk) { kids[k + 1] = D.createElement('i'); return weekNodes(e, wk); } const bs = e.querySelectorAll('button'); return { t: 'pager', title: one(e.querySelector('.wk-t,b')), sub: one(e.querySelector('.cap')), prev: bs[0] && !bs[0].disabled ? id(bs[0]) : null, next: bs[1] && !bs[1].disabled ? id(bs[1]) : null }; }
     if (has(e, 'wk')) return weekNodes(null, e);
     if (has(e, 'hdr-top')) { ctx.title = one(e.querySelector('.hdr-date')) || ctx.title; const r = e.querySelector('.ring'); if (r) ctx.ring = Object.assign(ringNode(r), { act: e.querySelector('button') ? id(e.querySelector('button')) : null }); return SKIP; }
     if (has(e, 'hdr')) { const h = e.querySelector('h1'); ctx.title = h ? one(h) : ctx.title; const ey = e.querySelector('.eyebrow,.sub'); if (ey) ctx.eyebrow = one(ey); const bs = [...e.querySelectorAll('button')].filter(vis); if (bs.length) ctx.toolbar = (ctx.toolbar || []).concat(bs.map(button)); return SKIP; }
@@ -3581,7 +3626,7 @@ function nativeUIStart(post) {
     if (tag === 'UL' || tag === 'OL') return { t: 'list', ordered: has(e, 'cues') || tag === 'OL', items: [...e.querySelectorAll(':scope > li')].map(li => { const c = li.cloneNode(true); const n = c.querySelector(':scope > span'); if (n && /^\d+$/.test(n.textContent.trim())) n.remove(); return one(c); }) };
     if (has(e, 'hint') || has(e, 'note')) return { t: 'text', text: txt(e), style: tone(e) };
     if (tag === 'DETAILS') { const s = e.querySelector('summary'); return { t: 'fold', title: one(s.querySelector('.fold-t') || s), value: s.querySelector('.fold-m') ? one(s.querySelector('.fold-m')) : null, open: e.open, act: id(e), items: e.open ? nodes(e.querySelector('.fold-b') || e, ctx) : [] }; }
-    if (has(e, 'field') || (tag === 'LABEL' && e.querySelector('input,select,textarea')) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (has(e, 'tgl') || (e.querySelector && e.querySelector('input[type=checkbox]'))) { const inp = e.matches('input') ? e : e.querySelector('input[type=checkbox]'); return { t: 'toggle', label: one(e.querySelector('.tgl-t,b,span')) || one(e), sub: e.querySelector('.cap,small') ? one(e.querySelector('.cap,small')) : null, on: inp.checked, act: id(inp) }; } return field(e); }
+    if (has(e, 'field') || (tag === 'LABEL' && e.querySelector('input,select,textarea')) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (has(e, 'tgl') || (e.querySelector && e.querySelector('input[type=checkbox]'))) { const inp = e.matches('input') ? e : e.querySelector('input[type=checkbox]'); return toggleNode(e, inp); } return field(e); }
     if (has(e, 'hdr2')) { const tg = e.querySelector('.daytag'); return { t: 'greet', title: one(e.querySelector('h1')), text: one(e.querySelector('.greet-m,p')), tag: tg ? one(tg.querySelector('.dt-k')) : null, meta: tg ? one(tg.querySelector('.dt-m')) : null }; }
     if (has(e, 'dur')) { const bigs = e.querySelectorAll('.dur-top .cap'); return { t: 'dur', label: one(bigs[0]), big: one(e.querySelector('.dur-big')), of: bigs[1] ? one(bigs[1]) : null, parts: [...e.querySelectorAll('.dur-bar i')].map((i, n) => { const lg = e.querySelectorAll('.dur-leg span')[n]; return { frac: parseFloat(i.style.flex) || 0, color: bgColor(i), label: lg ? one(lg) : '' }; }) }; }
     if (has(e, 'ssg')) { return { t: 'group', label: one(e.querySelector('.ssg-h')), items: nodes(e, ctx).filter(x => x.t !== 'img' && !(x.t === 'text' && /im Wechsel|Supersatz|Dreisatz|Zirkel/i.test(x.text))) }; }
@@ -3592,13 +3637,17 @@ function nativeUIStart(post) {
     }
     if (has(e, 'swp')) { const r = e.querySelector('.row'); const n = r.tagName === 'BUTTON' ? row(r, id(r)) : rowFromDiv(r); n.swipe = e.dataset.swpw != null ? [{ label: 'Tauschen', act: 'swpw:' + e.dataset.swpw + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swpw:' + e.dataset.swpw + ':l', sf: 'trash', role: 'destructive' }] : [{ label: 'Tauschen', act: 'swp:' + e.dataset.swp + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swp:' + e.dataset.swp + ':l', sf: 'trash', role: 'destructive' }]; return n; }
     if (has(e, 'row') || has(e, 'srow') || has(e, 'supp-r') || has(e, 'hist') || has(e, 'pick-r')) return rowFromDiv(e);
+    if (has(e, 'card') && !e.querySelector(':scope > .row, :scope > .srow, :scope > button.row, :scope > button.add-row, :scope > button.srow, :scope > .supp-h, :scope > .supp-l, :scope > .hist, :scope > .swp, :scope > .setup-row, :scope > .pick-r, :scope > .warm-h, :scope > .ssg, :scope > .supp-ed, :scope > .sswp, :scope > .opts') && !has(e, 'list') && !has(e, 'stat')) {
+      const items = nodes(e, ctx);
+      return items.length ? { t: 'card', items } : SKIP;
+    }
     if (has(e, 'card') || has(e, 'list') || has(e, 'slist') || has(e, 'supp-l') || has(e, 'opts') || has(e, 'pick-l')) {
       const items = nodes(e, ctx);
       if (!items.length) return SKIP;
       const flat = []; items.forEach(x => { if (x.t === 'section') flat.push(...x.items); else flat.push(x); });
       return { t: 'section', items: flat, title: ctx.nextTitle || null };
     }
-    if (has(e, 'tgl')) { const inp = e.querySelector('input'); return { t: 'toggle', label: one(e), on: inp && inp.checked, act: id(inp || e) }; }
+    if (has(e, 'tgl')) return toggleNode(e, e.querySelector('input'));
     // SVG-Grafik (Diagramme, Muskelkarten, Figur)
     if (tag === 'svg' || tag === 'SVG') return svgImg(e);
     if (tag === 'CANVAS') return null;
@@ -3606,7 +3655,7 @@ function nativeUIStart(post) {
     const kidsEl = [...e.children].filter(vis);
     if (!kidsEl.length || (kidsEl.every(c => /^(B|STRONG|SPAN|I|EM|SMALL|BR|A)$/.test(c.tagName) && !c.querySelector('svg,button,input')))) {
       const s = txt(e); if (!s) return SKIP;
-      if (s.length < 30 && s === s.toUpperCase() && /[A-ZÄÖÜ]{3}/.test(s)) return { t: 'header', text: s.charAt(0) + s.slice(1).toLowerCase() };
+      if (s.length < 30 && s === s.toUpperCase() && /[A-ZÄÖÜ]{3}/.test(s)) { const raw = e.textContent.replace(/\s+/g, ' ').trim(); return { t: 'header', text: raw !== s ? raw : s.charAt(0) + s.slice(1).toLowerCase() }; }
       if (has(e, 'cap') || tag === 'SMALL') return { t: 'text', text: s, style: 'cap' };
       if (has(e, 'row-name') || has(e, 'big') || has(e, 'num')) return { t: 'text', text: s, style: 'head' };
       return { t: 'text', text: s, style: tag === 'P' ? 'body' : 'body' };
