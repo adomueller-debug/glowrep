@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Charts
 
 // SwiftUI-Ansichten der neuen iPhone-App. Jeder Baustein aus der Web-App (UINode) wird hier
 // zu einem echten iOS-Element: Listen im Stil der Einstellungen-App, große Titel, Sheets,
@@ -533,6 +534,8 @@ struct NodeRow: View {
             .padding(.vertical, 6)
         case "dur": DurView(node: node)
         case "stats": StatsView(node: node)
+        case "trend": TrendCard(node: node)
+        case "radar": RadarView(node: node)
         case "bars": BarsView(node: node)
         case "tiles": TilesView(node: node)
         case "seg": SegView(node: node)
@@ -932,25 +935,154 @@ struct DurView: View {
 
 struct StatsView: View {
     let node: UINode
-    static let tints: [Color] = [.orange, .blue, .green, .purple]
+    static let tints: [Color] = [.orange, .blue, .green, .purple, .pink]
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(Array(node.list("items").enumerated()), id: \.offset) { i, s in
-                let parts = (s.str("big") ?? "").split(separator: "/", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text((s.str("label") ?? "").uppercased())
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Self.tints[i % Self.tints.count])
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(parts.first ?? "").font(.title.bold()).monospacedDigit()
-                        if parts.count > 1 { Text("/ " + parts[1]).font(.headline).foregroundStyle(.secondary) }
-                    }
+        let all = Array(node.list("items").enumerated())
+        VStack(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(all.filter { !$0.element.bool("wide") }, id: \.offset) { e in
+                    StatTile(item: e.element, tint: Self.tints[e.offset % Self.tints.count])
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            ForEach(all.filter { $0.element.bool("wide") }, id: \.offset) { e in
+                StatTile(item: e.element, tint: Self.tints[e.offset % Self.tints.count])
             }
         }
+    }
+}
+
+struct StatTile: View {
+    let item: UINode
+    let tint: Color
+    var body: some View {
+        let parts = (item.str("big") ?? "").split(separator: "/", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text((item.str("label") ?? "").uppercased())
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(parts.first ?? "").font(.title.bold()).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if parts.count > 1 { Text("/ " + parts[1]).font(.headline).foregroundStyle(.secondary) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// Trends: Balkendiagramm mit Durchschnittslinie und Umschalter (Zeit, Volumen, Sätze, Kalorien)
+struct TrendCard: View {
+    let node: UINode
+    var body: some View {
+        let vals = ((node.raw["vals"] as? [Any]) ?? []).map { ($0 as? NSNumber)?.doubleValue ?? 0 }
+        let labels = ((node.raw["labels"] as? [Any]) ?? []).map { ($0 as? String) ?? "" }
+        let axis = ((node.raw["axis"] as? [Any]) ?? []).map { ($0 as? String) ?? "" }
+        let avg = node.num("avg") ?? 0
+        let top = max(node.num("max") ?? 0, vals.max() ?? 0, 1)
+        let ticks = (0...4).map { top * Double($0) / 4 }
+        let shown = labels.indices.filter { !labels[$0].isEmpty }.map { Double($0) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(node.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            Text(node.str("big") ?? "").font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
+            Text(node.str("range") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            Chart {
+                ForEach(Array(vals.enumerated()), id: \.offset) { e in
+                    BarMark(x: .value("Zeitraum", Double(e.offset)), y: .value("Wert", e.element), width: .ratio(0.62))
+                        .foregroundStyle(Color.accentColor.gradient)
+                        .cornerRadius(4)
+                }
+                if avg > 0 {
+                    RuleMark(y: .value("Durchschnitt", avg))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .foregroundStyle(Color.secondary)
+                        .annotation(position: .top, alignment: .trailing) {
+                            Text("Ø").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                }
+            }
+            .chartYScale(domain: 0...top)
+            .chartXScale(domain: -0.5...(Double(max(vals.count, 1)) - 0.5))
+            .chartXAxis {
+                AxisMarks(values: shown) { v in
+                    AxisValueLabel {
+                        if let d = v.as(Double.self), labels.indices.contains(Int(d.rounded())) { Text(labels[Int(d.rounded())]) }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: ticks) { v in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let d = v.as(Double.self), let k = ticks.firstIndex(where: { abs($0 - d) < 0.0001 }), axis.indices.contains(k) { Text(axis[k]) }
+                    }
+                }
+            }
+            .frame(height: 180)
+            .padding(.top, 8)
+            if let note = node.str("note"), !note.isEmpty {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+            SegView(node: UINode(["t": "seg", "items": node.raw["metrics"] ?? [Any]()]))
+                .padding(.top, 8)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+// Trends: Netzdiagramm der Muskelgruppen
+struct RadarView: View {
+    let node: UINode
+    static func point(_ i: Int, _ n: Int, _ f: Double, _ c: CGPoint, _ r: Double) -> CGPoint {
+        let a = -Double.pi / 2 + (Double(i) + 0.5) * 2 * Double.pi / Double(max(n, 1))
+        return CGPoint(x: c.x + cos(a) * r * f, y: c.y + sin(a) * r * f)
+    }
+    static func spokes(_ n: Int, _ c: CGPoint, _ r: Double) -> Path {
+        var p = Path()
+        for i in 0..<n { p.move(to: c); p.addLine(to: point(i, n, 1, c, r)) }
+        return p
+    }
+    static func shape(_ fr: [Double], _ c: CGPoint, _ r: Double) -> Path {
+        var p = Path()
+        for (i, f) in fr.enumerated() {
+            let q = point(i, fr.count, max(0.03, f), c, r)
+            if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
+        }
+        p.closeSubpath()
+        return p
+    }
+    var body: some View {
+        let axes = node.list("axes")
+        let fr = axes.map { $0.num("frac") ?? 0 }
+        VStack(spacing: 10) {
+            SegView(node: UINode(["t": "seg", "items": node.raw["metrics"] ?? [Any]()]))
+            GeometryReader { geo in
+                let c = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                let r = Double(min(geo.size.width, geo.size.height)) * 0.30
+                ZStack {
+                    ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { f in
+                        Circle().stroke(Color(uiColor: .separator), lineWidth: 0.8)
+                            .frame(width: r * 2 * f, height: r * 2 * f)
+                            .position(c)
+                    }
+                    Self.spokes(axes.count, c, r).stroke(Color(uiColor: .separator), lineWidth: 0.8)
+                    Self.shape(fr, c, r).fill(Color.accentColor.opacity(0.18))
+                    Self.shape(fr, c, r).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                    ForEach(Array(axes.enumerated()), id: \.offset) { e in
+                        VStack(spacing: 1) {
+                            Text(e.element.str("label") ?? "").font(.footnote.weight(.semibold))
+                            Text(e.element.str("value") ?? "").font(.footnote.weight(.bold)).monospacedDigit()
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .fixedSize()
+                        .position(Self.point(e.offset, axes.count, 1.42, c, r))
+                    }
+                }
+            }
+            .frame(height: 290)
+        }
+        .padding(.vertical, 6)
     }
 }
 
