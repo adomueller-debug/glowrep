@@ -26,6 +26,10 @@
 		A7E1C0DE0000000000000009 /* GlowrepExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000002 /* GlowrepExtras.swift */; };
 		A7E1C0DE000000000000000A /* GlowrepShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000001 /* GlowrepShared.swift */; };
 		A7E1C0DE000000000000000B /* GlowrepWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000004 /* GlowrepWidget.swift */; };
+		B5E5700000000000000000A2 /* GlowrepRestAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */; };
+		B5E5700000000000000000A3 /* GlowrepRestAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */; };
+		B5E5700000000000000000A5 /* GlowrepRest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A4 /* GlowrepRest.swift */; };
+		B5E5700000000000000000A7 /* GlowrepRestActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A6 /* GlowrepRestActivity.swift */; };
 		A7E1C0DE000000000000000C /* GlowrepWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -77,6 +81,9 @@
 		A7E1C0DE0000000000000002 /* GlowrepExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepExtras.swift; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000003 /* App-Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "App-Widgets.entitlements"; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000004 /* GlowrepWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepWidget.swift; sourceTree = "<group>"; };
+		B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepRestAttributes.swift; sourceTree = "<group>"; };
+		B5E5700000000000000000A4 /* GlowrepRest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepRest.swift; sourceTree = "<group>"; };
+		B5E5700000000000000000A6 /* GlowrepRestActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepRestActivity.swift; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GlowrepWidget.entitlements; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GlowrepWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -134,6 +141,8 @@
 				8C2D3E4F506172839405B6C3 /* GlowrepHealth.swift */,
 				9D1E2F30415263748596A7B1 /* GlowrepNative.swift */,
 				9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */,
+				B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */,
+				B5E5700000000000000000A4 /* GlowrepRest.swift */,
 				A7E1C0DE0000000000000001 /* GlowrepShared.swift */,
 				A7E1C0DE0000000000000002 /* GlowrepExtras.swift */,
 				9D1E2F30415263748596A7B5 /* Settings.bundle */,
@@ -156,6 +165,7 @@
 			isa = PBXGroup;
 			children = (
 				A7E1C0DE0000000000000004 /* GlowrepWidget.swift */,
+				B5E5700000000000000000A6 /* GlowrepRestActivity.swift */,
 				A7E1C0DE0000000000000005 /* Info.plist */,
 				A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */,
 				A7E1C0DE0000000000000032 /* GlowrepWidget-Keychain.entitlements */,
@@ -308,6 +318,8 @@
 				8C2D3E4F506172839405B6C4 /* GlowrepHealth.swift in Sources */,
 				9D1E2F30415263748596A7B2 /* GlowrepNative.swift in Sources */,
 				9D1E2F30415263748596A7B4 /* GlowrepNativeViews.swift in Sources */,
+				B5E5700000000000000000A2 /* GlowrepRestAttributes.swift in Sources */,
+				B5E5700000000000000000A5 /* GlowrepRest.swift in Sources */,
 				A7E1C0DE0000000000000008 /* GlowrepShared.swift in Sources */,
 				A7E1C0DE0000000000000009 /* GlowrepExtras.swift in Sources */,
 			);
@@ -318,6 +330,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A7E1C0DE000000000000000B /* GlowrepWidget.swift in Sources */,
+				B5E5700000000000000000A3 /* GlowrepRestAttributes.swift in Sources */,
+				B5E5700000000000000000A7 /* GlowrepRestActivity.swift in Sources */,
 				A7E1C0DE000000000000000A /* GlowrepShared.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -13,8 +13,7 @@ struct NativeRootView: View {
     var body: some View {
         ZStack {
             if !engine.ready {
-                Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
-                ProgressView()
+                LoadingScreen()
             } else if engine.gated {
                 LoginScreen()
             } else {
@@ -25,6 +24,36 @@ struct NativeRootView: View {
         .overlay { CeleView() }
         .environmentObject(engine)
         .tint(.blue)
+    }
+}
+
+// Start: kurz ein Ladekreis. Meldet sich die Web-App nach 12 s nicht (Fehler beim Laden),
+// gibt es eine Erklärung und "Neu laden" statt eines endlosen Kreisels.
+struct LoadingScreen: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var slow = false
+    var body: some View {
+        ZStack {
+            Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+            if slow {
+                VStack(spacing: 14) {
+                    Image(systemName: "wifi.exclamationmark").font(.system(size: 36)).foregroundStyle(.secondary)
+                    Text("Glowrep lädt nicht").font(.title3.weight(.semibold))
+                    Text("Prüf deine Internetverbindung und versuch es noch einmal.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Neu laden") { slow = false; engine.reload() }
+                        .glowStyle(prominent: true).padding(.top, 4)
+                }
+                .padding(32)
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: slow) {
+            guard !slow else { return }
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if !engine.ready { withAnimation { slow = true } }
+        }
     }
 }
 
@@ -1232,25 +1261,35 @@ struct TimerBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().stroke(Color.blue.opacity(0.2), lineWidth: 4)
-                Circle().trim(from: 0, to: max(0.001, node.num("pct") ?? 0))
-                    .stroke(Color.blue, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+        // Die Web-App schickt nur Start, +15 s und Ende (timer.end in ms); runtergezählt wird hier.
+        // Ohne "end" (ältere Web-App) bleibt es bei time/pct aus dem letzten Bildschirm.
+        let end = (node.num("end") ?? 0) > 0 ? Date(timeIntervalSince1970: node.num("end")! / 1000) : nil
+        let total = max(1, node.num("total") ?? 1)
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let left = end.map { max(0, Int(ceil($0.timeIntervalSince(ctx.date)))) }
+            let pct = left.map { 1 - Double($0) / total } ?? (node.num("pct") ?? 0)
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().stroke(Color.blue.opacity(0.2), lineWidth: 4)
+                    Circle().trim(from: 0, to: max(0.001, min(1, pct)))
+                        .stroke(Color.blue, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 0.25), value: pct)
+                }
+                .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(left.map { String(format: "%d:%02d", $0 / 60, $0 % 60) } ?? (node.str("time") ?? ""))
+                        .font(.title3.weight(.bold)).monospacedDigit().contentTransition(.numericText(countsDown: true))
+                    if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer()
+                Button("+15 s") { engine.tap(node.str("plus")) }.glowStyle(prominent: false).controlSize(.small)
+                Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
             }
-            .frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(node.str("time") ?? "").font(.title3.weight(.bold)).monospacedDigit()
-                if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-            }
-            Spacer()
-            Button("+30 s") { engine.tap(node.str("plus")) }.glowStyle(prominent: false).controlSize(.small)
-            Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .glassCard(cornerRadius: 22)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .glassCard(cornerRadius: 22)
     }
 }
 

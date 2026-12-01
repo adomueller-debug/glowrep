@@ -12,6 +12,7 @@ struct GlowrepWidgets: WidgetBundle {
         TodayWidget()
         WeekWidget()
         SuppWidget()
+        RestActivityWidget() // Pausen-Timer (GlowrepRestActivity.swift)
     }
 }
 
