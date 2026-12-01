@@ -1,4 +1,5 @@
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import SwiftUI
 import WebKit
 import Combine
@@ -269,7 +270,7 @@ struct StageView: UIViewRepresentable {
     let exercise: String
 
     func makeUIView(context: Context) -> UIView {
-        let v = UIView()
+        let v = StageContainer()
         v.backgroundColor = .clear
         v.clipsToBounds = true
         return v
@@ -285,4 +286,72 @@ struct StageView: UIViewRepresentable {
         }
         GlowrepStage.shared.show(exercise)
     }
+}
+
+// Fläche der 3D-Figur: Solange ein Finger darauf liegt, dreht er nur die Figur.
+// Dafür werden die Wisch-Gesten der umgebenden Liste/des Sheets kurz ausgeschaltet (sonst scrollt die Seite mit).
+final class StageContainer: UIView, UIGestureRecognizerDelegate {
+    private var paused: [UIGestureRecognizer] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let hold = TouchHold(target: self, action: #selector(held(_:)))
+        hold.delegate = self
+        addGestureRecognizer(hold)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func held(_ g: UIGestureRecognizer) {
+        switch g.state {
+        case .began: pauseOuterPans()
+        case .ended, .cancelled, .failed: resumeOuterPans()
+        default: break
+        }
+    }
+
+    private func pauseOuterPans() {
+        resumeOuterPans()
+        var v = superview
+        while let view = v {
+            for g in view.gestureRecognizers ?? [] where g is UIPanGestureRecognizer && g.isEnabled {
+                g.isEnabled = false
+                paused.append(g)
+            }
+            v = view.superview
+        }
+    }
+
+    private func resumeOuterPans() {
+        paused.forEach { $0.isEnabled = true }
+        paused.removeAll()
+    }
+
+    override func removeFromSuperview() { resumeOuterPans(); super.removeFromSuperview() }
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil { resumeOuterPans() }
+        super.willMove(toWindow: newWindow)
+    }
+
+    // Die Figur (Web-Ansicht) bekommt die Berührungen weiterhin selbst
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+// Meldet sofort beim Aufsetzen des Fingers (ohne auf Bewegung zu warten) und stört andere Gesten nicht
+private final class TouchHold: UIGestureRecognizer {
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if state == .possible { state = .began }
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if state == .began || state == .changed { state = .changed }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if (event.allTouches ?? []).allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) { state = .ended }
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .cancelled }
 }
