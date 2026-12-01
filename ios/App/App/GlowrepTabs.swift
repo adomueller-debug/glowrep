@@ -13,7 +13,7 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
     // Reihenfolge und Namen wie in der Web-App. Symbole: SF Symbols (App "SF Symbols" von Apple).
     static let tabs = [
         Tab(id: "today", title: "Training", symbol: "dumbbell.fill"),
-        Tab(id: "progress", title: "Fortschritt", symbol: "chart.line.uptrend.xyaxis"),
+        Tab(id: "progress", title: "Trends", symbol: "chart.bar.fill"),
         Tab(id: "setup", title: "Ziele", symbol: "target")
     ]
 
