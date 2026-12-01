@@ -510,9 +510,17 @@ struct NodeRow: View {
         case "chips": ChipsView(node: node)
         case "toggle":
             Toggle(isOn: Binding(get: { node.bool("on") }, set: { engine.set(node.str("act"), $0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(node.str("label") ?? "")
-                    if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
+                HStack(spacing: 12) {
+                    if let img = node.node("img") {
+                        ImageNode(node: img, maxSide: 44)
+                            .frame(width: 44, height: 44)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.str("label") ?? "")
+                        if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
+                    }
                 }
             }
         case "select": SelectView(node: node)
@@ -622,6 +630,9 @@ struct RowView: View {
                         .padding(.horizontal, 9).padding(.vertical, 3)
                         .background(Color.orange.opacity(0.15), in: Capsule())
                         .foregroundStyle(.orange)
+                }
+                if node.bool("sel") {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
                 }
                 if node.bool("chev") {
                     Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
