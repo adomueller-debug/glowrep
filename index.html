@@ -7666,7 +7666,7 @@ function initLive() {
   BLOOM = new UnrealBloomPass(new THREE.Vector2(256, 256), .5, .35, .93); COMP.addPass(BLOOM); COMP.addPass(new OutputPass());
   return true;
 }
-const ST8 = { auto: true, slow: false, yawU: 0, pitchU: 0, zoomU: 0, drag: null, t: 0, last: 0, raf: 0, rep: -1, ph: '', camC: V3(), camInit: false, fc: V3(), fn: V3(), pinch: null };
+const ST8 = { auto: true, slow: false, yawU: 0, pitchU: 0, zoomU: 0, drag: null, hot: 0, t: 0, last: 0, raf: 0, rep: -1, ph: '', camC: V3(), camInit: false, fc: V3(), fn: V3(), pinch: null };
 function sizeLive() {
   if (!MOUNT) return; const r = MOUNT.el.getBoundingClientRect(), w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
   if (w === ST8.w && h === ST8.h) return; ST8.w = w; ST8.h = h;
@@ -7678,7 +7678,8 @@ function frame(now) {
   ST8.raf = requestAnimationFrame(frame);
   // nichts rechnen, wenn die Figur nicht zu sehen ist (weggescrollt, App im Hintergrund) und höchstens 30 Bilder pro Sekunde (Akku)
   if (document.hidden || ST8.frozen || ST8.off) { ST8.last = now; return; }
-  if (ST8.last && now - ST8.last < 30) return;
+  // beim Drehen (und kurz danach) jedes Bild zeichnen, sonst ruckelt es
+  if (ST8.last && now - ST8.last < 30 && !ST8.drag && now - ST8.hot > 1500) return;
   sizeLive();
   const dt = Math.min(.05, (now - (ST8.last || now)) / 1000); ST8.last = now;
   const reduce = MOUNT.reduce;
@@ -7731,10 +7732,11 @@ function syncUI() {
 function onDown(e) {
   if (e.target.closest('.g3-ui button')) return;
   ST8.drag = [e.clientX, e.clientY, ST8.yawU, ST8.pitchU]; if (ST8.auto) { ST8.auto = false; ST8.zoomU = 0; syncUI(); }
+  ST8.hot = performance.now();
   CANVAS.setPointerCapture?.(e.pointerId);
 }
-function onMove(e) { if (!ST8.drag) return; ST8.yawU = ST8.drag[2] - (e.clientX - ST8.drag[0]) * .009; ST8.pitchU = clamp(ST8.drag[3] + (e.clientY - ST8.drag[1]) * .006, -.35, .9); e.preventDefault(); }
-function onUp() { ST8.drag = null; }
+function onMove(e) { if (!ST8.drag) return; ST8.hot = performance.now(); ST8.yawU = ST8.drag[2] - (e.clientX - ST8.drag[0]) * .009; ST8.pitchU = clamp(ST8.drag[3] + (e.clientY - ST8.drag[1]) * .006, -.35, .9); e.preventDefault(); }
+function onUp() { ST8.drag = null; ST8.hot = performance.now(); }
 function onDbl() { ST8.zoomU = ST8.zoomU ? 0 : 1; if (ST8.auto) { ST8.auto = false; syncUI(); } }
 
 const G3D = {
@@ -7751,7 +7753,7 @@ const G3D = {
       MOUNT = { el, id, ui, phEl: ui.querySelector('.g3-ph i'), cueEl: ui.querySelector('.g3-ph span'), tag: el.querySelector('#ztag'), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches };
       Object.assign(ST8, { t: 0, tc: 0, last: 0, camInit: false, ph: null, cue: null, w: 0, h: 0, yawU: 0, pitchU: 0, zoomU: 0, auto: true });
       CANVAS.onpointerdown = onDown; CANVAS.onpointermove = onMove; CANVAS.onpointerup = CANVAS.onpointercancel = onUp; CANVAS.ondblclick = onDbl;
-      CANVAS.style.touchAction = 'none';
+      CANVAS.style.touchAction = 'none'; CANVAS.style.webkitUserSelect = 'none'; CANVAS.style.webkitTouchCallout = 'none';
       ST8.off = false;
       if (window.IntersectionObserver) { MOUNT.io = new IntersectionObserver(es => { ST8.off = !es[es.length - 1].isIntersecting; }, { threshold: .05 }); MOUNT.io.observe(el); }
       syncUI(); sizeLive();
