@@ -42,6 +42,9 @@ struct CoachRaw {
     var temp: [String: Double] = [:]         // °C Handgelenk im Schlaf
     var steps: [String: Double] = [:]
     var hrMinutes: [String: [(Date, Double)]] = [:]  // Puls je Minute (letzte 31 Tage, für Belastung + Trends)
+    var stepBins: [String: [(Date, Double)]] = [:]   // Schritte je 15 Minuten (letzte 31 Tage, Alltagsaktivität)
+    var hrvAll: [(Date, Double)] = []                // alle HRV-Messungen, auch die von tagsüber
+    var workouts: [CoachWorkout] = []                // Trainings aus Apple Health seit gestern
     var hrMax: Double = 190
     var female = false
     var loadedAt = Date()
@@ -63,6 +66,7 @@ struct CoachScore {
     var sub = ""           // kleine Zeile unter dem Ring
     var summary = ""
     var factors: [CoachFactor] = []
+    var morning: Int?                // Erholung: Wert vom Morgen, wenn der Tag ihn schon verändert hat
     var history: [CoachPoint] = []   // letzte 7 Tage (Details)
     var long: [CoachPoint] = []      // letzte 30 Tage (Trends)
 }
@@ -74,13 +78,33 @@ struct CoachPoint: Identifiable {
 }
 
 struct CoachVital: Identifiable {
-    let id = UUID()
+    let key: String        // hrv, rhr, hr, resp, temp, steps
     let name: String
     let value: String
     let unit: String
     let range: String
     let pos: Double?       // 0…1 auf der Skala, Normalbereich liegt bei 0.3…0.7
     let ok: Bool
+    var when = ""          // „um 14:20“, „heute Nacht“ …
+    var high = false       // über dem Normalbereich (sonst darunter, wenn nicht ok)
+    var normal = ""        // Normalbereich als Text für die Erklärung
+    var history: [CoachValuePoint] = []    // letzte 14 Tage
+    var curve: [CoachEnergyPoint] = []     // Verlauf heute (Puls)
+    var id: String { key }
+}
+
+struct CoachValuePoint: Identifiable {
+    let day: String
+    let v: Double
+    var id: String { day }
+}
+
+struct CoachWorkout: Identifiable {
+    let start: Date
+    let end: Date
+    let name: String
+    let symbol: String
+    var id: Date { start }
 }
 
 struct CoachTip: Identifiable {
@@ -134,6 +158,9 @@ struct CoachToday {
     var tips: [CoachTip] = []
     var hasWatchData = false
     var energy: CoachEnergy?
+    var workouts: [CoachWorkout] = []     // heute erledigte Trainings (Apple Health)
+    var steps: Double?
+    var updated = Date()
     var level: Int?        // Empfehlung: 2 steigern, 1 wie geplant, 0 leichter, -1 Pause
 }
 
@@ -185,19 +212,61 @@ final class GlowrepCoach: ObservableObject {
 
     func loadIfNeeded() async {
         if !UserDefaults.standard.bool(forKey: Self.askedKey) { await requestAccess(); return }
-        if let r = raw, Date().timeIntervalSince(r.loadedAt) < 300 { return }
+        startObserving()
+        if let r = raw, Date().timeIntervalSince(r.loadedAt) < 60 { recompute(); return }
         await load(force: false)
     }
 
+    private var dirty = false
     func load(force: Bool) async {
-        guard available, !loading else { return }
+        guard available else { return }
+        if loading { dirty = true; return }
         loading = true
-        defer { loading = false }
         do {
             raw = try await fetch()
             recompute()
         } catch {
             print("Glowrep Coach:", error)
+        }
+        loading = false
+        if dirty { dirty = false; await load(force: true) }
+    }
+
+    // MARK: Live: neue Daten in Apple Health (Watch synchronisiert Puls, Schritte, Training …) lösen eine Neuberechnung aus
+    private var observers: [HKObserverQuery] = []
+    private var pending: Task<Void, Never>?
+
+    func startObserving() {
+        guard available, observers.isEmpty, UserDefaults.standard.bool(forKey: Self.askedKey) else { return }
+        let types: [HKSampleType] = [
+            HKQuantityType(.heartRate), HKQuantityType(.stepCount), HKQuantityType(.activeEnergyBurned),
+            HKQuantityType(.heartRateVariabilitySDNN), HKQuantityType(.restingHeartRate), HKQuantityType(.respiratoryRate),
+            HKCategoryType(.sleepAnalysis), HKObjectType.workoutType()
+        ]
+        for type in types {
+            let q = Self.observer(type)
+            store.execute(q)
+            observers.append(q)
+        }
+    }
+
+    // nonisolated: HealthKit ruft das im Hintergrund auf, der Sprung auf den Main-Thread passiert erst im Task
+    nonisolated private static func observer(_ type: HKSampleType) -> HKObserverQuery {
+        HKObserverQuery(sampleType: type, predicate: nil) { _, done, _ in
+            done()
+            Task { @MainActor in GlowrepCoach.shared.scheduleRefresh() }
+        }
+    }
+
+    // Viele kleine Updates kurz hintereinander werden gesammelt: höchstens einmal pro Minute neu laden
+    func scheduleRefresh() {
+        guard pending == nil else { return }
+        let since = raw.map { Date().timeIntervalSince($0.loadedAt) } ?? 999
+        let wait = max(5, 60 - since)
+        pending = Task {
+            try? await Task.sleep(for: .seconds(wait))
+            pending = nil
+            await load(force: true)
         }
     }
 
@@ -218,7 +287,8 @@ final class GlowrepCoach: ObservableObject {
 
         // HRV: Messungen in der Nacht (Schlaffenster), sonst zwischen 0 und 10 Uhr
         let hrvSamples = try await samples(HKQuantityType(.heartRateVariabilitySDNN), from: start, to: now)
-        r.hrv = Self.nightly(hrvSamples.map { ($0.startDate, $0.quantity.doubleValue(for: .secondUnit(with: .milli))) }, nights: r.nights, log: true)
+        r.hrvAll = hrvSamples.map { ($0.startDate, $0.quantity.doubleValue(for: .secondUnit(with: .milli))) }.filter { $0.1 > 0 }
+        r.hrv = Self.nightly(r.hrvAll, nights: r.nights, log: true)
 
         let respSamples = try await samples(HKQuantityType(.respiratoryRate), from: start, to: now)
         r.resp = Self.nightly(respSamples.map { ($0.startDate, $0.quantity.doubleValue(for: bpm)) }, nights: r.nights, log: false)
@@ -244,6 +314,27 @@ final class GlowrepCoach: ObservableObject {
         }
         r.hrMinutes = minutes
 
+        // Schritte je 15 Minuten: Alltagsaktivität (Gehen, Treppen …) zählt zur Belastung, auch ohne hohen Puls
+        let sq = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(.stepCount), predicate: HKQuery.predicateForSamples(withStart: hrStart, end: now)),
+            options: .cumulativeSum, anchorDate: cal.startOfDay(for: now), intervalComponents: DateComponents(minute: 15))
+        var bins: [String: [(Date, Double)]] = [:]
+        try await sq.result(for: store).enumerateStatistics(from: hrStart, to: now) { s, _ in
+            if let v = s.sumQuantity()?.doubleValue(for: .count()), v > 0 {
+                bins[GlowrepShared.day(s.startDate), default: []].append((s.startDate, v))
+            }
+        }
+        r.stepBins = bins
+
+        // Trainings seit gestern (für die Energiekurve)
+        let wStart = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) ?? now
+        let wq = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: wStart, end: now))],
+                                         sortDescriptors: [SortDescriptor(\.startDate)], limit: 50)
+        r.workouts = try await wq.result(for: store).map {
+            let n = Self.workoutName($0.workoutActivityType)
+            return CoachWorkout(start: $0.startDate, end: $0.endDate, name: n.0, symbol: n.1)
+        }
+
         // Maximalpuls: Formel nach Tanaka (208 − 0,7 × Alter) oder der höchste gemessene Wert, je nachdem was höher ist
         var age: Int?
         if let dob = try? store.dateOfBirthComponents(), let y = dob.year {
@@ -254,6 +345,26 @@ final class GlowrepCoach: ObservableObject {
         r.female = (try? store.biologicalSex().biologicalSex) == .female
         r.loadedAt = now
         return r
+    }
+
+    nonisolated static func workoutName(_ t: HKWorkoutActivityType) -> (String, String) {
+        switch t {
+        case .traditionalStrengthTraining, .functionalStrengthTraining: return ("Kraft", "dumbbell.fill")
+        case .running: return ("Laufen", "figure.run")
+        case .walking: return ("Gehen", "figure.walk")
+        case .hiking: return ("Wandern", "figure.hiking")
+        case .cycling: return ("Rad", "figure.outdoor.cycle")
+        case .swimming: return ("Schwimmen", "figure.pool.swim")
+        case .yoga: return ("Yoga", "figure.yoga")
+        case .tennis: return ("Tennis", "tennis.racket")
+        case .soccer: return ("Fußball", "figure.soccer")
+        case .basketball: return ("Basketball", "figure.basketball")
+        case .highIntensityIntervalTraining: return ("HIIT", "figure.highintensity.intervaltraining")
+        case .pickleball, .racquetball, .squash, .badminton, .paddleSports: return ("Schläger", "figure.racquetball")
+        case .coreTraining: return ("Core", "figure.core.training")
+        case .flexibility, .cooldown: return ("Dehnen", "figure.flexibility")
+        default: return ("Training", "figure.mixed.cardio")
+        }
     }
 
     private func samples(_ type: HKQuantityType, from: Date, to: Date) async throws -> [HKQuantitySample] {
@@ -382,6 +493,13 @@ enum CoachMath {
         return v >= 67 ? "gut" : v >= 34 ? "mittel" : "niedrig"
     }
     static func pct(_ x: Double) -> String { "\(x >= 0 ? "+" : "−")\(Int(abs(x * 100).rounded())) %" }
+    static func thousands(_ x: Double) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        return f.string(from: NSNumber(value: x.rounded())) ?? "\(Int(x.rounded()))"
+    }
 
     // Werte der 30 Tage vor `day` (ohne den Tag selbst)
     static func baseline(_ dict: [String: Double], before day: String, days: Int = 30) -> [Double] {
@@ -391,24 +509,47 @@ enum CoachMath {
 
     // MARK: Belastung
 
-    struct StrainResult { var trimp = 0.0; var value = 0; var easy = 0.0; var mid = 0.0; var hard = 0.0 }
+    struct StrainResult { var trimp = 0.0; var value = 0; var easy = 0.0; var mid = 0.0; var hard = 0.0; var steps = 0.0; var stepTrimp = 0.0 }
 
-    static func strain(raw: CoachRaw, day: String) -> StrainResult? {
-        guard let mins = raw.hrMinutes[day], !mins.isEmpty else { return nil }
+    // Ein Stück Belastung: eine Pulsminute (zone 0–2) oder 15 Minuten Schritte ohne erhöhten Puls (zone 3)
+    struct LoadBit { let t: Date; let trimp: Double; let minutes: Double; let zone: Int }
+    static let trimpPerStep = 0.0015   // 1000 Schritte ≈ 1,5 TRIMP (10 000 Schritte Alltag ≈ 12 % Belastung)
+
+    static func loadBits(raw: CoachRaw, day: String) -> [LoadBit] {
         let base = baseline(raw.rhr, before: day)
         let rest = raw.rhr[day] ?? (base.isEmpty ? 60 : mean(base))
         let reserve = max(40, raw.hrMax - rest)
         let (a, b) = raw.female ? (0.86, 1.67) : (0.64, 1.92)
-        var r = StrainResult()
-        let sorted = mins.sorted { $0.0 < $1.0 }
+        var out: [LoadBit] = []
+        var covered = Set<Int>()   // 15-Minuten-Blöcke, in denen der Puls schon zählt
+        let sorted = (raw.hrMinutes[day] ?? []).sorted { $0.0 < $1.0 }
         for (i, m) in sorted.enumerated() {
             let next = i + 1 < sorted.count ? sorted[i + 1].0 : m.0.addingTimeInterval(60)
             let dt = min(5, max(1, next.timeIntervalSince(m.0) / 60))
             let hrr = (m.1 - rest) / reserve
             guard hrr >= 0.2 else { continue }
-            r.trimp += dt * hrr * a * exp(b * hrr)
-            if hrr < 0.5 { r.easy += dt } else if hrr < 0.7 { r.mid += dt } else { r.hard += dt }
+            covered.insert(Int(m.0.timeIntervalSince1970 / 900))
+            out.append(LoadBit(t: m.0, trimp: dt * hrr * a * exp(b * hrr), minutes: dt, zone: hrr < 0.5 ? 0 : hrr < 0.7 ? 1 : 2))
         }
+        for s in raw.stepBins[day] ?? [] where !covered.contains(Int(s.0.timeIntervalSince1970 / 900)) {
+            out.append(LoadBit(t: s.0, trimp: s.1 * trimpPerStep, minutes: s.1, zone: 3))
+        }
+        return out.sorted { $0.t < $1.t }
+    }
+
+    static func strain(raw: CoachRaw, day: String) -> StrainResult? {
+        guard raw.hrMinutes[day]?.isEmpty == false || raw.stepBins[day]?.isEmpty == false else { return nil }
+        var r = StrainResult()
+        for bit in loadBits(raw: raw, day: day) {
+            r.trimp += bit.trimp
+            switch bit.zone {
+            case 0: r.easy += bit.minutes
+            case 1: r.mid += bit.minutes
+            case 2: r.hard += bit.minutes
+            default: r.stepTrimp += bit.trimp
+            }
+        }
+        r.steps = (raw.stepBins[day] ?? []).reduce(0) { $0 + $1.1 }
         r.value = Int((100 * (1 - exp(-r.trimp / 120))).rounded())
         return r
     }
@@ -417,7 +558,7 @@ enum CoachMath {
 
     static func energy(raw: CoachRaw, day: String, t: CoachToday) -> CoachEnergy? {
         let form: Double
-        switch (t.recovery.value, t.sleep.value) {
+        switch (t.recovery.morning ?? t.recovery.value, t.sleep.value) {
         case let (r?, s?): form = 0.65 * Double(r) + 0.35 * Double(s)
         case let (r?, nil): form = Double(r)
         case let (nil, s?): form = Double(s)
@@ -448,23 +589,16 @@ enum CoachMath {
         guard now > wake else {
             pts.append(CoachEnergyPoint(t: now, v: e.atWake)); e.points = pts; e.now = e.atWake; return e
         }
-        // Tagsüber: Grundverbrauch + Belastung aus dem Puls (gleiche Formel wie der Belastungswert)
-        let base = baseline(raw.rhr, before: day)
-        let rest = raw.rhr[day] ?? (base.isEmpty ? 60 : mean(base))
-        let reserve = max(40, raw.hrMax - rest)
-        let (a, b) = raw.female ? (0.86, 1.67) : (0.64, 1.92)
-        let mins = (raw.hrMinutes[day] ?? []).filter { $0.0 >= wake }.sorted { $0.0 < $1.0 }
+        // Tagsüber: Grundverbrauch + Belastung aus Puls und Schritten (gleiche Rechnung wie der Belastungswert)
+        let bits = loadBits(raw: raw, day: day).filter { $0.t >= wake }
         var level = e.atWake, x = wake, i = 0
         pts.append(CoachEnergyPoint(t: wake, v: level))
         while x < now {
             let nx = min(now, x.addingTimeInterval(600))
             var cost = nx.timeIntervalSince(x) / 3600 * CoachEnergy.perHour
-            while i < mins.count && mins[i].0 < nx {
-                let hrr = (mins[i].1 - rest) / reserve
-                if hrr >= 0.2 {
-                    let c = hrr * a * exp(b * hrr) * CoachEnergy.perTrimp
-                    cost += c; e.spent += c
-                }
+            while i < bits.count && bits[i].t < nx {
+                let c = bits[i].trimp * CoachEnergy.perTrimp
+                cost += c; e.spent += c
                 i += 1
             }
             level = max(0, level - cost)
@@ -635,7 +769,8 @@ enum CoachMath {
             t.strain.factors = [
                 CoachFactor(name: "Locker (20–50 % Pulsreserve)", detail: "\(Int(st.easy.rounded())) min", effect: 0),
                 CoachFactor(name: "Mittel (50–70 %)", detail: "\(Int(st.mid.rounded())) min", effect: 0),
-                CoachFactor(name: "Hart (über 70 %)", detail: "\(Int(st.hard.rounded())) min", effect: 0)
+                CoachFactor(name: "Hart (über 70 %)", detail: "\(Int(st.hard.rounded())) min", effect: 0),
+                CoachFactor(name: "Alltag (Schritte)", detail: "\(thousands(st.steps)) Schritte · +\(Int((100 * (1 - exp(-st.stepTrimp / 120))).rounded())) %", effect: 0)
             ]
             if let tg = t.strainTarget {
                 t.strain.summary = st.value < tg.lowerBound ? "Noch unter deinem Ziel für heute (\(tg.lowerBound)–\(tg.upperBound) %). Das Training bringt dich dahin."
@@ -646,7 +781,30 @@ enum CoachMath {
             }
         } else {
             t.strain.sub = "keine Daten"
-            t.strain.summary = "Für die Belastung braucht Glowrep Pulsdaten der Apple Watch."
+            t.strain.summary = "Für die Belastung braucht Glowrep Puls- oder Schrittdaten aus Apple Health."
+        }
+
+        // Erholung live: der Morgenwert ist die Basis, die Belastung des Tages zehrt daran,
+        // frische HRV-Messungen von tagsüber (Apple Watch misst mehrmals am Tag) korrigieren leicht
+        if let v = rec.value, !rec.sick {
+            var live = Double(v) - 0.2 * Double(t.strain.value ?? 0)
+            let startToday = Calendar.current.startOfDay(for: Date())
+            let wakeT = t.night?.wake ?? startToday.addingTimeInterval(9 * 3600)
+            if let last = raw.hrvAll.last, last.0 > wakeT.addingTimeInterval(1800) {
+                let from = startToday.addingTimeInterval(-30 * 86400)
+                let dayBase = raw.hrvAll.filter { $0.0 >= from && $0.0 < startToday && Calendar.current.component(.hour, from: $0.0) >= 10 }.map { log($0.1) }
+                if dayBase.count >= 10 {
+                    let z = (log(last.1) - mean(dayBase)) / max(0.1, sd(dayBase))
+                    live += clamp(z, -1.5, 1.5) * 4
+                }
+            }
+            let lv = Int(clamp(live.rounded(), 1, 99))
+            if lv != v {
+                t.recovery.morning = v
+                t.recovery.value = lv
+                t.recovery.sub = "morgens \(v)"
+                t.recovery.summary += lv < v ? " Seit dem Morgen ist der Wert durch deine Aktivität auf \(lv) gesunken." : " Frische Messungen von tagsüber heben den Wert auf \(lv)."
+            }
         }
 
         // Verlauf der letzten 30 Tage (Trends), davon 7 Tage für die Details
@@ -696,28 +854,69 @@ enum CoachMath {
             t.chips.append(CoachChip(text: abs(diff) < 15 ? "Schlaf \(hm(n.asleep))" : "Schlaf \(diff > 0 ? "+" : "−")\(hm(abs(diff)))", tone: diff >= -15 ? 1 : diff < -60 ? -1 : 0))
         }
 
-        // Körperwerte der Nacht mit Normalbereich (Schnitt ± 1 Streuung)
-        func vital(_ name: String, _ v: Double?, _ base: [Double], unit: String, digits: Int, minSD: Double, lowerIsBetter: Bool = false, signed: Bool = false) {
+        // Körperwerte: immer der neueste Wert, verglichen mit deinem Normalbereich (Schnitt ± 1 Streuung)
+        let now = Date(), cal = Calendar.current
+        let startToday = cal.startOfDay(for: now)
+        func when(_ d: Date) -> String {
+            let m = now.timeIntervalSince(d) / 60
+            if m < 15 { return "gerade eben" }
+            if m < 60 { return "vor \(Int(m)) min" }
+            return cal.isDate(d, inSameDayAs: now) ? "heute \(clock(d))" : "gestern \(clock(d))"
+        }
+        func hist(_ dict: [String: Double]) -> [CoachValuePoint] {
+            (0..<14).reversed().compactMap { i in let d = addDays(day, -i); return dict[d].map { CoachValuePoint(day: d, v: $0) } }
+        }
+        func vital(_ key: String, _ name: String, _ v: Double?, _ base: [Double], unit: String, digits: Int, minSD: Double,
+                   lowerIsBetter: Bool = false, higherIsBetter: Bool = false, signed: Bool = false, when w: String, history: [CoachValuePoint] = []) {
             guard let v = v else { return }
-            let fmt = "%.\(digits)f"
-            let fmtV = { (x: Double) -> String in String(format: fmt, x).replacingOccurrences(of: ".", with: ",") }
+            let fmtV = { (x: Double) -> String in
+                digits == 0 ? thousands(x) : String(format: "%.\(digits)f", x).replacingOccurrences(of: ".", with: ",")
+            }
             guard base.count >= 7 else {
-                t.vitals.append(CoachVital(name: name, value: fmtV(v), unit: unit, range: "Normalbereich folgt", pos: nil, ok: true)); return
+                t.vitals.append(CoachVital(key: key, name: name, value: fmtV(v), unit: unit, range: "Normalbereich folgt", pos: nil, ok: true, when: w, history: history)); return
             }
             let m = mean(base), s = max(minSD, sd(base))
             let pos = clamp(0.5 + (v - m) / s * 0.2, 0.04, 0.96)
-            let ok = abs(v - m) <= s * 1.0 || (lowerIsBetter ? v < m : !signed && v > m && name == "HRV")
+            let ok = abs(v - m) <= s || (lowerIsBetter && v < m) || (higherIsBetter && v > m)
+            let normal = "\(fmtV(max(0, m - s)))–\(fmtV(m + s)) \(unit)"
             if signed {
                 let d = v - m
-                t.vitals.append(CoachVital(name: name, value: (d >= 0 ? "+" : "−") + fmtV(abs(d)), unit: unit, range: "Abweichung zum Schnitt", pos: pos, ok: d <= s))
+                t.vitals.append(CoachVital(key: key, name: name, value: (d >= 0 ? "+" : "−") + fmtV(abs(d)), unit: unit, range: "Abweichung zum Schnitt",
+                                           pos: pos, ok: d <= s, when: w, high: d > s, normal: "±\(fmtV(s)) \(unit) um deinen Schnitt", history: history))
             } else {
-                t.vitals.append(CoachVital(name: name, value: fmtV(v), unit: unit, range: "Normal: \(fmtV(m - s))–\(fmtV(m + s))", pos: pos, ok: ok))
+                t.vitals.append(CoachVital(key: key, name: name, value: fmtV(v), unit: unit, range: "Normal: \(fmtV(max(0, m - s)))–\(fmtV(m + s))",
+                                           pos: pos, ok: ok, when: w, high: v > m, normal: normal, history: history))
             }
         }
-        vital("HRV", raw.hrv[day], baseline(raw.hrv, before: day), unit: "ms", digits: 0, minSD: 3)
-        vital("Ruhepuls", raw.rhr[day], baseline(raw.rhr, before: day), unit: "S/min", digits: 0, minSD: 1.5, lowerIsBetter: true)
-        vital("Atemfrequenz", raw.resp[day], baseline(raw.resp, before: day), unit: "/min", digits: 1, minSD: 0.4)
-        vital("Hauttemperatur", raw.temp[day], baseline(raw.temp, before: day), unit: "°C", digits: 1, minSD: 0.2, signed: true)
+        // HRV: letzte Messung (die Watch misst auch tagsüber), Normalbereich aus allen Messungen der letzten 30 Tage
+        if let last = raw.hrvAll.last, now.timeIntervalSince(last.0) < 36 * 3600 {
+            let from = startToday.addingTimeInterval(-30 * 86400)
+            let base = raw.hrvAll.filter { $0.0 >= from && $0.0 < startToday }.map(\.1)
+            vital("hrv", "HRV", last.1, base, unit: "ms", digits: 0, minSD: 3, higherIsBetter: true, when: when(last.0), history: hist(raw.hrv))
+        }
+        vital("rhr", "Ruhepuls", raw.rhr[day], baseline(raw.rhr, before: day), unit: "S/min", digits: 0, minSD: 1.5, lowerIsBetter: true,
+              when: "heute", history: hist(raw.rhr))
+        // Puls gerade: letzte Minute mit Messung, dazu der Verlauf des Tages
+        if let mins = raw.hrMinutes[day], let last = mins.max(by: { $0.0 < $1.0 }), now.timeIntervalSince(last.0) < 3 * 3600 {
+            let rest = raw.rhr[day] ?? mean(baseline(raw.rhr, before: day))
+            let curve = mins.sorted { $0.0 < $1.0 }.enumerated().filter { $0.offset % 5 == 0 }.map { CoachEnergyPoint(t: $0.element.0, v: $0.element.1) }
+            let inWorkout = raw.workouts.contains { $0.start <= last.0 && $0.end >= last.0.addingTimeInterval(-300) }
+            let ok = inWorkout || rest <= 0 || last.1 < rest + 45
+            t.vitals.append(CoachVital(key: "hr", name: "Puls", value: "\(Int(last.1.rounded()))", unit: "S/min",
+                                       range: rest > 0 ? "Ruhepuls \(Int(rest.rounded()))" : "", pos: nil, ok: ok, when: when(last.0),
+                                       high: !ok, normal: rest > 0 ? "\(Int(rest.rounded()))–\(Int((rest + 45).rounded())) S/min im Alltag" : "", curve: curve))
+        }
+        vital("resp", "Atemfrequenz", raw.resp[day], baseline(raw.resp, before: day), unit: "/min", digits: 1, minSD: 0.4,
+              when: "heute Nacht", history: hist(raw.resp))
+        vital("temp", "Hauttemperatur", raw.temp[day], baseline(raw.temp, before: day), unit: "°C", digits: 1, minSD: 0.2, signed: true,
+              when: "heute Nacht", history: hist(raw.temp))
+        if let st = raw.steps[day], st > 0 {
+            vital("steps", "Schritte", st, baseline(raw.steps, before: day), unit: "", digits: 0, minSD: 500, higherIsBetter: true,
+                  when: "heute bis jetzt", history: hist(raw.steps))
+        }
+        t.steps = raw.steps[day]
+        t.workouts = raw.workouts.filter { $0.end > startToday }
+        t.updated = raw.loadedAt
 
         t.tips = tips(raw: raw, day: day, t: t)
         t.energy = energy(raw: raw, day: day, t: t)
