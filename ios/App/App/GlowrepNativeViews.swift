@@ -62,8 +62,8 @@ struct MainTabs: View {
     @EnvironmentObject var engine: GlowrepEngine
 
     private var tabView: some View {
-        TabView(selection: Binding(get: { engine.tab }, set: { engine.selectTab($0) })) {
-            ForEach(GlowrepTabBarController.tabs, id: \.id) { tab in
+        TabView(selection: Binding(get: { engine.shown }, set: { engine.show($0) })) {
+            ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                 TabScreen(tabID: tab.id)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab.id)
@@ -106,8 +106,15 @@ struct MainTabs: View {
                 LiveBar(node: live).padding(.horizontal, 16).padding(.bottom, 92)
             }
         }
-        .sheet(isPresented: engine.sheetShown) {
+        .sheet(isPresented: Binding(get: { !engine.settingsOpen && engine.sheetShown.wrappedValue },
+                                    set: { engine.sheetShown.wrappedValue = $0 })) {
             SheetScreen().environmentObject(engine)
+        }
+        .background {
+            // Einstellungen (Initialen-Button), eigenes Sheet: GlowrepHome.swift
+            Color.clear.sheet(isPresented: Binding(get: { engine.settingsOpen }, set: { if !$0 { engine.closeSettings() } })) {
+                SettingsScreen().environmentObject(engine)
+            }
         }
     }
 }
@@ -119,12 +126,31 @@ struct TabScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
 
     var body: some View {
+        if tabID == "home" {
+            HomeScreen()
+        } else {
+            webTab
+        }
+    }
+
+    // Inhalt aus der Web-App. Was jetzt woanders wohnt, fällt hier weg:
+    // Erholungs-Karte (jetzt auf Home) und allgemeine Einstellungen (jetzt hinter dem Initialen-Button).
+    private func nodes(_ screen: UINode?, back: UINode?) -> [UINode] {
+        let all = screen?.list("nodes") ?? []
+        switch tabID {
+        case "today": return NodePrune.prune(all) { $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute") }
+        case "setup" where back == nil: return NodePrune.prune(all) { NodePrune.isSetting($0) }
+        default: return all
+        }
+    }
+
+    @ViewBuilder private var webTab: some View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
         // Startseite: Datum, „Heute“ und Ziel-Ring in EINER Kopfzeile (wie „Heute“ im App Store)
         let ring = back == nil ? screen?.node("ring") : nil
         NavigationStack {
-            NodeList(nodes: screen?.list("nodes") ?? [], eyebrow: ring == nil ? screen?.str("eyebrow") : nil, showModeSwitch: tabID == "setup" && back == nil,
+            NodeList(nodes: nodes(screen, back: back), eyebrow: ring == nil ? screen?.str("eyebrow") : nil, showModeSwitch: false,
                      head: ring.map { r in AnyView(TodayHeader(eyebrow: screen?.str("eyebrow") ?? "", title: screen?.str("title") ?? "", ring: r)) })
                 .navigationTitle(ring == nil ? (screen?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(back == nil && ring == nil ? .large : .inline)
@@ -145,21 +171,23 @@ struct TabScreen: View {
                         ForEach(Array((screen?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
                             ToolbarButton(node: b)
                         }
+                        if back == nil && ring == nil { InitialsButton(size: 32) }
                     }
                 }
         }
     }
 }
 
-// Kopf der Startseite: Datum klein darüber, „Heute“ groß, Ziel-Ring rechts auf gleicher Höhe
+// Kopf der Fitness-Seite: Datum klein darüber, „Heute“ groß, rechts der Initialen-Button
 struct TodayHeader: View {
     let eyebrow: String
     let title: String
     let ring: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
+        // Ziel-Ring entfällt (Ziele gibt es unter Plan), rechts der Initialen-Button zu den Einstellungen.
+        // Feste Höhe je Zeile, damit die Liste die Texte nicht zusammendrückt (sonst wird „Heute“ abgeschnitten).
         HStack(alignment: .center, spacing: 12) {
-            // feste Höhe pro Zeile: die Liste darf die Texte nicht zusammendrücken (sonst wird „Heute“ oben abgeschnitten)
             VStack(alignment: .leading, spacing: 2) {
                 Text(eyebrow.uppercased())
                     .font(.footnote.weight(.semibold))
@@ -173,15 +201,10 @@ struct TodayHeader: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
-            Button { engine.tap(ring.str("act")) } label: {
-                RingView(node: ring, size: 34, line: 4.5)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(ring.str("label").map { "Zielfortschritt \($0)" } ?? "Zielfortschritt")
+            InitialsButton()
         }
-        .padding(.top, 8)
         .padding(.bottom, 6)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -539,6 +562,7 @@ struct NodeList: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
+        .contentMargins(.top, head == nil ? nil : 0, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
