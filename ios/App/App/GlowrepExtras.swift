@@ -32,8 +32,26 @@ enum GlowrepExtras {
         case "kcal": return try await GlowrepHeart.shared.activeEnergy(from: ms("start"), to: ms("end"))
         case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: Int(num("days")))
         case "daily": return try await GlowrepHeart.shared.daily(days: Int(num("days")))
+        // Teilen-Bild der Abschluss-Seite: normales iOS-Teilen-Menü
+        case "shareImage":
+            guard let src = body["src"] as? String, let comma = src.firstIndex(of: ","),
+                  let data = Data(base64Encoded: String(src[src.index(after: comma)...])),
+                  let image = UIImage(data: data), let top = topController() else { return false }
+            let vc = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+            vc.popoverPresentationController?.sourceView = top.view
+            vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: 60, width: 1, height: 1)
+            top.present(vc, animated: true)
+            return true
         default: return false
         }
+    }
+
+    // Oberster sichtbarer Bildschirm (auch über einem offenen Sheet)
+    @MainActor static func topController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var top = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
+        while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+        return top
     }
 }
 
