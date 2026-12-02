@@ -195,6 +195,8 @@ final class GlowrepCoach: ObservableObject {
             HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned),
             HKQuantityType(.appleSleepingWristTemperature),
+            HKQuantityType(.bodyMass),
+            HKQuantityType(.height),
             HKObjectType.workoutType()
         ]
         if let dob = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) { s.insert(dob) }
@@ -273,6 +275,44 @@ final class GlowrepCoach: ObservableObject {
     func recompute() {
         guard let raw = raw else { return }
         today = CoachMath.today(raw: raw, need: sleepNeed)
+        var f = Set<String>()
+        if !raw.nights.isEmpty { f.insert("sleep") }
+        if !raw.hrvAll.isEmpty { f.insert("hrv") }
+        if !raw.rhr.isEmpty { f.insert("rhr") }
+        if !raw.hrMinutes.isEmpty { f.insert("hr") }
+        if !raw.resp.isEmpty { f.insert("resp") }
+        if !raw.temp.isEmpty { f.insert("temp") }
+        if !raw.steps.isEmpty { f.insert("steps") }
+        if !raw.workouts.isEmpty { f.insert("workouts") }
+        found = f
+    }
+
+    @Published var found: Set<String> = []   // welche Datenarten Glowrep in Apple Health gefunden hat
+
+    // Neuestes Körpergewicht und Alter aus Apple Health (für das Profil)
+    func bodyMass() async -> (Date, Double)? {
+        guard available else { return nil }
+        let q = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.bodyMass))],
+                                        sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        guard let s = try? await q.result(for: store).first else { return nil }
+        return (s.endDate, s.quantity.doubleValue(for: .gramUnit(with: .kilo)))
+    }
+
+    func age() -> Int? {
+        guard let dob = try? store.dateOfBirthComponents(), let y = dob.year else { return nil }
+        let now = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        var a = (now.year ?? y) - y
+        if let m = dob.month, let d = dob.day, (now.month ?? 1, now.day ?? 1) < (m, d) { a -= 1 }
+        return a
+    }
+
+    // Fragt neue Datenarten an (iOS zeigt das Fenster nur, wenn noch etwas unbeantwortet ist)
+    func askAgain() async {
+        guard available else { return }
+        try? await store.requestAuthorization(toShare: [], read: readTypes)
+        UserDefaults.standard.set(true, forKey: Self.askedKey)
+        startObserving()
+        await load(force: true)
     }
 
     // MARK: Health-Abfragen

@@ -264,23 +264,41 @@ final class NativeRootController: UIViewController {
 // MARK: - 3D-Figur einer Übung (eigene kleine Web-Ansicht, nur die Figur)
 
 @MainActor
-final class GlowrepStage: NSObject, WKNavigationDelegate {
+final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler, ObservableObject {
     static let shared = GlowrepStage()
     let webView: WKWebView
-    private var current = ""
-    private var loaded = false
+    private(set) var current = ""
+    @Published private(set) var loaded = false
+    @Published var full = false        // Figur im Vollbild (eigenes Fenster statt CSS im kleinen Rahmen)
 
     override init() {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        let ucc = WKUserContentController()
+        config.userContentController = ucc
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
+        ucc.add(self, name: "glowrepStage")
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.navigationDelegate = self
+    }
+
+    private var started = false
+
+    // Gleich beim App-Start laden, damit die Figur beim ersten Öffnen einer Übung sofort da ist
+    func preload() { start(fragment: "stage=_") }
+
+    private func start(fragment: String) {
+        guard !started,
+              let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "public"),
+              var parts = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return }
+        started = true
+        parts.fragment = fragment
+        if let url = parts.url { webView.loadFileURL(url, allowingReadAccessTo: file.deletingLastPathComponent()) }
     }
 
     func show(_ exercise: String) {
@@ -290,20 +308,53 @@ final class GlowrepStage: NSObject, WKNavigationDelegate {
             webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)))", completionHandler: nil)
             return
         }
-        guard let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "public"),
-              var parts = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return }
-        parts.fragment = "stage=" + exercise
-        if let url = parts.url { webView.loadFileURL(url, allowingReadAccessTo: file.deletingLastPathComponent()) }
+        start(fragment: "stage=" + exercise)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
-        webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(current)))", completionHandler: nil)
+        if !current.isEmpty { webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(current)))", completionHandler: nil) }
+    }
+
+    // Vollbild-Knopf in der Figur
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if (message.body as? String) == "full" { DispatchQueue.main.async { self.full.toggle() } }
+    }
+}
+
+// Die Figur einer Übung mit Ladeanzeige; im Vollbild wandert sie in ein eigenes Fenster
+struct ExerciseStage: View {
+    let exercise: String
+    @ObservedObject private var stage = GlowrepStage.shared
+
+    var body: some View {
+        StageView(exercise: exercise, active: !stage.full)
+            .overlay {
+                if !stage.loaded {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        Text("Figur wird geladen …").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $stage.full) {
+                ZStack(alignment: .topTrailing) {
+                    Color(uiColor: .systemBackground).ignoresSafeArea()
+                    StageView(exercise: exercise, active: true).ignoresSafeArea()
+                    Button { stage.full = false } label: {
+                        Image(systemName: "xmark").font(.headline).frame(width: 22, height: 22)
+                    }
+                    .glowStyle(prominent: false)
+                    .buttonBorderShape(.circle)
+                    .padding(.trailing, 16).padding(.top, 8)
+                }
+            }
     }
 }
 
 struct StageView: UIViewRepresentable {
     let exercise: String
+    var active = true
 
     func makeUIView(context: Context) -> UIView {
         let v = StageContainer()
@@ -314,6 +365,7 @@ struct StageView: UIViewRepresentable {
 
     func updateUIView(_ container: UIView, context: Context) {
         let web = GlowrepStage.shared.webView
+        guard active else { return }
         if web.superview !== container {
             web.removeFromSuperview()
             web.frame = container.bounds

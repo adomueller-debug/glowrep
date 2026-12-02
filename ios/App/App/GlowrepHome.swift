@@ -248,7 +248,7 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { engine.watchTour(); await train.load(engine); await supps.load(engine) } }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -785,7 +785,7 @@ final class HomeTraining: ObservableObject {
         (function(){try{
           var k=curDayKey(),d=DAYS[k],c=calTimes(),wd=new Date(curDate()+'T12:00').getDay(),s=d?S.sessions[sidFor(curDate(),k)]:null;
           var items=d?d.items.filter(function(i){return i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps};}):[];
-          return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(wd===0||wd===6)?c.we:c.wk,
+          return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,
             acts:actsFor(curDate()).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(curDate(),a.id)};})});
         }catch(e){return '';}})()
