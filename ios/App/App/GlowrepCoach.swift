@@ -41,7 +41,7 @@ struct CoachRaw {
     var resp: [String: Double] = [:]         // Atemzüge/min im Schlaf
     var temp: [String: Double] = [:]         // °C Handgelenk im Schlaf
     var steps: [String: Double] = [:]
-    var hrMinutes: [String: [(Date, Double)]] = [:]  // Puls je Minute (letzte 8 Tage)
+    var hrMinutes: [String: [(Date, Double)]] = [:]  // Puls je Minute (letzte 31 Tage, für Belastung + Trends)
     var hrMax: Double = 190
     var female = false
     var loadedAt = Date()
@@ -63,7 +63,8 @@ struct CoachScore {
     var sub = ""           // kleine Zeile unter dem Ring
     var summary = ""
     var factors: [CoachFactor] = []
-    var history: [CoachPoint] = []
+    var history: [CoachPoint] = []   // letzte 7 Tage (Details)
+    var long: [CoachPoint] = []      // letzte 30 Tage (Trends)
 }
 
 struct CoachPoint: Identifiable {
@@ -229,7 +230,7 @@ final class GlowrepCoach: ObservableObject {
         r.steps = try await perDay(HKQuantityType(.stepCount), .cumulativeSum, .count(), from: start, to: now)
 
         // Puls je Minute der letzten 8 Tage (für die Belastung)
-        let hrStart = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: now)) ?? now
+        let hrStart = cal.date(byAdding: .day, value: -30, to: cal.startOfDay(for: now)) ?? now
         let q = HKStatisticsCollectionQueryDescriptor(
             predicate: .quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForSamples(withStart: hrStart, end: now)),
             options: [.discreteAverage, .discreteMax], anchorDate: cal.startOfDay(for: now), intervalComponents: DateComponents(minute: 1))
@@ -648,14 +649,18 @@ enum CoachMath {
             t.strain.summary = "Für die Belastung braucht Glowrep Pulsdaten der Apple Watch."
         }
 
-        // Verlauf der letzten 7 Tage
-        for i in stride(from: 6, through: 0, by: -1) {
+        // Verlauf der letzten 30 Tage (Trends), davon 7 Tage für die Details
+        let week = addDays(day, -6)
+        for i in stride(from: 29, through: 0, by: -1) {
             let d = addDays(day, -i)
             let s = sleep(raw: raw, day: d, needBase: need)
-            if let v = s?.value { t.sleep.history.append(CoachPoint(day: d, value: v)) }
-            if let v = recovery(raw: raw, day: d, sleepScore: s?.value).value { t.recovery.history.append(CoachPoint(day: d, value: v)) }
-            if let v = strain(raw: raw, day: d)?.value { t.strain.history.append(CoachPoint(day: d, value: v)) }
+            if let v = s?.value { t.sleep.long.append(CoachPoint(day: d, value: v)) }
+            if let v = recovery(raw: raw, day: d, sleepScore: s?.value).value { t.recovery.long.append(CoachPoint(day: d, value: v)) }
+            if let v = strain(raw: raw, day: d)?.value { t.strain.long.append(CoachPoint(day: d, value: v)) }
         }
+        t.sleep.history = t.sleep.long.filter { $0.day >= week }
+        t.recovery.history = t.recovery.long.filter { $0.day >= week }
+        t.strain.history = t.strain.long.filter { $0.day >= week }
 
         // Tageskarte
         let sv = t.sleep.value, rv = rec.value

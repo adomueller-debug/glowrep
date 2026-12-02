@@ -171,7 +171,11 @@ struct TabScreen: View {
             if back == nil {
                 // Hauptseite eines Tabs: oben immer die kleine Kopfleiste (Datum, Ringe, Profil), darunter der Tab-Titel groß
                 NodeList(nodes: nodes(screen, back: back), eyebrow: tabID == "today" ? nil : screen?.str("eyebrow"), showModeSwitch: false,
-                         head: AnyView(TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])))
+                         head: AnyView(VStack(alignment: .leading, spacing: 12) {
+                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])
+                             // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
+                             if tabID == "progress" { HealthTrends() }
+                         }))
                     .toolbar(.hidden, for: .navigationBar)
                     .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
