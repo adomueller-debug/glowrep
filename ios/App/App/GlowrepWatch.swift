@@ -1,0 +1,128 @@
+import Foundation
+import HealthKit
+import WatchConnectivity
+
+// Verbindung zur Glowrep-Watch-App.
+// iPhone -> Uhr: der Plan von heute als JSON ("ctx", kommt aus watch-link.js in der Web-App).
+// Uhr -> iPhone: abgehakte Sätze und "Training gestartet". Die Nachrichten werden hier gesammelt
+// (auch wenn die App im Hintergrund ist) und von der Web-App abgeholt (watchTake / watchDone),
+// sobald sie läuft. So geht kein Satz verloren, auch wenn das iPhone in der Tasche liegt.
+final class GlowrepWatchLink: NSObject, WCSessionDelegate {
+    static let shared = GlowrepWatchLink()
+
+    private let defaults = UserDefaults.standard
+    private static let pendingKey = "glowrep.watch.pending"
+    private static let ctxKey = "glowrep.watch.ctx"
+    private let healthStore = HKHealthStore()
+
+    /// Wird aufgerufen, wenn neue Nachrichten von der Uhr da sind (GlowrepTabs ruft dann die Web-App)
+    var onMessage: (() -> Void)?
+
+    // Früh beim App-Start (AppDelegate), damit Nachrichten auch ankommen, wenn iOS die App im Hintergrund weckt
+    func start() {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.delegate = self
+        WCSession.default.activate()
+    }
+
+    private var session: WCSession? {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return nil }
+        return WCSession.default
+    }
+
+    var status: [String: Any] {
+        guard let s = session else { return ["supported": WCSession.isSupported(), "paired": false, "installed": false] }
+        return ["supported": true, "paired": s.isPaired, "installed": s.isWatchAppInstalled, "reachable": s.isReachable]
+    }
+
+    // MARK: iPhone -> Uhr
+
+    @discardableResult
+    func sendContext(_ json: String) -> Bool {
+        guard !json.isEmpty else { return false }
+        defaults.set(json, forKey: Self.ctxKey)
+        guard let s = session, s.isPaired, s.isWatchAppInstalled else { return false }
+        do { try s.updateApplicationContext(["ctx": json]) } catch { print("Glowrep Watch:", error) }
+        if s.isReachable { s.sendMessage(["ctx": json], replyHandler: nil, errorHandler: nil) }
+        return true
+    }
+
+    /// Öffnet die Watch-App und startet dort ein Krafttraining (wenn "Training starten" auf dem iPhone gedrückt wurde)
+    func launchWatchWorkout() async -> Bool {
+        guard HKHealthStore.isHealthDataAvailable(), let s = session, s.isPaired, s.isWatchAppInstalled else { return false }
+        let config = HKWorkoutConfiguration()
+        config.activityType = .traditionalStrengthTraining
+        config.locationType = .indoor
+        let store = healthStore
+        return await withCheckedContinuation { cont in
+            store.startWatchApp(with: config) { ok, error in
+                if let error = error { print("Glowrep Watch starten:", error) }
+                cont.resume(returning: ok)
+            }
+        }
+    }
+
+    // MARK: Uhr -> iPhone (gesammelt, bis die Web-App sie abholt)
+
+    func pending() -> [[String: Any]] {
+        let list = defaults.array(forKey: Self.pendingKey) as? [[String: Any]] ?? []
+        // Älter als 2 Tage: verwerfen
+        let cutoff = Date().addingTimeInterval(-2 * 86400).timeIntervalSince1970 * 1000
+        return list.filter { (($0["ts"] as? NSNumber)?.doubleValue ?? 0) > cutoff }
+    }
+
+    func remove(ids: [String]) -> Bool {
+        let drop = Set(ids)
+        let rest = pending().filter { !drop.contains($0["id"] as? String ?? "") }
+        defaults.set(rest, forKey: Self.pendingKey)
+        return true
+    }
+
+    private func store(_ message: [String: Any]) {
+        guard let id = message["id"] as? String, !id.isEmpty else { return }
+        DispatchQueue.main.async {
+            var list = self.pending()
+            if !list.contains(where: { ($0["id"] as? String) == id }) {
+                list.append(message)
+                self.defaults.set(list, forKey: Self.pendingKey)
+            }
+            self.onMessage?()
+        }
+    }
+
+    // MARK: WCSessionDelegate
+
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        if activationState == .activated, let ctx = defaults.string(forKey: Self.ctxKey),
+           session.isPaired, session.isWatchAppInstalled {
+            try? session.updateApplicationContext(["ctx": ctx])
+        }
+    }
+
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidDeactivate(_ session: WCSession) { session.activate() } // Uhr gewechselt
+
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        if session.isPaired, session.isWatchAppInstalled, let ctx = defaults.string(forKey: Self.ctxKey) {
+            try? session.updateApplicationContext(["ctx": ctx])
+        }
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        store(message)
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        if message["action"] as? String == "hello" {
+            // Uhr fragt nach dem aktuellen Plan
+            replyHandler(["ctx": defaults.string(forKey: Self.ctxKey) ?? ""])
+            return
+        }
+        store(message)
+        replyHandler(["ok": true])
+    }
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        store(userInfo)
+    }
+}
