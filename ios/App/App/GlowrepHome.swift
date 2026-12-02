@@ -248,7 +248,7 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { await train.load(engine); await supps.load(engine) } }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); await train.load(engine); await supps.load(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -590,109 +590,6 @@ enum NodePrune {
     }
 }
 
-struct SettingsScreen: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @State private var need: Double = 480
-
-    // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (Kalender, Pausen-Ton, Daten)?
-    private var section: UINode? {
-        guard engine.tab == "setup", let app = engine.app, app.node("back") != nil else { return nil }
-        return app
-    }
-
-    private var webRows: [UINode] {
-        guard engine.tab == "setup", engine.app?.node("back") == nil else { return [] }
-        return NodePrune.collect(engine.app?.list("nodes") ?? []) { NodePrune.isSetting($0) && $0.str("title") != "Apple Health" && $0.str("title") != "App-Einführung" }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let sec = section {
-                    NodeList(nodes: sec.list("nodes"), eyebrow: nil, showModeSwitch: false)
-                        .navigationTitle(sec.str("title") ?? "")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { engine.tap(sec.node("back")?.str("act")) } label: {
-                                    HStack(spacing: 3) { Image(systemName: "chevron.backward").fontWeight(.semibold); Text("Einstellungen") }
-                                }
-                            }
-                        }
-                } else {
-                    root
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Fertig") { engine.closeSettings() }.fontWeight(.semibold)
-                }
-            }
-        }
-        // Blätter der Web-App (z. B. Backup) über den Einstellungen
-        .sheet(isPresented: Binding(get: { engine.settingsOpen && engine.sheetShown.wrappedValue },
-                                    set: { engine.sheetShown.wrappedValue = $0 })) {
-            SheetScreen().environmentObject(engine)
-        }
-    }
-
-    private var root: some View {
-        List {
-            Section {
-                HStack(spacing: 14) {
-                    Text(GlowrepUser.initials.isEmpty ? "?" : GlowrepUser.initials)
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(width: 56, height: 56)
-                        .background(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(GlowrepUser.name.isEmpty ? "Glowrep" : GlowrepUser.name).font(.title3.weight(.semibold))
-                        Text("Name änderst du unter Daten & Backup").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            Section {
-                if webRows.isEmpty {
-                    HStack { Spacer(); ProgressView(); Spacer() }
-                } else {
-                    ForEach(Array(webRows.enumerated()), id: \.offset) { _, r in
-                        NodeRow(node: r, bare: false)
-                    }
-                }
-                Button {
-                    engine.closeSettings()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.js("window.openTour && openTour()") }
-                } label: {
-                    Label("App-Einführung ansehen", systemImage: "play.circle")
-                }
-            } header: { Text("Allgemein") }
-            Section {
-                Stepper(value: $need, in: 360...600, step: 15) {
-                    LabeledContent("Schlafbedarf", value: CoachMath.hm(need))
-                }
-                .onChange(of: need) { _, v in coach.sleepNeed = v }
-                Button { HomeSupps.openManage(engine, inSettings: true) } label: {
-                    Label("Supplements", systemImage: "pills.fill")
-                }
-                Button { Task { await coach.requestAccess() } } label: {
-                    Label("Apple-Health-Zugriff prüfen", systemImage: "heart.text.square")
-                }
-            } header: { Text("Gesundheit") } footer: {
-                Text("Freigaben änderst du in der Health-App unter Profil → Apps → Glowrep.")
-            }
-            Section {
-                Button("Bisherige Ansicht verwenden") { engine.closeSettings(); GlowrepMode.switchTo(native: false) }
-            } header: { Text("iPhone-App") } footer: {
-                Text("Wechselt zur bisherigen Ansicht der App. Zurück geht es unter Einstellungen → Glowrep.")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Einstellungen")
-        .onAppear { need = coach.sleepNeed }
-    }
-}
 
 
 // MARK: - Training aus der Web-App (dieselben Daten wie im Fitness-Tab)
@@ -1088,40 +985,50 @@ final class HomeSupps: ObservableObject {
         for x in items where !x.taken { await toggle(x, engine) }
     }
 
-    private static func json(_ s: String) -> String? {
-        guard let d = try? JSONSerialization.data(withJSONObject: [s]), let t = String(data: d, encoding: .utf8) else { return nil }
-        return String(t.dropFirst().dropLast())
-    }
-
-    // Supplements verwalten: Abschnitt aus „Plan“ in den Einstellungen (Profil) öffnen
-    static func openManage(_ engine: GlowrepEngine, inSettings: Bool) {
-        if !inSettings { engine.openSettings() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (inSettings ? 0 : 0.5)) {
-            engine.js("S.setupSec='sSupplements';renderSetup();window.scrollTo(0,0)")
-        }
-    }
+    private static func json(_ s: String) -> String? { jsString(s) }
 }
 
 struct SuppCard: View {
     @ObservedObject var supps: HomeSupps
     @EnvironmentObject var engine: GlowrepEngine
     @State private var busy = false
+    @State private var manage = false
+    @AppStorage("glowrep.home.suppOpen") private var open = true
+
+    private var summary: String {
+        let left = supps.items.filter { !$0.taken }
+        if supps.items.isEmpty { return "Noch nichts angelegt" }
+        if left.isEmpty { return "Alles genommen" }
+        if left.contains(where: \.late) { return "\(left.filter(\.late).count) offen, Zeit ist vorbei" }
+        return "Nächste: \(left[0].time) Uhr"
+    }
 
     var body: some View {
         if supps.loaded {
             let done = supps.items.filter(\.taken).count
             HomeCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "pills.fill").foregroundStyle(.purple)
-                        Text("Heute einnehmen").font(.headline)
-                        Spacer()
-                        if !supps.items.isEmpty {
-                            Text("\(done)/\(supps.items.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                                .foregroundStyle(done == supps.items.count ? Color.green : Color.secondary)
+                    Button { withAnimation(.snappy) { open.toggle() } } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "pills.fill").foregroundStyle(.purple)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Heute einnehmen").font(.headline)
+                                if !open { Text(summary).font(.footnote).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if !supps.items.isEmpty {
+                                Text("\(done)/\(supps.items.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                                    .foregroundStyle(done == supps.items.count ? Color.green : Color.secondary)
+                            }
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(open ? 90 : 0))
                         }
+                        .contentShape(Rectangle())
                     }
-                    if supps.items.isEmpty {
+                    .buttonStyle(.plain)
+                    if !open {
+                        EmptyView()
+                    } else if supps.items.isEmpty {
                         Text("Lege deine Supplements mit Uhrzeit an, dann hakst du sie hier jeden Tag ab.")
                             .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     } else {
@@ -1156,19 +1063,28 @@ struct SuppCard: View {
                             }
                         }
                     }
-                    HStack {
-                        let open = supps.items.count - done
-                        if open >= 2 {
-                            Button("Alle \(open) abhaken") { Task { busy = true; await supps.takeAll(engine); busy = false } }
-                                .font(.subheadline.weight(.semibold))
+                    if open {
+                        HStack {
+                            let left = supps.items.count - done
+                            if left >= 2 {
+                                Button("Alle \(left) abhaken") { Task { busy = true; await supps.takeAll(engine); busy = false } }
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            Spacer()
+                            Button(supps.items.isEmpty ? "Einrichten" : "Verwalten") { manage = true }
+                                .font(.subheadline)
                         }
-                        Spacer()
-                        Button(supps.items.isEmpty ? "Einrichten" : "Verwalten") { HomeSupps.openManage(engine, inSettings: false) }
-                            .font(.subheadline)
+                        .buttonStyle(.borderless)
+                        .padding(.top, 2)
                     }
-                    .buttonStyle(.borderless)
-                    .padding(.top, 2)
                 }
+            }
+            .sheet(isPresented: $manage, onDismiss: { Task { await supps.load(engine) } }) {
+                NavigationStack {
+                    SuppEditor()
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { manage = false }.fontWeight(.semibold) } }
+                }
+                .environmentObject(engine)
             }
         }
     }
