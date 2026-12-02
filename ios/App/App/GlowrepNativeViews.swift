@@ -142,7 +142,9 @@ struct TabScreen: View {
         switch tabID {
         case "today":
             // Begrüßung („Hallo Ado“) entfällt, der Trainingstag wird eine Zeile mit Bild wie der Yoga-Tag
-            let pruned = NodePrune.prune(all) { $0.t == "ring" || $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute") }
+            // Supplements wohnen jetzt auf Home („Heute einnehmen“)
+            let pruned = NodePrune.prune(all) { $0.t == "ring" || $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute")
+                || ($0.t == "section" && $0.list("items").contains { $0.t == "row" && $0.str("title") == "Supplements" }) }
             return pruned.compactMap { n in
                 guard n.t == "greet" else { return n }
                 guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
@@ -151,7 +153,11 @@ struct TabScreen: View {
                 let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
                 return UINode(["t": "row", "title": "\(tag) · \(f.title)", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
             }
-        case "setup" where back == nil: return NodePrune.prune(all) { NodePrune.isSetting($0) }
+        case "setup" where back == nil:
+            // Supplements verwaltest du jetzt im Profil
+            return NodePrune.prune(all) { NodePrune.isSetting($0) }.map { n in
+                n.t == "tiles" ? n.with(["items": n.list("items").filter { $0.str("title") != "Supplements" }.map(\.raw)]) : n
+            }
         default: return all
         }
     }
