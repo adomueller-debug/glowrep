@@ -14,7 +14,7 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
     static let tabs = [
         Tab(id: "today", title: "Training", symbol: "dumbbell.fill"),
         Tab(id: "progress", title: "Trends", symbol: "chart.bar.fill"),
-        Tab(id: "setup", title: "Ziele", symbol: "target")
+        Tab(id: "setup", title: "Plan", symbol: "list.bullet.clipboard")
     ]
 
     let bridgeVC = GlowrepBridgeViewController()

@@ -366,7 +366,7 @@ struct SuppView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Header(icon: "pills.fill", text: "Supplements", color: suppGreen)
                 Text("Noch keine Supplements eingerichtet").font(.subheadline.weight(.semibold))
-                Text("In Glowrep unter Ziele").font(.caption).foregroundStyle(.secondary)
+                Text("In Glowrep unter Plan").font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {

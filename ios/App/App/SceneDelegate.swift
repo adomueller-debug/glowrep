@@ -9,7 +9,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         window = UIWindow(windowScene: windowScene)
         // Neue Ansicht ganz in SwiftUI (GlowrepNative.swift) oder die bisherige (GlowrepTabs.swift).
-        // Umschalten: in der App unter Ziele, oder Einstellungen → Glowrep.
+        // Umschalten: in der App unter Plan, oder Einstellungen → Glowrep.
         window?.rootViewController = GlowrepMode.makeRoot()
         window?.makeKeyAndVisible()
 
