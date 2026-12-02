@@ -12,10 +12,12 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
 
     // Reihenfolge und Namen wie in der Web-App. Symbole: SF Symbols (App "SF Symbols" von Apple).
     static let tabs = [
-        Tab(id: "today", title: "Training", symbol: "dumbbell.fill"),
+        Tab(id: "today", title: "Fitness", symbol: "dumbbell.fill"),
         Tab(id: "progress", title: "Trends", symbol: "chart.bar.fill"),
         Tab(id: "setup", title: "Plan", symbol: "list.bullet.clipboard")
     ]
+    // Neue SwiftUI-App: vorne „Home“ mit Schlaf, Erholung und Belastung (nur nativ, GlowrepHome.swift)
+    static let nativeTabs = [Tab(id: "home", title: "Home", symbol: "house.fill")] + tabs
 
     let bridgeVC = GlowrepBridgeViewController()
     let buttonBar = GlassButtonBar() // native Buttons unten in der Übungs-Ansicht (GlowrepButtons.swift)

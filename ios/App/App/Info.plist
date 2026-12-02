@@ -63,7 +63,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Glowrep liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf und Schritte aus Apple Health, damit du siehst, wie dein Körper auf das Training reagiert und wie erholt du bist.</string>
+	<string>Glowrep liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte sowie Alter und Geschlecht aus Apple Health. Daraus berechnet Glowrep direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Glowrep speichert deine Trainings als Workouts und dein Körpergewicht in Apple Health.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

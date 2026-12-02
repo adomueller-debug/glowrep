@@ -76,7 +76,10 @@ final class GlowrepEngine: ObservableObject {
     @Published var sheet: UINode?
     @Published var timer: UINode?
     @Published var live: UINode?           // laufendes Training (Mini-Leiste über der Tab-Leiste)
-    @Published var tab = "today"
+    @Published var tab = "today"            // Tab, den die Web-App gerade zeigt
+    @Published var shown = "home"           // Tab, den man im iPhone sieht (Home gibt es nur nativ, GlowrepHome.swift)
+    @Published var settingsOpen = false     // Einstellungen (Initialen-Button oben rechts)
+    private let launched = Date()
     @Published var showWeb = false          // Einführung, Apple-Health-Frage, Vollbild-3D: die Web-Ansicht zeigen
     @Published var toast: Toast?
     @Published var cele: Cele?
@@ -94,7 +97,11 @@ final class GlowrepEngine: ObservableObject {
         switch type {
         case "ui":
             let n = UINode(body)
-            if let t = n.str("tab") { tab = t }
+            if let t = n.str("tab") {
+                // wechselt die Web-App selbst den Tab, folgt die Anzeige (außer auf Home und in den Einstellungen)
+                if t != tab, ready, !settingsOpen, shown != "home" { shown = t }
+                tab = t
+            }
             gated = n.bool("gated")
             gate = n.node("gate")
             app = n.node("app")
@@ -107,7 +114,10 @@ final class GlowrepEngine: ObservableObject {
             showWeb = n.bool("overlay") || (s?.bool("web") ?? false)
             if !ready { ready = true }
         case "tab":
-            if let t = body["tab"] as? String, t != tab { tab = t }
+            if let t = body["tab"] as? String {
+                if t != tab { tab = t }
+                if !settingsOpen, Date().timeIntervalSince(launched) > 4 { shown = t }
+            }
         case "img":
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image
@@ -153,6 +163,23 @@ final class GlowrepEngine: ObservableObject {
         if id != tab { tab = id }
         run("window.glowrepNative && glowrepNative.selectTab(\(jsArg(id)))")
     }
+    // Tab im iPhone zeigen. Home ist rein nativ, die Web-App bleibt dann auf „today“ (Fitness).
+    func show(_ id: String) {
+        if id != shown { shown = id }
+        if id != "home" { selectTab(id) }
+    }
+    // Einstellungen: Die Web-App wechselt unsichtbar auf „Plan“, dort liegen Kalender, Pausen-Ton, Daten.
+    func openSettings() {
+        settingsOpen = true
+        if tab != "setup" { selectTab("setup") }
+    }
+    func closeSettings() {
+        settingsOpen = false
+        if tab == "setup", let back = app?.node("back") { tap(back.str("act")) }
+        let target = shown == "home" ? "today" : shown
+        if target != tab { selectTab(target) }
+    }
+    func js(_ code: String) { run(code) }
     func toastAction() {
         toast = nil
         run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.toastAct()")
