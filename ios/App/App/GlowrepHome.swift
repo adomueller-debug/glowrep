@@ -227,7 +227,7 @@ struct HomeScreen: View {
                                 Text("Glowrep braucht Schlaf, Puls und HRV aus Apple Health, am besten von der Apple Watch.")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                 Button("Zugriff erlauben") { Task { await coach.requestAccess() } }
-                                    .buttonStyle(.borderedProminent)
+                                    .glowStyle(prominent: true).buttonBorderShape(.capsule)
                             }
                         }
                     }
@@ -1161,7 +1161,8 @@ struct TodayCard: View {
                         }
                         Spacer()
                         Button(train.started != nil ? "Weiter" : "Start") { engine.show("today") }
-                            .buttonStyle(.borderedProminent)
+                            .fontWeight(.semibold)
+                            .glowStyle(prominent: true)
                             .buttonBorderShape(.capsule)
                     }
                     .padding(.top, 2)
@@ -1337,17 +1338,21 @@ struct SuppCard: View {
                         }
                     }
                     if open {
-                        HStack {
+                        HStack(spacing: 10) {
                             let left = supps.items.count - done
                             if left >= 2 {
-                                Button("Alle \(left) abhaken") { Task { busy = true; await supps.takeAll(engine); busy = false } }
-                                    .font(.subheadline.weight(.semibold))
+                                Button { Task { busy = true; await supps.takeAll(engine); busy = false } } label: {
+                                    Label("Alle \(left) abhaken", systemImage: "checkmark").font(.subheadline.weight(.semibold))
+                                }
+                                .glowStyle(prominent: true)
                             }
                             Spacer()
                             Button(supps.items.isEmpty ? "Einrichten" : "Verwalten") { manage = true }
-                                .font(.subheadline)
+                                .font(.subheadline.weight(.semibold))
+                                .glowStyle(prominent: false)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
                         .padding(.top, 2)
                     }
                 }
@@ -1836,6 +1841,7 @@ struct SundayCheckCard: View {
                     if week.checkDone && !editing {
                         Button("Ändern") { kg = week.checkKg.map(ProfileEditor.fmt) ?? ""; pain = week.checkPain; editing = true }
                             .font(.subheadline.weight(.semibold))
+                            .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
                     }
                 }
                 if week.checkDone && !editing {
@@ -1854,7 +1860,10 @@ struct SundayCheckCard: View {
                         Text("kg").foregroundStyle(.secondary)
                     }
                     if let h = health, kg.isEmpty {
-                        Button("Aus Apple Health: \(ProfileEditor.fmt(h)) kg") { kg = ProfileEditor.fmt(h) }.font(.footnote)
+                        Button { kg = ProfileEditor.fmt(h) } label: {
+                            Label("Aus Apple Health: \(ProfileEditor.fmt(h)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                        }
+                        .tint(.pink).glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
                     }
                     if week.reha {
                         VStack(alignment: .leading, spacing: 6) {
@@ -1932,10 +1941,11 @@ struct WeekReviewCard: View {
                         engine.js("(function(){try{localStorage.setItem('glowrep.rev',\(jsString(week.reviewWeek)));}catch(e){S.revHidden=\(jsString(week.reviewWeek));}renderToday();})()")
                         withAnimation { week.reviewHidden = true }
                     } label: {
-                        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28).background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                        Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 14, height: 14)
                     }
-                    .buttonStyle(.plain)
+                    .tint(.secondary)
+                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+                    .accessibilityLabel("Ausblenden")
                 }
                 HStack(spacing: 10) {
                     tile("\(week.cur.t)/\(week.perWeek)", "Trainings", delta(Double(week.cur.t), Double(week.prev.t)), .orange)
