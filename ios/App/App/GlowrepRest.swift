@@ -24,8 +24,10 @@ final class GlowrepRest {
         nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in GlowrepRest.shared.cancelNote() }
         }
-        // Reste einer früheren Sitzung (App wurde beendet) aufräumen
-        Task { for a in Activity<GlowrepRestAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) } }
+        // Reste einer früheren Sitzung (App wurde beendet) aufräumen. Die Liste jetzt festhalten:
+        // sonst beendet der Task auch die Activity, die gleich danach für die erste Meldung startet.
+        let old = Activity<GlowrepRestAttributes>.activities
+        Task { for a in old { await a.end(nil, dismissalPolicy: .immediate) } }
     }
 
     // Laufendes Training: {type: "live", start: <ms>, name, next, day, canTick}; start = 0 heißt: beendet
@@ -85,13 +87,24 @@ final class GlowrepRest {
             Task { await a.update(content) }
             return
         }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            if !warnedOff {
+                warnedOff = true
+                report?("Live-Aktivitäten sind für Glowrep aus. Einschalten unter Einstellungen › Glowrep › Live-Aktivitäten.")
+            }
+            return
+        }
         do {
             activity = try Activity.request(attributes: GlowrepRestAttributes(day: day), content: content, pushType: nil)
         } catch {
             print("Glowrep Live Activity:", error)
+            report?("Live-Aktivität konnte nicht starten: \(error.localizedDescription)")
         }
     }
+
+    // Zeigt einen Hinweis in der App (setzt GlowrepTabs.swift), damit ein Fehler nicht unsichtbar bleibt
+    var report: ((String) -> Void)?
+    private var warnedOff = false
 
     func stop() {
         end = nil
