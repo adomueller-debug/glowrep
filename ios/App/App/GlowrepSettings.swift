@@ -900,10 +900,11 @@ struct PlanBoard: View {
                 Spacer()
                 if let a = open.flatMap(act) {
                     Button { engine.tap(a) } label: {
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28).background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
                     }
-                    .buttonStyle(.plain)
+                    .tint(.secondary)
+                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+                    .accessibilityLabel("Details")
                 }
             }
             content()
@@ -922,9 +923,10 @@ struct PlanBoard: View {
             }
             if let h = health, abs(h - (ProfileEditor.num(weight) ?? 0)) >= 0.1 {
                 Button { weight = ProfileEditor.fmt(h); saveWeights() } label: {
-                    Label("Aus Apple Health übernehmen: \(ProfileEditor.fmt(h)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                    Label("Aus Apple Health: \(ProfileEditor.fmt(h)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
                 }
                 .tint(.pink)
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
             }
             if d.series.count >= 2 {
                 Chart {

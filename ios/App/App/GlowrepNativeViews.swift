@@ -43,7 +43,7 @@ struct LoadingScreen: View {
                     Text("Prüf deine Internetverbindung und versuch es noch einmal.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Neu laden") { slow = false; engine.reload() }
-                        .glowStyle(prominent: true).padding(.top, 4)
+                        .glowStyle(prominent: true).buttonBorderShape(.capsule).padding(.top, 4)
                 }
                 .padding(32)
             } else {
@@ -465,6 +465,10 @@ enum Blocks {
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
 
     // Bausteine in Abschnitte (Sections) aufteilen
+    static func pillable(_ n: UINode) -> Bool {
+        n.t == "button" && !n.bool("icon") && !n.bool("disabled") && (n.str("label") ?? "").count <= 24 && !(n.str("label") ?? "").isEmpty
+    }
+
     static func make(_ nodes: [UINode], eyebrow: String?) -> [Block] {
         var out: [Block] = []
         var header: UINode?
@@ -478,6 +482,16 @@ enum Blocks {
         while i < nodes.count {
             let n = nodes[i]
             let next = i + 1 < nodes.count ? nodes[i + 1] : nil
+            // Mehrere kurze Buttons hintereinander: klein und nebeneinander statt untereinander (Glas-Pillen)
+            if pillable(n), let nx = next, pillable(nx) {
+                var run = [n]
+                var j = i + 1
+                while j < nodes.count, run.count < 3, pillable(nodes[j]) { run.append(nodes[j]); j += 1 }
+                add([UINode(["t": "pills", "items": run.map { b in
+                    ["label": b.str("label") ?? "", "sf": b.str("sf") ?? "", "act": b.str("act") ?? "",
+                     "bad": b.str("style") == "danger", "pri": b.str("style") == "pri"] as [String: Any] }])], bare: true)
+                i = j; continue
+            }
             // [−] Wert [+]  ->  ein Stepper
             if n.t == "button", n.bool("icon"), n.str("sf") == "minus", let mid = next, mid.t == "text",
                i + 2 < nodes.count, nodes[i + 2].t == "button", nodes[i + 2].str("sf") == "plus" {
@@ -1059,14 +1073,16 @@ struct PillButtons: View {
         HStack(spacing: 10) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                 Button { engine.tap(it.str("act")) } label: {
-                    Label(it.str("label") ?? "", systemImage: it.str("sf") ?? "circle")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 2)
+                    Group {
+                        if let sf = it.str("sf"), !sf.isEmpty { Label(it.str("label") ?? "", systemImage: sf) } else { Text(it.str("label") ?? "") }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
                 }
                 .tint(it.bool("bad") ? Color.red : Color.accentColor)
-                .glowStyle(prominent: false)
+                .glowStyle(prominent: it.bool("pri"))
                 .buttonBorderShape(.capsule)
                 .controlSize(.regular)
             }
@@ -1408,10 +1424,10 @@ struct WeekView: View {
                     if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                Button { page(-1) } label: { Image(systemName: "chevron.left").font(.subheadline.weight(.semibold)) }
-                    .buttonStyle(.borderless)
-                Button { page(1) } label: { Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)) }
-                    .buttonStyle(.borderless).padding(.leading, 14)
+                Button { page(-1) } label: { Image(systemName: "chevron.left").font(.footnote.weight(.bold)).frame(width: 16, height: 16) }
+                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+                Button { page(1) } label: { Image(systemName: "chevron.right").font(.footnote.weight(.bold)).frame(width: 16, height: 16) }
+                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
             }
             .padding(.horizontal, 6)
             HStack(spacing: 6) {
@@ -1914,13 +1930,12 @@ struct StepperRow: View {
         HStack {
             Text(node.str("value") ?? "").font(.title3.weight(.semibold)).monospacedDigit()
             Spacer()
-            HStack(spacing: 0) {
-                Button { engine.tap(node.str("dec")) } label: { Image(systemName: "minus").frame(width: 44, height: 32) }
-                Divider().frame(height: 18)
-                Button { engine.tap(node.str("inc")) } label: { Image(systemName: "plus").frame(width: 44, height: 32) }
+            HStack(spacing: 8) {
+                Button { engine.tap(node.str("dec")) } label: { Image(systemName: "minus").font(.subheadline.weight(.bold)).frame(width: 20, height: 20) }
+                    .glowStyle(prominent: false).buttonBorderShape(.circle)
+                Button { engine.tap(node.str("inc")) } label: { Image(systemName: "plus").font(.subheadline.weight(.bold)).frame(width: 20, height: 20) }
+                    .glowStyle(prominent: false).buttonBorderShape(.circle)
             }
-            .buttonStyle(.borderless)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
         }
     }
 }
@@ -2945,10 +2960,10 @@ struct GoalCard: View {
                         Button { engine.tap(b.str("act")) } label: {
                             Label("Fragen neu beantworten", systemImage: "arrow.counterclockwise").font(.subheadline.weight(.semibold))
                         }
-                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
                     } else {
                         Button(b.str("label") ?? "Los") { engine.tap(b.str("act")) }
-                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                            .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.small)
                     }
                 }
             }
