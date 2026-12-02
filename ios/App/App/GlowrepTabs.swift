@@ -144,6 +144,12 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             self.flushLockTicks()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(flushLockTicksOnReturn), name: UIApplication.willEnterForegroundNotification, object: nil)
+        // Probleme mit der Live Activity als Hinweis in der App zeigen
+        GlowrepRest.shared.report = { [weak self] text in
+            guard let data = try? JSONSerialization.data(withJSONObject: [text]),
+                  let arr = String(data: data, encoding: .utf8) else { return }
+            self?.webView?.evaluateJavaScript("window.toast && toast(\(arr)[0])")
+        }
         webView?.isOpaque = false
         webView?.backgroundColor = .glowrepBackground
         webView?.scrollView.backgroundColor = .glowrepBackground
