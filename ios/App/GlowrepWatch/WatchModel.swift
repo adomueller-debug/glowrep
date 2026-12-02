@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import WatchConnectivity
@@ -100,7 +101,25 @@ final class WatchModel: NSObject, ObservableObject {
     @Published var lastLogged: String?
 
     let workout = WatchWorkout()
+    let motion = WatchMotion()
     private var valuesFor = ""
+    private var bag: Set<AnyCancellable> = []
+
+    // Phase 2: Satz-Erkennung
+    /// Sätze automatisch erkennen und „Satz fertig?“ vorschlagen
+    @Published var autoDetect: Bool = UserDefaults.standard.object(forKey: "glowrep.watch.auto") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoDetect, forKey: "glowrep.watch.auto") }
+    }
+    /// Bewegungsdaten mit den Sätzen aufzeichnen (Trainingsdaten für Phase 3/4)
+    @Published var recordMotion: Bool = UserDefaults.standard.object(forKey: "glowrep.watch.rec") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(recordMotion, forKey: "glowrep.watch.rec") }
+    }
+    /// Erkannter Satz, der auf Bestätigung wartet
+    @Published private(set) var suggestion: DetectedSet?
+    /// Gerade Bewegung am Handgelenk (Anzeige „Bewegung erkannt“)
+    @Published private(set) var moving = false
+    private var lastLogAt: Double = 0
+    private var lastDetected: DetectedSet?
     private var restTimer: Timer?
 
     private static let planKey = "glowrep.watch.plan"
@@ -113,6 +132,57 @@ final class WatchModel: NSObject, ObservableObject {
         }
         localDone = UserDefaults.standard.dictionary(forKey: Self.localKey) as? [String: Int] ?? [:]
         dropOldPlan()
+        // Sensoren laufen genau dann, wenn das Workout läuft
+        workout.$running.removeDuplicates().dropFirst().sink { running in
+            Task { @MainActor in WatchModel.shared.workoutRunning(running) }
+        }.store(in: &bag)
+        motion.onSet = { set in Task { @MainActor in WatchModel.shared.detected(set) } }
+        motion.onMoving = { m in Task { @MainActor in WatchModel.shared.moving = m } }
+    }
+
+    private func workoutRunning(_ running: Bool) {
+        if running {
+            motion.start(record: recordMotion)
+        } else {
+            motion.stop()
+            suggestion = nil
+            moving = false
+        }
+    }
+
+    // MARK: Satz-Erkennung (Phase 2)
+
+    /// Übungsarten mit Wiederholungen, bei denen die Erkennung Sinn ergibt (nicht Halten, nicht Cardio)
+    var detectable: Bool { guard let t = current?.t else { return false }; return t == "w" || t == "bw" || t == "carry" }
+
+    fileprivate func detected(_ set: DetectedSet) {
+        lastDetected = set
+        moving = false
+        motion.label(["kind": "detected", "start": set.start, "end": set.end, "reps": set.reps,
+                      "period": set.period, "rhythm": set.rhythm, "ex": current?.ex ?? ""])
+        guard autoDetect, workout.running, detectable else { return }
+        // Schon von Hand abgehakt (während oder kurz nach dem Satz)? Dann nichts vorschlagen.
+        if lastLogAt > set.start - 5 { return }
+        suggestion = set
+        WKInterfaceDevice.current().play(.notification)
+        let id = set.end
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000_000)
+            if WatchModel.shared.suggestion?.end == id { WatchModel.shared.dismissSuggestion(silent: true) }
+        }
+    }
+
+    func confirmSuggestion() {
+        guard suggestion != nil else { return }
+        logSet(source: "auto")
+        suggestion = nil
+    }
+
+    /// „Nein“: kein Satz. Wird als Gegenbeispiel mit aufgezeichnet.
+    func dismissSuggestion(silent: Bool = false) {
+        guard let s = suggestion else { return }
+        motion.label(["kind": silent ? "ignored" : "rejected", "start": s.start, "end": s.end, "ex": current?.ex ?? ""])
+        suggestion = nil
     }
 
     func activate() {
@@ -202,7 +272,7 @@ final class WatchModel: NSObject, ObservableObject {
 
     // MARK: Satz abhaken
 
-    func logSet() {
+    func logSet(source: String = "manual") {
         guard let cur = current else { return }
         let sid = plan?.sid ?? ""
         var msg: [String: Any] = [
@@ -215,6 +285,17 @@ final class WatchModel: NSObject, ObservableObject {
         localDone[cur.ex] = n
         saveLocal()
         lastLogged = "Satz \(n) gespeichert"
+        // Beschriftung für die Bewegungsdaten
+        let now = Date().timeIntervalSince1970
+        lastLogAt = now
+        var label: [String: Any] = ["kind": "set", "src": source, "ex": cur.ex, "name": cur.n, "type": cur.t,
+                                    "set": n, "ts": now]
+        for f in cur.fields { if let x = values[f.key] { label[f.key] = x } }
+        if let d = lastDetected, now - d.end < 180 {
+            label["det"] = ["start": d.start, "end": d.end, "reps": d.reps, "period": d.period, "rhythm": d.rhythm]
+        }
+        motion.label(label)
+        if source == "manual" { suggestion = nil }
         WKInterfaceDevice.current().play(.success)
         if !workout.running { Task { await startWorkout(tellPhone: true) } }
         if cur.rest > 0 && (n < cur.sets || next != nil) {
@@ -291,6 +372,12 @@ final class WatchModel: NSObject, ObservableObject {
 }
 
 extension WatchModel: WCSessionDelegate {
+    // Aufzeichnung ist auf dem iPhone angekommen: auf der Uhr löschen
+    nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        guard error == nil else { return }
+        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+    }
+
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let ctx = session.receivedApplicationContext["ctx"] as? String
         let reachable = session.isReachable
@@ -298,6 +385,8 @@ extension WatchModel: WCSessionDelegate {
             if let ctx = ctx { WatchModel.shared.receive(json: ctx) }
             WatchModel.shared.setReachable(reachable)
             WatchModel.shared.askPhone()
+            // Aufzeichnungen, die noch auf der Uhr liegen, ans iPhone schicken
+            if !WatchModel.shared.workout.running { WatchMotion.sendAll() }
         }
     }
 

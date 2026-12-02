@@ -89,7 +89,9 @@ struct SetPage: View {
     @EnvironmentObject var model: WatchModel
 
     var body: some View {
-        if model.resting {
+        if let found = model.suggestion {
+            SuggestionView(found: found)
+        } else if model.resting {
             RestView()
         } else if let cur = model.current {
             SetEntryView(item: cur)
@@ -126,6 +128,13 @@ struct SetEntryView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.glowAccent)
                 Spacer()
+                if model.moving && model.autoDetect && model.detectable {
+                    Image(systemName: "waveform")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.glowAccent)
+                        .symbolEffect(.variableColor.iterative, options: .repeating)
+                        .accessibilityLabel("Bewegung erkannt")
+                }
                 HeartBadge()
             }
             Text(item.n)
@@ -206,6 +215,50 @@ struct ValuePill: View {
         while t.hasSuffix("0") { t.removeLast() }
         if t.hasSuffix(".") { t.removeLast() }
         return t.replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+// MARK: Erkannter Satz (Phase 2)
+
+struct SuggestionView: View {
+    @EnvironmentObject var model: WatchModel
+    let found: DetectedSet
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                Image(systemName: "waveform.badge.checkmark")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(Color.glowAccent)
+                Text("Satz erkannt").font(.headline)
+                if let cur = model.current {
+                    Text(cur.n).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(valuesText(cur))
+                        .font(.system(size: 22, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
+                Text("Erkannt: ca. \(found.reps) Wdh · \(Int(found.duration.rounded())) s")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Button("Nein") { model.dismissSuggestion() }
+                    Button {
+                        model.confirmSuggestion()
+                    } label: {
+                        Label("Speichern", systemImage: "checkmark").labelStyle(.titleOnly)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.glowGreen)
+                }
+                .font(.footnote.weight(.semibold))
+            }
+        }
+    }
+
+    private func valuesText(_ cur: WatchItem) -> String {
+        cur.fields.compactMap { f in
+            model.values[f.key].map { ValuePill.format($0, step: f.step) + " " + f.label }
+        }.joined(separator: " × ")
     }
 }
 
@@ -310,6 +363,12 @@ struct ControlsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                Toggle("Sätze erkennen", isOn: $model.autoDetect)
+                    .font(.footnote)
+                    .tint(.glowAccent)
+                Toggle("Bewegung aufzeichnen", isOn: $model.recordMotion)
+                    .font(.footnote)
+                    .tint(.glowAccent)
                 if workout.running {
                     HStack(spacing: 6) {
                         Button {
