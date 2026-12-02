@@ -1584,20 +1584,22 @@ struct TimerBar: View {
         let end = (node.num("end") ?? 0) > 0 ? Date(timeIntervalSince1970: node.num("end")! / 1000) : nil
         let total = max(1, node.num("total") ?? 1)
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-            let left = end.map { max(0, Int(ceil($0.timeIntervalSince(ctx.date)))) }
-            let pct = left.map { 1 - Double($0) / total } ?? (node.num("pct") ?? 0)
+            let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
+            let pct = left.map { 1 - Double(max(0, $0)) / total } ?? (node.num("pct") ?? 0)
+            let c: Color = (left ?? 1) < 0 ? .red : .blue
             HStack(spacing: 12) {
                 ZStack {
-                    Circle().stroke(Color.blue.opacity(0.2), lineWidth: 4)
+                    Circle().stroke(c.opacity(0.2), lineWidth: 4)
                     Circle().trim(from: 0, to: max(0.001, min(1, pct)))
-                        .stroke(Color.blue, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .stroke(c, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.25), value: pct)
                 }
                 .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(left.map { String(format: "%d:%02d", $0 / 60, $0 % 60) } ?? (node.str("time") ?? ""))
-                        .font(.title3.weight(.bold)).monospacedDigit().contentTransition(.numericText(countsDown: true))
+                    Text(left.map(restText) ?? (node.str("time") ?? ""))
+                        .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
+                        .contentTransition(.numericText(countsDown: true))
                     if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
@@ -2187,6 +2189,12 @@ struct LiveStopButton: View {
     }
 }
 
+// Restzeit als Text. Nach Ablauf zählt sie ins Minus weiter („−0:12“, rot), bis der nächste Satz startet.
+func restText(_ secs: Int) -> String {
+    let a = abs(secs)
+    return (secs < 0 ? "−" : "") + String(format: "%d:%02d", a / 60, a % 60)
+}
+
 // Satzpause in der Live-Leiste: Ring, Restzeit, +15 s und Weiter
 private func restEnd(_ node: UINode) -> Date? {
     (node.num("end") ?? 0) > 0 ? Date(timeIntervalSince1970: node.num("end")! / 1000) : nil
@@ -2199,15 +2207,17 @@ struct RestRing: View {
         let end = restEnd(node)
         let total = max(1, node.num("total") ?? 1)
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-            let left = end.map { max(0, $0.timeIntervalSince(ctx.date)) }
-            let pct = left.map { 1 - $0 / total } ?? (node.num("pct") ?? 0)
+            let left = end.map { $0.timeIntervalSince(ctx.date) }
+            let over = (left ?? 1) <= 0
+            let pct = left.map { 1 - max(0, $0) / total } ?? (node.num("pct") ?? 0)
+            let c: Color = over ? .red : .blue
             ZStack {
-                Circle().stroke(Color.blue.opacity(0.18), lineWidth: side * 0.11)
+                Circle().stroke(c.opacity(0.18), lineWidth: side * 0.11)
                 Circle().trim(from: 0, to: max(0.001, min(1, pct)))
-                    .stroke(Color.blue, style: StrokeStyle(lineWidth: side * 0.11, lineCap: .round))
+                    .stroke(c, style: StrokeStyle(lineWidth: side * 0.11, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.25), value: pct)
-                Image(systemName: "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(.blue)
+                Image(systemName: over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
             }
             .padding(side * 0.06)
             .frame(width: side, height: side)
@@ -2220,10 +2230,10 @@ struct RestLeft: View {
     var body: some View {
         let end = restEnd(node)
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-            let left = end.map { max(0, Int(ceil($0.timeIntervalSince(ctx.date)))) }
-            Text(left.map { String(format: "%d:%02d", $0 / 60, $0 % 60) } ?? (node.str("time") ?? ""))
+            let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
+            Text(left.map(restText) ?? (node.str("time") ?? ""))
                 .monospacedDigit()
-                .foregroundStyle(.blue)
+                .foregroundStyle((left ?? 1) < 0 ? Color.red : Color.blue)
                 .contentTransition(.numericText(countsDown: true))
         }
     }
