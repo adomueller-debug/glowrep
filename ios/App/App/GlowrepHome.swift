@@ -18,11 +18,7 @@ enum CoachColors {
         switch kind {
         case .sleep: return [Color(red: 0.39, green: 0.82, blue: 1.0), Color(red: 0.37, green: 0.36, blue: 0.90)]
         case .strain: return [Color(red: 1.0, green: 0.84, blue: 0.04), Color(red: 1.0, green: 0.58, blue: 0.0)]
-        case .recovery:
-            let v = value ?? 0
-            if v >= 67 { return [Color(red: 0.64, green: 0.88, blue: 0.35), Color(red: 0.19, green: 0.82, blue: 0.35)] }
-            if v >= 34 { return [Color(red: 1.0, green: 0.84, blue: 0.04), Color(red: 1.0, green: 0.62, blue: 0.04)] }
-            return [Color(red: 1.0, green: 0.62, blue: 0.04), Color(red: 1.0, green: 0.27, blue: 0.23)]
+        case .recovery: return [Color(red: 0.64, green: 0.88, blue: 0.35), Color(red: 0.19, green: 0.82, blue: 0.35)]
         }
     }
     static func tone(_ t: Int) -> Color { t > 0 ? .green : t < 0 ? .orange : .secondary }

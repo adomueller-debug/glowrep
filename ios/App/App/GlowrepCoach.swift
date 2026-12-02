@@ -661,7 +661,9 @@ enum CoachMath {
             }
         }
         if let n = t.night, n.asleep < t.sleepNeed - 45 {
-            let bedtime = Calendar.current.date(byAdding: .minute, value: -Int(t.sleepNeed + 15), to: n.wake.addingTimeInterval(86400)) ?? n.wake
+            // auf volle halbe Stunden gerundet (22:30 statt 22:29)
+            let secs = (Calendar.current.date(byAdding: .minute, value: -Int(t.sleepNeed + 15), to: n.wake.addingTimeInterval(86400)) ?? n.wake).timeIntervalSince1970
+            let bedtime = Date(timeIntervalSince1970: (secs / 1800).rounded() * 1800)
             out.append(CoachTip(symbol: "cup.and.saucer.fill", color: .brown, title: "Koffein bis \(clock(bedtime.addingTimeInterval(-9 * 3600)))",
                                 text: "Koffein wirkt 6–9 Stunden nach. Für \(clock(bedtime)) Schlafenszeit ist das die letzte Tasse."))
         }

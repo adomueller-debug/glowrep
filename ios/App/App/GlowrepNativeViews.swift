@@ -77,7 +77,7 @@ struct MainTabs: View {
         if #available(iOS 26, *) {
             if let live = engine.live {
                 tabView
-                    .tabViewBottomAccessory { LiveAccessory(node: live) }
+                    .tabViewBottomAccessory { LiveAccessory(node: live, timer: engine.timer) }
                     .tabBarMinimizeBehavior(.onScrollDown)
             } else {
                 tabView
@@ -100,10 +100,11 @@ struct MainTabs: View {
     var body: some View {
         tabs
         .overlay(alignment: .bottom) {
-            if engine.sheet == nil, let timer = engine.timer {
-                TimerBar(node: timer).padding(.horizontal, 16).padding(.bottom, usesAccessory && engine.live != nil ? 140 : 92)
+            // Läuft ein Training, steckt die Satzpause in der Live-Leiste unten (kein extra schwebender Bereich)
+            if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
+                TimerBar(node: timer).padding(.horizontal, 16).padding(.bottom, 92)
             } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
-                LiveBar(node: live).padding(.horizontal, 16).padding(.bottom, 92)
+                LiveBar(node: live, timer: engine.timer).padding(.horizontal, 16).padding(.bottom, 92)
             }
         }
         .sheet(isPresented: Binding(get: { !engine.settingsOpen && engine.sheetShown.wrappedValue },
@@ -2186,26 +2187,103 @@ struct LiveStopButton: View {
     }
 }
 
+// Satzpause in der Live-Leiste: Ring, Restzeit, +15 s und Weiter
+private func restEnd(_ node: UINode) -> Date? {
+    (node.num("end") ?? 0) > 0 ? Date(timeIntervalSince1970: node.num("end")! / 1000) : nil
+}
+
+struct RestRing: View {
+    let node: UINode
+    let side: CGFloat
+    var body: some View {
+        let end = restEnd(node)
+        let total = max(1, node.num("total") ?? 1)
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let left = end.map { max(0, $0.timeIntervalSince(ctx.date)) }
+            let pct = left.map { 1 - $0 / total } ?? (node.num("pct") ?? 0)
+            ZStack {
+                Circle().stroke(Color.blue.opacity(0.18), lineWidth: side * 0.11)
+                Circle().trim(from: 0, to: max(0.001, min(1, pct)))
+                    .stroke(Color.blue, style: StrokeStyle(lineWidth: side * 0.11, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.25), value: pct)
+                Image(systemName: "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(.blue)
+            }
+            .padding(side * 0.06)
+            .frame(width: side, height: side)
+        }
+    }
+}
+
+struct RestLeft: View {
+    let node: UINode
+    var body: some View {
+        let end = restEnd(node)
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let left = end.map { max(0, Int(ceil($0.timeIntervalSince(ctx.date)))) }
+            Text(left.map { String(format: "%d:%02d", $0 / 60, $0 % 60) } ?? (node.str("time") ?? ""))
+                .monospacedDigit()
+                .foregroundStyle(.blue)
+                .contentTransition(.numericText(countsDown: true))
+        }
+    }
+}
+
+struct RestButtons: View {
+    let node: UINode
+    var compact = false
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { engine.tap(node.str("plus")) } label: {
+                Text("+15").font((compact ? Font.caption : Font.subheadline).weight(.semibold)).monospacedDigit()
+                    .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
+                    .background(Color.blue.opacity(0.14), in: Capsule())
+                    .foregroundStyle(.blue)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("15 Sekunden mehr Pause")
+            Button { engine.tap(node.str("skip")) } label: {
+                Text("Weiter").font((compact ? Font.caption : Font.subheadline).weight(.semibold))
+                    .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
+                    .background(Color.blue, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 // Bis iOS 18: schwebende Leiste über der Tab-Leiste
 struct LiveBar: View {
     let node: UINode
+    var timer: UINode? = nil
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         HStack(spacing: 10) {
             Button { engine.tap(node.str("act")) } label: {
                 HStack(spacing: 12) {
-                    LiveThumb(node: node, side: 44)
+                    if let t = timer { RestRing(node: t, side: 44) } else { LiveThumb(node: node, side: 44) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let t = timer {
+                            RestLeft(node: t).font(.title3.weight(.bold))
+                            Text(t.str("label") ?? "Pause").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        } else {
+                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 6)
-                    LiveElapsed(node: node).font(.title3.weight(.bold))
+                    if timer == nil { LiveElapsed(node: node).font(.title3.weight(.bold)) }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            LiveStopButton(node: node, side: 34)
+            if let t = timer {
+                RestButtons(node: t)
+            } else {
+                LiveStopButton(node: node, side: 34)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -2219,26 +2297,37 @@ struct LiveBar: View {
 @available(iOS 26, *)
 struct LiveAccessory: View {
     let node: UINode
+    var timer: UINode? = nil
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     var body: some View {
+        let small = placement == .inline
         HStack(spacing: 8) {
             Button { engine.tap(node.str("act")) } label: {
                 HStack(spacing: 10) {
-                    LiveThumb(node: node, side: placement == .inline ? 26 : 34)
+                    if let t = timer { RestRing(node: t, side: small ? 26 : 34) } else { LiveThumb(node: node, side: small ? 26 : 34) }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if placement != .inline {
-                            Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let t = timer {
+                            RestLeft(node: t).font(small ? .subheadline.weight(.bold) : .headline.weight(.bold))
+                            if !small { Text(t.str("label") ?? "Pause").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        } else {
+                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if !small {
+                                Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                     }
                     Spacer(minLength: 4)
-                    LiveElapsed(node: node).font(placement == .inline ? .subheadline.weight(.bold) : .headline.weight(.bold))
+                    if timer == nil { LiveElapsed(node: node).font(small ? .subheadline.weight(.bold) : .headline.weight(.bold)) }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            LiveStopButton(node: node, side: placement == .inline ? 26 : 30)
+            if let t = timer {
+                RestButtons(node: t, compact: small)
+            } else {
+                LiveStopButton(node: node, side: small ? 26 : 30)
+            }
         }
         .padding(.leading, 12)
         .padding(.trailing, 8)
