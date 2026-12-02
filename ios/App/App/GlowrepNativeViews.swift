@@ -181,6 +181,9 @@ struct TabScreen: View {
                 return items.isEmpty ? n : n.with(["items": items.map { swap($0).raw }])
             }
             return NodePrune.prune(all) { NodePrune.isSetting($0) }.map(swap)
+        case "setup" where NodePrune.find(all, { $0.t == "peDay" }) != nil:
+            // Trainingsplan-Seite: oben die Woche auf einen Blick
+            return [UINode(["t": "planWeek"])] + all
         default: return all
         }
     }
@@ -447,7 +450,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["week", "pills", "planBoard", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["week", "pills", "planBoard", "planWeek", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -694,6 +697,7 @@ struct NodeRow: View {
         switch node.t {
         case "pills": PillButtons(items: node.list("items"))
         case "planBoard": PlanBoard(tiles: node.list("items"))
+        case "planWeek": PlanWeekHeader()
         case "warmRow": WarmRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
         case "row": RowView(node: node)
@@ -2424,10 +2428,18 @@ struct TimesRow: View {
 struct PlanDayHeader: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var planFocus = PlanFocus.shared
     var body: some View {
         let day = node.node("day")
-        HStack {
-            Text("Tag " + (node.str("key") ?? "")).font(.title3.weight(.bold)).foregroundStyle(.primary)
+        let key = node.str("key") ?? ""
+        let f = planFocus.look(key)
+        HStack(spacing: 10) {
+            Image(systemName: f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
+                .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Tag " + key).font(.title3.weight(.bold)).foregroundStyle(.primary)
+                Text(planFocus.title(key)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
             Spacer()
             Menu {
                 if let day = day {
@@ -2452,6 +2464,7 @@ struct PlanDayHeader: View {
             }
         }
         .textCase(nil)
+        .task { await planFocus.load(engine) }
     }
 }
 
