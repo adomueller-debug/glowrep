@@ -178,7 +178,7 @@ struct TabScreen: View {
     }
 }
 
-// Kopf der Startseite: Datum klein darüber, „Heute“ groß, Ziel-Ring rechts auf gleicher Höhe
+// Kopf der Fitness-Seite: Datum klein darüber, „Heute“ groß, rechts der Initialen-Button
 struct TodayHeader: View {
     let eyebrow: String
     let title: String
@@ -964,6 +964,7 @@ struct RecoveryView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.str("level") ?? "").font(.title2.bold()).foregroundStyle(c)
                     Text(node.str("src") ?? "").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
                 HStack(spacing: 4) {
