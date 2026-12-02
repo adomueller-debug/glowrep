@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -29,6 +30,7 @@ struct RestActivityWidget: Widget {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.exercise).font(.subheadline.weight(.semibold)).lineLimit(1)
                             if let n = s.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            if s.canTick == true { TickButton().padding(.top, 4) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -106,6 +108,7 @@ private struct RestLockView: View {
                 RestCountdown(state: state, over: over).font(.system(size: 40, weight: .bold, design: .rounded))
             }
             RestBar(state: state)
+            if state.canTick == true { TickButton() }
         }
         .padding(16)
     }
@@ -116,25 +119,41 @@ private struct WorkoutLockView: View {
     let state: GlowrepRestAttributes.ContentState
     let day: String
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "figure.strengthtraining.traditional")
-                .font(.title2)
-                .foregroundStyle(.green)
-                .frame(width: 40, height: 40)
-                .background(Color.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(day.isEmpty ? "Training läuft" : "\(day) · läuft").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(state.exercise).font(.headline).lineLimit(1)
-                if let n = state.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                    .frame(width: 40, height: 40)
+                    .background(Color.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.isEmpty ? "Training läuft" : "\(day) · läuft").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(state.exercise).font(.headline).lineLimit(1)
+                    if let n = state.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer()
+                Text(state.workoutStart ?? state.start, style: .timer)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: 130, alignment: .trailing)
             }
-            Spacer()
-            Text(state.workoutStart ?? state.start, style: .timer)
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(.orange)
-                .frame(maxWidth: 130, alignment: .trailing)
+            if state.canTick == true { TickButton() }
         }
         .padding(16)
+    }
+}
+
+// Hakt den angezeigten Satz mit den vorgeschlagenen Werten ab und startet die Pause
+private struct TickButton: View {
+    var body: some View {
+        Button(intent: TickSetIntent()) {
+            Label("Satz erledigt", systemImage: "checkmark")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.green)
     }
 }

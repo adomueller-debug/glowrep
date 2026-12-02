@@ -14,7 +14,7 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
     static let tabs = [
         Tab(id: "today", title: "Training", symbol: "dumbbell.fill"),
         Tab(id: "progress", title: "Trends", symbol: "chart.bar.fill"),
-        Tab(id: "setup", title: "Ziele", symbol: "target")
+        Tab(id: "setup", title: "Plan", symbol: "list.bullet.clipboard")
     ]
 
     let bridgeVC = GlowrepBridgeViewController()
@@ -135,6 +135,13 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        // "Satz erledigt" im Sperrbildschirm (TickSetIntent in GlowrepRestAttributes.swift)
+        GlowrepLockTick.handler = { [weak self] in
+            guard let self else { return }
+            self.lockTicks.append(UUID().uuidString)
+            self.flushLockTicks()
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(flushLockTicksOnReturn), name: UIApplication.willEnterForegroundNotification, object: nil)
         webView?.isOpaque = false
         webView?.backgroundColor = .glowrepBackground
         webView?.scrollView.backgroundColor = .glowrepBackground
@@ -149,6 +156,23 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
         GlowrepWatchLink.shared.onMessage = { [weak self] in
             self?.webView?.evaluateJavaScript("window.glowrepNative && glowrepNative.watchPoll && glowrepNative.watchPoll()")
         }
+    }
+
+    // Jede Anfrage aus dem Sperrbildschirm hat eine ID, damit kein Satz doppelt zählt.
+    // Schläft die Web-App gerade (App im Hintergrund), holt die App das beim Zurückkehren nach.
+    private var lockTicks: [String] = []
+
+    private func flushLockTicks() {
+        for id in lockTicks {
+            webView?.evaluateJavaScript("window.glowrepLockTick ? glowrepLockTick('\(id)') : false") { [weak self] result, _ in
+                guard (result as? Bool) == true else { return }
+                self?.lockTicks.removeAll { $0 == id }
+            }
+        }
+    }
+
+    @objc private func flushLockTicksOnReturn() {
+        flushLockTicks()
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {

@@ -132,7 +132,7 @@ struct TabScreen: View {
                             Button { engine.tap(back.str("act")) } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "chevron.backward").fontWeight(.semibold)
-                                    Text("Ziele")
+                                    Text("Plan")
                                 }
                             }
                         }
@@ -699,7 +699,17 @@ struct RowView: View {
                     }
                     .frame(width: 20, height: 20)
                 }
-                if let v = node.str("value") { Text(v).foregroundStyle(.secondary) }
+                if let v = node.str("value") {
+                    if v.hasPrefix("✓") {
+                        // Übung fertig: grüner Satzzähler
+                        Text(v).font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(Color.green.opacity(0.15), in: Capsule())
+                            .foregroundStyle(.green)
+                    } else {
+                        Text(v).foregroundStyle(.secondary)
+                    }
+                }
                 if let b = node.str("badge") {
                     Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
                         .padding(.horizontal, 9).padding(.vertical, 3)
