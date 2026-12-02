@@ -96,6 +96,25 @@ struct CoachChip: Identifiable {
     let tone: Int  // +1 grün, 0 grau, -1 orange
 }
 
+struct CoachEnergyPoint: Identifiable {
+    let t: Date
+    let v: Double
+    var id: Date { t }
+}
+
+// Energie über den Tag: lädt im Schlaf auf, sinkt tagsüber (Grundverbrauch + Puls-Belastung)
+struct CoachEnergy {
+    var points: [CoachEnergyPoint] = []   // vom Einschlafen bis jetzt
+    var bed: Date?
+    var wake: Date?
+    var start = 0.0       // beim Einschlafen
+    var atWake = 0.0      // beim Aufwachen (= Tagesform)
+    var now = 0.0
+    var spent = 0.0       // durch Aktivität seit dem Aufwachen
+    static let perHour = 2.5       // Grundverbrauch wach, % je Stunde
+    static let perTrimp = 0.25     // TRIMP 120 (hartes Training) ≈ 30 %
+}
+
 struct CoachToday {
     var sleep = CoachScore()
     var recovery = CoachScore()
@@ -111,6 +130,7 @@ struct CoachToday {
     var vitals: [CoachVital] = []
     var tips: [CoachTip] = []
     var hasWatchData = false
+    var energy: CoachEnergy?
 }
 
 // MARK: - Coach
@@ -389,6 +409,69 @@ enum CoachMath {
         return r
     }
 
+    // MARK: Energie
+
+    static func energy(raw: CoachRaw, day: String, t: CoachToday) -> CoachEnergy? {
+        let form: Double
+        switch (t.recovery.value, t.sleep.value) {
+        case let (r?, s?): form = 0.65 * Double(r) + 0.35 * Double(s)
+        case let (r?, nil): form = Double(r)
+        case let (nil, s?): form = Double(s)
+        default: return nil
+        }
+        let cal = Calendar.current, now = Date()
+        var e = CoachEnergy()
+        e.atWake = clamp(form, 5, 100)
+        var pts: [CoachEnergyPoint] = []
+        let wake: Date
+        if let n = t.night, n.wake > n.bed {
+            // Nachtladung: 15…60 Punkte je nach Schlafwert, am Anfang (Tiefschlaf) schneller
+            let charge = 15 + 45 * Double(t.sleep.value ?? 50) / 100
+            e.start = max(3, e.atWake - charge)
+            e.bed = n.bed; e.wake = n.wake
+            let span = n.wake.timeIntervalSince(n.bed)
+            var x = n.bed
+            while x < n.wake {
+                let f = x.timeIntervalSince(n.bed) / span
+                pts.append(CoachEnergyPoint(t: x, v: e.start + (e.atWake - e.start) * (1 - pow(1 - f, 1.6))))
+                x = x.addingTimeInterval(900)
+            }
+            wake = n.wake
+        } else {
+            wake = cal.date(bySettingHour: 7, minute: 0, second: 0, of: now) ?? now
+            e.start = e.atWake; e.wake = wake
+        }
+        guard now > wake else {
+            pts.append(CoachEnergyPoint(t: now, v: e.atWake)); e.points = pts; e.now = e.atWake; return e
+        }
+        // Tagsüber: Grundverbrauch + Belastung aus dem Puls (gleiche Formel wie der Belastungswert)
+        let base = baseline(raw.rhr, before: day)
+        let rest = raw.rhr[day] ?? (base.isEmpty ? 60 : mean(base))
+        let reserve = max(40, raw.hrMax - rest)
+        let (a, b) = raw.female ? (0.86, 1.67) : (0.64, 1.92)
+        let mins = (raw.hrMinutes[day] ?? []).filter { $0.0 >= wake }.sorted { $0.0 < $1.0 }
+        var level = e.atWake, x = wake, i = 0
+        pts.append(CoachEnergyPoint(t: wake, v: level))
+        while x < now {
+            let nx = min(now, x.addingTimeInterval(600))
+            var cost = nx.timeIntervalSince(x) / 3600 * CoachEnergy.perHour
+            while i < mins.count && mins[i].0 < nx {
+                let hrr = (mins[i].1 - rest) / reserve
+                if hrr >= 0.2 {
+                    let c = hrr * a * exp(b * hrr) * CoachEnergy.perTrimp
+                    cost += c; e.spent += c
+                }
+                i += 1
+            }
+            level = max(0, level - cost)
+            x = nx
+            pts.append(CoachEnergyPoint(t: x, v: level))
+        }
+        e.points = pts
+        e.now = level
+        return e
+    }
+
     // MARK: Schlaf
 
     struct SleepResult { var value = 0; var factors: [CoachFactor] = []; var need = 480.0; var parts: [(String, Double)] = [] }
@@ -629,6 +712,7 @@ enum CoachMath {
         vital("Hauttemperatur", raw.temp[day], baseline(raw.temp, before: day), unit: "°C", digits: 1, minSD: 0.2, signed: true)
 
         t.tips = tips(raw: raw, day: day, t: t)
+        t.energy = energy(raw: raw, day: day, t: t)
         return t
     }
 
