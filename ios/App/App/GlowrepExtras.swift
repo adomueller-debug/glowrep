@@ -32,6 +32,12 @@ enum GlowrepExtras {
         case "kcal": return try await GlowrepHeart.shared.activeEnergy(from: ms("start"), to: ms("end"))
         case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: Int(num("days")))
         case "daily": return try await GlowrepHeart.shared.daily(days: Int(num("days")))
+        // Apple Watch (GlowrepWatch.swift)
+        case "watchCtx": return GlowrepWatchLink.shared.sendContext(body["ctx"] as? String ?? "")
+        case "watchTake": return GlowrepWatchLink.shared.pending()
+        case "watchDone": return GlowrepWatchLink.shared.remove(ids: body["ids"] as? [String] ?? [])
+        case "watchLaunch": return await GlowrepWatchLink.shared.launchWatchWorkout()
+        case "watchStatus": return GlowrepWatchLink.shared.status
         default: return false
         }
     }

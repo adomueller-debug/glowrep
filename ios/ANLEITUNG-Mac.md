@@ -115,8 +115,9 @@ nächsten bis zu 14 Tage, das frischt die App bei jedem Öffnen auf.
 ### Puls aus Apple Health
 
 Glowrep liest Puls, aktive Kalorien und Ruhepuls (beim nächsten Start fragt iOS einmal nach den
-neuen Freigaben). Den Puls im Training misst praktisch nur die **Apple Watch**: starte auf der Uhr
-das Workout **Krafttraining** und hake in Glowrep wie gewohnt die Sätze ab. Glowrep ordnet jedem
+neuen Freigaben). Den Puls im Training misst praktisch nur die **Apple Watch**: am einfachsten mit der
+Glowrep-Watch-App (siehe „Apple Watch“ unten), sonst auf der Uhr das Workout **Krafttraining**
+starten und in Glowrep wie gewohnt die Sätze abhaken. Glowrep ordnet jedem
 Satz den höchsten Puls zu und misst, wie stark er in der Minute danach fällt (Erholung). Zu sehen:
 in der Übung („Puls bei dieser Übung“), in der Zusammenfassung nach dem Training und im
 Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt Glowrep kein zweites an.
@@ -147,6 +148,44 @@ nach „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im
 
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).
+
+## Apple Watch (Phase 1)
+
+Die Watch-App steckt im Ziel `GlowrepWatch` (Ordner `ios/App/GlowrepWatch`) und wird mit der
+iPhone-App zusammen installiert. Sie kann:
+
+- den **Plan von heute** vom iPhone zeigen (Übung, Satz, Gewicht, Wiederholungen),
+- einen **Satz abhaken**: Gewicht oder Wiederholungen antippen und mit der **Krone** ändern,
+  dann **Satz fertig**. Der Satz erscheint in Glowrep auf dem iPhone, auch wenn das iPhone
+  in der Tasche liegt (spätestens, wenn du Glowrep wieder öffnest),
+- die **Pause** zählen und am Ende vibrieren (+30 s oder „Los“ zum Überspringen),
+- **Live-Puls und Kalorien** über ein Krafttraining-Workout. Es landet am Ende in Apple Health,
+  das iPhone legt dann kein zweites Workout an.
+
+Wischen: links Steuerung (Zeit, Puls, Pausieren, Beenden), Mitte der Satz, rechts der Plan
+(dort kannst du eine andere Übung vorziehen). „Training starten“ auf dem iPhone öffnet die
+Watch-App und startet das Workout gleich mit.
+
+**Einmalig einrichten**
+
+1. Xcode braucht watchOS: **Xcode → Settings → Components**, bei **watchOS** auf **Get** klicken
+   (mehrere GB). Ohne das baut auch die iPhone-App nicht mehr, weil die Watch-App darin steckt.
+2. Links das blaue Projekt **App** → Ziel **GlowrepWatch** → **Signing & Capabilities**: dein Team
+   wählen (wie bei App und Widget). HealthKit ist schon eingetragen.
+3. Auf der Uhr den **Entwicklermodus** einschalten: Einstellungen → Datenschutz & Sicherheit →
+   Entwicklermodus (die Uhr startet neu). Das erscheint erst, wenn die Uhr einmal mit Xcode
+   verbunden war: iPhone per Kabel am Mac, Uhr entsperrt und in der Nähe, dann in Xcode
+   **Window → Devices and Simulators** öffnen.
+4. Oben in Xcode als Ziel das Schema **GlowrepWatch** und deine Uhr wählen, dann ▶ Run. Das erste
+   Mal dauert lange (Xcode richtet die Uhr ein). Danach reicht meist ▶ Run mit dem Schema **App**
+   auf dem iPhone: die Watch-App kommt automatisch mit.
+5. Beim ersten Start fragt die Uhr nach Apple Health (Puls, Kalorien, Workouts): erlauben.
+
+Gut zu wissen mit dem kostenlosen Konto: Die Watch-App läuft wie die iPhone-App 7 Tage, dann
+einmal neu aus Xcode spielen. Die Watch-App zählt als eigene App-ID (`…glowrep.watchkitapp`).
+
+Wenn etwas nicht klappt: Xcode-Fehlermeldung (rot, links im Problem-Navigator) kopieren und
+schicken.
 
 ## Für später (optional, braucht Node.js)
 
