@@ -940,6 +940,7 @@ struct RecoveryView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.str("level") ?? "").font(.title2.bold()).foregroundStyle(c)
                     Text(node.str("src") ?? "").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
                 HStack(spacing: 4) {
