@@ -1173,3 +1173,128 @@ struct SuppCard: View {
         }
     }
 }
+
+// MARK: - Trends: Verlauf von Schlaf, Erholung und Belastung (7 oder 30 Tage)
+
+struct HealthTrends: View {
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @State private var days = 7
+
+    var body: some View {
+        if let t = coach.today, !(t.sleep.long.isEmpty && t.recovery.long.isEmpty && t.strain.long.isEmpty) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Gesundheit").font(.title3.bold())
+                    Spacer()
+                    Picker("Zeitraum", selection: $days) {
+                        Text("7 Tage").tag(7)
+                        Text("30 Tage").tag(30)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 170)
+                }
+                ForEach(CoachKind.allCases, id: \.self) { kind in
+                    TrendTile(kind: kind, all: TopBar.score(t, kind)?.long ?? [], days: days)
+                }
+            }
+            .padding(.bottom, 6)
+            .sensoryFeedback(.selection, trigger: days)
+        }
+    }
+}
+
+struct TrendTile: View {
+    let kind: CoachKind
+    let all: [CoachPoint]
+    let days: Int
+
+    private static let today = GlowrepShared.day(Date())
+    private func since(_ n: Int) -> String { CoachMath.addDays(Self.today, -(n - 1)) }
+    private func avg(_ p: [CoachPoint]) -> Double? { p.isEmpty ? nil : Double(p.map(\.value).reduce(0, +)) / Double(p.count) }
+
+    private var shown: [CoachPoint] { all.filter { $0.day >= since(days) } }
+
+    // Vergleich: 7 Tage mit der Woche davor, 30 Tage letzte 15 mit den ersten 15
+    private var delta: (Int, String)? {
+        let cur: [CoachPoint], prev: [CoachPoint], label: String
+        if days == 7 {
+            cur = shown
+            prev = all.filter { $0.day >= since(14) && $0.day < since(7) }
+            label = "ggü. Vorwoche"
+        } else {
+            cur = shown.filter { $0.day >= since(15) }
+            prev = shown.filter { $0.day < since(15) }
+            label = "ggü. den 2 Wochen davor"
+        }
+        guard cur.count >= 2, prev.count >= 2, let a = avg(cur), let b = avg(prev) else { return nil }
+        return (Int((a - b).rounded()), label)
+    }
+
+    private func date(_ d: String) -> Date { GlowrepShared.date(d, time: "12:00") ?? Date() }
+
+    var body: some View {
+        let pts = shown
+        let colors = CoachColors.colors(kind, nil)
+        NavigationLink(value: kind) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Circle().fill(colors.last ?? .gray).frame(width: 9, height: 9)
+                    Text(kind.title).font(.headline)
+                    Spacer()
+                    if let a = avg(pts) {
+                        Text("Ø \(Int(a.rounded()))").font(.title3.weight(.bold)).monospacedDigit()
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                if pts.isEmpty {
+                    Text(kind == .strain ? "Noch keine Pulsdaten der Apple Watch." : "Noch keine Daten in diesem Zeitraum.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Chart {
+                        ForEach(pts) { p in
+                            BarMark(x: .value("Tag", date(p.day), unit: .day), y: .value(kind.title, p.value))
+                                .foregroundStyle(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
+                                .cornerRadius(days == 7 ? 5 : 2)
+                        }
+                        if let a = avg(pts) {
+                            RuleMark(y: .value("Schnitt", a))
+                                .foregroundStyle(Color.secondary.opacity(0.6))
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                        }
+                    }
+                    .chartYScale(domain: 0...100)
+                    .chartYAxis {
+                        AxisMarks(values: [0, 50, 100]) { _ in AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15)) }
+                    }
+                    .chartXAxis {
+                        if days == 7 {
+                            AxisMarks(values: .stride(by: .day)) { _ in
+                                AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                            }
+                        } else {
+                            AxisMarks(values: .stride(by: .day, count: 7)) { _ in
+                                AxisValueLabel(format: .dateTime.day().month(.defaultDigits))
+                            }
+                        }
+                    }
+                    .chartXScale(domain: date(since(days)).addingTimeInterval(-12 * 3600)...date(Self.today).addingTimeInterval(12 * 3600))
+                    .frame(height: 96)
+                    if let dl = delta {
+                        let d = dl.0, label = dl.1
+                        let good = kind == .strain ? 0 : (d > 0 ? 1 : d < 0 ? -1 : 0)
+                        HStack(spacing: 4) {
+                            Image(systemName: d > 0 ? "arrow.up.right" : d < 0 ? "arrow.down.right" : "arrow.right")
+                            Text("\(d > 0 ? "+" : d < 0 ? "−" : "±")\(abs(d)) \(label)")
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(CoachColors.tone(abs(d) < 3 ? 0 : good))
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
