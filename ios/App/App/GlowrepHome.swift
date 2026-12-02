@@ -200,7 +200,7 @@ struct HomeScreen: View {
                     rings
                         .scaleEffect(1 - 0.25 * min(1, max(0, scrollY / 140)), anchor: .top)
                         .opacity(1 - collapse)
-                    let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night) }
+                    let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night, workouts: coach.today?.workouts ?? []) }
                     if let e = coach.today?.energy, let plan = plan {
                         EnergyCard(energy: e, plan: plan)
                     }
@@ -210,7 +210,7 @@ struct HomeScreen: View {
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
                     } else if let t = coach.today {
-                        if !t.vitals.isEmpty { VitalsGrid(vitals: t.vitals) }
+                        if !t.vitals.isEmpty { VitalsGrid(vitals: t.vitals, updated: t.updated) }
                         if !t.tips.isEmpty { TipsCard(tips: t.tips) }
                         Text("Berechnet aus deinen Apple-Health-Daten, direkt auf dem iPhone. Kein medizinischer Rat.")
                             .font(.caption2).foregroundStyle(.secondary)
@@ -253,6 +253,14 @@ struct HomeScreen: View {
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine) }
+        }
+        // Läuft die App, rechnet Home alle 5 Minuten neu (Energie sinkt mit der Zeit), neue Health-Daten kommen sofort
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                await coach.loadIfNeeded()
+                await train.load(engine)
+            }
         }
     }
 
@@ -346,37 +354,175 @@ struct StrainTargetBar: View {
 
 struct VitalsGrid: View {
     let vitals: [CoachVital]
+    var updated: Date?
+    @State private var open: CoachVital?
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HomeSectionTitle(text: "Körperwerte heute Nacht")
+            HStack(alignment: .firstTextBaseline) {
+                HomeSectionTitle(text: "Körperwerte")
+                Spacer()
+                if let u = updated {
+                    Text("aktualisiert \(CoachMath.clock(u))").font(.caption).foregroundStyle(.secondary).padding(.trailing, 6)
+                }
+            }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(vitals) { v in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(v.name).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text(v.value).font(.title2.bold()).monospacedDigit()
-                            Text(v.unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        if let pos = v.pos {
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                                    Capsule().fill(Color.green.opacity(0.2)).frame(width: geo.size.width * 0.4).offset(x: geo.size.width * 0.3)
-                                    Circle().fill(v.ok ? Color.green : Color.orange)
-                                        .frame(width: 11, height: 11)
-                                        .overlay(Circle().stroke(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 2))
-                                        .offset(x: geo.size.width * pos - 5.5)
-                                }
-                            }
-                            .frame(height: 6)
-                            .padding(.vertical, 3)
-                        }
-                        Text(v.range).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    Button { open = v } label: { tile(v) }
+                        .buttonStyle(.plain)
                 }
+            }
+        }
+        .sheet(item: $open) { v in VitalDetail(vital: v) }
+    }
+
+    private func tile(_ v: CoachVital) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(v.name).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer(minLength: 2)
+                Text(v.when).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(v.value).font(.title2.bold()).monospacedDigit()
+                Text(v.unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if let pos = v.pos {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                        Capsule().fill(Color.green.opacity(0.2)).frame(width: geo.size.width * 0.4).offset(x: geo.size.width * 0.3)
+                        Circle().fill(v.ok ? Color.green : Color.orange)
+                            .frame(width: 11, height: 11)
+                            .overlay(Circle().stroke(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 2))
+                            .offset(x: geo.size.width * pos - 5.5)
+                    }
+                }
+                .frame(height: 6)
+                .padding(.vertical, 3)
+            }
+            Text(v.range).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+// Kleine Erklärseite zu einem Körperwert: was er bedeutet, ob deiner ok ist, was es heißt, wenn nicht
+struct VitalDetail: View {
+    let vital: CoachVital
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Info { let what: String; let high: String; let low: String; let help: String }
+
+    private var info: Info {
+        switch vital.key {
+        case "hrv": return Info(
+            what: "Die Herzratenvariabilität (HRV) misst, wie unterschiedlich die Abstände zwischen deinen Herzschlägen sind. Eine höhere HRV heißt: Dein Nervensystem ist entspannt und erholt. Sie schwankt stark von Mensch zu Mensch, darum zählt nur der Vergleich mit dir selbst.",
+            high: "Eine HRV über deinem Schnitt ist ein gutes Zeichen: Du bist erholt und belastbar.",
+            low: "Eine niedrige HRV zeigt Stress für den Körper: hartes Training, wenig Schlaf, Alkohol, spätes Essen oder ein beginnender Infekt. Ein einzelner tiefer Wert ist normal, mehrere Tage hintereinander sind ein Zeichen, einen Gang runterzuschalten.",
+            help: "Regelmäßig und genug schlafen, abends wenig Alkohol, ruhig atmen (z. B. 5 Minuten langsam ein und aus), lockere Bewegung an Ruhetagen.")
+        case "rhr": return Info(
+            what: "Der Ruhepuls ist dein Puls in völliger Ruhe, meist im Schlaf oder in ruhigen Momenten gemessen. Je fitter du bist, desto niedriger ist er oft.",
+            high: "Ein Ruhepuls über deinem Normalbereich heißt meist: Der Körper ist noch mit Erholung beschäftigt. Typische Gründe sind hartes Training, wenig Schlaf, Alkohol, Hitze, Stress oder ein Infekt.",
+            low: "Ein Ruhepuls unter deinem Schnitt ist in der Regel gut: Du bist erholt, und mit der Zeit zeigt das auch bessere Ausdauer.",
+            help: "Genug trinken, früh schlafen, Alkohol meiden und nach harten Tagen eine lockere Einheit einplanen.")
+        case "hr": return Info(
+            what: "Dein Puls gerade, von der Apple Watch gemessen. Er steigt bei Bewegung, Stress, Kaffee oder Hitze und sinkt in Ruhe wieder ab.",
+            high: "Ist der Puls in Ruhe lange deutlich über deinem Ruhepuls, kann das an Stress, Koffein, Hitze, zu wenig Trinken oder einem Infekt liegen. Während und kurz nach dem Training ist ein hoher Puls normal.",
+            low: "Ein niedriger Puls in Ruhe ist normal und meist ein gutes Zeichen.",
+            help: "Kurz hinsetzen, ruhig atmen und etwas trinken. Wenn der Puls ohne Grund dauerhaft sehr hoch ist oder du dich unwohl fühlst, lass es ärztlich abklären.")
+        case "resp": return Info(
+            what: "Die Atemfrequenz zählt deine Atemzüge pro Minute im Schlaf. Sie ist bei jedem Menschen sehr stabil, darum fallen kleine Änderungen auf.",
+            high: "Eine Atemfrequenz deutlich über deinem Normalbereich ist oft eines der ersten Zeichen für einen Infekt, kann aber auch von Alkohol, Hitze oder einer harten Trainingseinheit kommen.",
+            low: "Eine etwas niedrigere Atemfrequenz ist unbedenklich und zeigt meist ruhigen Schlaf.",
+            help: "Ist der Wert erhöht und du fühlst dich schlapp: heute locker machen, viel trinken, früh schlafen.")
+        case "temp": return Info(
+            what: "Die Hauttemperatur am Handgelenk im Schlaf, als Abweichung von deinem Schnitt. Absolute Werte sind nicht wichtig, nur die Veränderung.",
+            high: "Mehr als etwa +0,5 °C über deinem Schnitt kann auf einen Infekt, Alkohol, ein warmes Schlafzimmer oder (bei Frauen) den Zyklus hinweisen.",
+            low: "Eine etwas niedrigere Temperatur ist unbedenklich, oft war nur das Zimmer kühler.",
+            help: "Schlafzimmer kühl halten (etwa 18 °C). Wenn der Wert erhöht ist und du dich krank fühlst, Training aussetzen.")
+        default: return Info(
+            what: "Deine Schritte heute, gezählt von iPhone und Apple Watch. Auch Alltagsbewegung zählt zur Belastung und kostet etwas Energie, hilft aber beim Fettabbau und bei der Erholung.",
+            high: "Mehr Schritte als sonst: super für Fettabbau und Herz. An harten Trainingstagen ruhig etwas mehr essen und trinken.",
+            low: "Weniger Schritte als sonst. Ein kurzer Spaziergang von 10 bis 20 Minuten bringt schnell 1.500 bis 2.500 Schritte.",
+            help: "Ziel für Fettabbau: etwa 8.000 bis 10.000 Schritte am Tag. Telefonieren im Gehen, Treppe statt Aufzug, nach dem Essen 10 Minuten spazieren.")
+        }
+    }
+
+    private var verdict: String {
+        if vital.normal.isEmpty { return "Glowrep lernt noch deinen Normalbereich. Nach etwa einer Woche mit Apple Watch kannst du hier sehen, ob der Wert passt." }
+        if vital.ok { return vital.key == "hr" ? "Ja, der Wert passt. Im Alltag liegt dein Puls meist bei \(vital.normal)." : "Ja, dein Wert liegt in deinem Normalbereich (\(vital.normal)) oder auf der guten Seite davon." }
+        return "Dein Wert liegt \(vital.high ? "über" : "unter") deinem Normalbereich (\(vital.normal))."
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(vital.value).font(.system(size: 48, weight: .bold, design: .rounded)).monospacedDigit()
+                            Text(vital.unit).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            Label(vital.ok ? "passt" : "auffällig", systemImage: vital.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(vital.ok ? Color.green : Color.orange)
+                        }
+                        Text(String(vital.when.prefix(1).uppercased()) + String(vital.when.dropFirst())).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if !vital.history.isEmpty || !vital.curve.isEmpty {
+                        HomeCard { chart.frame(height: 140) }
+                    }
+                    section("Ist dein Wert ok?", verdict, symbol: vital.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill", color: vital.ok ? .green : .orange)
+                    section("Was ist das?", info.what, symbol: "info.circle.fill", color: .blue)
+                    section(vital.ok ? "Wenn er abweicht" : "Was das bedeuten kann", vital.ok ? (vital.key == "steps" || vital.key == "hrv" ? info.low : info.high) : (vital.high ? info.high : info.low),
+                            symbol: "questionmark.circle.fill", color: .purple)
+                    section("Was hilft", info.help, symbol: "leaf.fill", color: .mint)
+                    Text("Kein medizinischer Rat. Bei Beschwerden oder dauerhaft auffälligen Werten frag eine Ärztin oder einen Arzt.")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                }
+                .padding(16)
+            }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle(vital.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    @ViewBuilder private var chart: some View {
+        if !vital.curve.isEmpty {
+            Chart(vital.curve) { p in
+                LineMark(x: .value("Zeit", p.t), y: .value("Puls", p.v))
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(Color.red)
+            }
+            .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 3)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.hour(.defaultDigits(amPM: .omitted))) } }
+        } else {
+            Chart(vital.history) { p in
+                let d = GlowrepShared.date(p.day, time: "12:00") ?? Date()
+                LineMark(x: .value("Tag", d), y: .value("Wert", p.v))
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(Color.accentColor.opacity(0.5))
+                PointMark(x: .value("Tag", d), y: .value("Wert", p.v))
+                    .foregroundStyle(p.day == vital.history.last?.day ? Color.accentColor : Color.secondary)
+                    .symbolSize(p.day == vital.history.last?.day ? 70 : 28)
+            }
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis { AxisMarks(values: .stride(by: .day, count: 2)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.weekday(.narrow)) } }
+        }
+    }
+
+    private func section(_ title: String, _ text: String, symbol: String, color: Color) -> some View {
+        HomeCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(title, systemImage: symbol).font(.headline).foregroundStyle(color)
+                Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -433,7 +579,7 @@ struct ScoreDetail: View {
                 if kind == .sleep, let n = t?.night { SleepStages(night: n) }
                 if let s = s, !s.factors.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        HomeSectionTitle(text: kind == .strain ? "Zeit in Pulszonen" : "So setzt sich der Wert zusammen")
+                        HomeSectionTitle(text: kind == .strain ? "Pulszonen und Alltag" : "So setzt sich der Wert zusammen")
                         HomeCard {
                             VStack(spacing: 0) {
                                 ForEach(Array(s.factors.enumerated()), id: \.element.id) { i, f in
@@ -507,9 +653,9 @@ struct ScoreDetail: View {
 
     static func method(_ kind: CoachKind) -> String {
         switch kind {
-        case .recovery: return "Erholung vergleicht HRV (50 %), Ruhepuls (25 %) und Schlaf (15 %) der letzten Nacht mit deinem Normalbereich der letzten 30 Tage. Erhöhte Atemfrequenz oder Hauttemperatur ziehen ab. Ein normaler Tag liegt bei etwa 60."
+        case .recovery: return "Erholung vergleicht HRV (50 %), Ruhepuls (25 %) und Schlaf (15 %) der letzten Nacht mit deinem Normalbereich der letzten 30 Tage. Erhöhte Atemfrequenz oder Hauttemperatur ziehen ab. Ein normaler Tag liegt bei etwa 60. Über den Tag zieht deine Belastung (Training, Sport, Schritte) etwas ab, frische HRV-Messungen der Watch korrigieren leicht nach oben oder unten."
         case .sleep: return "Schlaf bewertet Dauer im Verhältnis zum Bedarf (45 %), Tief- und REM-Schlaf (20 %), Effizienz (15 %), Regelmäßigkeit der Schlafzeiten (15 %) und Unterbrechungen (5 %)."
-        case .strain: return "Belastung zählt jede Minute mit erhöhtem Puls, gewichtet nach Höhe (Trainingslast nach Banister, mit deiner Pulsreserve). Das Ziel richtet sich nach deiner Erholung."
+        case .strain: return "Belastung zählt jede Minute mit erhöhtem Puls, gewichtet nach Höhe (Trainingslast nach Banister, mit deiner Pulsreserve). Dazu kommen deine Schritte, wenn der Puls dabei nicht erhöht war (1.000 Schritte ≈ 1 %). Neue Daten der Watch werden automatisch eingerechnet. Das Ziel richtet sich nach deiner Erholung."
         }
     }
 }
@@ -600,8 +746,30 @@ struct HomeExercise: Identifiable {
     let dose: String
 }
 
+// Eigene Sportart des Tages (Padel, Fußball …) aus dem Plan
+struct HomeAct: Identifiable {
+    let id = UUID()
+    let name: String
+    let sport: String
+    let minutes: Int
+    let intensity: Int   // 1 locker, 2 intensiv, 3 High Intensity
+    let done: Bool
+    var symbol: String {
+        switch sport {
+        case "padel", "tennis": return "tennis.racket"
+        case "fussball": return "figure.soccer"
+        case "joggen": return "figure.run"
+        case "rad": return "figure.outdoor.cycle"
+        case "schwimmen": return "figure.pool.swim"
+        case "basketball": return "figure.basketball"
+        default: return "figure.mixed.cardio"
+        }
+    }
+}
+
 @MainActor
 final class HomeTraining: ObservableObject {
+    @Published var acts: [HomeAct] = []
     @Published var dayKey: String?
     @Published var title: String?
     @Published var exercises: [HomeExercise] = []
@@ -618,7 +786,8 @@ final class HomeTraining: ObservableObject {
           var k=curDayKey(),d=DAYS[k],c=calTimes(),wd=new Date(curDate()+'T12:00').getDay(),s=d?S.sessions[sidFor(curDate(),k)]:null;
           var items=d?d.items.filter(function(i){return i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps};}):[];
           return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(wd===0||wd===6)?c.we:c.wk,
-            started:s&&s.started||0,finished:s&&s.finished||0});
+            started:s&&s.started||0,finished:s&&s.finished||0,
+            acts:actsFor(curDate()).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(curDate(),a.id)};})});
         }catch(e){return '';}})()
         """
         guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
@@ -627,22 +796,36 @@ final class HomeTraining: ObservableObject {
         title = o["title"] as? String
         time = o["time"] as? String
         exercises = (o["items"] as? [[String: Any]] ?? []).map { HomeExercise(name: $0["n"] as? String ?? "", dose: $0["d"] as? String ?? "") }
+        acts = (o["acts"] as? [[String: Any]] ?? []).map {
+            HomeAct(name: $0["n"] as? String ?? "Sport", sport: $0["sp"] as? String ?? "", minutes: ($0["min"] as? NSNumber)?.intValue ?? 60,
+                    intensity: ($0["int"] as? NSNumber)?.intValue ?? 1, done: ($0["done"] as? Bool) ?? false)
+        }
         func ms(_ k: String) -> Date? { (o[k] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil } }
         started = ms("started")
         finished = ms("finished")
     }
 }
 
-// Vorschau bis zum Abend: Grundverbrauch weiter, das geplante Training kostet zusätzlich
+// Ein Eintrag auf der Energiekurve: erledigtes Training (aus Apple Health) oder geplantes (Plan, eigene Sportarten)
+struct EnergyItem: Identifiable {
+    let id = UUID()
+    let start: Date
+    let end: Date
+    let label: String
+    let symbol: String
+    var cost = 0.0      // nur geplante: wie viel Energie es voraussichtlich kostet
+    var done = false
+}
+
 struct EnergyPlan {
     var points: [CoachEnergyPoint] = []
-    var workout: (start: Date, end: Date)?
-    var cost = 0.0
+    var items: [EnergyItem] = []
     var bedtime = Date()
     var left = 0.0
-    var label: String?
+    var cost: Double { items.filter { !$0.done }.reduce(0) { $0 + $1.cost } }
+    var planned: [EnergyItem] { items.filter { !$0.done } }
 
-    @MainActor static func make(_ e: CoachEnergy, train: HomeTraining, night: CoachNight?) -> EnergyPlan {
+    @MainActor static func make(_ e: CoachEnergy, train: HomeTraining, night: CoachNight?, workouts: [CoachWorkout]) -> EnergyPlan {
         let cal = Calendar.current, now = Date()
         var p = EnergyPlan()
         // Schlafenszeit: wie letzte Nacht (wenn abends), sonst 23 Uhr
@@ -652,26 +835,55 @@ struct EnergyPlan {
             if let h = c.hour, h >= 20 { bh = h; bm = c.minute ?? 0 }
         }
         p.bedtime = cal.date(bySettingHour: bh, minute: bm, second: 0, of: now) ?? now
-        if train.dayKey != nil && train.finished == nil {
-            let count = Double(max(train.exercises.count, 4))
-            p.cost = CoachMath.clamp(8 + 2.5 * count, 12, 30)
-            var start: Date
-            if let s = train.started { start = s } else {
-                let parts = (train.time ?? "17:00").split(separator: ":").compactMap { Int($0) }
-                start = cal.date(bySettingHour: parts.first ?? 17, minute: parts.count > 1 ? parts[1] : 0, second: 0, of: now) ?? now
-                if start < now { start = now.addingTimeInterval(1800) }
-            }
-            let end = start.addingTimeInterval(3600)
-            if start < p.bedtime { p.workout = (start, end); p.label = train.dayKey.map { "Tag \($0)" } }
+        let dayStart = cal.startOfDay(for: now)
+
+        // Erledigt: Trainings aus Apple Health (Watch) von heute
+        for w in workouts where w.end > dayStart {
+            p.items.append(EnergyItem(start: w.start, end: w.end, label: w.name, symbol: w.symbol, done: true))
         }
+        func recorded(_ a: Date, _ b: Date) -> Bool { p.items.contains { $0.done && $0.start < b && $0.end > a } }
+
+        let parts = (train.time ?? "17:00").split(separator: ":").compactMap { Int($0) }
+        let planned = cal.date(bySettingHour: parts.first ?? 17, minute: parts.count > 1 ? parts[1] : 0, second: 0, of: now) ?? now
+        var next = planned   // eigene Sportarten kommen nach dem Krafttraining
+
+        // Krafttraining aus dem Plan
+        if let key = train.dayKey {
+            let label = "Tag \(key)"
+            if let s = train.started, let f = train.finished {
+                if !recorded(s, f) { p.items.append(EnergyItem(start: s, end: f, label: label, symbol: "dumbbell.fill", done: true)) }
+            } else {
+                let count = Double(max(train.exercises.count, 4))
+                var start = train.started ?? planned
+                if train.started == nil && start < now { start = now.addingTimeInterval(1800) }
+                let end = max(start.addingTimeInterval(3600), now.addingTimeInterval(900))
+                if start < p.bedtime {
+                    p.items.append(EnergyItem(start: start, end: end, label: label, symbol: "dumbbell.fill", cost: CoachMath.clamp(8 + 2.5 * count, 12, 30)))
+                    next = end
+                }
+            }
+        }
+        // Eigene Sportarten (Padel, Fußball …) mit Dauer und Intensität
+        for a in train.acts where !a.done {
+            let start = max(next, planned)
+            let end = start.addingTimeInterval(Double(a.minutes) * 60)
+            next = end
+            guard end > now, start < p.bedtime, !recorded(start, end) else { continue }
+            let perHour = [8.0, 15, 22][min(2, max(0, a.intensity - 1))]
+            p.items.append(EnergyItem(start: start, end: end, label: a.name, symbol: a.symbol, cost: perHour * Double(a.minutes) / 60))
+        }
+        p.items.sort { $0.start < $1.start }
+
+        // Vorschau bis zum Schlafen: Grundverbrauch weiter, geplante Einheiten kosten zusätzlich
         var level = e.now, x = now
         p.points = [CoachEnergyPoint(t: now, v: level)]
         while x < p.bedtime {
             let nx = min(p.bedtime, x.addingTimeInterval(900))
             var cost = nx.timeIntervalSince(x) / 3600 * CoachEnergy.perHour
-            if let w = p.workout {
+            for w in p.planned {
                 let a = max(x, w.start), b = min(nx, w.end)
-                if b > a { cost += p.cost * b.timeIntervalSince(a) / 3600 }
+                let len = w.end.timeIntervalSince(w.start)
+                if b > a && len > 0 { cost += w.cost * b.timeIntervalSince(a) / len }
             }
             level = max(0, level - cost)
             x = nx
@@ -682,17 +894,23 @@ struct EnergyPlan {
     }
 }
 
-// Dunkle Karte mit der Energiekurve über 24 Stunden
+// Dunkle Karte mit der Energiekurve über den ganzen Tag (0–24 Uhr):
+// Schlaf (lila), erledigtes Training (orange), Geplantes (orange gestrichelt) und die Vorschau bis zum Schlafen
 struct EnergyCard: View {
     let energy: CoachEnergy
     let plan: EnergyPlan
+    @State private var info = false
+
+    private static let violet = Color(red: 0.37, green: 0.36, blue: 0.9)
+    private static let violetText = Color(red: 0.62, green: 0.6, blue: 0.98)
 
     private var gradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.37, green: 0.36, blue: 0.9), Color(red: 0.39, green: 0.82, blue: 1),
+        LinearGradient(colors: [Self.violet, Color(red: 0.39, green: 0.82, blue: 1),
                                 Color(red: 0.2, green: 0.78, blue: 0.35), Color(red: 1, green: 0.84, blue: 0.04), Color(red: 1, green: 0.62, blue: 0.04)],
                        startPoint: .leading, endPoint: .trailing)
     }
 
+    // Immer der ganze Tag von 0 bis 24 Uhr; hat der Schlaf vor Mitternacht begonnen, startet die Achse dort
     private var domain: ClosedRange<Date> {
         let cal = Calendar.current
         let day = cal.startOfDay(for: Date())
@@ -701,9 +919,14 @@ struct EnergyCard: View {
         return lo...day.addingTimeInterval(24 * 3600)
     }
 
+    private var ticks: [Date] {
+        let day = Calendar.current.startOfDay(for: Date())
+        return stride(from: 0, through: 24, by: 3).map { day.addingTimeInterval(Double($0) * 3600) }
+    }
+
     var body: some View {
         let charge = Int((energy.atWake - energy.start).rounded())
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("AKTUELLE ENERGIE").font(.caption.weight(.bold)).foregroundStyle(.secondary)
@@ -714,43 +937,75 @@ struct EnergyCard: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
-                    if energy.bed != nil { Text("+\(charge) in der Nacht") }
-                    if plan.workout != nil {
-                        Text("Training kostet ca. \(Int(plan.cost.rounded()))").foregroundStyle(Color.orange)
-                    } else if energy.spent >= 3 {
-                        Text("Aktivität bisher −\(Int(energy.spent.rounded()))").foregroundStyle(Color.orange)
-                    }
+                    if energy.bed != nil { Text("+\(charge) im Schlaf").foregroundStyle(Self.violetText) }
+                    if energy.spent >= 1 { Text("−\(Int(energy.spent.rounded())) durch Aktivität").foregroundStyle(Color.orange) }
+                    Text("Beim Schlafengehen ca. \(Int(plan.left.rounded())) %")
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
-            chart.frame(height: 115)
+            chart.frame(height: 130)
+            legend
+            if info {
+                Text("Die Energie lädt sich im Schlaf auf (je besser der Schlaf, desto mehr) und sinkt tagsüber: ein bisschen pro Stunde, mehr bei Training, Sport und vielen Schritten. Die gestrichelte Linie zeigt, wie es bis zum Schlafengehen weitergeht, wenn du dein geplantes Training machst.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(Color(red: 0.06, green: 0.07, blue: 0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 8)
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { info.toggle() } }
+    }
+
+    private var legend: some View {
+        HStack(spacing: 12) {
+            key(Self.violet.opacity(0.6), "Schlaf")
+            if plan.items.contains(where: \.done) { key(Color.orange.opacity(0.7), "Training") }
+            if !plan.planned.isEmpty { key(Color.orange.opacity(0.25), "Geplant", dashed: true) }
+            HStack(spacing: 4) {
+                Capsule().fill(Color.gray).frame(width: 4, height: 3)
+                Capsule().fill(Color.gray).frame(width: 4, height: 3)
+                Text("Vorschau")
+            }
+            Spacer(minLength: 0)
+            Image(systemName: info ? "chevron.up" : "info.circle").foregroundStyle(.secondary)
+        }
+        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        .lineLimit(1).minimumScaleFactor(0.8)
+    }
+
+    private func key(_ c: Color, _ text: String, dashed: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 3).fill(c).frame(width: 12, height: 9)
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.orange, style: StrokeStyle(lineWidth: 1, dash: [2, 2])).opacity(dashed ? 1 : 0))
+            Text(text)
+        }
     }
 
     private var chart: some View {
         Chart {
             if let b = energy.bed, let w = energy.wake {
                 RectangleMark(xStart: .value("von", b), xEnd: .value("bis", w), yStart: .value("u", 0), yEnd: .value("o", 100))
-                    .foregroundStyle(Color(red: 0.37, green: 0.36, blue: 0.9).opacity(0.14))
+                    .foregroundStyle(Self.violet.opacity(0.16))
                     .cornerRadius(6)
                     .annotation(position: .overlay, alignment: .topLeading) {
-                        Text("SCHLAF").font(.caption2.weight(.bold)).foregroundStyle(Color(red: 0.56, green: 0.55, blue: 0.94)).padding(6)
+                        Image(systemName: "moon.zzz.fill").font(.caption2).foregroundStyle(Self.violetText).padding(5)
                     }
             }
-            if let w = plan.workout {
-                RectangleMark(xStart: .value("von", w.start), xEnd: .value("bis", w.end), yStart: .value("u", 0), yEnd: .value("o", 100))
-                    .foregroundStyle(Color.orange.opacity(0.16))
+            ForEach(plan.items) { w in
+                RectangleMark(xStart: .value("von", w.start), xEnd: .value("bis", max(w.end, w.start.addingTimeInterval(1200))), yStart: .value("u", 0), yEnd: .value("o", 100))
+                    .foregroundStyle(Color.orange.opacity(w.done ? 0.3 : 0.13))
                     .cornerRadius(6)
                     .annotation(position: .overlay, alignment: .top) {
-                        Text(plan.label ?? "Training").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.orange)
-                            .fixedSize().padding(.top, 4)
+                        Image(systemName: w.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(Color.orange).padding(.top, 5)
                     }
             }
+            RuleMark(x: .value("jetzt", Date()))
+                .foregroundStyle(Color.white.opacity(0.25))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             ForEach(energy.points) { pt in
                 LineMark(x: .value("Zeit", pt.t), y: .value("Energie", pt.v), series: .value("Teil", "bisher"))
                     .interpolationMethod(.catmullRom)
@@ -775,11 +1030,20 @@ struct EnergyCard: View {
         .chartXScale(domain: domain)
         .chartYScale(domain: 0...100)
         .chartYAxis {
-            AxisMarks(values: [25, 50, 75]) { _ in AxisGridLine().foregroundStyle(Color.white.opacity(0.12)) }
+            AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
+                AxisGridLine().foregroundStyle(Color.white.opacity(0.1))
+                AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)").font(.system(size: 9)).foregroundStyle(Color.gray) } }
+            }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                AxisValueLabel(format: .dateTime.hour(.defaultDigits(amPM: .omitted))).foregroundStyle(Color.gray)
+            AxisMarks(values: ticks) { v in
+                AxisTick(length: 3).foregroundStyle(Color.white.opacity(0.2))
+                AxisValueLabel {
+                    if let d = v.as(Date.self) {
+                        let h = Calendar.current.component(.hour, from: d)
+                        Text(h == 0 && d > Date() ? "24" : "\(h)").font(.system(size: 10)).foregroundStyle(Color.gray)
+                    }
+                }
             }
         }
     }
