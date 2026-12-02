@@ -155,6 +155,8 @@ final class WatchModel: NSObject, ObservableObject {
         refreshValues()
         // Training am iPhone abgeschlossen: Workout auf der Uhr auch beenden
         if wasLive, p.fin == 1, workout.running { Task { await finishWorkout() } }
+        // Training am iPhone ohne Satz beendet (verworfen): Workout auf der Uhr verwerfen
+        else if wasLive, p.live == 0, p.fin != 1, workout.running { restOver(haptic: false); workout.discard() }
     }
 
     private func saveLocal() { UserDefaults.standard.set(localDone, forKey: Self.localKey) }

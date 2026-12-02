@@ -934,6 +934,7 @@ button.hist{width:100%;text-align:left;font:inherit;color:inherit;background:non
 /* Live-Training */
 .live-go{margin-top:12px;height:54px;font-size:17px}
 .live-card{display:grid;grid-template-columns:14px 1fr;gap:10px;align-items:center;margin-top:12px}
+.live-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.live-acts .btn{margin:0}
 .lc-dot{width:10px;height:10px;border-radius:50%;background:var(--good);box-shadow:0 0 0 4px var(--good-soft);animation:lcPulse 1.6s ease-in-out infinite}
 @keyframes lcPulse{50%{box-shadow:0 0 0 8px transparent}}
 .live-bar{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 86px);z-index:40;display:none;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 16px 8px 8px;border-radius:22px;background:var(--glass,rgba(255,255,255,.8));-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);box-shadow:var(--glass-sh,0 6px 24px rgba(0,0,0,.12));border:.5px solid var(--glass-edge,rgba(0,0,0,.06));text-align:left;font:inherit;color:var(--ink);cursor:pointer;max-width:560px;margin:0 auto}
@@ -3972,13 +3973,26 @@ function liveStart() {
 function liveCardHTML(d, key, s) {
   if (d !== today()) return '';
   if (s && s.finished) return '';
-  if (s && s.started) { const st = new Date(s.started); return `<div class="card pad live-card"><div class="lc-dot"></div><div><div class="row-name">Training läuft</div><div class="cap">Gestartet um ${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')} Uhr · tippe unten auf die Leiste, um weiterzumachen</div></div></div><button class="btn sec" id="liveResume">Weiter trainieren</button>`; }
+  if (s && s.started) { const st = new Date(s.started); return `<div class="card pad live-card"><div class="lc-dot"></div><div><div class="row-name">Training läuft</div><div class="cap">Seit ${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')} Uhr</div></div></div><div class="live-acts"><button class="btn sec" id="liveResume">Weiter</button><button class="btn danger" id="liveEnd">Beenden</button></div>`; }
   return `<button class="btn pri live-go" id="liveStart">Training starten</button>`;
 }
+// Laufendes Training beenden: mit Sätzen wie „Training abschließen“, ohne Sätze einfach verwerfen (mit Rückgängig)
+function liveEnd() {
+  const L = liveInfo(); if (!L) return;
+  const s = S.sessions[L.sid]; if (!s) return;
+  const any = Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
+  S.selDate = today();
+  if (S.tab !== 'today') setTab('today');
+  if (any) { hideSheetIfOpen(); openFinish(); liveSig = ''; liveTick(); return; }
+  const was = s.started; delete s.started; s.updated = Date.now(); persist('session', L.sid);
+  hideSheetIfOpen(); renderToday(); liveSig = ''; liveTick();
+  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
+}
+function hideSheetIfOpen() { try { if ($('#sheet').classList.contains('show')) hideSheet(); } catch (e) { } }
 setInterval(liveTick, 1000);
 $('#app').addEventListener('click', e => {
-  const b = e.target.closest('#liveStart,#liveResume'); if (!b) return;
-  if (b.id === 'liveStart') liveStart(); else liveOpen();
+  const b = e.target.closest('#liveStart,#liveResume,#liveEnd'); if (!b) return;
+  if (b.id === 'liveStart') liveStart(); else if (b.id === 'liveEnd') liveEnd(); else liveOpen();
 });
 
 /* ---------- events ---------- */
@@ -4186,6 +4200,7 @@ function nativeUIStart(post) {
   function node(e, ctx, kids, k) {
     const tag = e.tagName;
     // besondere Teile
+    if (e.id === 'recCard' && e.dataset.rec) { try { return Object.assign({ t: 'recovery' }, JSON.parse(e.dataset.rec)); } catch (x) { } }
     if (e.id === 'sync' || (has(e, 'card') && /Als App auf dem iPhone|Erinnerungen aufs iPhone/.test(e.textContent))) return SKIP;
     if (has(e, 'mleg')) return { t: 'muscles', items: [...e.children].filter(vis).map(d => { const b = d.querySelector('b'), c = d.cloneNode(true); c.querySelectorAll('b,span').forEach(x => x.remove()); return { kind: d.querySelector('.mdot.p') ? 'p' : 's', label: b ? one(b) : '', names: c.textContent.split(/,\s*/).map(x => x.trim()).filter(Boolean) }; }) };
     if (has(e, 'sp-grid')) return { t: 'grid', items: [...e.querySelectorAll('button')].filter(vis).map(b => ({ icon: one(b.querySelector('span')), label: one(b.querySelector('b')) || one(b), on: b.getAttribute('aria-pressed') === 'true', act: id(b) })) };
@@ -4309,7 +4324,7 @@ function nativeUIStart(post) {
       st.app.sub = S.tab === 'setup' && S.setupSec ? S.setupSec : null;
       st.sheet = sheetState();
       st.timer = timerState();
-      st.live = (() => { try { const L = liveInfo(); if (!L) return null; liveTick(); const el = D.getElementById('liveBar'); return { title: L.name, sub: L.next, start: L.start, act: el ? id(el) : null, img: el ? thumbOf(el) : null }; } catch (e) { return null; } })();
+      st.live = (() => { try { const L = liveInfo(); if (!L) return null; liveTick(); const el = D.getElementById('liveBar'); const ss = S.sessions[L.sid]; return { title: L.name, sub: L.next, start: L.start, act: el ? id(el) : null, img: el ? thumbOf(el) : null, end: 'live:end', sets: !!(ss && Object.keys(ss.ex || {}).some(k => doneSets(ss, k).length)) }; } catch (e) { return null; } })();
     }
     return st;
   }
@@ -4323,6 +4338,7 @@ function nativeUIStart(post) {
   NUI.tap = nidOrAct => {
     const a = String(nidOrAct);
     if (a.startsWith('swp:') || a.startsWith('swpw:')) return swipe(a);
+    if (a === 'live:end') { liveEnd(); NUI.schedule(); return true; }
     const e = els.get(a) || D.querySelector(`[data-nid="${a}"]`); if (!e) return false;
     if (e.tagName === 'DETAILS') { e.open = !e.open; fire(e, 'toggle'); NUI.schedule(); return true; }
     if (e.tagName === 'INPUT' && (e.type === 'checkbox' || e.type === 'radio')) { e.click(); return true; }
@@ -6358,22 +6374,53 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     const base = k => past.filter(x => x[k] > 0).length >= 5 ? avgOf(past, k) : null;
     const hrvB = base('hrv'), rhrB = base('rhr');
     if (!(t.sleep > 0) && !(t.hrv > 0 && hrvB)) return null;
-    let pts = 0; const why = [], bad = [];
-    if (t.sleep > 0) { why.push('Schlaf ' + hm(t.sleep)); if (t.sleep >= 420) pts++; else if (t.sleep < 300) { pts -= 2; bad.push('kurzer Schlaf'); } else if (t.sleep < 360) { pts--; bad.push('wenig Schlaf'); } }
-    if (t.hrv > 0 && hrvB) { const r = t.hrv / hrvB; why.push(`HRV ${Math.round(t.hrv)} ms (sonst ${Math.round(hrvB)})`); if (r >= 1.05) pts++; else if (r < 0.8) { pts -= 2; bad.push('niedrige HRV'); } else if (r < 0.9) { pts--; bad.push('etwas niedrigere HRV'); } }
-    if (t.rhr > 0 && rhrB) { const d = t.rhr - rhrB; why.push(`Ruhepuls ${Math.round(t.rhr)}`); if (d >= 5) { pts--; bad.push('erhöhter Ruhepuls'); } else if (d <= -2) pts++; }
+    let pts = 0; const bad = [], m = [];
+    if (t.sleep > 0) {
+      let tone = 'ok', note = 'in Ordnung';
+      if (t.sleep >= 420) { pts++; tone = 'good'; note = 'genug'; } else if (t.sleep < 300) { pts -= 2; bad.push('kurzer Schlaf'); tone = 'bad'; note = 'zu kurz'; } else if (t.sleep < 360) { pts--; bad.push('wenig Schlaf'); tone = 'warn'; note = 'etwas kurz'; }
+      m.push({ label: 'Schlaf', value: hm(t.sleep), note, tone });
+    }
+    if (t.hrv > 0 && hrvB) {
+      const r = t.hrv / hrvB; let tone = 'ok', note = 'wie sonst';
+      if (r >= 1.05) { pts++; tone = 'good'; note = 'höher als sonst'; } else if (r < 0.8) { pts -= 2; bad.push('niedrige HRV'); tone = 'bad'; note = 'deutlich niedriger'; } else if (r < 0.9) { pts--; bad.push('etwas niedrigere HRV'); tone = 'warn'; note = 'etwas niedriger'; }
+      m.push({ label: 'HRV', value: Math.round(t.hrv) + ' ms', note: note + ' (Ø ' + Math.round(hrvB) + ')', tone });
+    }
+    if (t.rhr > 0 && rhrB) {
+      const d = t.rhr - rhrB; let tone = 'ok', note = 'wie sonst';
+      if (d >= 5) { pts--; bad.push('erhöhter Ruhepuls'); tone = 'warn'; note = 'erhöht'; } else if (d <= -2) { pts++; tone = 'good'; note = 'niedriger als sonst'; }
+      m.push({ label: 'Ruhepuls', value: Math.round(t.rhr) + '', note: note + ' (Ø ' + Math.round(rhrB) + ')', tone });
+    }
     const lvl = pts <= -2 ? 'low' : pts < 1 ? 'mid' : 'good';
-    return { lvl, why, bad };
+    return { lvl, bad, m };
   }
-  const REC = { good: ['Gut erholt', '#34C759'], mid: ['Normal erholt', '#FF9500'], low: ['Wenig erholt', '#FF3B30'] };
-  function recoveryHTML() {
-    const r = recovery(); if (!r) return '';
+  // Stufe, Farbe und wie viele von 3 Balken gefüllt sind
+  const REC = { good: ['Gut', '#34C759', 3], mid: ['Mittel', '#FF9500', 2], low: ['Niedrig', '#FF3B30', 1] };
+  const TONE = { good: '#34C759', ok: 'var(--ink2)', warn: '#FF9500', bad: '#FF3B30' };
+  const recSt = document.createElement('style');
+  recSt.textContent = `.rec-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rec-lvl{font-family:var(--fd);font-size:28px;font-weight:750;letter-spacing:-.02em;line-height:1.1}
+.rec-src{font-size:13px;color:var(--ink2);margin-top:2px}
+.rec-bars{display:flex;gap:4px;flex:none}.rec-bars i{width:22px;height:8px;border-radius:4px;background:var(--fill2,rgba(120,120,128,.16))}
+.rec-m{display:grid;grid-template-columns:repeat(var(--n,3),1fr);gap:8px;margin-top:14px;padding-top:12px;border-top:.5px solid var(--line)}
+.rec-m b{display:block;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.rec-m small{display:block;font-size:12px;color:var(--ink2);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.rec-m span{display:block;font-size:12px;margin-top:1px}
+.rec-tip{margin:12px 0 0;font-size:15px;line-height:1.4}`;
+  document.head.appendChild(recSt);
+  function recoveryData() {
+    const r = recovery(); if (!r) return null;
     const train = curDayKey() in DAYS;
     const tip = r.lvl === 'good' ? (train ? 'Gute Voraussetzungen: Heute darfst du steigern.' : 'Dein Körper ist bereit. Genieß den Tag.')
       : r.lvl === 'mid' ? (train ? 'Normal trainieren. Steigere nur, wenn sich die ersten Sätze gut anfühlen.' : 'Ein ganz normaler Tag. Früh schlafen hilft für morgen.')
-        : (train ? `Dein Körper ist heute weniger erholt (${r.bad.join(', ')}). Gewichte halten, eher einen Satz weniger und sauber auf Technik achten.` : `Gut, dass heute Ruhetag ist (${r.bad.join(', ')}). Viel trinken und früh schlafen.`);
-    const [t, c] = REC[r.lvl];
-    return `<div class="card pad" id="recCard"><div style="display:flex;gap:12px;align-items:center"><span class="tile-ic" style="background:${c};flex:none"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="#fff" d="M12 20s-6.8-4.2-8.7-8.3C2 8.6 3.8 5 7.1 5c2 0 3.3 1.1 4.9 2.9C13.6 6.1 14.9 5 16.9 5c3.3 0 5.1 3.6 3.8 6.7C18.8 15.8 12 20 12 20z"/></svg></span><div style="min-width:0"><div class="row-name" style="font-size:16px">${t}</div><div class="cap">${esc(r.why.join(' · '))}</div></div></div><p class="hr-ins">${esc(tip)}</p></div>`;
+        : (train ? `Heute lieber Gewichte halten, eher einen Satz weniger und sauber auf Technik achten (${r.bad.join(', ')}).` : `Gut, dass heute Ruhetag ist (${r.bad.join(', ')}). Viel trinken und früh schlafen.`);
+    const [level, color, bars] = REC[r.lvl];
+    return { level, color, bars, lvl: r.lvl, src: 'Aus Schlaf, HRV und Ruhepuls (Apple Health)', m: r.m, tip };
+  }
+  function recoveryHTML() {
+    const d = recoveryData(); if (!d) return '';
+    return `<h2>Erholung heute</h2><div class="card pad" id="recCard" data-rec="${esc(JSON.stringify(d))}"><div class="rec-top"><div style="min-width:0"><div class="rec-lvl" style="color:${d.color}">${d.level}</div><div class="rec-src">${esc(d.src)}</div></div><div class="rec-bars" aria-hidden="true">${[1, 2, 3].map(i => `<i${i <= d.bars ? ` style="background:${d.color}"` : ''}></i>`).join('')}</div></div>`
+      + `<div class="rec-m" style="--n:${d.m.length}">${d.m.map(x => `<div><small>${esc(x.label)}</small><b>${esc(x.value)}</b><span style="color:${TONE[x.tone]}">${esc(x.note)}</span></div>`).join('')}</div>`
+      + `<p class="rec-tip">${esc(d.tip)}</p></div>`;
   }
   const webToday = renderToday;
   renderToday = function () {

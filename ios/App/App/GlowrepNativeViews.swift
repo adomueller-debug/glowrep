@@ -121,10 +121,14 @@ struct TabScreen: View {
     var body: some View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
+        // Startseite: Datum, „Heute“ und Ziel-Ring in EINER Kopfzeile (wie „Heute“ im App Store)
+        let ring = back == nil ? screen?.node("ring") : nil
         NavigationStack {
-            NodeList(nodes: screen?.list("nodes") ?? [], eyebrow: screen?.str("eyebrow"), showModeSwitch: tabID == "setup" && back == nil)
-                .navigationTitle(screen?.str("title") ?? "")
-                .navigationBarTitleDisplayMode(back == nil ? .large : .inline)
+            NodeList(nodes: screen?.list("nodes") ?? [], eyebrow: ring == nil ? screen?.str("eyebrow") : nil, showModeSwitch: tabID == "setup" && back == nil,
+                     head: ring.map { r in AnyView(TodayHeader(eyebrow: screen?.str("eyebrow") ?? "", title: screen?.str("title") ?? "", ring: r)) })
+                .navigationTitle(ring == nil ? (screen?.str("title") ?? "") : "")
+                .navigationBarTitleDisplayMode(back == nil && ring == nil ? .large : .inline)
+                .toolbar(ring == nil ? .automatic : .hidden, for: .navigationBar)
                 .navigationBarBackButtonHidden(true)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -141,15 +145,37 @@ struct TabScreen: View {
                         ForEach(Array((screen?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
                             ToolbarButton(node: b)
                         }
-                        if let ring = screen?.node("ring") {
-                            Button { engine.tap(ring.str("act")) } label: {
-                                RingView(node: ring, size: 30, line: 4)
-                            }
-                            .accessibilityLabel(ring.str("label") ?? "Ziel")
-                        }
                     }
                 }
         }
+    }
+}
+
+// Kopf der Startseite: Datum klein darüber, „Heute“ groß, Ziel-Ring rechts auf gleicher Höhe
+struct TodayHeader: View {
+    let eyebrow: String
+    let title: String
+    let ring: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(eyebrow.uppercased())
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button { engine.tap(ring.str("act")) } label: {
+                RingView(node: ring, size: 34, line: 4.5)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(ring.str("label").map { "Zielfortschritt \($0)" } ?? "Zielfortschritt")
+        }
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -469,10 +495,19 @@ struct NodeList: View {
     let nodes: [UINode]
     let eyebrow: String?
     let showModeSwitch: Bool
+    var head: AnyView? = nil
     @EnvironmentObject var engine: GlowrepEngine
 
     var body: some View {
         List {
+            if let head = head {
+                Section {
+                    head
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+            }
             ForEach(Blocks.make(nodes, eyebrow: eyebrow)) { block in
                 Section {
                     ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
@@ -565,6 +600,7 @@ struct NodeRow: View {
         case "title": Text(node.str("text") ?? "").font(.title.bold())
         case "header": Text(node.str("text") ?? "").font(.headline)
         case "greet": GreetView(node: node)
+        case "recovery": RecoveryView(node: node)
         case "week": WeekView(node: node)
         case "ring":
             HStack(spacing: 16) {
@@ -868,6 +904,62 @@ struct GreetView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// Erholung heute: Stufe (Gut / Mittel / Niedrig) mit 3 Balken, die drei Werte aus Apple Health und ein Tipp
+struct RecoveryView: View {
+    let node: UINode
+    static func color(_ lvl: String?) -> Color { lvl == "good" ? .green : lvl == "low" ? .red : .orange }
+    static func tone(_ t: String?) -> AnyShapeStyle {
+        switch t {
+        case "good": return AnyShapeStyle(Color.green)
+        case "warn": return AnyShapeStyle(Color.orange)
+        case "bad": return AnyShapeStyle(Color.red)
+        default: return AnyShapeStyle(.secondary)
+        }
+    }
+    var body: some View {
+        let c = Self.color(node.str("lvl"))
+        let bars = Int(node.num("bars") ?? 0)
+        let m = node.list("m")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(c, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(node.str("level") ?? "").font(.title2.bold()).foregroundStyle(c)
+                    Text(node.str("src") ?? "").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                HStack(spacing: 4) {
+                    ForEach(1...3, id: \.self) { i in
+                        Capsule().fill(i <= bars ? c : Color(uiColor: .tertiarySystemFill)).frame(width: 20, height: 7)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            if !m.isEmpty {
+                Divider()
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(m.enumerated()), id: \.offset) { _, x in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((x.str("label") ?? "").uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(x.str("value") ?? "").font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                            Text(x.str("note") ?? "").font(.caption2).foregroundStyle(Self.tone(x.str("tone"))).lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            if let tip = node.str("tip") {
+                Label { Text(tip).font(.subheadline) } icon: { Image(systemName: "lightbulb.fill").foregroundStyle(.yellow) }
+            }
+        }
+        .padding(.vertical, 6)
     }
 }
 
@@ -2034,27 +2126,59 @@ struct LiveThumb: View {
     }
 }
 
+// Stopp-Knopf für das laufende Training, mit Rückfrage
+struct LiveStopButton: View {
+    let node: UINode
+    var side: CGFloat = 30
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var ask = false
+    var body: some View {
+        Button { ask = true } label: {
+            Image(systemName: "stop.fill")
+                .font(.system(size: side * 0.4, weight: .bold))
+                .foregroundStyle(.red)
+                .frame(width: side, height: side)
+                .background(Color.red.opacity(0.14), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Training beenden")
+        .confirmationDialog("Training beenden?", isPresented: $ask, titleVisibility: .visible) {
+            Button(node.bool("sets") ? "Beenden und speichern" : "Training beenden", role: node.bool("sets") ? ButtonRole?.none : ButtonRole.destructive) {
+                engine.tap(node.str("end") ?? "live:end")
+            }
+            Button("Weiter trainieren", role: .cancel) { }
+        } message: {
+            Text(node.bool("sets") ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
+        }
+    }
+}
+
 // Bis iOS 18: schwebende Leiste über der Tab-Leiste
 struct LiveBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        Button { engine.tap(node.str("act")) } label: {
-            HStack(spacing: 12) {
-                LiveThumb(node: node, side: 44)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 10) {
+            Button { engine.tap(node.str("act")) } label: {
+                HStack(spacing: 12) {
+                    LiveThumb(node: node, side: 44)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    LiveElapsed(node: node).font(.title3.weight(.bold))
                 }
-                Spacer(minLength: 6)
-                LiveElapsed(node: node).font(.title3.weight(.bold))
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+            .buttonStyle(.plain)
+            LiveStopButton(node: node, side: 34)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
     }
 }
 
@@ -2066,22 +2190,26 @@ struct LiveAccessory: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     var body: some View {
-        Button { engine.tap(node.str("act")) } label: {
-            HStack(spacing: 10) {
-                LiveThumb(node: node, side: placement == .inline ? 26 : 34)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                    if placement != .inline {
-                        Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 8) {
+            Button { engine.tap(node.str("act")) } label: {
+                HStack(spacing: 10) {
+                    LiveThumb(node: node, side: placement == .inline ? 26 : 34)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if placement != .inline {
+                            Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 4)
+                    LiveElapsed(node: node).font(placement == .inline ? .subheadline.weight(.bold) : .headline.weight(.bold))
                 }
-                Spacer(minLength: 4)
-                LiveElapsed(node: node).font(placement == .inline ? .subheadline.weight(.bold) : .headline.weight(.bold))
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            LiveStopButton(node: node, side: placement == .inline ? 26 : 30)
         }
-        .buttonStyle(.plain)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
     }
 }
 #endif

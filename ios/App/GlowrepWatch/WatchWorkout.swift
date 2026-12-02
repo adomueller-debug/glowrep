@@ -101,6 +101,17 @@ final class WatchWorkout: NSObject, ObservableObject {
         startDate = nil
     }
 
+    // Verwerfen: nichts in Apple Health speichern, keine Zusammenfassung
+    func discard() {
+        session?.end()
+        builder?.discardWorkout()
+        running = false
+        paused = false
+        session = nil
+        builder = nil
+        startDate = nil
+    }
+
     func clearSummary() { summary = nil }
 
     fileprivate func update(_ stats: HKStatistics) {
