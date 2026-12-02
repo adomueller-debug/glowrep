@@ -111,8 +111,10 @@ struct CoachEnergy {
     var atWake = 0.0      // beim Aufwachen (= Tagesform)
     var now = 0.0
     var spent = 0.0       // durch Aktivität seit dem Aufwachen
-    static let perHour = 2.5       // Grundverbrauch wach, % je Stunde
-    static let perTrimp = 0.25     // TRIMP 120 (hartes Training) ≈ 30 %
+    static let perHour = 1.5       // Grundverbrauch wach, % je Stunde (16 h wach ≈ 24 %)
+    static let perTrimp = 0.2      // TRIMP 120 (hartes Training) ≈ 24 %
+    // Tagesform 0…100 → Energie beim Aufwachen 40…100 (normaler Tag mit Form 60 ≈ 76 %)
+    static func wakeLevel(_ form: Double) -> Double { 40 + 0.6 * form }
 }
 
 struct CoachToday {
@@ -131,6 +133,7 @@ struct CoachToday {
     var tips: [CoachTip] = []
     var hasWatchData = false
     var energy: CoachEnergy?
+    var level: Int?        // Empfehlung: 2 steigern, 1 wie geplant, 0 leichter, -1 Pause
 }
 
 // MARK: - Coach
@@ -421,7 +424,7 @@ enum CoachMath {
         }
         let cal = Calendar.current, now = Date()
         var e = CoachEnergy()
-        e.atWake = clamp(form, 5, 100)
+        e.atWake = clamp(CoachEnergy.wakeLevel(form), 5, 100)
         var pts: [CoachEnergyPoint] = []
         let wake: Date
         if let n = t.night, n.wake > n.bed {
@@ -657,24 +660,24 @@ enum CoachMath {
         // Tageskarte
         let sv = t.sleep.value, rv = rec.value
         if rec.sick {
-            t.headline = "Heute: Pause"; t.symbol = "cross.case.fill"
+            t.headline = "Heute: Pause"; t.symbol = "cross.case.fill"; t.level = -1
             t.advice = "Atmung oder Hauttemperatur sind in der Nacht erhöht. Das ist oft ein früher Infekt. Lass das Training heute aus, trink viel und geh früh schlafen."
         } else if let rv = rv {
             if rv >= 67 && (sv ?? 100) >= 70 {
-                t.headline = "Heute: Gas geben"; t.symbol = "flame.fill"
+                t.headline = "Heute: Gas geben"; t.symbol = "flame.fill"; t.level = 2
                 t.advice = "Dein Körper ist bereit. Trainiere wie geplant, bei den schweren Sätzen darfst du heute eine Stufe höher gehen."
             } else if rv >= 67 {
-                t.headline = "Heute: locker steigern"; t.symbol = "sun.max.fill"
+                t.headline = "Heute: locker steigern"; t.symbol = "sun.max.fill"; t.level = 1
                 t.advice = "Gut erholt, aber der Schlaf war knapp. Trainiere normal und geh heute Abend früher ins Bett."
             } else if rv >= 34 {
-                t.headline = "Heute: normal trainieren"; t.symbol = "figure.strengthtraining.traditional"
+                t.headline = "Heute: normal trainieren"; t.symbol = "figure.strengthtraining.traditional"; t.level = 1
                 t.advice = "Ein ganz normaler Tag. Steigere nur, wenn sich die ersten Sätze gut anfühlen."
             } else {
-                t.headline = "Heute: Gang runter"; t.symbol = "tortoise.fill"
+                t.headline = "Heute: Gang runter"; t.symbol = "tortoise.fill"; t.level = 0
                 t.advice = "Dein Körper ist noch nicht erholt. Nimm 10–20 % weniger Gewicht, einen Satz weniger, oder mach Yoga oder einen Spaziergang."
             }
         } else if let sv = sv {
-            t.headline = sv >= 70 ? "Gut geschlafen" : "Kurze Nacht"; t.symbol = "moon.stars.fill"
+            t.headline = sv >= 70 ? "Gut geschlafen" : "Kurze Nacht"; t.symbol = "moon.stars.fill"; t.level = 1
             t.advice = sv >= 70 ? "Gute Grundlage für heute. Für die Erholung lernt Glowrep noch deinen Normalbereich."
                 : "Der Schlaf war knapp. Trainiere normal, aber steigere heute nicht."
         } else {
