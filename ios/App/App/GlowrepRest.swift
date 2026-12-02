@@ -28,10 +28,11 @@ final class GlowrepRest {
         Task { for a in Activity<GlowrepRestAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) } }
     }
 
-    // Laufendes Training: {type: "live", start: <ms>, name, next, day}; start = 0 heißt: beendet
+    // Laufendes Training: {type: "live", start: <ms>, name, next, day, canTick}; start = 0 heißt: beendet
     private var liveStart: Date?
     private var liveName = ""
     private var liveNext: String?
+    private var liveCanTick = false
     private var day = ""
     private var restStart: Date?
 
@@ -41,6 +42,7 @@ final class GlowrepRest {
             liveStart = Date(timeIntervalSince1970: ms / 1000)
             liveName = body["name"] as? String ?? ""
             liveNext = body["next"] as? String
+            liveCanTick = (body["canTick"] as? Bool) ?? false
             if let d = body["day"] as? String, !d.isEmpty { day = d }
         } else {
             liveStart = nil
@@ -68,10 +70,10 @@ final class GlowrepRest {
     private func refresh() {
         let content: ActivityContent<GlowrepRestAttributes.ContentState>
         if let end = end, let rs = restStart, end > Date() {
-            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true)
+            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true, canTick: liveStart != nil && liveCanTick)
             content = ActivityContent(state: state, staleDate: liveStart == nil ? end : nil)
         } else if let ls = liveStart {
-            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false)
+            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick)
             content = ActivityContent(state: state, staleDate: nil)
         } else {
             guard let a = activity else { return }

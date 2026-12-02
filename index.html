@@ -3907,15 +3907,40 @@ function liveInfo() {
   if (idx < 0) return { sid, key, idx: null, ex: null, name: 'Alle Übungen erledigt', next: 'Tippen und Training abschließen', start: s.started };
   const it = itemFor(key, idx, s.date), n = doneSets(s, it.ex).length, v = prefill(it, sid, n) || {}, t = it.type;
   const load = (t === 'w' || t === 'carry') && v.kg != null ? `${fmt(v.kg)} kg${t === 'w' ? ' × ' + (v.reps != null ? fmt(v.reps, 0) : it.reps) : ''}` : `${it.reps} ${unitOf(t)}`;
-  return { sid, key, idx, ex: it.ex, name: EX[it.ex].n, next: `Satz ${n + 1} von ${it.sets} · ${load}`, start: s.started };
+  return { sid, key, idx, ex: it.ex, name: EX[it.ex].n, next: `Satz ${n + 1} von ${it.sets} · ${load}`, start: s.started, canTick: !!lockNext({ sid, key, idx }) };
 }
+// iPhone: nächsten Satz im Sperrbildschirm abhaken (Live Activity). Werte = Vorschlag wie im Satz-Feld.
+function lockNext(L) {
+  if (!L || L.idx == null) return null;
+  const s = S.sessions[L.sid], it = itemFor(L.key, L.idx, s.date); if (!it || !EX[it.ex]) return null;
+  const arr = (s.ex || {})[it.ex] || []; let i = 0;
+  while (i < arr.length && arr[i] && (arr[i].d || arr[i].w)) i++;
+  const v = prefill(it, L.sid, i) || {};
+  if (fieldsFor(it.type).some(([f]) => num(v[f]) == null)) return null;
+  return { it, i, v };
+}
+window.glowrepLockTick = function (id) {
+  if (id) { let seen = []; try { seen = JSON.parse(localStorage.getItem('glowrep.locktick') || '[]'); } catch (e) { } if (seen.includes(id)) return true; try { localStorage.setItem('glowrep.locktick', JSON.stringify(seen.concat(id).slice(-20))); } catch (e) { } }
+  const L = liveInfo(), n = lockNext(L); if (!n) return true;
+  const { it, i, v } = n, s = S.sessions[L.sid]; s.ex = s.ex || {};
+  const arr = s.ex[it.ex] = s.ex[it.ex] || [];
+  for (let j = arr.length; j < i; j++) arr[j] = null;
+  const o = {}; fieldsFor(it.type).forEach(([f]) => { o[f] = num(v[f]); });
+  arr[i] = Object.assign(o, { d: 1, ts: Date.now() }, arr[i] && arr[i].k ? { k: arr[i].k } : {});
+  delete SH.draft[it.ex + ':' + i];
+  s.updated = Date.now(); persist('session', L.sid);
+  if (it.rest) startTimer(it.rest, EX[it.ex].n);
+  const sheetOn = $('#sheet').classList.contains('show');
+  if (sheetOn && SH.day === L.key && SH.idx === L.idx && SH.warm == null) renderSheet(); else if (!sheetOn) rerender();
+  liveTick(); return true;
+};
 let liveSig = '';
 function liveTick() {
   let el = $('#liveBar');
   if (!el) { el = document.createElement('button'); el.id = 'liveBar'; el.className = 'live-bar'; el.setAttribute('aria-label', 'Laufendes Training öffnen'); document.body.appendChild(el); el.addEventListener('click', liveOpen); }
   const L = liveInfo();
   if (!L) { el.classList.remove('show'); if (liveSig) { liveSig = ''; liveNative(null); } return; }
-  const sig = [L.sid, L.ex, L.next].join('|');
+  const sig = [L.sid, L.ex, L.next, L.canTick].join('|');
   if (sig !== liveSig) {
     liveSig = sig;
     el.innerHTML = `<span class="thumb">${L.ex ? figSVG(L.ex) : tic('play', '#34C759')}</span><span class="lb-t"><b>${esc(L.name)}</b><small>${esc(L.next)}</small></span><span class="lb-time num"></span>`;
@@ -3926,7 +3951,7 @@ function liveTick() {
   el.classList.toggle('show', !sheetOpen && !timerOn);
 }
 function liveNative(L) {
-  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: 'Tag ' + L.key } : { type: 'live', start: 0 }); } catch (e) { }
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: 'Tag ' + L.key, canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
 }
 function liveOpen() {
   const L = liveInfo(); if (!L) return;
