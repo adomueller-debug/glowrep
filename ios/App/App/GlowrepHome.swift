@@ -264,10 +264,10 @@ struct HomeScreen: View {
             ForEach(CoachKind.allCases, id: \.self) { kind in
                 let s = score(t, kind)
                 NavigationLink(value: kind) {
-                    VStack(spacing: 7) {
-                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value))
-                        Text(kind.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        Text(s?.sub ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    VStack(spacing: 5) {
+                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 76, line: 8)
+                        Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
+                        Text(s?.sub ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -275,7 +275,7 @@ struct HomeScreen: View {
                 .disabled(t == nil)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
     }
 
     private func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
