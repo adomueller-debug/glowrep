@@ -310,7 +310,7 @@ struct SheetScreen: View {
         let confirm = allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
         let bottom = confirm == nil ? allBottom : []
         NavigationStack {
-            NodeList(nodes: sheet?.list("nodes") ?? [], eyebrow: nil, showModeSwitch: false)
+            sheetBody(sheet?.list("nodes") ?? [])
                 .navigationTitle(sheet?.str("title") ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -362,6 +362,15 @@ struct SheetScreen: View {
                 }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt
+    @ViewBuilder private func sheetBody(_ nodes: [UINode]) -> some View {
+        if ExerciseLog.isExercise(nodes) {
+            ExerciseLog(nodes: nodes)
+        } else {
+            NodeList(nodes: nodes, eyebrow: nil, showModeSwitch: false)
+        }
     }
 }
 
@@ -2947,5 +2956,346 @@ struct GoalCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+
+// MARK: - Übung loggen (Jonas 2026-12-02: so wenige Tipps wie möglich)
+// Oben die Figur, darunter alle Übungen des Tages zum Springen, dann EIN großer Satz zum Abhaken.
+// Werte vom letzten Mal sind vorausgefüllt: meistens reicht ein Tipp pro Satz.
+
+struct ExerciseLog: View {
+    let nodes: [UINode]
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var picked: Int?
+    @State private var strip: [ExStripItem] = []
+    @State private var current = -1
+    @State private var checked = 0
+
+    static func isExercise(_ nodes: [UINode]) -> Bool {
+        nodes.contains { $0.t == "stage" } && NodePrune.find(nodes) { $0.t == "sets" } != nil
+    }
+
+    private var sets: UINode? { NodePrune.find(nodes) { $0.t == "sets" } }
+    private var rows: [UINode] { sets?.list("rows") ?? [] }
+    private var head: [String] { sets?.strings("head") ?? [] }
+    private var stage: UINode? { nodes.first { $0.t == "stage" } }
+    private var target: UINode? { nodes.first { $0.t == "chips" } }
+    private var variant: UINode? {
+        // Auswahl vor den Sätzen (Gerät/Variante)
+        guard let i = nodes.firstIndex(where: { $0.t == "sets" }) else { return nil }
+        return nodes[..<i].first { $0.t == "select" }
+    }
+    private var addSet: UINode? { nodes.first { $0.t == "button" && ($0.str("label") ?? "").contains("Satz hinzufügen") } }
+    // Rest (Reserve-Frage, Hinweis, Notiz, Muskeln, Anleitung, Optionen) bleibt unter dem Logger
+    private var rest: [UINode] {
+        let ti = nodes.firstIndex { $0.t == "chips" }
+        let vi = variant.flatMap { v in nodes.firstIndex { $0.t == "select" && $0.str("act") == v.str("act") } }
+        return nodes.enumerated().filter { k, n in
+            if n.t == "stage" || n.t == "sets" || n.t == "title" || k == ti || k == vi { return false }
+            if n.t == "button", (n.str("label") ?? "").contains("Satz hinzufügen") { return false }
+            return true
+        }.map { $0.element }
+    }
+    private var focus: Int? {
+        if let p = picked, p < rows.count { return p }
+        return rows.firstIndex { !$0.bool("done") }
+    }
+
+    var body: some View {
+        NodeList(nodes: rest, eyebrow: nil, showModeSwitch: false, head: AnyView(logger))
+            .task(id: engine.sheet?.str("sub")) { picked = nil; await loadStrip() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { engine.js("SH.pick=true;SH.pickQ='';SH.pickCat='sim';renderSheet();") } label: {
+                            Label("Übung tauschen", systemImage: "arrow.left.arrow.right")
+                        }
+                        if let a = addSet {
+                            Button { engine.tap(a.str("act")) } label: { Label("Satz hinzufügen", systemImage: "plus") }
+                        }
+                    } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel("Mehr")
+                }
+            }
+            .sensoryFeedback(.success, trigger: checked)
+            .onChange(of: rows.filter { $0.bool("done") }.count) { _, _ in Task { await loadStrip() } }
+    }
+
+    private var logger: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let st = stage {
+                ExerciseStage(exercise: st.str("ex") ?? "")
+                    .frame(height: 230)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            if strip.count > 1 { stripView }
+            VStack(alignment: .leading, spacing: 6) {
+                if let t = target {
+                    Text(t.list("items").compactMap { $0.str("label") }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if let v = variant { variantMenu(v) }
+            }
+            .padding(.horizontal, 4)
+            focusCard
+            setList
+        }
+        .padding(.top, 4)
+    }
+
+    // Alle Übungen des Tages: antippen springt direkt hin
+    private var stripView: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(strip) { it in
+                        let on = it.id == current
+                        Button { jump(it.id) } label: {
+                            HStack(spacing: 6) {
+                                ZStack {
+                                    Circle().stroke(Color.green.opacity(0.25), lineWidth: 3)
+                                    Circle().trim(from: 0, to: it.sets > 0 ? min(1, Double(it.done) / Double(it.sets)) : 0)
+                                        .stroke(Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+                                    if it.done >= it.sets && it.sets > 0 { Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.green) }
+                                }
+                                .frame(width: 16, height: 16)
+                                Text(it.name).font(.footnote.weight(on ? .bold : .medium)).lineLimit(1)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .foregroundStyle(on ? Color.white : Color.primary)
+                            .background(on ? AnyShapeStyle(Color.blue) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                            .opacity(it.skipped ? 0.45 : 1)
+                        }
+                        .buttonStyle(.plain)
+                        .id(it.id)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+            .onChange(of: current) { _, c in withAnimation { proxy.scrollTo(c, anchor: .center) } }
+            .onAppear { proxy.scrollTo(current, anchor: .center) }
+        }
+    }
+
+    private func variantMenu(_ v: UINode) -> some View {
+        let opts = v.list("options")
+        let cur = opts.first { $0.str("v") == v.str("value") }?.str("label") ?? "Variante"
+        return Menu {
+            ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
+                Button { engine.set(v.str("act"), o.str("v") ?? "") } label: {
+                    if o.str("v") == v.str("value") { Label(o.str("label") ?? "", systemImage: "checkmark") } else { Text(o.str("label") ?? "") }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(cur).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .glowStyle(prominent: false)
+        .controlSize(.small)
+    }
+
+    // Der aktuelle Satz groß: Werte mit − / +, ein Tipp hakt ab
+    @ViewBuilder private var focusCard: some View {
+        if let i = focus {
+            let r = rows[i]
+            let done = r.bool("done")
+            VStack(spacing: 14) {
+                HStack {
+                    Text(setTitle(r, i)).font(.headline)
+                    Spacer()
+                    Text("\(rows.filter { $0.bool("done") }.count) von \(rows.count) erledigt").font(.footnote).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 12) {
+                    ForEach(Array(r.list("fields").enumerated()), id: \.offset) { k, f in
+                        BigValue(node: f, unit: k < head.count ? head[k] : "")
+                    }
+                }
+                Button {
+                    engine.tap(r.str("ok"))
+                    if !done { checked += 1 }
+                    picked = nil
+                } label: {
+                    Label(done ? "Haken entfernen" : "Satz abhaken", systemImage: done ? "arrow.uturn.backward" : "checkmark")
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .glowStyle(prominent: !done)
+                .tint(done ? .gray : .green)
+                .controlSize(.large)
+            }
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        } else if !rows.isEmpty {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Alle Sätze geschafft").font(.headline)
+                    Text("Weiter mit der nächsten Übung unten, oder einen Satz antippen, um ihn zu ändern.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    private func setTitle(_ r: UINode, _ i: Int) -> String {
+        let l = r.str("i") ?? "\(i + 1)"
+        switch l {
+        case "AW": return "Aufwärmsatz"
+        case "D": return "Drop-Satz"
+        case "V": return "Satz bis zum Versagen"
+        default: return "Satz \(l)"
+        }
+    }
+
+    // Alle Sätze kompakt: antippen wählt aus, Haken direkt abhaken, gedrückt halten für mehr
+    private var setList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                if i > 0 { Divider().padding(.leading, 52) }
+                let done = r.bool("done")
+                let sel = i == focus
+                HStack(spacing: 12) {
+                    Button { engine.tap(r.str("wact")) } label: {
+                        Text(r.str("i") ?? "").font(.subheadline.weight(.bold)).monospacedDigit()
+                            .frame(width: 30, height: 30)
+                            .foregroundStyle(r.bool("warm") ? Color.orange : done ? Color.green : Color.secondary)
+                            .background((r.bool("warm") ? Color.orange : done ? Color.green : Color.gray).opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(r.str("wact") == nil)
+                    .accessibilityLabel("Satz-Art ändern")
+                    Text(summary(r)).font(.body.weight(sel ? .semibold : .regular)).monospacedDigit()
+                        .foregroundStyle(done ? Color.primary : Color.secondary)
+                    Spacer()
+                    Button {
+                        engine.tap(r.str("ok"))
+                        if !done { checked += 1 }
+                        picked = nil
+                    } label: {
+                        Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title2)
+                            .foregroundStyle(done ? Color.green : Color(uiColor: .tertiaryLabel))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(done ? "Haken entfernen" : "Abhaken")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(sel ? Color.blue.opacity(0.08) : Color.clear)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.snappy) { picked = i } }
+                .contextMenu {
+                    if let w = r.str("wact") {
+                        Button { engine.tap(w) } label: { Label("Satz-Art ändern (Aufwärm-, Drop-, Versagenssatz)", systemImage: "flame") }
+                    }
+                    if let d = r.str("del") {
+                        Button(role: .destructive) { engine.tap(d); picked = nil } label: { Label("Satz löschen", systemImage: "trash") }
+                    }
+                }
+            }
+            if let a = addSet {
+                Divider().padding(.leading, 52)
+                Button { engine.tap(a.str("act")) } label: {
+                    Label("Satz hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 12)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.blue)
+            }
+        }
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func summary(_ r: UINode) -> String {
+        let f = r.list("fields")
+        let parts = f.enumerated().map { k, x -> String in
+            let v = x.str("v") ?? ""
+            let u = k < head.count ? head[k] : ""
+            return v.isEmpty ? "– \(u)" : "\(v) \(u)"
+        }
+        return parts.joined(separator: " × ")
+    }
+
+    private func jump(_ i: Int) {
+        guard i != current else { return }
+        picked = nil
+        engine.js("(function(){if(SH.idx==null)return;SH.idx=\(i);SH.draft={};SH.extra=0;renderSheet();var s=document.getElementById('sheet');if(s)s.scrollTop=0;})()")
+    }
+
+    private func loadStrip() async {
+        let expr = """
+        (function(){if(SH.idx==null||SH.warm!=null)return null;var d=curDate(),k=SH.day,s=S.sessions[sidFor(d,k)],L=dayItems(k,d);
+          return {cur:SH.idx,items:L.map(function(it,i){var a=s&&s.ex&&s.ex[it.ex]||[];return {n:(EX[it.ex]||{}).n||it.ex,sets:+it.sets||0,
+            done:a.filter(function(x){return x&&x.d&&!x.w;}).length,skip:isSkipped(s,i)};})};})()
+        """
+        guard let o = await engine.json(expr) as? [String: Any] else { strip = []; return }
+        current = (o["cur"] as? NSNumber)?.intValue ?? -1
+        strip = (o["items"] as? [[String: Any]] ?? []).enumerated().map { i, x in
+            ExStripItem(id: i, name: x["n"] as? String ?? "", sets: (x["sets"] as? NSNumber)?.intValue ?? 0,
+                        done: (x["done"] as? NSNumber)?.intValue ?? 0, skipped: x["skip"] as? Bool ?? false)
+        }
+    }
+}
+
+struct ExStripItem: Identifiable {
+    let id: Int
+    let name: String
+    let sets: Int
+    let done: Int
+    let skipped: Bool
+}
+
+// Großer Wert mit − und +, direkt eintippen geht auch
+struct BigValue: View {
+    let node: UINode
+    let unit: String
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            HStack(spacing: 6) {
+                step("minus", node.str("dec"))
+                TextField(node.str("ph") ?? "–", text: $text)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                    .focused($focused)
+                    .frame(maxWidth: .infinity)
+                step("plus", node.str("inc"))
+            }
+        }
+        .padding(.vertical, 10).padding(.horizontal, 8)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .onAppear { text = node.str("v") ?? "" }
+        .onChange(of: node.str("v") ?? "") { _, v in if !focused && v != text { text = v } }
+        .onChange(of: text) { _, v in if focused, v != (node.str("v") ?? "") { engine.set(node.str("act"), v) } }
+        .onChange(of: focused) { _, f in if !f { engine.blur(node.str("act")) } }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if focused {
+                    Spacer()
+                    Button("Fertig") { focused = false }.fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func step(_ sf: String, _ act: String?) -> some View {
+        Button { engine.tap(act) } label: {
+            Image(systemName: sf).font(.system(size: 15, weight: .bold)).frame(width: 34, height: 34)
+        }
+        .glowStyle(prominent: false)
+        .buttonBorderShape(.circle)
+        .disabled(act == nil)
+        .sensoryFeedback(.selection, trigger: node.str("v"))
     }
 }
