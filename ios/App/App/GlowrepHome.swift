@@ -167,6 +167,7 @@ struct HomeScreen: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @StateObject private var train = HomeTraining()
     @StateObject private var supps = HomeSupps()
+    @StateObject private var week = HomeWeek()
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var scrollY: CGFloat = 0
 
@@ -206,6 +207,8 @@ struct HomeScreen: View {
                     }
                     // Eine Karte für heute: Empfehlung aus Erholung + Energie, Gründe, Übungen, Start
                     TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
+                    if week.showCheck { SundayCheckCard(week: week) }
+                    if week.showReview { WeekReviewCard(week: week) }
                     SuppCard(supps: supps)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
@@ -248,11 +251,11 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine) } }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine) }
+            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine) }
         }
         // Läuft die App, rechnet Home alle 5 Minuten neu (Energie sinkt mit der Zeit), neue Health-Daten kommen sofort
         .task {
@@ -717,6 +720,12 @@ enum NodePrune {
             if kept.isEmpty { return nil }
             return n.with(["items": kept.map(\.raw)])
         }
+    }
+
+    // Kommt einer der Texte irgendwo in diesem Baustein vor?
+    static func mentions(_ n: UINode, _ texts: [String]) -> Bool {
+        guard let d = try? JSONSerialization.data(withJSONObject: n.raw), let s = String(data: d, encoding: .utf8) else { return false }
+        return texts.contains { s.contains($0) }
     }
 
     static func find(_ nodes: [UINode], _ match: (UINode) -> Bool) -> UINode? {
@@ -1356,29 +1365,300 @@ struct SuppCard: View {
 
 // MARK: - Trends: Verlauf von Schlaf, Erholung und Belastung (7 oder 30 Tage)
 
+// Ein Zeitraum für die ganze Trends-Seite
+enum TrendsPeriod { static let key = "glowrep.trends.days" }
+
 struct HealthTrends: View {
     @ObservedObject private var coach = GlowrepCoach.shared
-    @State private var days = 7
+    @AppStorage(TrendsPeriod.key) private var days = 7
 
     var body: some View {
-        if let t = coach.today, !(t.sleep.long.isEmpty && t.recovery.long.isEmpty && t.strain.long.isEmpty) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Gesundheit").font(.title3.bold())
-                    Spacer()
-                    Picker("Zeitraum", selection: $days) {
-                        Text("7 Tage").tag(7)
-                        Text("30 Tage").tag(30)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 170)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Zeitraum", selection: $days) {
+                Text("7 Tage").tag(7)
+                Text("30 Tage").tag(30)
+            }
+            .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: days)
+            if let t = coach.today, !(t.sleep.long.isEmpty && t.recovery.long.isEmpty && t.strain.long.isEmpty) {
+                Text("Gesundheit").font(.title3.bold()).padding(.top, 4)
                 ForEach(CoachKind.allCases, id: \.self) { kind in
                     TrendTile(kind: kind, all: TopBar.score(t, kind)?.long ?? [], days: days)
                 }
             }
-            .padding(.bottom, 6)
-            .sensoryFeedback(.selection, trigger: days)
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+// MARK: - Trends: Training, Muskel-Erholung, Muskelbalance, Ziel & Gewicht, Steigerungen
+
+struct TrendGain: Identifiable {
+    let id: String
+    let name: String
+    let delta: Double
+    let unit: String
+    let pct: Double
+}
+
+@MainActor
+final class TrendsData: ObservableObject {
+    @Published var total: [String: Double] = [:]
+    @Published var series: [String: [Double]] = [:]
+    @Published var labels: [String] = []
+    @Published var avg: [String: Double] = [:]
+    @Published var muscles: [(String, Double)] = []
+    @Published var goalPct: Double?
+    @Published var goalCount = 0
+    @Published var goalDone = 0
+    @Published var weights: [(Date, Double)] = []
+    @Published var bwGoal: Double?
+    @Published var gains: [TrendGain] = []
+    @Published var loaded = false
+
+    func load(_ engine: GlowrepEngine, days: Int) async {
+        let js = """
+        (function(p){try{var R=trRange(p),tot={n:0,min:0,kcal:0,vol:0,sets:0};trSessions(R.from,R.to).forEach(function(x){var r=trSess(x[1]);tot.n++;tot.min+=r.min;tot.kcal+=r.kcal;tot.vol+=r.vol;tot.sets+=r.sets;});
+          var td={},lab=[];['min','vol','sets','kcal'].forEach(function(m){var t=trendData(p,m);td[m]={v:t.vals,a:t.avg};lab=t.labels;});
+          var rd=radarData(p,'s').map(function(a){return [a.label,a.v];}),ov=overall();
+          var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).map(function(x){return [x.d,+x.kg];});
+          var g=[];Object.keys(TRACK).forEach(function(ex){var t=TRACK[ex].type;if(t==='cardio'||!EX[ex])return;var h=exHistory(ex),inR=h.filter(function(x){return x.date>=R.from&&x.date<=R.to;});if(!inR.length)return;
+            var bef=h.filter(function(x){return x.date<R.from;}),b0=bef.length?bef[bef.length-1].best:(baselineOf(ex)||inR[0].best),v0=metricOf(b0,t),v1=Math.max.apply(null,inR.map(function(x){return metricOf(x.best,t)||0;}));
+            if(v0==null||!(v1>v0))return;g.push({ex:ex,n:EX[ex].n,d:v1-v0,u:t==='iso'?'s':t==='bw'?'Wdh.':'kg',p:v0>0?(v1-v0)/v0:0});});
+          g.sort(function(a,b){return b.p-a.p;});
+          return JSON.stringify({tot:tot,td:td,lab:lab,rd:rd,ov:ov.pct,ovn:ov.n,ovd:ov.done,bw:bw,goal:bwGoalVal(),g:g.slice(0,3)});
+        }catch(e){return '';}})(\(jsString(String(days))))
+        """
+        guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+        total = (o["tot"] as? [String: Any] ?? [:]).compactMapValues { n($0) }
+        var se: [String: [Double]] = [:], av: [String: Double] = [:]
+        for (k, v) in o["td"] as? [String: Any] ?? [:] {
+            let x = v as? [String: Any] ?? [:]
+            se[k] = (x["v"] as? [Any] ?? []).map { n($0) ?? 0 }
+            av[k] = n(x["a"]) ?? 0
+        }
+        series = se; avg = av
+        labels = (o["lab"] as? [Any] ?? []).map { $0 as? String ?? "" }
+        muscles = (o["rd"] as? [[Any]] ?? []).map { ($0.first as? String ?? "", n($0.count > 1 ? $0[1] : nil) ?? 0) }
+        goalPct = n(o["ov"])
+        goalCount = Int(n(o["ovn"]) ?? 0)
+        goalDone = Int(n(o["ovd"]) ?? 0)
+        weights = (o["bw"] as? [[Any]] ?? []).compactMap { a in
+            guard let day = a.first as? String, let date = GlowrepShared.date(day, time: "12:00"), let kg = n(a.count > 1 ? a[1] : nil) else { return nil }
+            return (date, kg)
+        }
+        bwGoal = n(o["goal"])
+        gains = (o["g"] as? [[String: Any]] ?? []).map {
+            TrendGain(id: $0["ex"] as? String ?? "", name: $0["n"] as? String ?? "", delta: n($0["d"]) ?? 0, unit: $0["u"] as? String ?? "", pct: n($0["p"]) ?? 0)
+        }
+        loaded = true
+    }
+}
+
+struct TrendsBoard: View {
+    let recovery: UINode?          // Muskel-Erholung aus der Web-App (bis die neue Kachel kommt)
+    @EnvironmentObject var engine: GlowrepEngine
+    @AppStorage(TrendsPeriod.key) private var days = 7
+    @AppStorage("glowrep.trends.metric") private var metric = "min"
+    @StateObject private var data = TrendsData()
+
+    private static let metrics: [(String, String)] = [("min", "Zeit"), ("vol", "Volumen"), ("sets", "Sätze"), ("kcal", "Kalorien")]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Training").font(.title3.bold()).padding(.top, 4)
+            trainingTile
+            if let r = recovery {
+                RecoveryView(node: r)
+                    .padding(16)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            if data.muscles.contains(where: { $0.1 > 0 }) { muscleTile }
+            goalTile
+            gainsTile
+        }
+        .task(id: "\(days)-\(engine.ready)") { if engine.ready { await data.load(engine, days: days) } }
+        .onAppear { if engine.ready { Task { await data.load(engine, days: days) } } }
+    }
+
+    // Diagramm + 4 Zahlen
+    private var trainingTile: some View {
+        let vals = data.series[metric] ?? []
+        let a = data.avg[metric] ?? 0
+        return HomeCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(Self.metrics.first { $0.0 == metric }?.1 ?? "").font(.headline)
+                    Spacer()
+                    Menu {
+                        Picker("Wert", selection: $metric) {
+                            ForEach(Self.metrics, id: \.0) { m in Text(m.1).tag(m.0) }
+                        }
+                    } label: {
+                        HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down") }.font(.subheadline)
+                    }
+                }
+                Text(Self.fmt(metric, data.total[metric] ?? 0)).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                if vals.contains(where: { $0 > 0 }) {
+                    Chart {
+                        ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
+                            BarMark(x: .value("Tag", i), y: .value("Wert", v), width: .ratio(0.6))
+                                .foregroundStyle(LinearGradient(colors: [Color.orange.opacity(0.7), Color.orange], startPoint: .bottom, endPoint: .top))
+                                .cornerRadius(days == 7 ? 5 : 2)
+                        }
+                        if a > 0 {
+                            RuleMark(y: .value("Schnitt", a)).foregroundStyle(Color.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                        }
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: Array(0..<vals.count)) { v in
+                            AxisValueLabel {
+                                if let i = v.as(Int.self), i < data.labels.count, !data.labels[i].isEmpty { Text(data.labels[i]).font(.caption2) }
+                            }
+                        }
+                    }
+                    .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15)) } }
+                    .frame(height: 110)
+                } else {
+                    Text("In diesem Zeitraum noch kein Training.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Divider()
+                HStack(spacing: 0) {
+                    stat("\(Int(data.total["n"] ?? 0))", "Trainings")
+                    stat(Self.fmt("min", data.total["min"] ?? 0), "Zeit")
+                    stat(Self.fmt("vol", data.total["vol"] ?? 0), "Volumen")
+                    stat(Self.fmt("kcal", data.total["kcal"] ?? 0), "kcal")
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: metric)
+    }
+
+    private func stat(_ v: String, _ l: String) -> some View {
+        VStack(spacing: 2) {
+            Text(v).font(.subheadline.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(l).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    static func fmt(_ m: String, _ v: Double) -> String {
+        switch m {
+        case "min":
+            let x = Int(v.rounded())
+            return x >= 60 ? "\(x / 60) h \(x % 60) m" : "\(x) min"
+        case "vol": return v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v.rounded())) kg"
+        case "kcal": return CoachMath.thousands(v)
+        default: return "\(Int(v.rounded()))"
+        }
+    }
+
+    // Sätze je Muskelgruppe als Balken; was deutlich weniger bekommt, wird markiert
+    private var muscleTile: some View {
+        let mx = max(1, data.muscles.map(\.1).max() ?? 1)
+        let low = data.muscles.filter { $0.1 < mx * 0.45 }.map(\.0)
+        return HomeCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Muskelbalance").font(.headline)
+                ForEach(data.muscles, id: \.0) { m in
+                    HStack(spacing: 10) {
+                        Text(m.0).font(.subheadline).frame(width: 78, alignment: .leading)
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                                Capsule().fill(low.contains(m.0) ? Color.orange : Color.accentColor)
+                                    .frame(width: max(6, g.size.width * m.1 / mx))
+                            }
+                        }
+                        .frame(height: 10)
+                        Text("\(Int(m.1))").font(.footnote.weight(.semibold)).monospacedDigit().frame(width: 30, alignment: .trailing)
+                    }
+                }
+                Text(low.isEmpty ? "Sätze je Muskelgruppe. Alles ziemlich ausgeglichen." : "Sätze je Muskelgruppe. Etwas zu kurz kommen: \(low.joined(separator: ", ")).")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // Zielring + Gewicht mit Kurve
+    private var goalTile: some View {
+        let since = Calendar.current.date(byAdding: .day, value: -max(days, 30), to: Date()) ?? Date()
+        let pts = data.weights.filter { $0.0 >= since }
+        let shown = pts.count >= 2 ? pts : Array(data.weights.suffix(8))
+        return HomeCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Ziel & Gewicht").font(.headline)
+                HStack(spacing: 16) {
+                    ZStack {
+                        Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 9)
+                        Circle().trim(from: 0, to: data.goalPct ?? 0)
+                            .stroke(LinearGradient(colors: [.orange, .pink], startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        VStack(spacing: 0) {
+                            Text(data.goalPct.map { "\(Int(($0 * 100).rounded()))" } ?? "–").font(.title2.bold()).monospacedDigit()
+                            Text("%").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 78, height: 78)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let w = data.weights.last {
+                            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                Text(ProfileEditor.fmt(w.1)).font(.title2.bold()).monospacedDigit()
+                                Text("kg").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        if let g = data.bwGoal { Text("Ziel \(ProfileEditor.fmt(g)) kg").font(.subheadline).foregroundStyle(.secondary) }
+                        Text(data.goalCount > 0 ? "\(data.goalDone) von \(data.goalCount) Zielen erreicht" : "Noch keine Ziele").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                if shown.count >= 2 {
+                    Chart {
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
+                            LineMark(x: .value("Tag", p.0), y: .value("kg", p.1)).interpolationMethod(.catmullRom).foregroundStyle(Color.accentColor)
+                            PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(18).foregroundStyle(Color.accentColor)
+                        }
+                        if let g = data.bwGoal {
+                            RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.green.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 90)
+                }
+            }
+        }
+    }
+
+    // Top 3 Steigerungen im Zeitraum + Bibliothek
+    private var gainsTile: some View {
+        HomeCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Stärkste Steigerungen").font(.headline)
+                if data.gains.isEmpty {
+                    Text("In diesem Zeitraum noch keine Steigerung. Sie erscheinen, sobald du mehr Gewicht oder Wiederholungen schaffst.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(Array(data.gains.enumerated()), id: \.element.id) { i, g in
+                    Button { engine.js("openStat(\(jsString(g.id)))") } label: {
+                        HStack(spacing: 12) {
+                            Text("\(i + 1)").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                                .frame(width: 26, height: 26).background(Color.green, in: Circle())
+                            Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Spacer()
+                            Text("+\(ProfileEditor.fmt(g.delta)) \(g.unit)").font(.subheadline.weight(.bold)).foregroundStyle(.green).monospacedDigit()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { engine.js("openLib()") } label: {
+                    Label("Alle Übungen", systemImage: "books.vertical.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                }
+                .glowStyle(prominent: false)
+                .buttonBorderShape(.capsule)
+            }
         }
     }
 }
@@ -1476,5 +1756,238 @@ struct TrendTile: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Woche auf Home: Sonntags-Check (sonntags) und Wochenrückblick (Sonntag und Montag)
+
+@MainActor
+final class HomeWeek: ObservableObject {
+    @Published var weekday = 1
+    @Published var week = ""              // Montag dieser Woche
+    @Published var checkKg: Double?
+    @Published var checkPain: Int?
+    @Published var checkDone = false
+    @Published var reha = false
+    @Published var groin = false
+    @Published var bw: Double?
+    @Published var reviewWeek = ""
+    @Published var reviewHidden = true
+    @Published var label = ""
+    @Published var cur: (t: Int, s: Int, v: Double) = (0, 0, 0)
+    @Published var prev: (t: Int, s: Int, v: Double) = (0, 0, 0)
+    @Published var perWeek = 1
+    @Published var streak = 0
+    @Published var top: (String, Double, String)?
+
+    func load(_ engine: GlowrepEngine) async {
+        let expr = """
+        (function(){var td=today(),wd=parseISO(td).getDay(),wk=monday(td),c=checkFor(wk),rw=wd===0?wk:addDays(wk,-7),hid=false;
+          try{hid=localStorage.getItem('glowrep.rev')===rw;}catch(e){hid=S.revHidden===rw;}
+          var cur=rangeStats(rw,addDays(rw,7)),prev=rangeStats(addDays(rw,-7),rw),top=cur.rec.slice().sort(function(a,b){return b.d-a.d;})[0];
+          return {wd:wd,wk:wk,c:c||null,reha:rehaOn(),groin:hasGroin(),bw:bwNow(),rw:rw,hid:hid,label:weekLabel(rw),
+            cur:[cur.trainings,cur.sets,cur.vol],prev:[prev.trainings,prev.sets,prev.vol],pw:perWeek(),st:streak(),
+            top:top?[EX[top.ex].n,top.d,top.t==='iso'?'s':top.t==='bw'?'Wdh.':'kg']:null};})()
+        """
+        guard let o = await engine.json(expr) as? [String: Any] else { return }
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+        func triple(_ v: Any?) -> (Int, Int, Double) {
+            let a = v as? [Any] ?? []
+            return (Int(n(a.first) ?? 0), Int(n(a.count > 1 ? a[1] : nil) ?? 0), n(a.count > 2 ? a[2] : nil) ?? 0)
+        }
+        weekday = Int(n(o["wd"]) ?? 1)
+        week = o["wk"] as? String ?? ""
+        let c = o["c"] as? [String: Any]
+        checkDone = c != nil
+        checkKg = n(c?["kg"])
+        checkPain = n(c?["pain"]).map { Int($0) }
+        reha = o["reha"] as? Bool ?? false
+        groin = o["groin"] as? Bool ?? false
+        bw = n(o["bw"])
+        reviewWeek = o["rw"] as? String ?? ""
+        reviewHidden = o["hid"] as? Bool ?? true
+        label = o["label"] as? String ?? ""
+        cur = triple(o["cur"]); prev = triple(o["prev"])
+        perWeek = Int(n(o["pw"]) ?? 1)
+        streak = Int(n(o["st"]) ?? 0)
+        if let t = o["top"] as? [Any], t.count >= 3 { top = (t[0] as? String ?? "", n(t[1]) ?? 0, t[2] as? String ?? "") } else { top = nil }
+    }
+
+    var showCheck: Bool { weekday == 0 }
+    var showReview: Bool { (weekday == 0 || weekday == 1) && !reviewHidden && (cur.t > 0 || prev.t > 0) }
+}
+
+struct SundayCheckCard: View {
+    @ObservedObject var week: HomeWeek
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @State private var kg = ""
+    @State private var pain: Int?
+    @State private var editing = false
+    @State private var health: Double?
+
+    var body: some View {
+        HomeCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "checklist").font(.headline).foregroundStyle(.white)
+                        .frame(width: 34, height: 34).background(Color.teal, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Sonntags-Check").font(.headline)
+                        Text(week.checkDone && !editing ? "Erledigt für diese Woche" : "Einmal pro Woche, morgens nüchtern").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if week.checkDone && !editing {
+                        Button("Ändern") { kg = week.checkKg.map(ProfileEditor.fmt) ?? ""; pain = week.checkPain; editing = true }
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+                if week.checkDone && !editing {
+                    HStack(spacing: 24) {
+                        value("Gewicht", week.checkKg.map { "\(ProfileEditor.fmt($0)) kg" } ?? "–")
+                        if week.reha { value(week.groin ? "Squeeze-Test" : "Schmerz", week.checkPain.map { "\($0)/10" } ?? "–") }
+                    }
+                } else {
+                    HStack {
+                        Text("Körpergewicht").font(.subheadline)
+                        Spacer()
+                        TextField(week.bw.map(ProfileEditor.fmt) ?? "kg", text: $kg)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            .padding(.vertical, 6).padding(.horizontal, 10)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text("kg").foregroundStyle(.secondary)
+                    }
+                    if let h = health, kg.isEmpty {
+                        Button("Aus Apple Health: \(ProfileEditor.fmt(h)) kg") { kg = ProfileEditor.fmt(h) }.font(.footnote)
+                    }
+                    if week.reha {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(week.groin ? "Squeeze-Test: Schmerz 0–10" : "Beschwerden diese Woche: 0–10").font(.subheadline)
+                            HStack(spacing: 4) {
+                                ForEach(0...10, id: \.self) { i in
+                                    let c: Color = i <= 2 ? .green : i <= 4 ? .orange : .red
+                                    Button { pain = i } label: {
+                                        Text("\(i)").font(.caption.weight(.bold)).monospacedDigit()
+                                            .frame(maxWidth: .infinity, minHeight: 30)
+                                            .foregroundStyle(pain == i ? .white : c)
+                                            .background(pain == i ? c : c.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    Button { save() } label: { Text("Check speichern").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
+                        .glowStyle(prominent: true)
+                        .buttonBorderShape(.capsule)
+                        .disabled(ProfileEditor.num(kg) == nil && pain == nil)
+                }
+            }
+        }
+        .task { health = await coach.bodyMass()?.1 }
+        .sensoryFeedback(.selection, trigger: pain)
+    }
+
+    private func value(_ l: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(l).font(.caption).foregroundStyle(.secondary)
+            Text(v).font(.title3.bold()).monospacedDigit()
+        }
+    }
+
+    private func save() {
+        let k = ProfileEditor.num(kg).map { "\($0)" } ?? "null"
+        let p = pain.map { "\($0)" } ?? "null"
+        engine.js("""
+        (function(wk,kg,pain){try{if(kg!=null&&(kg<30||kg>250))kg=null;
+          S.profile.checks=(S.profile.checks||[]).filter(function(c){return c.w!==wk;}).concat([{w:wk,d:today(),kg:kg,pain:pain}]);
+          if(kg!=null){var d=addDays(wk,6)<=today()?addDays(wk,6):today();S.profile.bw=(S.profile.bw||[]).filter(function(x){return x.d!==d;}).concat([{d:d,kg:kg}]);if(S.profile.bwStart==null)S.profile.bwStart=kg;}
+          persist('profile');rerender();}catch(e){}})(\(jsString(week.week)),\(k),\(p))
+        """)
+        editing = false
+        Task { try? await Task.sleep(nanoseconds: 300_000_000); await week.load(engine) }
+    }
+}
+
+struct WeekReviewCard: View {
+    @ObservedObject var week: HomeWeek
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var coach = GlowrepCoach.shared
+
+    // Schnitt von Schlaf und Erholung in der Rückblick-Woche und der Woche davor
+    private func avg(_ pts: [CoachPoint], from: String, days: Int) -> Int? {
+        let to = CoachMath.addDays(from, days)
+        let v = pts.filter { $0.day >= from && $0.day < to }.map(\.value)
+        return v.isEmpty ? nil : Int((Double(v.reduce(0, +)) / Double(v.count)).rounded())
+    }
+
+    var body: some View {
+        let t = coach.today
+        let prevWeek = CoachMath.addDays(week.reviewWeek, -7)
+        HomeCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("WOCHENRÜCKBLICK").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text(week.label).font(.headline)
+                    }
+                    Spacer()
+                    Button {
+                        engine.js("(function(){try{localStorage.setItem('glowrep.rev',\(jsString(week.reviewWeek)));}catch(e){S.revHidden=\(jsString(week.reviewWeek));}renderToday();})()")
+                        withAnimation { week.reviewHidden = true }
+                    } label: {
+                        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28).background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                HStack(spacing: 10) {
+                    tile("\(week.cur.t)/\(week.perWeek)", "Trainings", delta(Double(week.cur.t), Double(week.prev.t)), .orange)
+                    tile("\(week.cur.s)", "Sätze", delta(Double(week.cur.s), Double(week.prev.s)), .blue)
+                    tile(String(format: "%.1f t", week.cur.v / 1000).replacingOccurrences(of: ".", with: ","), "Volumen", delta(week.cur.v, week.prev.v), .purple)
+                }
+                if let t = t {
+                    let s1 = avg(t.sleep.long, from: week.reviewWeek, days: 7), s0 = avg(t.sleep.long, from: prevWeek, days: 7)
+                    let r1 = avg(t.recovery.long, from: week.reviewWeek, days: 7), r0 = avg(t.recovery.long, from: prevWeek, days: 7)
+                    if s1 != nil || r1 != nil {
+                        HStack(spacing: 10) {
+                            if let s = s1 { tile("Ø \(s)", "Schlaf", s0.map { Double(s - $0) }, CoachColors.colors(.sleep, s).last ?? .indigo) }
+                            if let r = r1 { tile("Ø \(r)", "Erholung", r0.map { Double(r - $0) }, CoachColors.colors(.recovery, r).last ?? .green) }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    line(week.streak > 0 ? "flame.fill" : "target", week.streak > 0 ? .orange : .secondary,
+                         week.streak > 0 ? "Serie: \(week.streak) \(week.streak == 1 ? "Woche" : "Wochen") in Folge alle Trainings geschafft."
+                         : week.cur.t >= week.perWeek ? "Alle Trainings geschafft, deine Serie startet." : "\(week.cur.t) von \(week.perWeek) Trainings. Nächste Woche startet eine neue Serie.")
+                    if let top = week.top {
+                        line("arrow.up.right.circle.fill", .green, "Größter Sprung: \(top.0) +\(ProfileEditor.fmt(top.1)) \(top.2).")
+                    }
+                }
+            }
+        }
+    }
+
+    private func delta(_ a: Double, _ b: Double) -> Double? { b > 0 ? (a / b - 1) * 100 : nil }
+
+    private func tile(_ v: String, _ l: String, _ d: Double?, _ c: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(v).font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(l).font(.caption).foregroundStyle(.secondary)
+            if let d = d, abs(d) >= 1 {
+                Text(l == "Schlaf" || l == "Erholung" ? "\(d > 0 ? "+" : "−")\(Int(abs(d).rounded()))" : "\(d > 0 ? "+" : "−")\(Int(abs(d).rounded())) %")
+                    .font(.caption2.weight(.bold)).foregroundStyle(d > 0 ? Color.green : Color.orange)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(c.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func line(_ sym: String, _ c: Color, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: sym).foregroundStyle(c)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
