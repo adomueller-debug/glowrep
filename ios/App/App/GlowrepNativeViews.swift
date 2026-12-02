@@ -159,14 +159,19 @@ struct TodayHeader: View {
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
+            // feste Höhe pro Zeile: die Liste darf die Texte nicht zusammendrücken (sonst wird „Heute“ oben abgeschnitten)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(eyebrow.uppercased())
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(title)
                     .font(.largeTitle.bold())
                     .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
             Button { engine.tap(ring.str("act")) } label: {
                 RingView(node: ring, size: 34, line: 4.5)
@@ -174,8 +179,10 @@ struct TodayHeader: View {
             .buttonStyle(.plain)
             .accessibilityLabel(ring.str("label").map { "Zielfortschritt \($0)" } ?? "Zielfortschritt")
         }
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
