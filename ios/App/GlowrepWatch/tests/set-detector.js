@@ -1,5 +1,15 @@
 // JS-Spiegel von SetDetector.swift (gleiche Logik und Konstanten). Bei Änderungen beide anpassen.
-const C = { rate: 50, on: 0.07, off: 0.035, quiet: 2.5, minDur: 6, minReps: 4, maxDur: 150, ds: 5, rMin: 0.55, walkMax: 0.5, fastMax: 0.5, pMin: 1.2, pMax: 7.0 };
+// Eingestellt mit dem öffentlichen Microsoft-Datensatz (RecoFit, 94 Personen, 126 Trainings), siehe eval.md.
+const C = {
+  rate: 50, ds: 5,              // 50 Hz rein, 10 Hz für die Auswertung
+  win: 10, hop: 1,              // alle 1 s die letzten 10 s prüfen
+  startRun: 2, endMiss: 4,      // 2 rhythmische Fenster = Satz beginnt, 4 s ohne Rhythmus = Satz vorbei
+  pTol: 0.35, mergeGap: 8,      // gleiches Tempo (±35 %) nach < 8 s Unterbrechung = derselbe Satz
+  minDur: 6, minReps: 4, maxDur: 150,
+  eMin: 0.04, wMin: 0.2,        // Mindestbewegung (g, rad/s)
+  rMin: 0.55, walkMax: 0.65, fastMax: 0.5, pMin: 1.2, pMax: 7.0,
+  pWalk: 1.6, gWalk: 0.25,      // Gehen: Armschwung schneller als 1,6 s und kaum Drehung des Unterarms
+};
 function mean(a) { return a.reduce((s, x) => s + x, 0) / Math.max(1, a.length); }
 function std(a) { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); }
 function autocorr(x, lag) { const m = mean(x); let n = 0, d = 0; for (let i = 0; i < x.length; i++) { d += (x[i] - m) ** 2; if (i + lag < x.length) n += (x[i] - m) * (x[i + lag] - m); } return d > 0 ? n / d : 0; }
@@ -15,13 +25,14 @@ function analyse(S) {
   // Kanal mit der größten Schwankung: erst Lage (Schwerkraft), sonst Beschleunigung
   let best = 0, bs = 0;
   for (let j = 0; j < 3; j++) { const s = std(ch[j]); if (s > bs) { bs = s; best = j; } }
+  const gstd = bs;
   if (bs < 0.08) { bs = 0; for (let j = 3; j < 6; j++) { const s = std(ch[j]); if (s > bs) { bs = s; best = j; } } }
   const x = ch[best].map((_, i, a) => (a[Math.max(0, i - 1)] + a[i] + a[Math.min(a.length - 1, i + 1)]) / 3);
   let period = 0, r = 0;
   const lo = Math.round(C.pMin * hz), hi = Math.min(Math.round(C.pMax * hz), Math.floor(n / 2));
   for (let lag = lo; lag <= hi; lag++) { const v = autocorr(x, lag); if (v > r) { r = v; period = lag; } }
   let walk = 0; for (let lag = 4; lag <= 7; lag++) walk = Math.max(walk, autocorr(ch[6], lag));
-  // Schneller Rhythmus (unter 1,2 s, z. B. Armschwung beim Gehen) im gewählten Kanal
+  // Schneller Rhythmus (unter 1,2 s) im gewählten Kanal
   let fast = 0; for (let lag = 6; lag < lo; lag++) fast = Math.max(fast, autocorr(x, lag));
   // Wiederholungen: Gipfel im Abstand von mindestens 0,6 Perioden
   let reps = 0;
@@ -34,43 +45,62 @@ function analyse(S) {
       if (peak && i - last >= period * 0.6) { reps++; last = i; }
     }
   }
-  return { period: period / hz, r, walk, fast, reps, dur: n / hz };
+  return { period: period / hz, r, walk, fast, reps, dur: n / hz, gstd };
 }
-function rhythmic(a) {
+// Gleichmäßiger Rhythmus, kein Gehen, Gipfel passen zur Dauer (slack: Fenster 0,6–1,4, Satz 0,65–1,35)
+function rhythmic(a, slack = 0.35) {
   if (!a || a.r < C.rMin || a.period < C.pMin || a.walk >= C.walkMax || a.fast >= C.fastMax) return false;
-  const exp = a.dur / a.period; return a.reps >= exp * 0.65 && a.reps <= exp * 1.35 + 1; // Gipfel passen zur Dauer
+  if (a.period < C.pWalk && a.gstd < C.gWalk) return false;
+  const exp = a.dur / a.period; return a.reps >= exp * (1 - slack) && a.reps <= exp * (1 + slack) + 1;
 }
 
 class SetDetector {
   constructor() { this.reset(); }
-  reset() { this.state = 'idle'; this.buf = []; this.energy = 0; this.quietSince = null; this.start = 0; this.lastActive = 0; this.count = 0; }
-  // Ganzer Abschnitt ein Satz? Sonst Gehen davor oder danach abschneiden (2-s-Schritte)
+  reset() { this.buf = []; this.state = 'idle'; this.run = 0; this.runP = 0; this.runStart = 0; this.k = 0; this.miss = 0; this.start = 0; this.lastGood = 0; this.prev = null; }
+  get isMoving() { return this.state === 'set'; }
+  // Ganzer Abschnitt ein Satz? Sonst vorne/hinten in 2-s-Schritten abschneiden
   bestSet(seg) {
-    const good = a => a && rhythmic(a) && a.dur >= C.minDur && a.reps >= C.minReps;
-    const ev = (part, a) => ({ start: part[0].t, end: part[part.length - 1].t, reps: a.reps, period: a.period, r: a.r, walk: a.walk });
+    const good = a => rhythmic(a) && a.dur >= C.minDur && a.reps >= C.minReps;
+    const ev = (p, a) => ({ start: p[0].t, end: p[p.length - 1].t, reps: a.reps, period: a.period, r: a.r, walk: a.walk, merged: false });
     let a = analyse(seg); if (good(a)) return ev(seg, a);
-    this.lastRejected = a;
     const step = C.rate * 2, min = C.rate * C.minDur;
     for (let n = seg.length - step; n >= min; n -= step) { const p = seg.slice(0, n); a = analyse(p); if (good(a)) return ev(p, a); }
     for (let k = step; seg.length - k >= min; k += step) { const p = seg.slice(k); a = analyse(p); if (good(a)) return ev(p, a); }
     return null;
   }
-  push(s) { // s: {t, ax..gz}
-    const e = Math.hypot(s.ax, s.ay, s.az) + 0.1 * Math.hypot(s.rx, s.ry, s.rz);
-    this.energy += (e - this.energy) / (C.rate * 0.75);
-    this.buf.push(s); if (this.buf.length > C.rate * (C.maxDur + 5)) this.buf.shift();
+  finish() {
+    const seg = this.buf.filter(x => x.t >= this.start && x.t <= this.lastGood);
+    const ev = seg.length ? this.bestSet(seg) : null;
+    const st = this.start, pv = this.prev, cut = this.lastGood;
+    this.state = 'idle'; this.run = 0; this.miss = 0;
+    this.buf = this.buf.filter(x => x.t > cut - C.win);
+    if (!ev) return { rejected: true };
+    // Kurz unterbrochen, gleiches Tempo: gehört zum letzten Satz
+    if (pv && st - pv.end < C.mergeGap && Math.abs(ev.period - pv.period) <= C.pTol * pv.period) {
+      const m = { start: pv.start, end: ev.end, reps: pv.reps + ev.reps, period: ev.period, r: ev.r, walk: ev.walk, merged: true };
+      this.prev = m; return m;
+    }
+    this.prev = ev; return ev;
+  }
+  push(s) { // s: {t, ax..gz}; gibt einen Satz zurück (merged: verlängert den letzten), {rejected} oder null
+    this.buf.push(s);
+    const cap = C.rate * (this.state === 'set' ? C.maxDur + C.win + 5 : C.win + 2);
+    if (this.buf.length > cap) this.buf.splice(0, this.buf.length - cap);
+    if (++this.k < C.rate * C.hop || this.buf.length < C.rate * C.win) return null;
+    this.k = 0;
+    const w = this.buf.slice(-C.rate * C.win), a = analyse(w);
+    const em = mean(w.map(x => Math.hypot(x.ax, x.ay, x.az))), wm = mean(w.map(x => Math.hypot(x.rx, x.ry, x.rz)));
+    const good = em > C.eMin && wm > C.wMin && rhythmic(a, 0.4);
     if (this.state === 'idle') {
-      if (this.buf.length > C.rate * 10) this.buf.splice(0, this.buf.length - C.rate * 10);
-      if (this.energy > C.on) { this.state = 'moving'; this.start = s.t - 1.0; this.lastActive = s.t; this.quietSince = null; }
+      if (!good) { this.run = 0; return null; }
+      if (this.run > 0 && Math.abs(a.period - this.runP) <= C.pTol * this.runP) this.run++;
+      else { this.run = 1; this.runStart = w[0].t; }
+      this.runP = a.period;
+      if (this.run >= C.startRun) { this.state = 'set'; this.start = this.runStart; this.lastGood = s.t; this.miss = 0; }
       return null;
     }
-    if (this.energy > C.off) { this.lastActive = s.t; this.quietSince = null; } else if (this.quietSince == null) this.quietSince = s.t;
-    if (s.t - this.start > C.maxDur) { this.reset(); return null; }
-    if (this.quietSince != null && s.t - this.quietSince >= C.quiet) {
-      const ev = this.bestSet(this.buf.filter(x => x.t >= this.start && x.t <= this.lastActive));
-      const keep = this.buf.slice(-C.rate * 2); this.reset(); this.buf = keep;
-      return ev ? ev : { rejected: this.lastRejected };
-    }
+    if (good) { this.lastGood = s.t; this.miss = 0; } else this.miss++;
+    if (this.miss >= C.endMiss || s.t - this.start > C.maxDur) return this.finish();
     return null;
   }
 }

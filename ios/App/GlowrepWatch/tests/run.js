@@ -12,7 +12,7 @@ function gen(segs) {
       if (sg.kind === 'curl') { // Unterarm dreht sich: Schwerkraft wandert zwischen Achsen
         const ang = (1 - Math.cos(ph)) / 2 * 2.2; s.gy = -Math.cos(ang); s.gz = -Math.sin(ang); s.rx += 1.4 * Math.sin(ph); s.ax += 0.12 * Math.sin(ph) + 0.03 * g(); s.ay += 0.08 * Math.cos(ph);
       } else if (sg.kind === 'press') { // Hand bewegt sich auf und ab, Lage fast gleich
-        s.az += 0.18 * Math.sin(ph) + 0.03 * g(); s.ay += 0.04 * g(); s.rx += 0.2 * Math.sin(ph + 1); s.gy += 0.04 * Math.sin(ph);
+        s.az += 0.18 * Math.sin(ph) + 0.03 * g(); s.ay += 0.04 * g(); s.rx += 0.4 * Math.sin(ph + 1); s.gy += 0.04 * Math.sin(ph); // Drehung wie in echten Daten (≥ 0,2 rad/s)
       } else if (sg.kind === 'walk') { // Armschwung 1,1 s, Schritt-Stöße 0,55 s
         const sw = 2 * Math.PI * (i / 50) / 1.1, st = 2 * Math.PI * (i / 50) / 0.55;
         s.gy = -Math.cos(0.5 * Math.sin(sw)); s.gx = Math.sin(0.5 * Math.sin(sw)); s.ax += 0.15 * Math.sin(sw); s.az += 0.3 * Math.max(0, Math.sin(st)) ** 4 + 0.05 * g(); s.rz += 1.5 * Math.cos(sw);
@@ -35,12 +35,13 @@ const cases = [
   ['Schnelle Sätze 12x à 1,6 s', [{ kind: 'rest', dur: 15 }, { kind: 'curl', period: 1.6, dur: 19.2 }, { kind: 'rest', dur: 15 }], 1, 12],
   ['Gehen 40 s', [{ kind: 'rest', dur: 15 }, { kind: 'walk', dur: 40 }, { kind: 'rest', dur: 15 }], 0, 0],
   ['Herumhantieren 30 s', [{ kind: 'rest', dur: 15 }, { kind: 'fidget', dur: 30 }, { kind: 'rest', dur: 15 }], 0, 0],
+  ['Satz kurz unterbrochen (3 s), gleiches Tempo', [{ kind: 'rest', dur: 15 }, { kind: 'curl', period: 2.5, dur: 20 }, { kind: 'rest', dur: 3 }, { kind: 'curl', period: 2.5, dur: 15 }, { kind: 'rest', dur: 15 }], 1, 14],
   ['2 Sätze mit Pause + Gehen', [{ kind: 'rest', dur: 10 }, { kind: 'curl', period: 2.5, dur: 25 }, { kind: 'rest', dur: 30 }, { kind: 'walk', dur: 20 }, { kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 30 }, { kind: 'rest', dur: 10 }], 2, null],
 ];
 let ok = 0;
 for (const [name, segs, wantSets, wantReps] of cases) {
   const d = new SetDetector(), evs = [], rej = [];
-  for (const s of gen(segs)) { const e = d.push(s); if (e && e.reps) evs.push(e); else if (e) rej.push(e.rejected); }
+  for (const s of gen(segs)) { const e = d.push(s); if (e && e.reps) { if (e.merged) evs.pop(); evs.push(e); } else if (e) rej.push(e.rejected); }
   const pass = evs.length === wantSets && (wantReps == null || !evs.length || Math.abs(evs[0].reps - wantReps) <= 1);
   ok += pass;
   console.log((pass ? 'OK  ' : 'FAIL') + ' ' + name + ': ' + evs.map(e => `Satz ${e.start.toFixed(1)}–${e.end.toFixed(1)} s, ${e.reps} Wdh (Periode ${e.period.toFixed(1)} s, r ${e.r.toFixed(2)}, gehen ${e.walk.toFixed(2)})`).join(' | ') + (rej.length ? ' · verworfen: ' + rej.map(a => a ? `r ${a.r.toFixed(2)} p ${a.period.toFixed(1)} gehen ${a.walk.toFixed(2)} schnell ${a.fast.toFixed(2)} wdh ${a.reps} dauer ${a.dur.toFixed(0)}` : 'zu kurz').join(', ') : ''));

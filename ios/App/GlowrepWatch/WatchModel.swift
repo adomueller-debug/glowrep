@@ -159,12 +159,24 @@ final class WatchModel: NSObject, ObservableObject {
         lastDetected = set
         moving = false
         motion.label(["kind": "detected", "start": set.start, "end": set.end, "reps": set.reps,
-                      "period": set.period, "rhythm": set.rhythm, "ex": current?.ex ?? ""])
+                      "period": set.period, "rhythm": set.rhythm, "merged": set.merged, "ex": current?.ex ?? ""])
         guard autoDetect, workout.running, detectable else { return }
+        // Satz war nur kurz unterbrochen: offenen Vorschlag verlängern, sonst nichts Neues melden
+        if set.merged {
+            guard suggestion != nil else { return }
+            suggestion = set
+            scheduleSuggestionTimeout(set)
+            return
+        }
         // Schon von Hand abgehakt (während oder kurz nach dem Satz)? Dann nichts vorschlagen.
         if lastLogAt > set.start - 5 { return }
         suggestion = set
         WKInterfaceDevice.current().play(.notification)
+        scheduleSuggestionTimeout(set)
+    }
+
+    /// Unbeantworteter Vorschlag verschwindet nach 2 Minuten
+    private func scheduleSuggestionTimeout(_ set: DetectedSet) {
         let id = set.end
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000_000)

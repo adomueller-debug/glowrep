@@ -2,12 +2,15 @@ import Foundation
 
 // Erkennt Sätze aus den Bewegungsdaten der Uhr (Phase 2).
 // Reine Rechnung ohne Apple-Frameworks: dieselbe Logik steckt zum Testen in
-// ios/App/GlowrepWatch/tests/set-detector.js (künstliche Curls, Drücken, Gehen, Herumhantieren).
+// ios/App/GlowrepWatch/tests/set-detector.js (künstliche Fälle: node run.js).
+// Eingestellt mit dem öffentlichen Microsoft-Datensatz RecoFit (94 Personen, 126 Trainings,
+// 1.346 Sätze): findet ca. 81 % der Sätze, ca. 87 % der Meldungen sind echte Sätze.
 //
-// Idee: Ein Satz ist eine Phase mit Bewegung, die sich gleichmäßig wiederholt
-// (eine Wiederholung dauert 1,2 bis 7 Sekunden). Gehen (Armschwung ~1,1 s, Schritte ~0,55 s)
-// und einzelne Handgriffe (Trinken, Handtuch) zählen nicht. Endet die Bewegung und ist
-// 2,5 Sekunden Ruhe, wird der Abschnitt ausgewertet.
+// Idee: Ein Satz ist eine Phase, in der sich eine Bewegung gleichmäßig wiederholt
+// (eine Wiederholung dauert 1,2 bis 7 Sekunden). Jede Sekunde werden die letzten 10 Sekunden
+// geprüft. Zwei rhythmische Fenster mit gleichem Tempo = Satz beginnt, 4 Sekunden ohne
+// Rhythmus = Satz vorbei. Eine Ruhepause ist nicht nötig (zwischen Sätzen bewegt man sich meist).
+// Gehen (Armschwung schneller als 1,6 s, Unterarm dreht sich kaum) und einzelne Handgriffe zählen nicht.
 
 struct MotionSample {
     var t: Double                     // Sekunden seit 1970
@@ -22,83 +25,108 @@ struct DetectedSet: Equatable {
     let reps: Int          // geschätzte Wiederholungen (Phase 3 macht das genauer)
     let period: Double     // Sekunden pro Wiederholung
     let rhythm: Double     // 0...1, wie gleichmäßig
+    /// true: verlängert den zuletzt gemeldeten Satz (war nur kurz unterbrochen)
+    var merged = false
     var duration: Double { end - start }
 }
 
 struct SetDetector {
     // Gleiche Werte wie im JS-Test
     static let rate = 50.0          // Hz
-    static let onLevel = 0.07       // Bewegung beginnt
-    static let offLevel = 0.035     // Bewegung vorbei
-    static let quiet = 2.5          // s Ruhe bis zur Auswertung
+    static let downsample = 5       // 50 Hz -> 10 Hz für die Auswertung
+    static let window = 10.0        // s, geprüftes Fenster
+    static let startRun = 2         // rhythmische Fenster in Folge, bis ein Satz beginnt
+    static let endMiss = 4          // Sekunden ohne Rhythmus, bis der Satz vorbei ist
+    static let periodTolerance = 0.35
+    static let mergeGap = 8.0       // s, kürzere Unterbrechung bei gleichem Tempo = derselbe Satz
     static let minDuration = 6.0    // s
     static let minReps = 4
-    static let maxDuration = 150.0  // s, länger ist kein Satz (z. B. Laufen)
-    static let downsample = 5       // 50 Hz -> 10 Hz für die Auswertung
+    static let maxDuration = 150.0  // s
+    static let minAccel = 0.04      // g, Mindestbewegung
+    static let minRotation = 0.2    // rad/s
     static let minRhythm = 0.55
-    static let maxWalk = 0.5
+    static let maxWalk = 0.65
     static let maxFast = 0.5
     static let minPeriod = 1.2      // s
     static let maxPeriod = 7.0      // s
+    static let walkPeriod = 1.6     // s, schnellerer Rhythmus ohne Drehung = Gehen
+    static let walkTilt = 0.25
 
-    private(set) var moving = false
     private var buffer: [MotionSample] = []
-    private var energy = 0.0
-    private var quietSince: Double?
+    private var inSet = false
+    private var run = 0
+    private var runPeriod = 0.0
+    private var runStart = 0.0
+    private var tick = 0
+    private var miss = 0
     private var start = 0.0
-    private var lastActive = 0.0
+    private var lastGood = 0.0
+    private var previous: DetectedSet?
 
-    /// Bewegt sich gerade etwas (für die Anzeige „Satz läuft…“)?
-    var isMoving: Bool { moving }
+    /// Läuft gerade ein Satz (für die Anzeige „Satz läuft…“)?
+    var isMoving: Bool { inSet }
 
     mutating func reset() {
-        moving = false
         buffer.removeAll(keepingCapacity: true)
-        energy = 0
-        quietSince = nil
-        start = 0
-        lastActive = 0
+        inSet = false
+        run = 0; runPeriod = 0; runStart = 0; tick = 0; miss = 0
+        start = 0; lastGood = 0
+        previous = nil
     }
 
-    /// Ein Messwert rein, ein fertiger Satz raus (oder nil)
+    /// Ein Messwert rein, ein fertiger Satz raus (oder nil). `merged` = verlängert den letzten Satz.
     mutating func push(_ s: MotionSample) -> DetectedSet? {
-        let e = hypot3(s.ax, s.ay, s.az) + 0.1 * hypot3(s.rx, s.ry, s.rz)
-        energy += (e - energy) / (Self.rate * 0.75)
         buffer.append(s)
-        let cap = Int(Self.rate * (Self.maxDuration + 5))
+        let cap = Int(Self.rate * (inSet ? Self.maxDuration + Self.window + 5 : Self.window + 2))
         if buffer.count > cap { buffer.removeFirst(buffer.count - cap) }
+        tick += 1
+        let winCount = Int(Self.rate * Self.window)
+        guard tick >= Int(Self.rate), buffer.count >= winCount else { return nil }
+        tick = 0
 
-        if !moving {
-            let keep = Int(Self.rate * 10)
-            if buffer.count > keep { buffer.removeFirst(buffer.count - keep) }
-            if energy > Self.onLevel {
-                moving = true
-                start = s.t - 1.0
-                lastActive = s.t
-                quietSince = nil
-            }
+        let w = buffer.suffix(winCount)
+        let a = Self.analyse(w)
+        var accel = 0.0, rot = 0.0
+        for x in w { accel += hypot3(x.ax, x.ay, x.az); rot += hypot3(x.rx, x.ry, x.rz) }
+        accel /= Double(winCount); rot /= Double(winCount)
+        let good = accel > Self.minAccel && rot > Self.minRotation && a.map { Self.rhythmic($0, slack: 0.4) } == true
+
+        if !inSet {
+            guard good, let a = a else { run = 0; return nil }
+            if run > 0 && abs(a.period - runPeriod) <= Self.periodTolerance * runPeriod { run += 1 } else { run = 1; runStart = w.first!.t }
+            runPeriod = a.period
+            if run >= Self.startRun { inSet = true; start = runStart; lastGood = s.t; miss = 0 }
             return nil
         }
+        if good { lastGood = s.t; miss = 0 } else { miss += 1 }
+        if miss >= Self.endMiss || s.t - start > Self.maxDuration { return finish() }
+        return nil
+    }
 
-        if energy > Self.offLevel { lastActive = s.t; quietSince = nil } else if quietSince == nil { quietSince = s.t }
-        if s.t - start > Self.maxDuration { reset(); return nil }
-        guard let q = quietSince, s.t - q >= Self.quiet else { return nil }
-
-        let seg = buffer.filter { $0.t >= start && $0.t <= lastActive }
-        let found = Self.bestSet(seg)
-        let tail = Array(buffer.suffix(Int(Self.rate * 2)))
-        reset()
-        buffer = tail
-        return found
+    private mutating func finish() -> DetectedSet? {
+        let seg = buffer.filter { $0.t >= start && $0.t <= lastGood }
+        let found = seg.isEmpty ? nil : Self.bestSet(seg)
+        let segStart = start, cut = lastGood
+        inSet = false; run = 0; miss = 0
+        buffer.removeAll { $0.t <= cut - Self.window }
+        guard let set = found else { return nil }
+        // Kurz unterbrochen, gleiches Tempo: gehört zum letzten Satz
+        if let p = previous, segStart - p.end < Self.mergeGap, abs(set.period - p.period) <= Self.periodTolerance * p.period {
+            let m = DetectedSet(start: p.start, end: set.end, reps: p.reps + set.reps, period: set.period, rhythm: set.rhythm, merged: true)
+            previous = m
+            return m
+        }
+        previous = set
+        return set
     }
 
     // MARK: Auswertung
 
     struct Analysis {
-        let period: Double, rhythm: Double, walk: Double, fast: Double, reps: Int, duration: Double
+        let period: Double, rhythm: Double, walk: Double, fast: Double, reps: Int, duration: Double, tilt: Double
     }
 
-    /// Ganzer Abschnitt ein Satz? Sonst Gehen davor oder danach abschneiden (in 2-s-Schritten).
+    /// Ganzer Abschnitt ein Satz? Sonst vorne oder hinten abschneiden (in 2-s-Schritten).
     static func bestSet(_ seg: [MotionSample]) -> DetectedSet? {
         func make(_ part: ArraySlice<MotionSample>) -> DetectedSet? {
             guard let first = part.first, let last = part.last, let a = analyse(part), isSet(a) else { return nil }
@@ -114,11 +142,15 @@ struct SetDetector {
     }
 
     static func isSet(_ a: Analysis) -> Bool {
-        guard a.rhythm >= minRhythm, a.period >= minPeriod, a.walk < maxWalk, a.fast < maxFast,
-              a.duration >= minDuration, a.reps >= minReps else { return false }
-        // Die gezählten Gipfel müssen zur Dauer passen
+        a.duration >= minDuration && a.reps >= minReps && rhythmic(a, slack: 0.35)
+    }
+
+    /// Gleichmäßiger Rhythmus, kein Gehen, und die gezählten Gipfel passen zur Dauer
+    static func rhythmic(_ a: Analysis, slack: Double) -> Bool {
+        guard a.rhythm >= minRhythm, a.period >= minPeriod, a.walk < maxWalk, a.fast < maxFast else { return false }
+        if a.period < walkPeriod && a.tilt < walkTilt { return false }
         let expected = a.duration / a.period
-        return Double(a.reps) >= expected * 0.65 && Double(a.reps) <= expected * 1.35 + 1
+        return Double(a.reps) >= expected * (1 - slack) && Double(a.reps) <= expected * (1 + slack) + 1
     }
 
     static func analyse(_ seg: ArraySlice<MotionSample>) -> Analysis? {
@@ -141,6 +173,7 @@ struct SetDetector {
         // Kanal mit der größten Schwankung: erst die Lage (Schwerkraft), sonst die Beschleunigung
         var best = 0, bestSD = 0.0
         for j in 0..<3 { let s = sd(ch[j]); if s > bestSD { bestSD = s; best = j } }
+        let tilt = bestSD
         if bestSD < 0.08 {
             bestSD = 0
             for j in 3..<6 { let s = sd(ch[j]); if s > bestSD { bestSD = s; best = j } }
@@ -155,7 +188,7 @@ struct SetDetector {
         // Gehen: Schritt-Stöße alle 0,4 bis 0,7 s
         var walk = 0.0
         for lag in 4...7 { walk = max(walk, autocorr(ch[6], lag)) }
-        // Zu schneller Rhythmus (unter 1,2 s, z. B. Armschwung)
+        // Zu schneller Rhythmus (unter 1,2 s)
         var fast = 0.0
         if lo > 6 { for lag in 6..<lo { fast = max(fast, autocorr(x, lag)) } }
 
@@ -170,7 +203,8 @@ struct SetDetector {
                 if peak && Double(k - last) >= Double(period) * 0.6 { reps += 1; last = k }
             }
         }
-        return Analysis(period: Double(period) / hz, rhythm: rhythm, walk: walk, fast: fast, reps: reps, duration: Double(n) / hz)
+        return Analysis(period: Double(period) / hz, rhythm: rhythm, walk: walk, fast: fast, reps: reps,
+                        duration: Double(n) / hz, tilt: tilt)
     }
 
     // MARK: Hilfen
