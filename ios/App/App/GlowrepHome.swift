@@ -166,6 +166,7 @@ struct HomeScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
     @StateObject private var train = HomeTraining()
+    @StateObject private var supps = HomeSupps()
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var scrollY: CGFloat = 0
 
@@ -205,6 +206,7 @@ struct HomeScreen: View {
                     }
                     // Eine Karte für heute: Empfehlung aus Erholung + Energie, Gründe, Übungen, Start
                     TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
+                    SuppCard(supps: supps)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
                     } else if let t = coach.today {
@@ -233,24 +235,24 @@ struct HomeScreen: View {
             }
             .coordinateSpace(name: "homeScroll")
             .overlay(alignment: .top) {
-                compactBar
+                TopBar()
                     .opacity(collapse)
                     .offset(y: -8 * (1 - collapse))
                     .allowsHitTesting(collapse > 0.6)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await coach.load(force: true); await train.load(engine, force: true) }
+            .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine) }
             .navigationDestination(for: CoachKind.self) { kind in
                 ScoreDetail(kind: kind).environmentObject(engine)
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { await train.load(engine) } }
+        .task(id: engine.ready) { if engine.ready { await train.load(engine); await supps.load(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            Task { await coach.loadIfNeeded(); await train.load(engine) }
+            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine) }
         }
     }
 
@@ -270,40 +272,6 @@ struct HomeScreen: View {
         }
         .padding(.top, 2)
         .padding(.horizontal, 4)
-    }
-
-    // Kleine Leiste beim Scrollen: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts
-    private var compactBar: some View {
-        let t = coach.today
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "d. MMM"
-        return HStack(spacing: 0) {
-            Text(f.string(from: Date()))
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 70, alignment: .leading)
-            Spacer(minLength: 0)
-            HStack(spacing: 14) {
-                ForEach(CoachKind.allCases, id: \.self) { kind in
-                    let s = score(t, kind)
-                    NavigationLink(value: kind) {
-                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(t == nil)
-                    .accessibilityLabel(kind.title)
-                }
-            }
-            Spacer(minLength: 0)
-            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
-        .background {
-            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
-                .overlay(alignment: .bottom) { Divider() }
-        }
     }
 
     private var rings: some View {
@@ -705,6 +673,9 @@ struct SettingsScreen: View {
                     LabeledContent("Schlafbedarf", value: CoachMath.hm(need))
                 }
                 .onChange(of: need) { _, v in coach.sleepNeed = v }
+                Button { HomeSupps.openManage(engine, inSettings: true) } label: {
+                    Label("Supplements", systemImage: "pills.fill")
+                }
                 Button { Task { await coach.requestAccess() } } label: {
                     Label("Apple-Health-Zugriff prüfen", systemImage: "heart.text.square")
                 }
@@ -835,12 +806,12 @@ struct EnergyCard: View {
 
     var body: some View {
         let charge = Int((energy.atWake - energy.start).rounded())
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("AKTUELLE ENERGIE").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(Int(energy.now.rounded()))").font(.system(size: 46, weight: .heavy, design: .rounded)).monospacedDigit()
+                        Text("\(Int(energy.now.rounded()))").font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit()
                         Text("%").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
@@ -853,11 +824,11 @@ struct EnergyCard: View {
                         Text("Aktivität bisher −\(Int(energy.spent.rounded()))").foregroundStyle(Color.orange)
                     }
                 }
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary)
             }
-            chart.frame(height: 170)
+            chart.frame(height: 115)
         }
-        .padding(16)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .background(Color(red: 0.06, green: 0.07, blue: 0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 8)
         .environment(\.colorScheme, .dark)
@@ -878,8 +849,9 @@ struct EnergyCard: View {
                 RectangleMark(xStart: .value("von", w.start), xEnd: .value("bis", w.end), yStart: .value("u", 0), yEnd: .value("o", 100))
                     .foregroundStyle(Color.orange.opacity(0.16))
                     .cornerRadius(6)
-                    .annotation(position: .top) {
-                        Text(plan.label ?? "Training").font(.caption2.weight(.bold)).foregroundStyle(Color.orange)
+                    .annotation(position: .overlay, alignment: .top) {
+                        Text(plan.label ?? "Training").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.orange)
+                            .fixedSize().padding(.top, 4)
                     }
             }
             ForEach(energy.points) { pt in
@@ -1027,6 +999,175 @@ struct TodayCard: View {
                 if let tg = t?.strainTarget, let sv = t?.strain.value {
                     Divider().padding(.vertical, 2)
                     StrainTargetBar(value: sv, target: tg)
+                }
+            }
+        }
+    }
+}
+
+// Kleine Kopfleiste: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts.
+// Auf Home erscheint sie beim Scrollen, auf Fitness, Trends und Plan steht sie immer oben.
+// Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
+struct TopBar: View {
+    @ObservedObject private var coach = GlowrepCoach.shared
+    var body: some View {
+        let t = coach.today
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        return HStack(spacing: 0) {
+            Text(f.string(from: Date()))
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 70, alignment: .leading)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                ForEach(CoachKind.allCases, id: \.self) { kind in
+                    let s = TopBar.score(t, kind)
+                    NavigationLink(value: kind) {
+                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(t == nil)
+                    .accessibilityLabel(kind.title)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+        .background {
+            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottom) { Divider() }
+        }
+        .task { await coach.loadIfNeeded() }
+    }
+
+    static func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
+        guard let t = t else { return nil }
+        return k == .sleep ? t.sleep : k == .recovery ? t.recovery : t.strain
+    }
+}
+
+// MARK: - Supplements „Heute einnehmen“ (Daten und Abhaken wie bisher in der Web-App)
+
+struct HomeSupp: Identifiable {
+    let id: String
+    let time: String
+    let name: String
+    let dose: String
+    let taken: Bool
+    let late: Bool
+    var key: String { id + "|" + time }
+}
+
+@MainActor
+final class HomeSupps: ObservableObject {
+    @Published var items: [HomeSupp] = []
+    @Published var loaded = false
+
+    func load(_ engine: GlowrepEngine) async {
+        let js = """
+        (function(){try{return JSON.stringify(suppDue(today()).map(function(x){return {id:String(x.s.id),t:x.t,n:x.s.n||'Supplement',dose:x.s.dose||'',taken:!!x.taken,late:!!x.late};}));}catch(e){return '';}})()
+        """
+        guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
+              let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
+        items = arr.map { HomeSupp(id: $0["id"] as? String ?? "", time: $0["t"] as? String ?? "", name: $0["n"] as? String ?? "",
+                                   dose: $0["dose"] as? String ?? "", taken: $0["taken"] as? Bool ?? false, late: $0["late"] as? Bool ?? false) }
+        loaded = true
+    }
+
+    func toggle(_ x: HomeSupp, _ engine: GlowrepEngine) async {
+        guard let a = Self.json(x.id), let b = Self.json(x.time) else { return }
+        _ = await engine.evaluate("(function(){try{toggleSupp(today(),\(a),\(b));if(S.tab==='today')renderToday();return 'ok';}catch(e){return '';}})()")
+        await load(engine)
+    }
+
+    func takeAll(_ engine: GlowrepEngine) async {
+        for x in items where !x.taken { await toggle(x, engine) }
+    }
+
+    private static func json(_ s: String) -> String? {
+        guard let d = try? JSONSerialization.data(withJSONObject: [s]), let t = String(data: d, encoding: .utf8) else { return nil }
+        return String(t.dropFirst().dropLast())
+    }
+
+    // Supplements verwalten: Abschnitt aus „Plan“ in den Einstellungen (Profil) öffnen
+    static func openManage(_ engine: GlowrepEngine, inSettings: Bool) {
+        if !inSettings { engine.openSettings() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (inSettings ? 0 : 0.5)) {
+            engine.js("S.setupSec='sSupplements';renderSetup();window.scrollTo(0,0)")
+        }
+    }
+}
+
+struct SuppCard: View {
+    @ObservedObject var supps: HomeSupps
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var busy = false
+
+    var body: some View {
+        if supps.loaded {
+            let done = supps.items.filter(\.taken).count
+            HomeCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pills.fill").foregroundStyle(.purple)
+                        Text("Heute einnehmen").font(.headline)
+                        Spacer()
+                        if !supps.items.isEmpty {
+                            Text("\(done)/\(supps.items.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(done == supps.items.count ? Color.green : Color.secondary)
+                        }
+                    }
+                    if supps.items.isEmpty {
+                        Text("Lege deine Supplements mit Uhrzeit an, dann hakst du sie hier jeden Tag ab.")
+                            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(supps.items.enumerated()), id: \.element.key) { i, x in
+                                if i > 0 { Divider() }
+                                Button {
+                                    guard !busy else { return }
+                                    busy = true
+                                    Task { await supps.toggle(x, engine); busy = false }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Text(x.time).font(.subheadline.weight(.semibold)).monospacedDigit()
+                                            .foregroundStyle(x.late ? Color.orange : Color.secondary)
+                                            .frame(width: 46, alignment: .leading)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(x.name).font(.body).strikethrough(x.taken, color: .secondary)
+                                                .foregroundStyle(x.taken ? Color.secondary : Color.primary)
+                                            if !x.dose.isEmpty { Text(x.dose).font(.caption).foregroundStyle(.secondary) }
+                                        }
+                                        Spacer()
+                                        Image(systemName: x.taken ? "checkmark.circle.fill" : "circle")
+                                            .font(.title2)
+                                            .foregroundStyle(x.taken ? Color.green : Color(uiColor: .tertiaryLabel))
+                                            .contentTransition(.symbolEffect(.replace))
+                                    }
+                                    .padding(.vertical, 7)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .sensoryFeedback(.success, trigger: x.taken)
+                            }
+                        }
+                    }
+                    HStack {
+                        let open = supps.items.count - done
+                        if open >= 2 {
+                            Button("Alle \(open) abhaken") { Task { busy = true; await supps.takeAll(engine); busy = false } }
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Spacer()
+                        Button(supps.items.isEmpty ? "Einrichten" : "Verwalten") { HomeSupps.openManage(engine, inSettings: false) }
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(.top, 2)
                 }
             }
         }
