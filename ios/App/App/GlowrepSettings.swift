@@ -993,22 +993,7 @@ struct PlanBoard: View {
     // Wochentage mit Bild für den Schwerpunkt
     private var planCard: some View {
         card("Trainingsplan", "calendar", .blue, open: "Trainingsplan") {
-            HStack(spacing: 6) {
-                ForEach(CalendarSettings.order, id: \.self) { w in
-                    let k = d.days[w]
-                    let f: DayFocus? = k == "Y" ? .yoga : k.map { planFocus.look($0) }
-                    VStack(spacing: 4) {
-                        Text(String(CalendarSettings.days[w].prefix(2))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        ZStack {
-                            Circle().fill(f.map { $0.color.opacity(0.16) } ?? Color(uiColor: .tertiarySystemFill))
-                            if let f = f { Image(systemName: f.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(f.color) }
-                        }
-                        .frame(width: 34, height: 34)
-                        Text(k == "Y" ? "Yoga" : k ?? " ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
+            WeekFocusStrip(days: d.days)
             let n = d.days.values.filter { $0 != "Y" }.count
             Text("\(n) \(n == 1 ? "Trainingstag" : "Trainingstage") pro Woche").font(.footnote).foregroundStyle(.secondary)
         }
@@ -1163,4 +1148,79 @@ struct WarmPicker: View {
     }
 
     private func save() { if loaded { engine.saveProfile("S.profile.warm=\(jsString(sel))") } }
+}
+
+// Wochentage mit Bild für den Schwerpunkt (Plan-Kachel und Trainingsplan-Seite)
+struct WeekFocusStrip: View {
+    let days: [Int: String]
+    @ObservedObject private var planFocus = PlanFocus.shared
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(CalendarSettings.order, id: \.self) { w in
+                let k = days[w]
+                let f: DayFocus? = k == "Y" ? .yoga : k.map { planFocus.look($0) }
+                VStack(spacing: 4) {
+                    Text(String(CalendarSettings.days[w].prefix(2))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    ZStack {
+                        Circle().fill(f.map { $0.color.opacity(0.16) } ?? Color(uiColor: .tertiarySystemFill))
+                        if let f = f { Image(systemName: f.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(f.color) }
+                    }
+                    .frame(width: 34, height: 34)
+                    Text(k == "Y" ? "Yoga" : k ?? " ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+// MARK: - Trainingsplan-Seite: oben die Woche auf einen Blick
+
+struct PlanWeekHeader: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var days: [Int: String] = [:]
+    @State private var count = 0
+    @State private var exercises = 0
+    @State private var minutes = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            WeekFocusStrip(days: days)
+            HStack(spacing: 0) {
+                stat("\(count)", count == 1 ? "Trainingstag" : "Trainingstage")
+                Divider().frame(height: 30)
+                stat("\(exercises)", "Übungen")
+                Divider().frame(height: 30)
+                stat(minutes > 0 ? "~\(minutes)" : "–", "Min. pro Training")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .task(id: engine.app?.str("title")) { await load() }
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func load() async {
+        await PlanFocus.shared.load(engine)
+        let expr = """
+        (function(){var days={},n=0,ex=0,sec=0;Object.keys(WD_MAP).forEach(function(w){var k=WD_MAP[w];if(k&&(DAYS[k]||k==='Y'))days[w]=k;});
+          Object.keys(DAYS).forEach(function(k){var it=DAYS[k].items||[];n++;ex+=it.length;it.forEach(function(x){var s=Math.round(num(x.sets)||3);sec+=x.type==='cardio'?(num(x.reps)||15)*60:s*(45+(+x.rest||90));});});
+          return {days:days,n:n,ex:ex,min:n?Math.round((sec/n+600)/300)*5:0};})()
+        """
+        guard let o = await engine.json(expr) as? [String: Any] else { return }
+        var d: [Int: String] = [:]
+        for (k, v) in o["days"] as? [String: Any] ?? [:] { if let w = Int(k), let s = v as? String { d[w] = s } }
+        days = d
+        count = (o["n"] as? NSNumber)?.intValue ?? 0
+        exercises = (o["ex"] as? NSNumber)?.intValue ?? 0
+        minutes = (o["min"] as? NSNumber)?.intValue ?? 0
+    }
 }
