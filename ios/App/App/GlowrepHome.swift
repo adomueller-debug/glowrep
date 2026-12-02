@@ -233,7 +233,7 @@ struct HomeScreen: View {
             }
             .coordinateSpace(name: "homeScroll")
             .overlay(alignment: .top) {
-                compactBar
+                TopBar()
                     .opacity(collapse)
                     .offset(y: -8 * (1 - collapse))
                     .allowsHitTesting(collapse > 0.6)
@@ -270,40 +270,6 @@ struct HomeScreen: View {
         }
         .padding(.top, 2)
         .padding(.horizontal, 4)
-    }
-
-    // Kleine Leiste beim Scrollen: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts
-    private var compactBar: some View {
-        let t = coach.today
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "d. MMM"
-        return HStack(spacing: 0) {
-            Text(f.string(from: Date()))
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 70, alignment: .leading)
-            Spacer(minLength: 0)
-            HStack(spacing: 14) {
-                ForEach(CoachKind.allCases, id: \.self) { kind in
-                    let s = score(t, kind)
-                    NavigationLink(value: kind) {
-                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(t == nil)
-                    .accessibilityLabel(kind.title)
-                }
-            }
-            Spacer(minLength: 0)
-            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
-        .background {
-            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
-                .overlay(alignment: .bottom) { Divider() }
-        }
     }
 
     private var rings: some View {
@@ -835,12 +801,12 @@ struct EnergyCard: View {
 
     var body: some View {
         let charge = Int((energy.atWake - energy.start).rounded())
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("AKTUELLE ENERGIE").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(Int(energy.now.rounded()))").font(.system(size: 46, weight: .heavy, design: .rounded)).monospacedDigit()
+                        Text("\(Int(energy.now.rounded()))").font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit()
                         Text("%").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
@@ -853,11 +819,11 @@ struct EnergyCard: View {
                         Text("Aktivität bisher −\(Int(energy.spent.rounded()))").foregroundStyle(Color.orange)
                     }
                 }
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary)
             }
-            chart.frame(height: 170)
+            chart.frame(height: 115)
         }
-        .padding(16)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .background(Color(red: 0.06, green: 0.07, blue: 0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 8)
         .environment(\.colorScheme, .dark)
@@ -878,8 +844,9 @@ struct EnergyCard: View {
                 RectangleMark(xStart: .value("von", w.start), xEnd: .value("bis", w.end), yStart: .value("u", 0), yEnd: .value("o", 100))
                     .foregroundStyle(Color.orange.opacity(0.16))
                     .cornerRadius(6)
-                    .annotation(position: .top) {
-                        Text(plan.label ?? "Training").font(.caption2.weight(.bold)).foregroundStyle(Color.orange)
+                    .annotation(position: .overlay, alignment: .top) {
+                        Text(plan.label ?? "Training").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.orange)
+                            .fixedSize().padding(.top, 4)
                     }
             }
             ForEach(energy.points) { pt in
@@ -1030,5 +997,50 @@ struct TodayCard: View {
                 }
             }
         }
+    }
+}
+
+// Kleine Kopfleiste: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts.
+// Auf Home erscheint sie beim Scrollen, auf Fitness, Trends und Plan steht sie immer oben.
+// Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
+struct TopBar: View {
+    @ObservedObject private var coach = GlowrepCoach.shared
+    var body: some View {
+        let t = coach.today
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        return HStack(spacing: 0) {
+            Text(f.string(from: Date()))
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 70, alignment: .leading)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                ForEach(CoachKind.allCases, id: \.self) { kind in
+                    let s = TopBar.score(t, kind)
+                    NavigationLink(value: kind) {
+                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(t == nil)
+                    .accessibilityLabel(kind.title)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+        .background {
+            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottom) { Divider() }
+        }
+        .task { await coach.loadIfNeeded() }
+    }
+
+    static func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
+        guard let t = t else { return nil }
+        return k == .sleep ? t.sleep : k == .recovery ? t.recovery : t.strain
     }
 }

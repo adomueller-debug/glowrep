@@ -139,43 +139,67 @@ struct TabScreen: View {
     private func nodes(_ screen: UINode?, back: UINode?) -> [UINode] {
         let all = screen?.list("nodes") ?? []
         switch tabID {
-        case "today": return NodePrune.prune(all) { $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute") }
+        case "today": return NodePrune.prune(all) { $0.t == "greet" || $0.t == "ring" || $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute") }
         case "setup" where back == nil: return NodePrune.prune(all) { NodePrune.isSetting($0) }
         default: return all
         }
     }
 
+    private var tabTitle: String { GlowrepTabBarController.tabs.first { $0.id == tabID }?.title ?? "" }
+
     @ViewBuilder private var webTab: some View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
-        // Startseite: Datum, „Heute“ und Ziel-Ring in EINER Kopfzeile (wie „Heute“ im App Store)
-        let ring = back == nil ? screen?.node("ring") : nil
         NavigationStack {
-            NodeList(nodes: nodes(screen, back: back), eyebrow: ring == nil ? screen?.str("eyebrow") : nil, showModeSwitch: false,
-                     head: ring.map { r in AnyView(TodayHeader(eyebrow: screen?.str("eyebrow") ?? "", title: screen?.str("title") ?? "", ring: r)) })
-                .navigationTitle(ring == nil ? (screen?.str("title") ?? "") : "")
-                .navigationBarTitleDisplayMode(back == nil && ring == nil ? .large : .inline)
-                .toolbar(ring == nil ? .automatic : .hidden, for: .navigationBar)
-                .navigationBarBackButtonHidden(true)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        if let back = back {
-                            Button { engine.tap(back.str("act")) } label: {
+            if back == nil {
+                // Hauptseite eines Tabs: oben immer die kleine Kopfleiste (Datum, Ringe, Profil), darunter der Tab-Titel groß
+                NodeList(nodes: nodes(screen, back: back), eyebrow: tabID == "today" ? nil : screen?.str("eyebrow"), showModeSwitch: false,
+                         head: AnyView(TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])))
+                    .toolbar(.hidden, for: .navigationBar)
+                    .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
+                    .navigationDestination(for: CoachKind.self) { kind in
+                        ScoreDetail(kind: kind).environmentObject(engine)
+                    }
+            } else {
+                NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
+                    .navigationTitle(screen?.str("title") ?? "")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationBarBackButtonHidden(true)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { engine.tap(back?.str("act")) } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "chevron.backward").fontWeight(.semibold)
-                                    Text("Plan")
+                                    Text(tabTitle)
                                 }
                             }
                         }
-                    }
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        ForEach(Array((screen?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
-                            ToolbarButton(node: b)
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            ForEach(Array((screen?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
+                                ToolbarButton(node: b)
+                            }
                         }
-                        if back == nil && ring == nil { InitialsButton(size: 32) }
                     }
-                }
+            }
         }
+    }
+}
+
+// Großer Tab-Titel als erste Zeile der Liste, rechts die Knöpfe der Seite (z. B. Teilen)
+struct TabTitle: View {
+    let title: String
+    let toolbar: [UINode]
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.largeTitle.bold()).lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
+                ToolbarButton(node: b).font(.title3)
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
     }
 }
 
@@ -374,7 +398,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["week", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -1015,47 +1039,206 @@ struct ListNode: View {
 
 // MARK: - Woche, Ring, Dauer, Statistiken
 
+// Schwerpunkt eines Trainingstags aus dem Plan (welche Muskelgruppen die Übungen hauptsächlich treffen)
+enum DayFocus: String {
+    case full, upper, lower, back, chest, shoulders, arms, legs, yoga, activity, rest
+
+    var title: String {
+        switch self {
+        case .full: return "Ganzkörper"
+        case .upper: return "Oberkörper"
+        case .lower: return "Unterkörper"
+        case .back: return "Rücken"
+        case .chest: return "Brust"
+        case .shoulders: return "Schultern"
+        case .arms: return "Arme"
+        case .legs: return "Beine"
+        case .yoga: return "Yoga"
+        case .activity: return "Aktivität"
+        case .rest: return "Ruhetag"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .full: return "figure.strengthtraining.traditional"
+        case .upper, .shoulders: return "figure.arms.open"
+        case .lower, .legs: return "figure.step.training"
+        case .back: return "figure.rower"
+        case .chest: return "figure.strengthtraining.functional"
+        case .arms: return "dumbbell.fill"
+        case .yoga: return "figure.yoga"
+        case .activity: return "figure.run"
+        case .rest: return "zzz"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .full: return .orange
+        case .upper, .shoulders: return .blue
+        case .lower, .legs: return .green
+        case .back: return .teal
+        case .chest: return .red
+        case .arms: return .purple
+        case .yoga: return .mint
+        case .activity: return .pink
+        case .rest: return .gray
+        }
+    }
+
+    // Gewichte je Muskelgruppe → Schwerpunkt
+    static func from(_ m: [String: Double]) -> DayFocus {
+        let total = m.values.reduce(0, +)
+        guard total > 0 else { return .full }
+        let single: [(String, DayFocus)] = [("Rücken", .back), ("Brust", .chest), ("Schultern", .shoulders), ("Arme", .arms), ("Beine", .legs)]
+        if let top = m.max(by: { $0.value < $1.value }), top.value / total >= 0.6,
+           let f = single.first(where: { $0.0 == top.key })?.1 { return f }
+        let upper = ["Rücken", "Brust", "Schultern", "Arme"].reduce(0) { $0 + (m[$1] ?? 0) }
+        let lower = m["Beine"] ?? 0
+        if upper / total >= 0.7 { return .upper }
+        if lower / total >= 0.7 { return .lower }
+        return .full
+    }
+}
+
+// Lädt einmal je Planänderung die Schwerpunkte aller Trainingstage (A, B, …) aus der Web-App
+@MainActor
+final class PlanFocus: ObservableObject {
+    nonisolated static let shared = PlanFocus()
+    @Published var byKey: [String: DayFocus] = [:]
+    private var loadedAt = Date.distantPast
+    nonisolated init() {}
+
+    func load(_ engine: GlowrepEngine) async {
+        guard Date().timeIntervalSince(loadedAt) > 15 else { return }
+        loadedAt = Date()
+        let js = """
+        (function(){try{var o={};Object.keys(DAYS).forEach(function(k){var m={};
+          DAYS[k].items.filter(function(it){return it.type!=='cardio'&&it.ex!=='copen';}).forEach(function(it){
+            var E=MUS[it.ex]||{};Object.keys(E).forEach(function(g){var r=FOCUS_N[g]||g;m[r]=(m[r]||0)+E[g];});});
+          o[k]=m;});return JSON.stringify(o);}catch(e){return '';}})()
+        """
+        guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
+              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { return }
+        byKey = o.mapValues { DayFocus.from($0) }
+    }
+
+    // Tag aus der Wochenleiste: „A“, „A 🏃“, „Yoga“, „frei“, „aktiv“, „🏃“
+    func focus(tag: String?, rest: Bool) -> (DayFocus, String?) {
+        let t = (tag ?? "").trimmingCharacters(in: .whitespaces)
+        let key = t.split(separator: " ").first.map(String.init) ?? ""
+        if let f = byKey[key] { return (f, key) }
+        if key == "Yoga" { return (.yoga, nil) }
+        if !rest && !t.isEmpty && t != "frei" { return (.activity, nil) }
+        return (.rest, nil)
+    }
+}
+
+// Wochenleiste oben im Fitness-Tab: Tage als Kapseln mit Bild für den Schwerpunkt.
+// Wischen nach links/rechts blättert die Woche, Tippen wählt den Tag.
 struct WeekView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var planFocus = PlanFocus.shared
+    @State private var dir: Edge = .trailing
+    @GestureState private var drag: CGFloat = 0
+
+    private var days: [UINode] { node.list("days") }
+
     var body: some View {
         VStack(spacing: 10) {
-            if node.has("title") {
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(node.str("title") ?? "").font(.headline)
-                        if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    Button { engine.tap(node.str("prev")) } label: { Image(systemName: "chevron.left") }
-                        .buttonStyle(.borderless)
-                    Button { engine.tap(node.str("next")) } label: { Image(systemName: "chevron.right") }
-                        .buttonStyle(.borderless).padding(.leading, 10)
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(node.str("title") ?? "").font(.headline)
+                    if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
                 }
+                Spacer()
+                Button { page(-1) } label: { Image(systemName: "chevron.left").font(.subheadline.weight(.semibold)) }
+                    .buttonStyle(.borderless)
+                Button { page(1) } label: { Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)) }
+                    .buttonStyle(.borderless).padding(.leading, 14)
             }
-            HStack(spacing: 0) {
-                ForEach(Array(node.list("days").enumerated()), id: \.offset) { _, d in
-                    Button { engine.tap(d.str("act")) } label: {
-                        VStack(spacing: 4) {
-                            Text(d.str("wd") ?? "").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(d.str("d") ?? "")
-                                .font(.callout.weight(d.bool("today") || d.bool("sel") ? .bold : .regular))
-                                .foregroundStyle(d.bool("sel") ? AnyShapeStyle(.white) : d.bool("today") ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                                .frame(width: 34, height: 34)
-                                .background(Circle().fill(d.bool("sel") ? Color.blue : Color.clear))
-                            Text(d.str("tag") ?? " ").font(.caption2)
-                                .foregroundStyle(d.bool("rest") ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.orange))
-                                .lineLimit(1)
-                            Circle().fill(d.bool("logged") ? Color.green : Color.clear).frame(width: 5, height: 5)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+            .padding(.horizontal, 6)
+            HStack(spacing: 6) {
+                ForEach(Array(days.enumerated()), id: \.offset) { _, d in pill(d) }
+            }
+            .id(days.first?.str("d") ?? "")
+            .transition(.push(from: dir))
+            .offset(x: drag * 0.35)
+            .simultaneousGesture(DragGesture(minimumDistance: 20).updating($drag) { v, st, _ in
+                if abs(v.translation.width) > abs(v.translation.height) { st = v.translation.width }
+            }.onEnded { v in
+                guard abs(v.translation.width) > 50, abs(v.translation.width) > abs(v.translation.height) else { return }
+                page(v.translation.width < 0 ? 1 : -1)
+            })
+            if let sel = days.first(where: { $0.bool("sel") }) {
+                let r = planFocus.focus(tag: sel.str("tag"), rest: sel.bool("rest"))
+                let f = r.0, key = r.1
+                HStack(spacing: 6) {
+                    Image(systemName: f.symbol).foregroundStyle(f.color)
+                    Text(key.map { "Tag \($0) · \(f.title)" } ?? f.title).fontWeight(.semibold)
+                    if sel.bool("logged") { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                 }
+                .font(.footnote)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.vertical, 4)
+        .clipped()
+        .task { await planFocus.load(engine) }
+        .sensoryFeedback(.selection, trigger: days.first(where: { $0.bool("sel") })?.str("d"))
+    }
+
+    private func page(_ step: Int) {
+        dir = step > 0 ? .trailing : .leading
+        withAnimation(.snappy) { engine.tap(node.str(step > 0 ? "next" : "prev")) }
+    }
+
+    private func pill(_ d: UINode) -> some View {
+        let f = planFocus.focus(tag: d.str("tag"), rest: d.bool("rest")).0
+        let sel = d.bool("sel"), today = d.bool("today")
+        return Button { withAnimation(.snappy) { engine.tap(d.str("act")) } } label: {
+            VStack(spacing: 5) {
+                Text(String((d.str("wd") ?? "").prefix(2)))
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Text(d.str("d") ?? "")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(today ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+                ZStack {
+                    if f == .rest {
+                        Circle().strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                        Image(systemName: f.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    } else {
+                        Circle().fill(f.color.opacity(0.16))
+                        Image(systemName: f.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(f.color)
+                    }
+                }
+                .frame(width: 32, height: 32)
+                .overlay(alignment: .bottomTrailing) {
+                    if d.bool("logged") {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.white, .green)
+                            .offset(x: 3, y: 3)
+                    }
+                }
+            }
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(sel ? Color(uiColor: .secondarySystemGroupedBackground) : Color(uiColor: .secondarySystemGroupedBackground).opacity(0.55))
+                    .shadow(color: .black.opacity(sel ? 0.10 : 0), radius: 6, x: 0, y: 3)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(sel ? Color.accentColor : .clear, lineWidth: 1.5)
+            )
+            .overlay(alignment: .top) {
+                if today { Circle().fill(Color.orange).frame(width: 5, height: 5).offset(y: -8) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f.title)")
     }
 }
 
