@@ -9,6 +9,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Supplement-Mitteilungen: "Genommen" und "Später" auch bei geschlossener App (GlowrepExtras.swift)
         GlowrepReminders.shared.setup()
+        // Apple Watch: Sätze von der Uhr auch empfangen, wenn iOS die App im Hintergrund weckt (GlowrepWatch.swift)
+        GlowrepWatchLink.shared.start()
         return true
     }
 

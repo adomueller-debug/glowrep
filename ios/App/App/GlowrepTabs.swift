@@ -152,6 +152,10 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             webView?.configuration.userContentController.addUserScript(
                 WKUserScript(source: "window.GLOWREP_SWIFTUI = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        // Apple Watch: neue Sätze von der Uhr gleich an die Web-App geben (watch-link.js holt sie ab)
+        GlowrepWatchLink.shared.onMessage = { [weak self] in
+            self?.webView?.evaluateJavaScript("window.glowrepNative && glowrepNative.watchPoll && glowrepNative.watchPoll()")
+        }
     }
 
     // Jede Anfrage aus dem Sperrbildschirm hat eine ID, damit kein Satz doppelt zählt.

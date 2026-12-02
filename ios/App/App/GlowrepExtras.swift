@@ -42,6 +42,12 @@ enum GlowrepExtras {
             vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: 60, width: 1, height: 1)
             top.present(vc, animated: true)
             return true
+        // Apple Watch (GlowrepWatch.swift)
+        case "watchCtx": return GlowrepWatchLink.shared.sendContext(body["ctx"] as? String ?? "")
+        case "watchTake": return GlowrepWatchLink.shared.pending()
+        case "watchDone": return GlowrepWatchLink.shared.remove(ids: body["ids"] as? [String] ?? [])
+        case "watchLaunch": return await GlowrepWatchLink.shared.launchWatchWorkout()
+        case "watchStatus": return GlowrepWatchLink.shared.status
         default: return false
         }
     }

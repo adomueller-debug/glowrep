@@ -6505,6 +6505,123 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   });
 })();
 
+/* ---------- iPhone-App: Apple Watch ----------
+   Schickt der Uhr den Plan von heute (Übungen, Sätze, Gewichte, Pause) und übernimmt Sätze,
+   die auf der Uhr abgehakt wurden. Nur aktiv in der iOS-App (Swift: GlowrepWatch.swift + Watch-App).
+   Im Browser passiert hier nichts. Erweitert app.js nur von außen (Wraps). */
+(function watchLink() {
+  const W = window.webkit && webkit.messageHandlers;
+  if (!W || !W.glowrepAsk || !window.glowrepNative) return;
+  const N = window.glowrepNative;
+  const ask = (action, data) => W.glowrepAsk.postMessage(Object.assign({ type: 'extra', action }, data || {}));
+  const ready = () => typeof DB === 'undefined' || !DB.db || DB.ready; // Daten aus der Cloud geladen
+  const nr = v => { const n = num(v); return n == null ? undefined : n; };
+  const nextIdx = (s, ex) => { const a = (s && s.ex && s.ex[ex]) || []; let i = 0; while (a[i] && a[i].d) i++; return i; };
+
+  // Plan für die Uhr: laufendes Training oder (falls noch nicht gestartet) der Trainingstag von heute
+  function plan() {
+    const td = today(), key = dayKeyFor(td), base = { v: 1, date: td, live: 0, items: [] };
+    if (!(key in DAYS)) return base;
+    const sid = sidFor(td, key), s = S.sessions[sid], items = [];
+    dayItems(key, td).forEach((_, i) => {
+      const it = itemFor(key, i, td);
+      if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen' && !rehaOn())) return;
+      const v = prefill(it, sid, nextIdx(s, it.ex)) || {};
+      items.push({ i, ex: it.ex, n: EX[it.ex].n, t: it.type || 'w', sets: +it.sets || 1, done: s ? doneSets(s, it.ex).length : 0,
+        kg: nr(v.kg), reps: nr(v.reps), sec: nr(v.sec), min: nr(v.min), target: String(it.reps == null ? '' : it.reps), rest: +it.rest || 0, side: it.side ? 1 : 0 });
+    });
+    const live = !!(s && s.started && !s.finished && Date.now() - s.started < 8 * 3600e3);
+    return Object.assign(base, {
+      sid, day: 'Tag ' + key, title: (DAYS[key] && DAYS[key].title) || '', live: live ? 1 : 0, fin: s && s.finished ? 1 : 0,
+      start: live ? s.started : undefined, items,
+      rest: TM.end > Date.now() ? { end: TM.end, total: TM.total, name: TM.name || '' } : undefined
+    });
+  }
+
+  let last = '', pushT = null;
+  function push() {
+    clearTimeout(pushT);
+    pushT = setTimeout(() => {
+      if (!ready()) return;
+      let j; try { j = JSON.stringify(plan()); } catch (e) { return; }
+      if (j === last) return;
+      last = j; ask('watchCtx', { ctx: j }).catch(() => { last = ''; });
+    }, 250);
+  }
+  N.watchPush = () => { last = ''; push(); };
+
+  // Satz von der Uhr eintragen. m: {id, sid, ex, ts, kg?, reps?, sec?, min?}
+  function applySet(m) {
+    const p = /^s-(\d{4}-\d{2}-\d{2})-(.+)$/.exec(m.sid || ''); if (!p) return true; // unbrauchbar: verwerfen
+    const date = p[1], key = p[2]; if (!(key in DAYS)) return true;
+    const s = sess(m.sid, key, date, true);
+    let idx = -1;
+    dayItems(key, date).forEach((_, i) => { const it = itemFor(key, i, date); if (idx < 0 && it && it.ex === m.ex) idx = i; });
+    if (idx < 0) return true;
+    const it = itemFor(key, idx, date), t = it.type;
+    s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
+    const i = nextIdx(s, it.ex), wu = arr[i] && arr[i].w;
+    const v = Object.assign({}, prefill(it, m.sid, i));
+    fieldsFor(t).forEach(([f]) => { if (m[f] != null) v[f] = +m[f]; });
+    delete v.pre;
+    arr[i] = Object.assign(v, { d: 1, ts: +m.ts || Date.now() }, wu ? { w: 1 } : {});
+    if (!s.started) s.started = +m.ts || Date.now();
+    s.updated = Date.now();
+    persist('session', m.sid);
+    // Pause auch auf dem iPhone, wenn sie noch läuft
+    const left = it.rest ? Math.round(it.rest - (Date.now() - arr[i].ts) / 1000) : 0;
+    if (left > 3) startTimer(left, EX[it.ex].n);
+    if (SH.day === key && SH.idx === idx && SH.warm == null && curDate() === date && $('#sheet').classList.contains('show')) { SH.draft = {}; renderSheet(); }
+    return true;
+  }
+
+  // Training auf der Uhr gestartet
+  function applyStart(m) {
+    const td = today(), key = dayKeyFor(td); if (!(key in DAYS)) return true;
+    const sid = sidFor(td, key), s = sess(sid, key, td, true);
+    if (!s.started && !s.finished) { s.started = +m.ts || Date.now(); s.updated = Date.now(); persist('session', sid); }
+    return true;
+  }
+
+  let polling = false;
+  N.watchPoll = async () => {
+    if (polling || !ready()) return; polling = true;
+    try {
+      const list = await ask('watchTake');
+      if (Array.isArray(list) && list.length) {
+        const seen = JSON.parse(localStorage.getItem('glowrep.watch.seen') || '[]'), ids = [];
+        list.sort((a, b) => (+a.ts || 0) - (+b.ts || 0)).forEach(m => {
+          let ok = true;
+          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : true;
+          if (ok) { ids.push(m.id); seen.push(m.id); }
+        });
+        try { localStorage.setItem('glowrep.watch.seen', JSON.stringify(seen.slice(-200))); } catch (e) { }
+        if (ids.length) {
+          await ask('watchDone', { ids });
+          if (S.tab === 'today') renderToday();
+          liveSig = ''; liveTick();
+        }
+      }
+    } catch (e) { }
+    polling = false;
+    push();
+  };
+
+  // Änderungen an die Uhr melden
+  const webPersist = persist;
+  persist = function (kind) { const r = webPersist.apply(this, arguments); if (kind === 'session' || kind === 'profile') push(); return r; };
+  const webLiveNative = liveNative;
+  liveNative = function () { const r = webLiveNative.apply(this, arguments); push(); return r; };
+  const webRestNative = restNative;
+  restNative = function () { const r = webRestNative.apply(this, arguments); push(); return r; };
+  // "Training starten" auf dem iPhone öffnet die Watch-App und startet dort das Workout
+  const webLiveStart = liveStart;
+  liveStart = function () { const r = webLiveStart.apply(this, arguments); if (liveSid()) ask('watchLaunch').catch(() => { }); return r; };
+
+  setTimeout(N.watchPoll, 1500);
+  setInterval(() => { if (document.visibilityState === 'visible') N.watchPoll(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(N.watchPoll, 400); });
+})();
 
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
