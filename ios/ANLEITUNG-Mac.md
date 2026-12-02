@@ -166,6 +166,24 @@ Wischen: links Steuerung (Zeit, Puls, Pausieren, Beenden), Mitte der Satz, recht
 (dort kannst du eine andere Übung vorziehen). „Training starten“ auf dem iPhone öffnet die
 Watch-App und startet das Workout gleich mit.
 
+**Phase 2: Sätze automatisch erkennen.** Während das Workout läuft, liest die Uhr 50 Mal pro
+Sekunde ihre Bewegungssensoren. Bewegst du dich gleichmäßig wiederholend (eine Wiederholung
+dauert 1,2 bis 7 Sekunden) und hörst dann auf, vibriert die Uhr nach etwa 4 Sekunden und fragt
+**„Satz erkannt“**:
+**Speichern** hakt den Satz mit den eingestellten Werten ab, **Nein** verwirft ihn. Gehen,
+Trinken oder Handtuch zählen nicht. Hakst du selbst ab, kommt keine Frage. Oben rechts zeigt
+eine kleine Welle, dass die Uhr gerade einen Satz sieht. Eingestellt ist die Erkennung mit einem
+öffentlichen Datensatz von Microsoft (94 Personen, 1.346 Sätze): Sie findet etwa 8 von 10 Sätzen,
+knapp 9 von 10 Meldungen sind echte Sätze. Die angezeigte Wiederholungszahl ist
+noch grob, das genaue Zählen kommt in Phase 3.
+
+Links auf der Steuerungsseite gibt es zwei Schalter: **Sätze erkennen** und **Bewegung
+aufzeichnen**. Die Aufzeichnung (Sensordaten plus welcher Satz wann war und ob du „Nein“
+getippt hast) geht nach dem Training ans iPhone. Du findest sie in der **Dateien-App →
+Auf meinem iPhone → Glowrep → Bewegungsdaten**. Diese Dateien brauchen wir, um die Erkennung
+und später das Zählen der Wiederholungen an echten Sätzen einzustellen: Einfach ab und zu in
+den Projekt-Chat schicken (eine Stunde Training sind etwa 10 MB).
+
 **Einmalig einrichten**
 
 1. Xcode braucht watchOS: **Xcode → Settings → Components**, bei **watchOS** auf **Get** klicken

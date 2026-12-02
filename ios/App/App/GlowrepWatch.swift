@@ -125,4 +125,21 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         store(userInfo)
     }
+
+    // Phase 2: Bewegungsdaten-Aufzeichnungen von der Uhr (CSV + Beschriftungen).
+    // Liegen in der Dateien-App unter „Auf meinem iPhone > Glowrep > Bewegungsdaten“.
+    static var motionFolder: URL {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Bewegungsdaten", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        // Muss hier sofort verschoben werden, danach löscht iOS die Datei
+        let name = (file.metadata?["name"] as? String) ?? file.fileURL.lastPathComponent
+        let dest = Self.motionFolder.appendingPathComponent((name as NSString).lastPathComponent)
+        try? FileManager.default.removeItem(at: dest)
+        do { try FileManager.default.moveItem(at: file.fileURL, to: dest) } catch { print("Glowrep Bewegungsdaten:", error) }
+    }
 }
