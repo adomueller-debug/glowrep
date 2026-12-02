@@ -125,6 +125,7 @@ struct MainTabs: View {
 struct TabScreen: View {
     let tabID: String
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var planFocus = PlanFocus.shared
 
     var body: some View {
         if tabID == "home" {
@@ -139,7 +140,17 @@ struct TabScreen: View {
     private func nodes(_ screen: UINode?, back: UINode?) -> [UINode] {
         let all = screen?.list("nodes") ?? []
         switch tabID {
-        case "today": return NodePrune.prune(all) { $0.t == "greet" || $0.t == "ring" || $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute") }
+        case "today":
+            // Begrüßung („Hallo Ado“) entfällt, der Trainingstag wird eine Zeile mit Bild wie der Yoga-Tag
+            let pruned = NodePrune.prune(all) { $0.t == "ring" || $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute") }
+            return pruned.compactMap { n in
+                guard n.t == "greet" else { return n }
+                guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
+                let key = String(tag.dropFirst(4))
+                let f = planFocus.byKey[key] ?? .full
+                let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
+                return UINode(["t": "row", "title": "\(tag) · \(f.title)", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
+            }
         case "setup" where back == nil: return NodePrune.prune(all) { NodePrune.isSetting($0) }
         default: return all
         }
@@ -157,6 +168,7 @@ struct TabScreen: View {
                          head: AnyView(TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])))
                     .toolbar(.hidden, for: .navigationBar)
                     .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
+                    .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind).environmentObject(engine)
                     }
@@ -436,6 +448,9 @@ enum Blocks {
                     if item.t == "header" { add(part, bare: false); part = []; header = item } else { part.append(item) }
                 }
                 add(part, bare: false)
+            case "card" where GoalCard.matches(n):
+                // Ziel-Assistent oben im Plan: eine eigene, aufgeräumte Kachel
+                add([n.with(["t": "goalCard"])], bare: true)
             case "card":
                 addCard(n.list("items"), into: &out, header: &header)
             case "fold", "group", "sets":
@@ -658,6 +673,7 @@ struct NodeRow: View {
         case "greet": GreetView(node: node)
         case "recovery": RecoveryView(node: node)
         case "week": WeekView(node: node)
+        case "goalCard": GoalCard(node: node)
         case "ring":
             HStack(spacing: 16) {
                 RingView(node: node, size: node.bool("big") ? 84 : 56, line: node.bool("big") ? 10 : 7)
@@ -735,7 +751,29 @@ struct RowView: View {
         case "gray": return .gray
         case "blue": return .blue
         case "orange": return .orange
+        case "teal": return .teal
+        case "red": return .red
+        case "pink": return .pink
+        case "mint": return .mint
         default: return .green
+        }
+    }
+
+    // Bekannte Einstellungs-Zeilen bekommen ein passendes SF-Symbol
+    static func settingSymbol(_ title: String?) -> String? {
+        switch title ?? "" {
+        case "Aufwärmen": return "flame.fill"
+        case "Kalender": return "calendar"
+        case "Pausen-Ton": return "bell.fill"
+        case "Abwechslung": return "shuffle"
+        case "Daten & Backup": return "externaldrive.fill"
+        case "App-Einführung": return "questionmark.circle.fill"
+        case "Apple Health": return "heart.fill"
+        case "Reha", "Reha-Übungen": return "cross.case.fill"
+        case "Copenhagen": return "figure.cooldown"
+        case "Supplements": return "pills.fill"
+        case "Profil": return "person.fill"
+        default: return nil
         }
     }
 
@@ -756,7 +794,26 @@ struct RowView: View {
             }
             Button { engine.tap(node.str("act")) } label: {
                 HStack(spacing: 12) {
-                if let img = node.node("img") {
+                if node.str("sf") == "plus.circle.fill" {
+                    // „Übung hinzufügen“: schlichtes Plus wie in Apple-Apps statt großer Grafik
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 22))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.tint)
+                        .frame(width: 30)
+                } else if let bg = Color(css: node.str("icBg")), let sym = Self.settingSymbol(node.str("title")) {
+                    // Einstellungs-Zeile: kleine farbige Kachel mit SF-Symbol wie in der Einstellungen-App
+                    Image(systemName: sym)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 29, height: 29)
+                        .background(bg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                } else if let img = node.node("img"), node.has("icBg") {
+                    ImageNode(node: img, maxSide: 19)
+                        .frame(width: 19, height: 19)
+                        .frame(width: 29, height: 29)
+                        .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                } else if let img = node.node("img") {
                     ImageNode(node: img, maxSide: 44)
                         .frame(width: 44, height: 44)
                         .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1069,6 +1126,18 @@ enum DayFocus: String {
         case .yoga: return "figure.yoga"
         case .activity: return "figure.run"
         case .rest: return "zzz"
+        }
+    }
+    var tintName: String {
+        switch self {
+        case .full: return "orange"
+        case .upper, .shoulders: return "blue"
+        case .lower, .legs: return "green"
+        case .back: return "teal"
+        case .chest: return "red"
+        case .arms, .yoga: return "purple"
+        case .activity: return "pink"
+        case .rest: return "gray"
         }
     }
     var color: Color {
@@ -2527,3 +2596,83 @@ struct LiveAccessory: View {
     }
 }
 #endif
+
+// Ziel-Assistent im Plan: Ziel groß, Zeitraum als Chip, kleiner Knopf „Fragen neu beantworten“
+struct GoalCard: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+
+    static let labels = ["Fragen neu beantworten", "Ziele vorschlagen lassen"]
+    static func matches(_ n: UINode) -> Bool {
+        all(n.list("items")).contains { $0.t == "button" && labels.contains($0.str("label") ?? "") }
+    }
+    static func all(_ items: [UINode]) -> [UINode] {
+        items.flatMap { [$0] + all($0.list("items")) }
+    }
+
+    var body: some View {
+        let items = GoalCard.all(node.list("items"))
+        let button = items.first { $0.t == "button" && GoalCard.labels.contains($0.str("label") ?? "") }
+        let texts = items.compactMap { $0.t == "button" ? nil : ($0.str("text") ?? $0.str("title")) }
+            .flatMap { $0.components(separatedBy: "\n") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != "Ziel-Assistent" && $0 != "Aktiv" }
+        let active = button?.str("label") == "Fragen neu beantworten"
+        let detail = texts.first { $0.contains("·") } ?? (active ? nil : texts.first)
+        let goal = active ? texts.first { $0 != detail } : nil
+        let parts = (detail ?? "").components(separatedBy: " · ")
+        let span = active ? parts.first : nil
+        let note = active ? parts.dropFirst().joined(separator: " · ") : detail
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "target")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(LinearGradient(colors: [Color.orange, Color.pink], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(active ? "DEIN ZIEL" : "ZIEL-ASSISTENT").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        if active {
+                            Text("Aktiv").font(.caption2.weight(.bold))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Color.green.opacity(0.16), in: Capsule())
+                                .foregroundStyle(.green)
+                        }
+                    }
+                    Text(goal ?? (active ? "Ziel gesetzt" : "Ziele vorschlagen lassen"))
+                        .font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let span = span, !span.isEmpty {
+                HStack(spacing: 8) {
+                    Label(span, systemImage: "calendar").font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                }
+            }
+            if let note = note, !note.isEmpty {
+                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let b = button {
+                HStack {
+                    Spacer()
+                    if active {
+                        Button { engine.tap(b.str("act")) } label: {
+                            Label("Fragen neu beantworten", systemImage: "arrow.counterclockwise").font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                    } else {
+                        Button(b.str("label") ?? "Los") { engine.tap(b.str("act")) }
+                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
