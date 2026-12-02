@@ -180,6 +180,13 @@ final class GlowrepEngine: ObservableObject {
         if target != tab { selectTab(target) }
     }
     func js(_ code: String) { run(code) }
+    // JavaScript in der Web-App ausführen und einen Text zurückbekommen (immer einen String liefern lassen)
+    func evaluate(_ code: String) async -> String? {
+        guard let web = bridge?.webView else { return nil }
+        return await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+            web.evaluateJavaScript(code) { result, _ in cont.resume(returning: result as? String) }
+        }
+    }
     func toastAction() {
         toast = nil
         run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.toastAct()")
