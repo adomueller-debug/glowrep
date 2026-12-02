@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import UIKit
 
 // Einstellungen hinter dem Initialen-Knopf: Profil, Kalender, Pausen-Ton, Daten, Gesundheit, Supplements.
@@ -351,7 +352,7 @@ struct ProfileEditor: View {
         let expr = """
         (function(){var P=S.profile.plan||{},q=function(k){var x=GA_Q.find(function(g){return g.k===k;});return x?x.o:[];};
           var acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'';
-          return {bw:bwNow(),goalW:bwGoalVal(),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:String(S.profile.exp||P.exp||''),
+          return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:String(S.profile.exp||P.exp||''),
             focus:S.profile.focus||'',warm:S.profile.warm||'erg',mob:S.profile.mob!==false,reha:rehaOn(),areas:rehaAreas(),lvl:String(rehaLvl()),
             days:Object.keys(DAYS).filter(function(k){return DAYS[k].items&&DAYS[k].items.length;}).map(function(k){return [DAYS[k].wd,k,DAYS[k].title];}),
             sports:actList().map(function(a){return [actName(a),a.wd!=null?WD[a.wd]:a.d];}),
@@ -789,4 +790,377 @@ struct SuppDetail: View {
             }
         }
     }
+}
+
+// MARK: - Plan-Tab: Kacheln direkt änderbar (Gewicht, Ziel, Trainingsplan, Reha, Schmerzskala)
+
+@MainActor
+final class PlanBoardData: ObservableObject {
+    @Published var bw: Double?
+    @Published var goalW: Double?
+    @Published var start: Double?
+    @Published var series: [Double] = []
+    @Published var goal = ""
+    @Published var until = ""
+    @Published var pct: Double?
+    @Published var goalsDone = 0
+    @Published var goalsAll = 0
+    @Published var days: [Int: String] = [:]    // Wochentag → Tag-Kürzel (A, B … oder Y für Yoga)
+    @Published var reha = false
+    @Published var areas: [String] = []
+    @Published var groin = false
+    @Published var pains: [Int] = []
+    @Published var lastPainDate = ""
+    @Published var copen = 1
+    @Published var loaded = false
+
+    func load(_ engine: GlowrepEngine) async {
+        let expr = """
+        (function(){var P=S.profile.plan||{},g=(GA_Q.find(function(x){return x.k==='goal';})||{o:[]}).o.find(function(o){return o[0]===P.goal;});
+          var until='';if(P.date&&P.span){var d=parseISO(P.date);d.setDate(d.getDate()+7*(+P.span));until=d.getDate()+'. '+MON_S[d.getMonth()];}
+          var ov=overall(),days={};Object.keys(WD_MAP).forEach(function(w){var k=WD_MAP[w];if(k&&(DAYS[k]||k==='Y'))days[w]=k;});
+          var pain=sessionsSorted().filter(function(x){return x[1].pain!=null;}).map(function(x){return [x[1].date,x[1].pain];})
+            .concat((S.profile.checks||[]).filter(function(c){return c.pain!=null;}).map(function(c){return [c.d,c.pain];})).sort(function(a,b){return a[0]<b[0]?-1:1;});
+          return {bw:num(bwNow()),goalW:num(bwGoalVal()),start:num(S.profile.bwStart),series:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-10).map(function(x){return +x.kg;}),
+            goal:g?g[1]:'',until:until,pct:ov.pct,done:ov.done,n:ov.n,days:days,reha:rehaOn(),areas:rehaAreas().map(function(a){return REHA[a].t;}),groin:hasGroin(),
+            pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1};})()
+        """
+        guard let o = await engine.json(expr) as? [String: Any] else { return }
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+        bw = n(o["bw"]); goalW = n(o["goalW"]); start = n(o["start"])
+        series = (o["series"] as? [Any] ?? []).compactMap { n($0) }
+        goal = o["goal"] as? String ?? ""
+        until = o["until"] as? String ?? ""
+        pct = n(o["pct"])
+        goalsDone = Int(n(o["done"]) ?? 0); goalsAll = Int(n(o["n"]) ?? 0)
+        var d: [Int: String] = [:]
+        for (k, v) in o["days"] as? [String: Any] ?? [:] { if let w = Int(k), let s = v as? String { d[w] = s } }
+        days = d
+        reha = o["reha"] as? Bool ?? false
+        areas = o["areas"] as? [String] ?? []
+        groin = o["groin"] as? Bool ?? false
+        pains = (o["pains"] as? [Any] ?? []).compactMap { n($0).map { Int($0) } }
+        lastPainDate = o["last"] as? String ?? ""
+        copen = Int(n(o["copen"]) ?? 1)
+        loaded = true
+    }
+}
+
+struct PlanBoard: View {
+    let tiles: [UINode]
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @ObservedObject private var planFocus = PlanFocus.shared
+    @StateObject private var d = PlanBoardData()
+    @AppStorage("glowrep.plan.painScale") private var scale = "pain"
+    @State private var weight = ""
+    @State private var target = ""
+    @State private var health: Double?
+    @State private var rehaOn = false
+    @FocusState private var field: Int?
+
+    private func act(_ title: String) -> String? { tiles.first { ($0.str("title") ?? "").hasPrefix(title) }?.str("act") }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            weightCard
+            goalCard
+            planCard
+            rehaCard
+            if d.reha { painCard }
+        }
+        .task(id: engine.app?.str("title")) { await reload() }
+        .onChange(of: rehaOn) { _, v in
+            guard d.loaded, v != d.reha else { return }
+            engine.saveProfile("S.profile.reha=\(v);syncCopen()")
+            Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Fertig") { field = nil; saveWeights() }
+            }
+        }
+    }
+
+    private func reload() async {
+        await d.load(engine)
+        weight = d.bw.map(ProfileEditor.fmt) ?? ""
+        target = d.goalW.map(ProfileEditor.fmt) ?? ""
+        rehaOn = d.reha
+        health = await coach.bodyMass()?.1
+    }
+
+    private func card<C: View>(_ title: String, _ symbol: String, _ color: Color, open: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 28, height: 28).background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(title).font(.headline)
+                Spacer()
+                if let a = open.flatMap(act) {
+                    Button { engine.tap(a) } label: {
+                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28).background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    // Gewicht: aktuell (aus Health übernehmbar oder selbst eintragen) und Ziel als fester Wert
+    private var weightCard: some View {
+        card("Körpergewicht", "scalemass.fill", .green, open: "Körpergewicht") {
+            HStack(alignment: .top, spacing: 12) {
+                numberField("Aktuell", $weight, 1)
+                numberField("Ziel", $target, 2)
+            }
+            if let h = health, abs(h - (ProfileEditor.num(weight) ?? 0)) >= 0.1 {
+                Button { weight = ProfileEditor.fmt(h); saveWeights() } label: {
+                    Label("Aus Apple Health übernehmen: \(ProfileEditor.fmt(h)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                }
+                .tint(.pink)
+            }
+            if d.series.count >= 2 {
+                Chart {
+                    ForEach(Array(d.series.enumerated()), id: \.offset) { i, v in
+                        LineMark(x: .value("i", i), y: .value("kg", v)).interpolationMethod(.catmullRom).foregroundStyle(Color.green)
+                    }
+                    if let g = d.goalW { RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.green.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+                }
+                .chartXAxis(.hidden)
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 60)
+            }
+            if let s = d.start, let b = d.bw, abs(b - s) >= 0.1 {
+                Text("\(b < s ? "−" : "+")\(ProfileEditor.fmt(abs(b - s))) kg seit Start").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func numberField(_ label: String, _ text: Binding<String>, _ id: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                TextField("–", text: text)
+                    .font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+                    .keyboardType(.decimalPad)
+                    .focused($field, equals: id)
+                    .onSubmit(saveWeights)
+                Text("kg").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func saveWeights() {
+        var js = ""
+        if let n = ProfileEditor.num(weight), n >= 30, n <= 250, n != d.bw {
+            js += "S.profile.bw=(S.profile.bw||[]).filter(function(x){return x.d!==today();}).concat([{d:today(),kg:\(n)}]);if(S.profile.bwStart==null)S.profile.bwStart=\(n);"
+        }
+        if let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW { js += "S.profile.bwGoal=\(n);" }
+        guard !js.isEmpty else { return }
+        engine.saveProfile(js)
+        Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
+    }
+
+    // Ziel direkt in Worten statt „0 von 1“
+    private var goalCard: some View {
+        card("Ziel", "target", .orange, open: "Ziele") {
+            Text(d.goal.isEmpty ? "Noch kein Ziel festgelegt" : d.goal).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            if let p = d.pct {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                        Capsule().fill(LinearGradient(colors: [.orange, .pink], startPoint: .leading, endPoint: .trailing)).frame(width: max(8, g.size.width * p))
+                    }
+                }
+                .frame(height: 8)
+            }
+            Text([d.pct.map { "\(Int(($0 * 100).rounded())) % geschafft" }, d.until.isEmpty ? nil : "bis \(d.until)",
+                  d.goalsAll > 0 ? "\(d.goalsDone) von \(d.goalsAll) Teilzielen" : nil].compactMap { $0 }.joined(separator: " · "))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    // Wochentage mit Bild für den Schwerpunkt
+    private var planCard: some View {
+        card("Trainingsplan", "calendar", .blue, open: "Trainingsplan") {
+            HStack(spacing: 6) {
+                ForEach(CalendarSettings.order, id: \.self) { w in
+                    let k = d.days[w]
+                    let f: DayFocus? = k == "Y" ? .yoga : k.map { planFocus.look($0) }
+                    VStack(spacing: 4) {
+                        Text(String(CalendarSettings.days[w].prefix(2))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        ZStack {
+                            Circle().fill(f.map { $0.color.opacity(0.16) } ?? Color(uiColor: .tertiarySystemFill))
+                            if let f = f { Image(systemName: f.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(f.color) }
+                        }
+                        .frame(width: 34, height: 34)
+                        Text(k == "Y" ? "Yoga" : k ?? " ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            let n = d.days.values.filter { $0 != "Y" }.count
+            Text("\(n) \(n == 1 ? "Trainingstag" : "Trainingstage") pro Woche").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var rehaCard: some View {
+        card("Reha", "cross.case.fill", .red, open: d.reha ? "Reha" : nil) {
+            Toggle(isOn: $rehaOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
+                    Text(d.reha && !d.areas.isEmpty ? d.areas.joined(separator: ", ") : "Aus: kein Reha-Block im Training").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    // Schmerzskala: Schmerz 0–10 für alle Bereiche, Copenhagen-Stufe nur bei Leiste/Adduktoren
+    private var painCard: some View {
+        let useCopen = scale == "copen" && d.groin
+        return card("Schmerzskala", "waveform.path.ecg", .teal, open: useCopen ? "Copenhagen" : nil) {
+            if d.groin {
+                Picker("Skala", selection: $scale) {
+                    Text("Schmerz 0–10").tag("pain")
+                    Text("Copenhagen-Stufe").tag("copen")
+                }
+                .pickerStyle(.segmented)
+            }
+            if useCopen {
+                HStack(spacing: 8) {
+                    ForEach(1...4, id: \.self) { i in
+                        Capsule().fill(i <= d.copen ? Color.teal : Color(uiColor: .tertiarySystemFill)).frame(height: 10)
+                    }
+                }
+                HStack {
+                    Text("Stufe \(d.copen) von 4").font(.title3.weight(.semibold))
+                    Spacer()
+                    Stepper("", value: Binding(get: { d.copen }, set: { v in
+                        d.copen = v
+                        engine.saveProfile("S.profile.copen=\(v)")
+                    }), in: 1...4).labelsHidden()
+                }
+                Text("Steigern erst nach 3 Sätzen mit höchstens 2/10 Schmerz, auch am nächsten Morgen.").font(.footnote).foregroundStyle(.secondary)
+            } else if let last = d.pains.last {
+                let c: Color = last <= 2 ? .green : last <= 4 ? .orange : .red
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("\(last)").font(.system(size: 34, weight: .bold, design: .rounded)).foregroundStyle(c)
+                    Text("/ 10").font(.headline).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("zuletzt \(d.lastPainDate)").font(.footnote).foregroundStyle(.secondary)
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(Array(d.pains.enumerated()), id: \.offset) { _, p in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(p <= 2 ? Color.green : p <= 4 ? Color.orange : Color.red)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: CGFloat(max(1, p)) * 4 + 4)
+                    }
+                }
+                .frame(height: 48, alignment: .bottom)
+                Text("0–2 gut · 3–4 vorsichtig · ab 5 Last senken. Werte kommen aus dem Check nach dem Training und dem Sonntags-Check.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("Noch kein Wert. Nach jedem Training und beim Sonntags-Check fragt Glowrep nach deinem Schmerz von 0 bis 10.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Aufwärmen: Auswahl mit Bildern wie bei den Sportarten
+
+struct WarmRow: View {
+    let node: UINode
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "flame.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 29, height: 29).background(Color.orange, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text("Aufwärmen").foregroundStyle(.primary)
+                Spacer()
+                Text(node.str("value") ?? "").foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $open) { WarmPicker().presentationDetents([.medium, .large]) }
+    }
+}
+
+struct WarmPicker: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var sel = "erg"
+    @State private var mob = true
+    @State private var loaded = false
+
+    static let options: [(String, String, String, String)] = [
+        ("erg", "Rad-Ergometer", "figure.indoor.cycle", "5–10 min locker treten"),
+        ("crosstrainer", "Crosstrainer", "figure.elliptical", "schonend für Gelenke"),
+        ("treadincline", "Laufband", "figure.walk", "zügig, gern bergauf"),
+        ("stepper", "Stepper", "figure.stair.stepper", "gleichmäßiges Tempo"),
+        ("rower", "Rudergerät", "figure.rower", "Beine und Rücken"),
+        ("sets", "Aufwärmsätze", "dumbbell.fill", "2 leichte Sätze"),
+        ("none", "Direkt los", "bolt.fill", "kein extra Aufwärmen")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
+                    ForEach(Self.options, id: \.0) { o in
+                        let on = sel == o.0
+                        Button { sel = o.0; save() } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: o.2).font(.system(size: 26, weight: .semibold))
+                                    .foregroundStyle(on ? Color.white : Color.orange)
+                                    .frame(maxWidth: .infinity, minHeight: 62)
+                                    .background(on ? AnyShapeStyle(Color.orange) : AnyShapeStyle(Color.orange.opacity(0.12)), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                Text(o.1).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(o.3).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+                Toggle(isOn: $mob) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Mobilisation dazu").font(.subheadline.weight(.semibold))
+                        Text("Waden, Hüftbeuger, Hüfte und Brustwirbelsäule, ca. 5 Minuten").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, 16)
+            }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle("Aufwärmen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }
+        .sensoryFeedback(.selection, trigger: sel)
+        .task {
+            if let o = await engine.json("{w:S.profile.warm||'erg',m:S.profile.mob!==false}") as? [String: Any] {
+                sel = o["w"] as? String ?? "erg"; mob = o["m"] as? Bool ?? true
+            }
+            loaded = true
+        }
+        .onChange(of: mob) { _, v in if loaded { engine.saveProfile("S.profile.mob=\(v)") } }
+    }
+
+    private func save() { if loaded { engine.saveProfile("S.profile.warm=\(jsString(sel))") } }
 }

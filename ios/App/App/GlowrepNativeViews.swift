@@ -173,9 +173,14 @@ struct TabScreen: View {
             return []
         case "setup" where back == nil:
             // Supplements verwaltest du jetzt im Profil
-            return NodePrune.prune(all) { NodePrune.isSetting($0) }.map { n in
-                n.t == "tiles" ? n.with(["items": n.list("items").filter { $0.str("title") != "Supplements" }.map(\.raw)]) : n
+            // Kacheln werden native, direkt änderbare Karten; Aufwärmen öffnet eine Auswahl mit Bildern
+            func swap(_ n: UINode) -> UINode {
+                if n.t == "tiles" { return UINode(["t": "planBoard", "items": n.list("items").map(\.raw)]) }
+                if n.t == "row", n.str("title") == "Aufwärmen" { return n.with(["t": "warmRow"]) }
+                let items = n.list("items")
+                return items.isEmpty ? n : n.with(["items": items.map { swap($0).raw }])
             }
+            return NodePrune.prune(all) { NodePrune.isSetting($0) }.map(swap)
         default: return all
         }
     }
@@ -442,7 +447,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["week", "pills", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["week", "pills", "planBoard", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -688,6 +693,8 @@ struct NodeRow: View {
     var body: some View {
         switch node.t {
         case "pills": PillButtons(items: node.list("items"))
+        case "planBoard": PlanBoard(tiles: node.list("items"))
+        case "warmRow": WarmRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
         case "row": RowView(node: node)
         case "button":
