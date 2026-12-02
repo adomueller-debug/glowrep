@@ -167,6 +167,10 @@ struct HomeScreen: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @StateObject private var train = HomeTraining()
     @AppStorage(GlowrepUser.key) private var name = ""
+    @State private var scrollY: CGFloat = 0
+
+    // 0 = großer Kopf sichtbar, 1 = Ringe sind weggescrollt, kleine Leiste oben voll da
+    private var collapse: CGFloat { min(1, max(0, (scrollY - 95) / 45)) }
 
     private var greet: UINode? {
         NodePrune.find(engine.screen(for: "today")?.list("nodes") ?? []) { $0.t == "greet" }
@@ -193,15 +197,17 @@ struct HomeScreen: View {
                     header
                     // Oben die drei Ringe, darunter die Energiekurve des Tages mit dem geplanten Training darauf
                     rings
+                        .scaleEffect(1 - 0.25 * min(1, max(0, scrollY / 140)), anchor: .top)
+                        .opacity(1 - collapse)
                     let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night) }
                     if let e = coach.today?.energy, let plan = plan {
                         EnergyCard(energy: e, plan: plan)
                     }
-                    DayCard(energy: coach.today?.energy, plan: plan, train: train, greet: greet, recovery: coach.today?.recovery.value)
+                    // Eine Karte für heute: Empfehlung aus Erholung + Energie, Gründe, Übungen, Start
+                    TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
                     } else if let t = coach.today {
-                        CoachCard(t: t)
                         if !t.vitals.isEmpty { VitalsGrid(vitals: t.vitals) }
                         if !t.tips.isEmpty { TipsCard(tips: t.tips) }
                         Text("Berechnet aus deinen Apple-Health-Daten, direkt auf dem iPhone. Kein medizinischer Rat.")
@@ -223,6 +229,14 @@ struct HomeScreen: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
+                .onGeometryChange(for: CGFloat.self) { -$0.frame(in: .named("homeScroll")).minY } action: { scrollY = $0 }
+            }
+            .coordinateSpace(name: "homeScroll")
+            .overlay(alignment: .top) {
+                compactBar
+                    .opacity(collapse)
+                    .offset(y: -8 * (1 - collapse))
+                    .allowsHitTesting(collapse > 0.6)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -256,6 +270,40 @@ struct HomeScreen: View {
         }
         .padding(.top, 2)
         .padding(.horizontal, 4)
+    }
+
+    // Kleine Leiste beim Scrollen: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts
+    private var compactBar: some View {
+        let t = coach.today
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        return HStack(spacing: 0) {
+            Text(f.string(from: Date()))
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 70, alignment: .leading)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                ForEach(CoachKind.allCases, id: \.self) { kind in
+                    let s = score(t, kind)
+                    NavigationLink(value: kind) {
+                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(t == nil)
+                    .accessibilityLabel(kind.title)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+        .background {
+            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottom) { Divider() }
+        }
     }
 
     private var rings: some View {
@@ -298,39 +346,6 @@ struct HomeSectionTitle: View {
     let text: String
     var body: some View {
         Text(text.uppercased()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
-    }
-}
-
-// Tageskarte: Empfehlung + Gründe als Chips
-struct CoachCard: View {
-    let t: CoachToday
-    var body: some View {
-        HomeCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: t.symbol).foregroundStyle(.orange)
-                    Text(t.headline).font(.title3.bold())
-                }
-                Text(t.advice).font(.subheadline).foregroundStyle(.primary.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
-                if !t.chips.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(t.chips) { c in
-                            Text(c.text).font(.caption.weight(.semibold))
-                                .padding(.horizontal, 9).padding(.vertical, 5)
-                                .foregroundStyle(c.tone > 0 ? Color.green : c.tone < 0 ? Color.orange : Color.secondary)
-                                .background((c.tone > 0 ? Color.green : c.tone < 0 ? Color.orange : Color.gray).opacity(0.14), in: Capsule())
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-                if let tg = t.strainTarget, let sv = t.strain.value {
-                    Divider().padding(.vertical, 2)
-                    StrainTargetBar(value: sv, target: tg)
-                }
-            }
-        }
     }
 }
 
@@ -771,7 +786,7 @@ struct EnergyPlan {
         p.bedtime = cal.date(bySettingHour: bh, minute: bm, second: 0, of: now) ?? now
         if train.dayKey != nil && train.finished == nil {
             let count = Double(max(train.exercises.count, 4))
-            p.cost = CoachMath.clamp(10 + 3 * count, 15, 40)
+            p.cost = CoachMath.clamp(8 + 2.5 * count, 12, 30)
             var start: Date
             if let s = train.started { start = s } else {
                 let parts = (train.time ?? "17:00").split(separator: ":").compactMap { Int($0) }
@@ -823,7 +838,7 @@ struct EnergyCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("ENERGIE JETZT").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    Text("AKTUELLE ENERGIE").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(Int(energy.now.rounded()))").font(.system(size: 46, weight: .heavy, design: .rounded)).monospacedDigit()
                         Text("%").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
@@ -863,7 +878,7 @@ struct EnergyCard: View {
                 RectangleMark(xStart: .value("von", w.start), xEnd: .value("bis", w.end), yStart: .value("u", 0), yEnd: .value("o", 100))
                     .foregroundStyle(Color.orange.opacity(0.16))
                     .cornerRadius(6)
-                    .annotation(position: .bottom) {
+                    .annotation(position: .top) {
                         Text(plan.label ?? "Training").font(.caption2.weight(.bold)).foregroundStyle(Color.orange)
                     }
             }
@@ -901,23 +916,90 @@ struct EnergyCard: View {
     }
 }
 
-// Was heißt das für heute: Training passt / knapp / lieber leichter, mit Start-Knopf
-struct DayCard: View {
-    let energy: CoachEnergy?
+// Die eine Tageskarte: Empfehlung aus Erholung (Uhrdaten) und Energie bis zum Abend,
+// darunter die Gründe als Chips, das geplante Training mit Start und die Belastung heute.
+struct TodayCard: View {
+    let t: CoachToday?
     let plan: EnergyPlan?
     @ObservedObject var train: HomeTraining
     let greet: UINode?
-    let recovery: Int?
     @EnvironmentObject var engine: GlowrepEngine
 
-    var body: some View {
+    private struct Rec { var symbol: String; var headline: String; var text: String; var level: Int? }
+
+    private var planned: Bool { train.dayKey != nil && train.finished == nil }
+
+    private var rec: Rec {
         let tag = train.dayKey.map { "Tag \($0)" } ?? "dein Training"
+        if train.finished != nil {
+            let spent = Int((t?.energy?.spent ?? 0).rounded())
+            return Rec(symbol: "checkmark.seal.fill", headline: "Training geschafft",
+                       text: spent >= 5 ? "Das hat dich rund \(spent) % Energie gekostet. Iss genug Eiweiß und geh früh ins Bett, dann bist du morgen wieder voll da."
+                                        : "Gut gemacht. Eiweiß und früh ins Bett laden dich bis morgen wieder auf.", level: nil)
+        }
+        guard let t = t else {
+            return Rec(symbol: "dumbbell.fill", headline: train.dayKey == nil ? "Heute: Ruhetag" : "Heute steht \(tag) an",
+                       text: greet?.str("text") ?? "Verbinde Apple Health, dann passt Glowrep das Training an deine Erholung an.", level: nil)
+        }
+        if train.dayKey == nil {
+            if t.level == -1 { return Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: -1) }
+            let left = plan.map { " Bis zum Abend bleiben dir rund \(Int($0.left.rounded())) % Energie." } ?? ""
+            return Rec(symbol: "leaf.fill", headline: "Heute: Ruhetag",
+                       text: ((t.level ?? 1) >= 1 ? "Kein Training geplant. Ein Spaziergang oder Yoga hält dich locker in Bewegung." : "Kein Training geplant, und das passt: Dein Körper braucht Ruhe. Geh heute früh ins Bett.") + left,
+                       level: nil)
+        }
+        var r = Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: t.level)
+        guard let p = plan, (t.level ?? 0) >= 0 else { return r }
+        let left = Int(p.left.rounded())
+        let when = train.started != nil ? "Mit dem laufenden Training" : p.workout.map { "Mit \(tag) um \(CoachMath.clock($0.start)) Uhr" } ?? "Mit dem Training"
+        if left < 10, let l = t.level, l >= 1 {
+            // Erholt, aber die Energie reicht nicht bis zum Abend: eine Stufe runter
+            r.level = l - 1
+            r.symbol = "battery.25percent"
+            if l == 2 {
+                r.headline = "Heute: wie geplant, nicht steigern"
+                r.text = "Erholt bist du, aber deine Energie ist heute schon weit runter. \(when) wärst du abends fast leer (\(left) %). Trainiere wie geplant, ohne mehr Gewicht."
+            } else {
+                r.headline = "Heute: kompakt trainieren"
+                r.text = "Erholt bist du, aber deine Energie ist heute schon weit runter. \(when) wärst du abends fast leer (\(left) %). Nimm 10 % weniger Gewicht oder lass den letzten Satz weg."
+            }
+        } else {
+            r.text += left >= 25 ? " \(when) bist du abends noch bei rund \(left) %."
+                    : " \(when) bist du abends bei rund \(left) %, also heute früh schlafen."
+        }
+        return r
+    }
+
+    var body: some View {
+        let r = rec
         HomeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(headline(plan, tag)).font(.headline)
-                Text(text(plan, tag)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if train.dayKey != nil && train.finished == nil {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: r.symbol).foregroundStyle(.orange)
+                    Text(r.headline).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+                }
+                Text(r.text).font(.subheadline).foregroundStyle(.primary.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let chips = t?.chips, !chips.isEmpty, train.finished == nil {
+                    HStack(spacing: 6) {
+                        ForEach(chips) { c in
+                            Text(c.text).font(.caption.weight(.semibold))
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .foregroundStyle(c.tone > 0 ? Color.green : c.tone < 0 ? Color.orange : Color.secondary)
+                                .background((c.tone > 0 ? Color.green : c.tone < 0 ? Color.orange : Color.gray).opacity(0.14), in: Capsule())
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                if planned {
                     if !train.exercises.isEmpty {
+                        Divider().padding(.top, 4)
+                        HStack {
+                            Text("TAG \(train.dayKey ?? "")" + (train.title.map { " · \($0)" } ?? ""))
+                                .font(.caption.weight(.bold)).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                        }
                         VStack(spacing: 0) {
                             ForEach(Array(train.exercises.prefix(3).enumerated()), id: \.element.id) { i, ex in
                                 if i > 0 { Divider() }
@@ -931,42 +1013,22 @@ struct DayCard: View {
                         }
                     }
                     HStack {
-                        if let r = recovery {
-                            Label(r >= 67 ? "Gewicht +5 % möglich" : r >= 34 ? "Gewicht wie geplant" : "Gewicht −10 %", systemImage: "scalemass")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(r >= 34 ? Color.green : Color.orange)
+                        if let l = r.level {
+                            Label(l >= 2 ? "Gewicht +5 % möglich" : l == 1 ? "Gewicht wie geplant" : l == 0 ? "Gewicht −10 %" : "Heute lieber Pause", systemImage: "scalemass")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(l >= 1 ? Color.green : Color.orange)
                         }
                         Spacer()
                         Button(train.started != nil ? "Weiter" : "Start") { engine.show("today") }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.capsule)
                     }
+                    .padding(.top, 2)
+                }
+                if let tg = t?.strainTarget, let sv = t?.strain.value {
+                    Divider().padding(.vertical, 2)
+                    StrainTargetBar(value: sv, target: tg)
                 }
             }
         }
-    }
-
-    private func headline(_ p: EnergyPlan?, _ tag: String) -> String {
-        if train.finished != nil { return "Training geschafft" }
-        guard train.dayKey != nil else { return "Ruhetag: Energie auftanken" }
-        guard let p = p else { return "Heute steht \(tag) an" }
-        return p.left >= 35 ? "Heute reicht die Energie für \(tag)" : p.left >= 15 ? "\(tag) geht, aber es wird knapp" : "Heute lieber leichter trainieren"
-    }
-
-    private func text(_ p: EnergyPlan?, _ tag: String) -> String {
-        let left = Int((p?.left ?? 0).rounded())
-        if train.finished != nil {
-            let spent = Int((energy?.spent ?? 0).rounded())
-            return spent >= 5 ? "Das Training hat dich rund \(spent) % Energie gekostet. Iss genug Eiweiß und geh früh ins Bett, dann bist du morgen wieder voll da."
-                : "Gut gemacht. Eiweiß und früh ins Bett laden dich bis morgen wieder auf."
-        }
-        guard train.dayKey != nil else {
-            return p == nil ? (greet?.str("text") ?? "Heute ist kein Training geplant.")
-                : "Bis zum Abend bleiben dir rund \(left) %. Ein Spaziergang oder Dehnen hilft, ohne viel Energie zu kosten."
-        }
-        guard let p = p else { return "Verbinde Apple Health, dann siehst du, wie viel Energie dir das Training kostet." }
-        let when = p.workout.map { train.started != nil ? "Mit dem Training" : "Trainierst du um \(CoachMath.clock($0.start)) Uhr" } ?? "Mit dem Training"
-        if p.left >= 35 { return "\(when), bleiben dir abends noch rund \(left) %. Früh ins Bett lädt dich bis morgen wieder auf." }
-        if p.left >= 15 { return "\(when), bist du abends bei rund \(left) %. Halte das Training kompakt und geh früh schlafen." }
-        return "\(when), wärst du abends fast leer (\(left) %). Nimm 10 % weniger Gewicht, weniger Sätze oder mach einen Ruhetag."
     }
 }
