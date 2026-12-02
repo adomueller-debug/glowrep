@@ -1458,7 +1458,7 @@ final class TrendsData: ObservableObject {
 }
 
 struct TrendsBoard: View {
-    let recovery: UINode?          // Muskel-Erholung aus der Web-App (bis die neue Kachel kommt)
+    let recovery: UINode?          // nicht mehr genutzt: Muskel-Erholung ist jetzt MuscleRecoveryCard (GlowrepMuscleRecovery.swift)
     @EnvironmentObject var engine: GlowrepEngine
     @AppStorage(TrendsPeriod.key) private var days = 7
     @AppStorage("glowrep.trends.metric") private var metric = "min"
@@ -1470,11 +1470,7 @@ struct TrendsBoard: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Training").font(.title3.bold()).padding(.top, 4)
             trainingTile
-            if let r = recovery {
-                RecoveryView(node: r)
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
+            MuscleRecoveryCard()
             if data.muscles.contains(where: { $0.1 > 0 }) { muscleTile }
             goalTile
             gainsTile
