@@ -54,12 +54,13 @@ struct RestActivityWidget: Widget {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(context.isStale ? "Los, nächster Satz" : s.exercise).font(.subheadline).lineLimit(1)
                         RestBar(state: s)
+                        if s.workoutStart != nil { NextSetButton(over: context.isStale) }
                     }
                 }
             } compactLeading: {
                 Image(systemName: "timer").foregroundStyle(.blue)
             } compactTrailing: {
-                RestCountdown(state: s, over: context.isStale).frame(width: 44)
+                RestCountdown(state: s, over: context.isStale).frame(width: 54)
             } minimal: {
                 Image(systemName: "timer").foregroundStyle(.blue)
             }
@@ -73,7 +74,13 @@ private struct RestCountdown: View {
     let over: Bool
     var body: some View {
         if over || state.end <= Date() {
-            Text("Los").monospacedDigit()
+            // Pause vorbei: zählt rot ins Minus weiter
+            HStack(spacing: 0) {
+                Text("−")
+                Text(state.end, style: .timer)
+            }
+            .monospacedDigit()
+            .foregroundStyle(.red)
         } else {
             Text(timerInterval: Date()...state.end, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
         }
@@ -87,7 +94,7 @@ private struct RestBar: View {
             ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .tint(.blue)
         } else {
-            ProgressView(value: 1).tint(.blue)
+            ProgressView(value: 1).tint(.red)
         }
     }
 }
@@ -100,7 +107,7 @@ private struct RestLockView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(over ? "Pause vorbei" : "Pause").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(over ? "Pause vorbei" : "Pause").font(.caption.weight(.semibold)).foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     Text(state.exercise).font(.headline).lineLimit(1)
                     if let n = state.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary) }
                 }
@@ -108,7 +115,7 @@ private struct RestLockView: View {
                 RestCountdown(state: state, over: over).font(.system(size: 40, weight: .bold, design: .rounded))
             }
             RestBar(state: state)
-            if state.canTick == true { TickButton() }
+            if state.workoutStart != nil { NextSetButton(over: over) }
         }
         .padding(16)
     }
@@ -142,6 +149,20 @@ private struct WorkoutLockView: View {
             if state.canTick == true { TickButton() }
         }
         .padding(16)
+    }
+}
+
+// Beendet die Pause (auch in der Minus-Zeit); danach zeigt die Activity den Satz mit "Satz erledigt"
+private struct NextSetButton: View {
+    let over: Bool
+    var body: some View {
+        Button(intent: NextSetIntent()) {
+            Label("Nächster Satz", systemImage: "play.fill")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(over ? .red : .blue)
     }
 }
 
