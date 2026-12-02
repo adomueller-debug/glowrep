@@ -167,6 +167,10 @@ struct HomeScreen: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @StateObject private var train = HomeTraining()
     @AppStorage(GlowrepUser.key) private var name = ""
+    @State private var scrollY: CGFloat = 0
+
+    // 0 = großer Kopf sichtbar, 1 = Ringe sind weggescrollt, kleine Leiste oben voll da
+    private var collapse: CGFloat { min(1, max(0, (scrollY - 95) / 45)) }
 
     private var greet: UINode? {
         NodePrune.find(engine.screen(for: "today")?.list("nodes") ?? []) { $0.t == "greet" }
@@ -193,6 +197,8 @@ struct HomeScreen: View {
                     header
                     // Oben die drei Ringe, darunter die Energiekurve des Tages mit dem geplanten Training darauf
                     rings
+                        .scaleEffect(1 - 0.25 * min(1, max(0, scrollY / 140)), anchor: .top)
+                        .opacity(1 - collapse)
                     let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night) }
                     if let e = coach.today?.energy, let plan = plan {
                         EnergyCard(energy: e, plan: plan)
@@ -223,6 +229,14 @@ struct HomeScreen: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
+                .onGeometryChange(for: CGFloat.self) { -$0.frame(in: .named("homeScroll")).minY } action: { scrollY = $0 }
+            }
+            .coordinateSpace(name: "homeScroll")
+            .overlay(alignment: .top) {
+                compactBar
+                    .opacity(collapse)
+                    .offset(y: -8 * (1 - collapse))
+                    .allowsHitTesting(collapse > 0.6)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -256,6 +270,40 @@ struct HomeScreen: View {
         }
         .padding(.top, 2)
         .padding(.horizontal, 4)
+    }
+
+    // Kleine Leiste beim Scrollen: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts
+    private var compactBar: some View {
+        let t = coach.today
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        return HStack(spacing: 0) {
+            Text(f.string(from: Date()))
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 70, alignment: .leading)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                ForEach(CoachKind.allCases, id: \.self) { kind in
+                    let s = score(t, kind)
+                    NavigationLink(value: kind) {
+                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(t == nil)
+                    .accessibilityLabel(kind.title)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+        .background {
+            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottom) { Divider() }
+        }
     }
 
     private var rings: some View {
@@ -970,3 +1018,4 @@ struct DayCard: View {
         return "\(when), wärst du abends fast leer (\(left) %). Nimm 10 % weniger Gewicht, weniger Sätze oder mach einen Ruhetag."
     }
 }
+
