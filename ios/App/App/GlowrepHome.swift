@@ -1093,7 +1093,7 @@ struct TodayCard: View {
         var r = Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: t.level)
         guard let p = plan, (t.level ?? 0) >= 0 else { return r }
         let left = Int(p.left.rounded())
-        let when = train.started != nil ? "Mit dem laufenden Training" : p.workout.map { "Mit \(tag) um \(CoachMath.clock($0.start)) Uhr" } ?? "Mit dem Training"
+        let when = train.started != nil ? "Mit dem laufenden Training" : p.planned.first.map { "Mit \(tag) um \(CoachMath.clock($0.start)) Uhr" } ?? "Mit dem Training"
         if left < 10, let l = t.level, l >= 1 {
             // Erholt, aber die Energie reicht nicht bis zum Abend: eine Stufe runter
             r.level = l - 1
