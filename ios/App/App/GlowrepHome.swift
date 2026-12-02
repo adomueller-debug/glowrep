@@ -759,7 +759,7 @@ struct EnergyPlan {
     var left = 0.0
     var label: String?
 
-    static func make(_ e: CoachEnergy, train: HomeTraining, night: CoachNight?) -> EnergyPlan {
+    @MainActor static func make(_ e: CoachEnergy, train: HomeTraining, night: CoachNight?) -> EnergyPlan {
         let cal = Calendar.current, now = Date()
         var p = EnergyPlan()
         // Schlafenszeit: wie letzte Nacht (wenn abends), sonst 23 Uhr
