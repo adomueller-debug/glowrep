@@ -975,6 +975,10 @@ button.hist{width:100%;text-align:left;font:inherit;color:inherit;background:non
 .rir-q .chip{justify-content:center;font-weight:700;min-height:38px}
 
 .pain-ch{display:block;max-width:100%}
+
+/* Pause vorbei: Zeit läuft rot ins Minus */
+#timer.over #tt{color:var(--red,#FF3B30)}
+#timer.over #tbar{background:var(--red,#FF3B30)}
 /* ===== v34 Liquid Glass tab bar (see liquid.js) ===== */
 .tabs-in{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   transition:scale .5s var(--spring-soft),transform .5s var(--spring-soft),border-radius .4s,filter .4s}
@@ -2764,7 +2768,7 @@ function toggleSet(i) {
         if ((arr[i].reps || 0) > maxR && maxR > 0) celebrate({ k: 'Mehr Wiederholungen', v: '+' + (arr[i].reps - maxR) + ' Wdh', t: `${EX[it.ex].n} mit ${fmt(val)} kg`, small: true });
       }
     }
-    if (it.rest) startTimer(it.rest, EX[it.ex].n);
+    if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
     rirAsk(i, it);
   } else rirAsk(null);
 }
@@ -2899,7 +2903,7 @@ function painChart() {
 /* ---------- rest timer ---------- */
 const TM = { end: 0, total: 0, id: null };
 function startTimer(sec, name) {
-  clearTimeout(TM.hideT); TM.total = sec; TM.end = Date.now() + sec * 1000; TM.name = name; $('#tl').textContent = 'Pause · ' + name; $('#timer').classList.add('on');
+  clearTimeout(TM.hideT); TM.total = sec; TM.end = Date.now() + sec * 1000; TM.name = name; TM.over = 0; $('#tl').textContent = 'Pause · ' + name; $('#timer').classList.remove('over'); $('#timer').classList.add('on');
   clearInterval(TM.id); TM.id = setInterval(tick, 250); tick(); restNative(true);
 }
 // iPhone-App: Pause als Live Activity (Sperrbildschirm, Dynamic Island) und Ende-Zeitpunkt für die native Timer-Leiste
@@ -2907,12 +2911,21 @@ function restNative(on) {
   $('#timer').dataset.end = on ? TM.end : 0;
   try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? 'Tag ' + SH.day : '' } : { type: 'rest', end: 0 }); } catch (e) { }
 }
+// Nach Ablauf zählt die Pause rot ins Minus weiter (auch im Sperrbildschirm), bis der nächste Satz
+// abgehakt, die Pause übersprungen oder das Training beendet wird; nach 15 Minuten verschwindet sie.
+const OVER_MAX = 15 * 60;
 function tick(silent) {
-  const left = Math.max(0, Math.round((TM.end - Date.now()) / 1000));
-  $('#tt').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  const diff = Math.round((TM.end - Date.now()) / 1000), left = Math.max(0, diff), over = Math.max(0, -diff);
+  const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('#tt').textContent = over ? '−' + mmss(over) : mmss(left);
   $('#tbar').style.width = (100 - left / TM.total * 100) + '%';
-  if (left <= 0) { clearInterval(TM.id); restNative(false); if (silent !== true) chime(); $('#tl').textContent = 'Los, nächster Satz'; TM.hideT = setTimeout(() => $('#timer').classList.remove('on'), 4000); }
+  $('#timer').classList.toggle('over', over > 0);
+  if (left <= 0 && !TM.over) { TM.over = 1; if (silent !== true) chime(); $('#tl').textContent = 'Los, nächster Satz'; clearInterval(TM.id); TM.id = setInterval(tick, 1000); }
+  if (over > OVER_MAX) stopTimer();
 }
+function stopTimer() { clearInterval(TM.id); TM.id = null; TM.over = 0; $('#timer').classList.remove('on', 'over'); restNative(false); }
+// iPhone: Knopf "Nächster Satz" im Sperrbildschirm beendet die Pause
+window.glowrepNextSet = function () { if ($('#timer').classList.contains('on')) stopTimer(); return true; };
 
 /* ---------- celebration ---------- */
 function celebrate(o) {
@@ -3930,7 +3943,7 @@ window.glowrepLockTick = function (id) {
   arr[i] = Object.assign(o, { d: 1, ts: Date.now() }, arr[i] && arr[i].k ? { k: arr[i].k } : {});
   delete SH.draft[it.ex + ':' + i];
   s.updated = Date.now(); persist('session', L.sid);
-  if (it.rest) startTimer(it.rest, EX[it.ex].n);
+  if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
   const sheetOn = $('#sheet').classList.contains('show');
   if (sheetOn && SH.day === L.key && SH.idx === L.idx && SH.warm == null) renderSheet(); else if (!sheetOn) rerender();
   liveTick(); return true;
@@ -3940,7 +3953,7 @@ function liveTick() {
   let el = $('#liveBar');
   if (!el) { el = document.createElement('button'); el.id = 'liveBar'; el.className = 'live-bar'; el.setAttribute('aria-label', 'Laufendes Training öffnen'); document.body.appendChild(el); el.addEventListener('click', liveOpen); }
   const L = liveInfo();
-  if (!L) { el.classList.remove('show'); if (liveSig) { liveSig = ''; liveNative(null); } return; }
+  if (!L) { el.classList.remove('show'); if (liveSig) { liveSig = ''; liveNative(null); if (TM.over) stopTimer(); } return; }
   const sig = [L.sid, L.ex, L.next, L.canTick].join('|');
   if (sig !== liveSig) {
     liveSig = sig;
@@ -4671,8 +4684,8 @@ $('#shBot').addEventListener('click', e => {
     persist('profile'); hideSheet(); toast('Ziele übernommen'); setTab('progress');
     return;
   }
-  if (t.id === 'tSkip') { TM.end = Date.now(); tick(true); $('#timer').classList.remove('on'); return; }
-  if (t.id === 'tPlus') { TM.end += 15000; TM.total += 15; tick(); restNative(true); return; }
+  if (t.id === 'tSkip') { stopTimer(); return; }
+  if (t.id === 'tPlus') { if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; $('#tl').textContent = 'Pause · ' + (TM.name || ''); clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); return; }
   if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.warm - 1; while (n > 0 && warmSkipped(sk, WARM[n])) n--; openWarm(n); } else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
   if (t.id === 'shNext') { const sk = S.sessions[sidFor(curDate(), SH.day)]; const L = dayItems(SH.day).length; let n = SH.idx + 1; while (n < L && isSkipped(sk, n)) n++; if (n < L) { SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else hideSheet(); return; }
   if (t.id === 'warmDone') {

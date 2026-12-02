@@ -143,6 +143,10 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             self.lockTicks.append(UUID().uuidString)
             self.flushLockTicks()
         }
+        GlowrepLockTick.nextHandler = { [weak self] in
+            GlowrepRest.shared.nextSet()
+            self?.webView?.evaluateJavaScript("window.glowrepNextSet && glowrepNextSet()")
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(flushLockTicksOnReturn), name: UIApplication.willEnterForegroundNotification, object: nil)
         // Probleme mit der Live Activity als Hinweis in der App zeigen
         GlowrepRest.shared.report = { [weak self] text in

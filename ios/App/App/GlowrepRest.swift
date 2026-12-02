@@ -48,6 +48,9 @@ final class GlowrepRest {
             if let d = body["day"] as? String, !d.isEmpty { day = d }
         } else {
             liveStart = nil
+            end = nil
+            restStart = nil
+            cancelNote()
         }
         refresh()
     }
@@ -69,11 +72,14 @@ final class GlowrepRest {
     private var restNext: String?
 
     // Pause hat Vorrang; ohne Pause zeigt die Activity das laufende Training, ohne beides endet sie.
+    // Nach dem Pausenende bleibt die Pause stehen und zählt rot ins Minus, bis der nächste Satz startet
+    // (Knopf "Nächster Satz", Satz abgehakt oder Pause übersprungen), höchstens 15 Minuten lang.
+    private static let overMax: TimeInterval = 15 * 60
     private func refresh() {
         let content: ActivityContent<GlowrepRestAttributes.ContentState>
-        if let end = end, let rs = restStart, end > Date() {
+        if let end = end, let rs = restStart, end > Date().addingTimeInterval(-Self.overMax) {
             let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true, canTick: liveStart != nil && liveCanTick)
-            content = ActivityContent(state: state, staleDate: liveStart == nil ? end : nil)
+            content = ActivityContent(state: state, staleDate: end) // staleDate: das System zeichnet zum Pausenende neu (Minus-Zeit)
         } else if let ls = liveStart {
             let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick)
             content = ActivityContent(state: state, staleDate: nil)
@@ -105,6 +111,11 @@ final class GlowrepRest {
     // Zeigt einen Hinweis in der App (setzt GlowrepTabs.swift), damit ein Fehler nicht unsichtbar bleibt
     var report: ((String) -> Void)?
     private var warnedOff = false
+
+    // "Nächster Satz" im Sperrbildschirm: Pause beenden, die Activity zeigt wieder das Training
+    func nextSet() {
+        stop()
+    }
 
     func stop() {
         end = nil

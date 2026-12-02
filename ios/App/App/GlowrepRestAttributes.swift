@@ -31,9 +31,25 @@ struct TickSetIntent: LiveActivityIntent {
     }
 }
 
-// Verbindung zur App: die App setzt den handler (GlowrepTabs.swift). Im Widget bleibt er leer.
+// "Nächster Satz" im Sperrbildschirm: beendet die Pause (auch in der Minus-Zeit),
+// danach zeigt die Activity den Satz mit "Satz erledigt".
+struct NextSetIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Nächsten Satz starten"
+    static let isDiscoverable: Bool = false
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await GlowrepLockTick.runNext()
+        return .result()
+    }
+}
+
+// Verbindung zur App: die App setzt die handler (GlowrepTabs.swift). Im Widget bleiben sie leer.
 @MainActor
 enum GlowrepLockTick {
     static var handler: (() -> Void)?
+    static var nextHandler: (() -> Void)?
     static func run() { handler?() }
+    static func runNext() { nextHandler?() }
 }
