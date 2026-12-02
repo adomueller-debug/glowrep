@@ -871,7 +871,7 @@ struct EnergyCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("ENERGIE JETZT").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    Text("AKTUELLE ENERGIE").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(Int(energy.now.rounded()))").font(.system(size: 46, weight: .heavy, design: .rounded)).monospacedDigit()
                         Text("%").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
