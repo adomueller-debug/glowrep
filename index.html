@@ -2695,11 +2695,13 @@ function renderSheet() {
     // Trainingsmodus: Figur kompakt, gleich darunter Titel, Ziel und Sätze; Variante, Muskeln, Notiz und Anleitung folgen unter den Sätzen
     h += `<div class="stage stage-ex" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
     h += `${it.ss ? '<div class="ss" style="margin-bottom:-10px">Supersatz</div>' : ''}<h1 class="ex-name">${esc(ex.n)}</h1>`;
-    const details = varSelHTML(it.ex, 'data-var="1"') + musLegendHTML(it.ex);
+    // Schnell loggen (Jonas 2026-12-02): Variante gleich unter dem Titel, Sätze direkt danach; Hinweis, Muskeln, Notiz und Optionen darunter
+    const vsel = varSelHTML(it.ex, 'data-var="1"'), details = musLegendHTML(it.ex);
     // swapping only via swipe right on the Training list (Jonas, 2026-11-30)
     h += `<div class="chips"><span class="chip num">ca. ${fmtMin(exSec(it))}</span>${t === 'cardio' ? `<span class="chip acc">${esc(it.reps)}</span>` : `<span class="chip acc num">${it.sets} Sätze</span><span class="chip num">${esc(it.reps)} ${unitOf(t)}${it.side ? ' / Seite' : ''}</span>${it.rir !== '–' ? `<span class="chip num">RIR ${esc(it.rir)}</span>` : ''}${it.rest ? `<span class="chip num">Pause ${Math.floor(it.rest / 60)}:${String(it.rest % 60).padStart(2, '0')}</span>` : '<span class="chip">direkt weiter</span>'}`}</div>`;
     const EXX = exExtrasHTML(it);
-    h += hintFor(it, sid);
+    h += vsel;
+    const hint = hintFor(it, sid);
     let after = `<h2 style="margin-top:6px">So geht’s</h2><ul class="cues">${ex.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
     const why = whyEx(it, key, SH.idx);
     if (why) after = `<div class="note why"><b>Warum im Plan:</b> ${esc(why)}</div>` + after;
@@ -2711,7 +2713,7 @@ function renderSheet() {
       const v = prefill(it, sid, i), done = !!(s && s.ex && s.ex[it.ex] && s.ex[it.ex][i] && s.ex[it.ex][i].d);
       h += `<div class="sswp" data-sswp="${i}"><button class="sswp-del" data-sdel="${i}" aria-label="Satz ${i + 1} löschen" tabindex="-1">${SWP_DEL}<span>Löschen</span></button><div class="set ${fl.length === 1 ? 'one' : ''} ${done ? 'done' : ''}" data-set="${i}"><button class="idx num ${wl[i] === 'AW' ? 'wu' : wl[i] === 'D' ? 'kd' : wl[i] === 'V' ? 'kf' : ''}" data-sw="${i}" aria-label="${KIND_N[wl[i]] || 'Satz ' + wl[i]}: tippen für Aufwärm-, Drop- oder Versagenssatz">${wl[i]}</button>${fl.map(f => stepperHTML(f[0], v[f[0]], f[1], i)).join('')}<button class="ok" data-ok="${i}" aria-label="Satz ${i + 1} ${done ? 'zurücknehmen' : 'abhaken'}" aria-pressed="${done}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></div>`;
     }
-    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satznummer antippen für Aufwärmsatz (AW), Drop-Satz (D) oder bis zum Versagen (V). Satz nach links wischen, um ihn zu löschen.</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + EXX.note + details + EXX.opts + after;
+    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satznummer antippen für Aufwärmsatz (AW), Drop-Satz (D) oder bis zum Versagen (V). Satz nach links wischen, um ihn zu löschen.</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + hint + EXX.note + details + EXX.opts + after;
     const nx = nextExIdx(key, SH.idx, s), co = it.ex === 'copen', rehaLeft = !co && rehaOn() && !phaseEnded(s, 'r') && (prepOpenIdx(s, 'r').length || trainOpenIdx(s, key, d, true).length);
     if (co && liveSid() === sid) h += `<button class="btn ghost" id="phaseEnd" data-g="r">Reha beenden</button>`;
     bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="shNext">${nx != null ? 'Nächste Übung' : rehaLeft ? 'Weiter zur Reha' : 'Fertig'}</button>`;
@@ -3352,6 +3354,8 @@ document.addEventListener('toggle', e => { const d = e.target; if (d && d.datase
 
 /* ---------- calendar export (.ics, weekly recurring) ---------- */
 function calTimes() { const c = S.profile.cal || {}; return { wk: c.wk || '16:30', we: c.we || '11:00' }; }
+// eigene Uhrzeit für einen Termin (iPhone-Einstellungen → Kalender): id 'k:A' für Trainingstag A, 'a:<id>' für eine Sportart
+function calT(id) { const c = S.profile.cal || {}; return (c.t && /^\d\d:\d\d$/.test(c.t[id] || '')) ? c.t[id] : null; }
 function icsEsc(t) { return String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 function icsFold(l) { const out = []; let cur = ''; for (const ch of l) { if (new TextEncoder().encode(cur + ch).length > 73) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); }
 function icsDT(d, hm) { const [h, m] = hm.split(':').map(Number); return iso(d).replace(/-/g, '') + 'T' + String(h).padStart(2, '0') + String(m).padStart(2, '0') + '00'; }
@@ -3360,7 +3364,7 @@ function calEvents() {
   for (const [wd, k] of Object.entries(WD_MAP)) {
     const D = DAYS[k]; if (!D || !D.items) continue;
     const d = new Date(t0); d.setDate(t0.getDate() + ((+wd - t0.getDay() + 7) % 7));
-    const hm = +wd === 0 || +wd === 6 ? T.we : T.wk, dur = dayDur(k), mn = Math.max(15, Math.round(dur.total / 60 / 5) * 5);
+    const hm = calT('k:' + k) || (+wd === 0 || +wd === 6 ? T.we : T.wk), dur = dayDur(k), mn = Math.max(15, Math.round(dur.total / 60 / 5) * 5);
     const end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
     const lines = [`Tag ${k}: ${D.title}`, `Dauer ca. ${fmtMin(dur.total)} (Aufwärmen ${fmtMin(dur.warm)}${dur.reha ? `, Reha ${fmtMin(dur.reha)}` : ''}, Training ${fmtMin(dur.train)})`, ''];
     D.items.forEach((it, i) => { const e = EX[it.ex]; if (!e) return; const u = it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''; lines.push(`${i + 1}. ${e.n}: ${it.type === 'cardio' ? it.reps : `${it.sets} × ${it.reps}${u}${it.side ? ' pro Seite' : ''}${it.rir && it.rir !== '–' ? ` · RIR ${it.rir}` : ''}`}${it.ss ? ' (Supersatz)' : ''}`); });
@@ -3369,7 +3373,7 @@ function calEvents() {
   }
   actList().filter(a => actWeekly(a) && (!a.to || a.to >= today())).forEach(a => {
     const d = new Date(t0); d.setDate(t0.getDate() + ((a.wd - t0.getDay() + 7) % 7)); if (a.from && iso(d) < a.from) d.setDate(d.getDate() + 7);
-    const hm = a.wd === 0 || a.wd === 6 ? T.we : T.wk, mn = clamp(Math.round(+a.min || 60), 5, 600), end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
+    const hm = calT('a:' + a.id) || (a.wd === 0 || a.wd === 6 ? T.we : T.wk), mn = clamp(Math.round(+a.min || 60), 5, 600), end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
     out.push({ k: null, act: a.id, lbl: actName(a), wd: a.wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `${actIc(a)} ${actName(a)}`, desc: `${actName(a)} · ${actDur(a)} · ${INT[a.int] ? INT[a.int][0] : ''}\n\nIn Glowrep abhaken.`, mn });
   });
   return out.sort((a, b) => ((a.wd + 6) % 7) - ((b.wd + 6) % 7));
@@ -4148,6 +4152,7 @@ function nativeUIStart(post) {
     if (o.sub0) { sub.unshift(o.sub0); delete o.sub0; }
     if (sub.length) o.sub = sub.slice(0, 3);
     if (has(e, 'add-row') || e.id === 'addEx') o.sf = 'plus.circle.fill';
+    const sic = e.querySelector('.act-ic'); if (sic) o.emoji = one(sic);
     if (vEl && vEl !== tEl && !sub.includes(one(vEl))) { o.value = one(vEl); if (/^\d+\s*\/\s*\d+$/.test(o.value)) { o.badge = o.value.replace(/\s*\/\s*/, ' / '); delete o.value; } }
     const tn = thumbOf(e), th = tn ? null : e.querySelector('.tile-ic svg,.add-ic svg,.pick-th svg,.row-ic svg');
     if (tn) o.img = tn;
@@ -4158,6 +4163,7 @@ function nativeUIStart(post) {
     if (ck) { o.check = has(ck, 'on') || ck.getAttribute('aria-pressed') === 'true' || has(e, 'on') || has(e, 'done'); if (ck.tagName === 'BUTTON') o.checkAct = id(ck); }
     const prog = e.querySelector('.prog i');
     if (prog) o.prog = (parseFloat(prog.style.width) || 0) / 100;
+    if (has(e, 'warm-h')) { o.phase = e.dataset.toggle || ''; o.open = e.getAttribute('aria-expanded') === 'true'; }
     if (e.querySelector('.chev') || has(e, 'srow')) o.chev = true;
     if (act) o.act = act;
     if (e.getAttribute('aria-expanded') != null) o.expanded = e.getAttribute('aria-expanded') === 'true';
@@ -8212,6 +8218,7 @@ function buildUI(el) {
     const k = b.dataset.g3;
     if (k === 'auto') { ST8.auto = !ST8.auto; if (ST8.auto) { ST8.yawU = 0; ST8.pitchU = 0; ST8.tc = 0; } }
     if (k === 'slow') ST8.slow = !ST8.slow;
+    if (k === 'full' && document.body.classList.contains('stage-only') && window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepStage) { webkit.messageHandlers.glowrepStage.postMessage('full'); return; }
     if (k === 'full') { el.classList.toggle('g3full'); document.documentElement.classList.toggle('g3lock', el.classList.contains('g3full')); }
     syncUI();
   });

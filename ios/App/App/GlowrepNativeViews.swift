@@ -143,16 +143,29 @@ struct TabScreen: View {
         case "today":
             // Begrüßung („Hallo Ado“) entfällt, der Trainingstag wird eine Zeile mit Bild wie der Yoga-Tag
             // Supplements wohnen jetzt auf Home („Heute einnehmen“)
-            let pruned = NodePrune.prune(all) { $0.t == "ring" || $0.t == "recovery" || ($0.t == "header" && $0.str("text") == "Erholung heute")
-                || ($0.t == "section" && $0.list("items").contains { $0.t == "row" && $0.str("title") == "Supplements" }) }
-            return pruned.compactMap { n in
+            // „Sportart eintragen“ und „Training entfernen“ werden zwei kleine Glas-Buttons nebeneinander ganz unten
+            var addAct: String?, delAct: String?, delLabel = "Training entfernen"
+            let pruned = NodePrune.prune(all) { n in
+                if n.t == "ring" || n.t == "recovery" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
+                if n.t == "section" && n.list("items").contains(where: { $0.t == "row" && $0.str("title") == "Supplements" }) { return true }
+                if n.t == "row", n.str("title") == "Sportart eintragen" { addAct = n.str("act"); return true }
+                if n.t == "button", let l = n.str("label"), l.hasSuffix("von diesem Tag entfernen") {
+                    delAct = n.str("act"); delLabel = l.hasPrefix("Yoga") ? "Yoga entfernen" : "Training entfernen"; return true
+                }
+                return n.t == "header" && n.str("text") == "Andere Sportart"
+            }
+            var pills: [[String: Any]] = []
+            if let a = addAct { pills.append(["label": "Sportart eintragen", "sf": "plus", "act": a]) }
+            if let d = delAct { pills.append(["label": delLabel, "sf": "trash", "act": d, "bad": true]) }
+            let tail: [UINode] = pills.isEmpty ? [] : [UINode(["t": "pills", "items": pills])]
+            return pruned.compactMap { n -> UINode? in
                 guard n.t == "greet" else { return n }
                 guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
                 let key = String(tag.dropFirst(4))
-                let f = planFocus.byKey[key] ?? .full
+                let f = planFocus.look(key)
                 let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
-                return UINode(["t": "row", "title": "\(tag) · \(f.title)", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
-            }
+                return UINode(["t": "row", "title": "\(tag) · \(planFocus.title(key))", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
+            } + tail
         case "setup" where back == nil:
             // Supplements verwaltest du jetzt im Profil
             return NodePrune.prune(all) { NodePrune.isSetting($0) }.map { n in
@@ -420,7 +433,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["week", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["week", "pills", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -665,6 +678,8 @@ struct NodeRow: View {
 
     var body: some View {
         switch node.t {
+        case "pills": PillButtons(items: node.list("items"))
+        case "row" where node.has("phase"): PhaseHead(node: node)
         case "row": RowView(node: node)
         case "button":
             if bare || node.str("style") == "pri" { GlowButton(node: node, full: !node.bool("icon")) } else { ButtonRow(node: node) }
@@ -723,7 +738,7 @@ struct NodeRow: View {
         case "setRow": SetRow(node: node)
         case "list": ListNode(node: node)
         case "stage":
-            StageView(exercise: node.str("ex") ?? "")
+            ExerciseStage(exercise: node.str("ex") ?? "")
                 .frame(height: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         case "img": ImageNode(node: node)
@@ -835,6 +850,11 @@ struct RowView: View {
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
                         .background(Self.tint(node.str("icTint")), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else if let em = node.str("emoji") {
+                    // Eigene Sportart: Bild wie in der Auswahl (Padel- und Tennisschläger gezeichnet)
+                    SportIcon(name: node.str("title") ?? "", emoji: em, size: 22)
+                        .frame(width: 40, height: 40)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
                 } else if let sf = node.str("sf") {
                     Image(systemName: sf).font(.title2).foregroundStyle(.tint)
                 }
@@ -923,6 +943,106 @@ struct ButtonRow: View {
         }
         .buttonStyle(.plain)
         .disabled(node.bool("disabled"))
+    }
+}
+
+// Kopf von Aufwärmen und Reha im Fitness-Tab: farbige Kachel, Bereiche als kleine Chips,
+// Fortschritt als Balken, Zähler und Pfeil. Tippen klappt die Übungen auf und zu.
+struct PhaseHead: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+
+    private var reha: Bool { (node.str("title") ?? "").hasPrefix("Reha") }
+    private var color: Color { reha ? Color(red: 1, green: 0.27, blue: 0.33) : .orange }
+
+    // „Leiste und Adduktoren, Sprunggelenk · ca. 14 min“ → Bereiche + Dauer
+    private var parts: (areas: [String], time: String?) {
+        let s = node.strings("sub").first ?? ""
+        let bits = s.components(separatedBy: " · ")
+        let time = bits.count > 1 ? bits.last : nil
+        let areas = (bits.first ?? "").components(separatedBy: ", ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (areas, time)
+    }
+
+    var body: some View {
+        let p = parts
+        let done = node.num("prog") ?? 0
+        Button { withAnimation(.snappy) { engine.tap(node.str("act")) } } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: reha ? "cross.case.fill" : "flame.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(LinearGradient(colors: [color.opacity(0.85), color], startPoint: .top, endPoint: .bottom),
+                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.str("title") ?? "").font(.headline)
+                        Text([p.time, node.str("badge").map { "\($0) erledigt" } ?? node.str("value")].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Spacer(minLength: 6)
+                    if done >= 1 {
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                        .rotationEffect(.degrees(node.bool("open") ? 180 : 0))
+                }
+                if !p.areas.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(p.areas, id: \.self) { a in
+                                Text(a).font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .foregroundStyle(color)
+                                    .background(color.opacity(0.12), in: Capsule())
+                            }
+                        }
+                    }
+                }
+                if done > 0 && done < 1 {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                            Capsule().fill(color).frame(width: g.size.width * done)
+                        }
+                    }
+                    .frame(height: 5)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: node.bool("open"))
+    }
+}
+
+// Kleine Glas-Buttons nebeneinander (Liquid Glass ab iOS 26, sonst bordered)
+struct PillButtons: View {
+    let items: [UINode]
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                Button { engine.tap(it.str("act")) } label: {
+                    Label(it.str("label") ?? "", systemImage: it.str("sf") ?? "circle")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 2)
+                }
+                .tint(it.bool("bad") ? Color.red : Color.accentColor)
+                .glowStyle(prominent: false)
+                .buttonBorderShape(.capsule)
+                .controlSize(.regular)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1164,18 +1284,29 @@ enum DayFocus: String {
         }
     }
 
-    // Gewichte je Muskelgruppe → Schwerpunkt
+    static let groups: [(String, DayFocus)] = [("Rücken", .back), ("Brust", .chest), ("Schultern", .shoulders), ("Arme", .arms), ("Beine", .legs)]
+
+    // Gewichte je Muskelgruppe → Schwerpunkt. Der Plan ist meist Ganzkörper mit Schwerpunkt:
+    // Ober-/Unterkörper nur, wenn fast alles (≥ 90 %) dort liegt, eine Gruppe allein ab 65 %.
     static func from(_ m: [String: Double]) -> DayFocus {
         let total = m.values.reduce(0, +)
         guard total > 0 else { return .full }
-        let single: [(String, DayFocus)] = [("Rücken", .back), ("Brust", .chest), ("Schultern", .shoulders), ("Arme", .arms), ("Beine", .legs)]
-        if let top = m.max(by: { $0.value < $1.value }), top.value / total >= 0.6,
-           let f = single.first(where: { $0.0 == top.key })?.1 { return f }
+        if let top = m.max(by: { $0.value < $1.value }), top.value / total >= 0.65,
+           let f = groups.first(where: { $0.0 == top.key })?.1 { return f }
         let upper = ["Rücken", "Brust", "Schultern", "Arme"].reduce(0) { $0 + (m[$1] ?? 0) }
         let lower = m["Beine"] ?? 0
-        if upper / total >= 0.7 { return .upper }
-        if lower / total >= 0.7 { return .lower }
+        if upper / total >= 0.9 { return .upper }
+        if lower / total >= 0.9 { return .lower }
         return .full
+    }
+
+    // Die 1–2 stärksten Muskelgruppen eines Ganzkörpertags (je mindestens 22 % der Arbeit)
+    static func emphasis(_ m: [String: Double]) -> [DayFocus] {
+        let total = m.values.reduce(0, +)
+        guard total > 0 else { return [] }
+        let ranked = groups.compactMap { g in m[g.0].map { (g.1, $0 / total) } }.sorted { $0.1 > $1.1 }
+        let strong = ranked.filter { $0.1 >= 0.22 }.prefix(2).map(\.0)
+        return strong.isEmpty ? ranked.prefix(1).map(\.0) : Array(strong)
     }
 }
 
@@ -1184,6 +1315,7 @@ enum DayFocus: String {
 final class PlanFocus: ObservableObject {
     nonisolated static let shared = PlanFocus()
     @Published var byKey: [String: DayFocus] = [:]
+    @Published var emph: [String: [DayFocus]] = [:]
     private var loadedAt = Date.distantPast
     nonisolated init() {}
 
@@ -1199,13 +1331,27 @@ final class PlanFocus: ObservableObject {
         guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { return }
         byKey = o.mapValues { DayFocus.from($0) }
+        emph = o.mapValues { DayFocus.emphasis($0) }
+    }
+
+    // „Ganzkörper · Rücken & Beine“ bzw. „Beine“
+    func title(_ key: String) -> String {
+        let f = byKey[key] ?? .full
+        guard f == .full, let e = emph[key], !e.isEmpty else { return f.title }
+        return "Ganzkörper · " + e.map(\.title).joined(separator: " & ")
+    }
+
+    // Bild und Farbe: bei Ganzkörper die stärkste Gruppe, damit sich die Tage unterscheiden
+    func look(_ key: String) -> DayFocus {
+        let f = byKey[key] ?? .full
+        return f == .full ? (emph[key]?.first ?? .full) : f
     }
 
     // Tag aus der Wochenleiste: „A“, „A 🏃“, „Yoga“, „frei“, „aktiv“, „🏃“
     func focus(tag: String?, rest: Bool) -> (DayFocus, String?) {
         let t = (tag ?? "").trimmingCharacters(in: .whitespaces)
         let key = t.split(separator: " ").first.map(String.init) ?? ""
-        if let f = byKey[key] { return (f, key) }
+        if byKey[key] != nil { return (look(key), key) }
         if key == "Yoga" { return (.yoga, nil) }
         if !rest && !t.isEmpty && t != "frei" { return (.activity, nil) }
         return (.rest, nil)
@@ -1213,13 +1359,15 @@ final class PlanFocus: ObservableObject {
 }
 
 // Wochenleiste oben im Fitness-Tab: Tage als Kapseln mit Bild für den Schwerpunkt.
-// Wischen nach links/rechts blättert die Woche, Tippen wählt den Tag.
+// Wischen geht Tag für Tag (beim Ziehen springt die Auswahl alle ~44 pt einen Tag weiter, über das Wochenende
+// hinaus blättert die Woche mit), Tippen wählt den Tag, die Pfeile blättern ganze Wochen.
 struct WeekView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @State private var dir: Edge = .trailing
-    @GestureState private var drag: CGFloat = 0
+    @State private var stepped = 0
+    @Namespace private var selNS
 
     private var days: [UINode] { node.list("days") }
 
@@ -1242,19 +1390,24 @@ struct WeekView: View {
             }
             .id(days.first?.str("d") ?? "")
             .transition(.push(from: dir))
-            .offset(x: drag * 0.35)
-            .simultaneousGesture(DragGesture(minimumDistance: 20).updating($drag) { v, st, _ in
-                if abs(v.translation.width) > abs(v.translation.height) { st = v.translation.width }
+            .animation(.snappy(duration: 0.25), value: days.first(where: { $0.bool("sel") })?.str("d"))
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { v in
+                guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                let target = Int((-v.translation.width / 44).rounded(.towardZero))
+                if target != stepped { step(target - stepped); stepped = target }
             }.onEnded { v in
-                guard abs(v.translation.width) > 50, abs(v.translation.width) > abs(v.translation.height) else { return }
-                page(v.translation.width < 0 ? 1 : -1)
+                // kurzer schneller Wisch: ein Tag weiter
+                if stepped == 0, abs(v.predictedEndTranslation.width) > 70, abs(v.translation.width) > abs(v.translation.height) {
+                    step(v.translation.width < 0 ? 1 : -1)
+                }
+                stepped = 0
             })
             if let sel = days.first(where: { $0.bool("sel") }) {
                 let r = planFocus.focus(tag: sel.str("tag"), rest: sel.bool("rest"))
                 let f = r.0, key = r.1
                 HStack(spacing: 6) {
                     Image(systemName: f.symbol).foregroundStyle(f.color)
-                    Text(key.map { "Tag \($0) · \(f.title)" } ?? f.title).fontWeight(.semibold)
+                    Text(key.map { "Tag \($0) · \(planFocus.title($0))" } ?? f.title).fontWeight(.semibold)
                     if sel.bool("logged") { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                 }
                 .font(.footnote)
@@ -1271,6 +1424,19 @@ struct WeekView: View {
     private func page(_ step: Int) {
         dir = step > 0 ? .trailing : .leading
         withAnimation(.snappy) { engine.tap(node.str(step > 0 ? "next" : "prev")) }
+    }
+
+    // n Tage vor oder zurück; die Woche in der Leiste folgt dem gewählten Tag
+    private func step(_ n: Int) {
+        guard n != 0 else { return }
+        dir = n > 0 ? .trailing : .leading
+        withAnimation(.snappy) {
+            engine.js("""
+            (function(st){try{var n=parseISO(curDate());n.setDate(n.getDate()+st);var s=iso(n),t=parseISO(today());
+              var m=function(d){var x=new Date(d);x.setDate(d.getDate()-(d.getDay()+6)%7);x.setHours(12,0,0,0);return x;};
+              S.weekOff=Math.round((m(n)-m(t))/(7*864e5));S.selDate=s===today()?null:s;renderToday();}catch(e){}})(\(n))
+            """)
+        }
     }
 
     private func pill(_ d: UINode) -> some View {
@@ -1302,15 +1468,19 @@ struct WeekView: View {
             }
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(sel ? Color(uiColor: .secondarySystemGroupedBackground) : Color(uiColor: .secondarySystemGroupedBackground).opacity(0.55))
-                    .shadow(color: .black.opacity(sel ? 0.10 : 0), radius: 6, x: 0, y: 3)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(sel ? Color.accentColor : .clear, lineWidth: 1.5)
-            )
+            .background {
+                // Die Auswahl gleitet von Tag zu Tag
+                if !sel {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.55))
+                } else {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                        .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 1.5))
+                        .matchedGeometryEffect(id: "sel", in: selNS)
+                }
+            }
             .overlay(alignment: .top) {
                 if today { Circle().fill(Color.orange).frame(width: 5, height: 5).offset(y: -8) }
             }
@@ -2021,7 +2191,7 @@ struct SportGrid: View {
                 let on = it.bool("on")
                 Button { engine.tap(it.str("act")) } label: {
                     VStack(spacing: 5) {
-                        Text(it.str("icon") ?? "•").font(.system(size: 28))
+                        SportIcon(name: it.str("label") ?? "", emoji: it.str("icon") ?? "•", size: 28)
                             .frame(maxWidth: .infinity, minHeight: 62)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.blue, lineWidth: on ? 2.5 : 0))
@@ -2031,6 +2201,70 @@ struct SportGrid: View {
                     }
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// Bild einer Sportart: meist das Emoji, Tennis und Padel bekommen eigene Schläger
+// (beide hatten vorher denselben Tennisball 🎾)
+struct SportIcon: View {
+    let name: String
+    let emoji: String
+    var size: CGFloat = 28
+
+    var body: some View {
+        switch name.lowercased() {
+        case "tennis":
+            Image(systemName: "tennis.racket")
+                .font(.system(size: size * 0.9, weight: .semibold))
+                .foregroundStyle(Color(red: 0.55, green: 0.75, blue: 0.1))
+                .frame(width: size * 1.1, height: size * 1.1)
+        case "padel":
+            PadelRacket()
+                .frame(width: size * 0.72, height: size * 1.1)
+                .rotationEffect(.degrees(-35))
+                .frame(width: size * 1.1, height: size * 1.1)
+        default:
+            Text(emoji).font(.system(size: size))
+        }
+    }
+}
+
+// Padelschläger: kompakter, voller Kopf mit Löchern und kurzem Griff
+struct PadelRacket: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            let head = CGRect(x: 0, y: 0, width: w, height: h * 0.68)
+            ZStack(alignment: .top) {
+                // Griff
+                RoundedRectangle(cornerRadius: w * 0.08)
+                    .fill(Color(red: 0.2, green: 0.2, blue: 0.22))
+                    .frame(width: w * 0.2, height: h * 0.4)
+                    .offset(y: h * 0.6)
+                // Herz zwischen Kopf und Griff
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.28, y: h * 0.6))
+                    p.addLine(to: CGPoint(x: w * 0.72, y: h * 0.6))
+                    p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.74))
+                    p.addLine(to: CGPoint(x: w * 0.42, y: h * 0.74))
+                    p.closeSubpath()
+                }
+                .fill(Color(red: 0.95, green: 0.42, blue: 0.1))
+                // Kopf mit Rand und Löchern
+                Ellipse()
+                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.55, blue: 0.15), Color(red: 0.92, green: 0.3, blue: 0.08)], startPoint: .top, endPoint: .bottom))
+                    .overlay(Ellipse().strokeBorder(Color(red: 0.2, green: 0.2, blue: 0.22), lineWidth: max(1.5, w * 0.08)))
+                    .overlay {
+                        let r = max(1, w * 0.05)
+                        ForEach(0..<9, id: \.self) { i in
+                            Circle().fill(Color.black.opacity(0.35))
+                                .frame(width: r * 2, height: r * 2)
+                                .offset(x: CGFloat(i % 3 - 1) * w * 0.2, y: CGFloat(i / 3 - 1) * head.height * 0.2)
+                        }
+                    }
+                    .frame(width: head.width, height: head.height)
             }
         }
     }
