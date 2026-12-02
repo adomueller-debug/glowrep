@@ -147,6 +147,8 @@ struct TabScreen: View {
             var addAct: String?, delAct: String?, delLabel = "Training entfernen"
             let pruned = NodePrune.prune(all) { n in
                 if n.t == "ring" || n.t == "recovery" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
+                // Sonntags-Check und Wochenrückblick stehen jetzt als Karten auf Home
+                if n.t == "card" && NodePrune.mentions(n, ["Sonntags-Check", "Wochenrückblick"]) { return true }
                 if n.t == "section" && n.list("items").contains(where: { $0.t == "row" && $0.str("title") == "Supplements" }) { return true }
                 if n.t == "row", n.str("title") == "Sportart eintragen" { addAct = n.str("act"); return true }
                 if n.t == "button", let l = n.str("label"), l.hasSuffix("von diesem Tag entfernen") {
@@ -166,6 +168,9 @@ struct TabScreen: View {
                 let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
                 return UINode(["t": "row", "title": "\(tag) · \(planFocus.title(key))", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
             } + tail
+        case "progress" where back == nil:
+            // alles Wichtige steht jetzt in den nativen Kacheln oben
+            return []
         case "setup" where back == nil:
             // Supplements verwaltest du jetzt im Profil
             return NodePrune.prune(all) { NodePrune.isSetting($0) }.map { n in
@@ -187,7 +192,11 @@ struct TabScreen: View {
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
                              TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
-                             if tabID == "progress" { HealthTrends() }
+                             // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
+                             if tabID == "progress" {
+                                 HealthTrends()
+                                 TrendsBoard(recovery: NodePrune.find(screen?.list("nodes") ?? []) { $0.t == "recovery" })
+                             }
                          }))
                     .toolbar(.hidden, for: .navigationBar)
                     .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
