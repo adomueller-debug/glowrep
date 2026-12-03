@@ -23,8 +23,93 @@ struct NativeRootView: View {
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, engine.gated ? 24 : 96) }
         .overlay { CeleView() }
+        .fullScreenCover(isPresented: Binding(get: { engine.healthAsk && !engine.gated },
+                                              set: { if !$0 && engine.healthAsk { engine.healthAnswer(false) } })) {
+            HealthPrompt().environmentObject(engine)
+        }
         .environmentObject(engine)
         .tint(.blue)
+    }
+}
+
+// Einmalige Frage nach Apple Health (nach dem Einrichten bzw. beim ersten Start), jetzt nativ statt Web-Ansicht
+struct HealthPrompt: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var busy = false
+
+    private struct Point: Identifiable {
+        let id = UUID(); let symbol: String; let color: Color; let title: String; let text: String
+    }
+    private let points: [Point] = [
+        Point(symbol: "figure.strengthtraining.traditional", color: .orange, title: "Workouts",
+              text: "Deine Trainings landen in Health und zählen für deine Aktivitätsringe."),
+        Point(symbol: "heart.text.square.fill", color: .pink, title: "Schlaf, Erholung und Belastung",
+              text: "Aus Schlaf, Puls und HRV berechnet Glowrep deine Tageswerte, direkt auf dem iPhone."),
+        Point(symbol: "scalemass.fill", color: .teal, title: "Gewicht",
+              text: "Wird abgeglichen, auch von deiner Waage oder anderen Apps."),
+        Point(symbol: "lock.fill", color: .gray, title: "Du entscheidest",
+              text: "Freigaben änderst du jederzeit in der Health-App."),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 22) {
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(Color(red: 1, green: 0.18, blue: 0.33))
+                        .frame(width: 92, height: 92)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .shadow(color: .black.opacity(0.10), radius: 12, y: 6)
+                        .padding(.top, 48)
+                    Text("Mit Apple Health verbinden")
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach(points) { p in
+                            HStack(alignment: .top, spacing: 14) {
+                                Image(systemName: p.symbol)
+                                    .font(.title2)
+                                    .foregroundStyle(p.color)
+                                    .frame(width: 34)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.title).font(.headline)
+                                    Text(p.text).font(.subheadline).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .padding(.horizontal, 28)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+            }
+            VStack(spacing: 12) {
+                Button {
+                    busy = true
+                    engine.healthAnswer(true)
+                } label: {
+                    Group {
+                        if busy { ProgressView() } else { Text("Verbinden").fontWeight(.semibold) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .glowStyle(prominent: true)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .disabled(busy)
+                Button("Später") { engine.healthAnswer(false) }
+                    .font(.body.weight(.medium))
+                    .disabled(busy)
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 480)
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .interactiveDismissDisabled()
     }
 }
 

@@ -4409,7 +4409,7 @@ function nativeUIStart(post) {
   }
   function build() {
     const gated = D.body.classList.contains('gated');
-    const st = { type: 'ui', tab: S.tab, gated, overlay: !!D.querySelector('.tour.show,.hk-ov,.stage.g3full') };
+    const st = { type: 'ui', tab: S.tab, gated, overlay: !!D.querySelector('.tour.show,.stage.g3full'), hk: !!D.querySelector('.hk-ov') }; // Apple-Health-Frage zeigt iOS nativ (HealthPrompt)
     if (gated) st.gate = gateState();
     else {
       st.app = screen(D.getElementById('app'), 'app');
