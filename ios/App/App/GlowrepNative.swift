@@ -82,6 +82,7 @@ final class GlowrepEngine: ObservableObject {
     private let launched = Date()
     @Published var showWeb = false          // Einführung, Vollbild-3D: die Web-Ansicht zeigen
     @Published var healthAsk = false        // Frage „Mit Apple Health verbinden?“ (nativ, HealthPrompt)
+    @Published var tourShort: Bool? = nil   // App-Einführung offen (nativ, GlowrepTour); true = kurze Fassung nach dem Einrichten
     @Published var toast: Toast?
     @Published var cele: Cele?
     @Published var images: [String: UIImage] = [:]
@@ -124,6 +125,8 @@ final class GlowrepEngine: ObservableObject {
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image
             }
+        case "tour":
+            tourShort = body["short"] as? Bool ?? false
         case "toast":
             let t = Toast(text: body["text"] as? String ?? "", action: body["act"] as? String)
             withAnimation(.spring) { toast = t }
@@ -182,6 +185,11 @@ final class GlowrepEngine: ObservableObject {
         if target != tab { selectTab(target) }
     }
     func js(_ code: String) { run(code) }
+    // App-Einführung geschlossen: Web-App merkt sich, dass sie gesehen wurde
+    func tourDone() {
+        tourShort = nil
+        run("window.glowrepNative&&glowrepNative.tourDone&&glowrepNative.tourDone()")
+    }
     // Antwort auf die Apple-Health-Frage: tippt in der Web-App „Verbinden“ bzw. „Später“
     func healthAnswer(_ yes: Bool) {
         run("(function(){var b=document.getElementById('\(yes ? "hkYes" : "hkNo")');if(b&&!b.disabled)b.click();})()")

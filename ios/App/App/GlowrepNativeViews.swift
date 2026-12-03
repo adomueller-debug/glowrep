@@ -23,6 +23,10 @@ struct NativeRootView: View {
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, engine.gated ? 24 : 96) }
         .overlay { CeleView() }
+        .fullScreenCover(isPresented: Binding(get: { engine.tourShort != nil && !engine.gated },
+                                              set: { if !$0 && engine.tourShort != nil { engine.tourDone() } })) {
+            GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }
+        }
         .fullScreenCover(isPresented: Binding(get: { engine.healthAsk && !engine.gated },
                                               set: { if !$0 && engine.healthAsk { engine.healthAnswer(false) } })) {
             HealthPrompt().environmentObject(engine)
@@ -453,6 +457,8 @@ struct SheetScreen: View {
     @ViewBuilder private func sheetBody(_ nodes: [UINode]) -> some View {
         if ExerciseLog.isExercise(nodes) {
             ExerciseLog(nodes: nodes)
+        } else if let run = nodes.first(where: { $0.t == "pgRun" }) {
+            PlanGenRun(node: run)
         } else {
             NodeList(nodes: nodes, eyebrow: nil, showModeSwitch: false)
         }
@@ -882,6 +888,7 @@ struct NodeRow: View {
         case "setsHead": SetsHead(node: node)
         case "setRow": SetRow(node: node)
         case "list": ListNode(node: node)
+        case "pgGraph": PlanGraph(node: node)
         case "stage":
             ExerciseStage(exercise: node.str("ex") ?? "")
                 .frame(height: 320)
@@ -3415,5 +3422,486 @@ struct BigValue: View {
         .buttonBorderShape(.circle)
         .disabled(act == nil)
         .sensoryFeedback(.selection, trigger: node.str("v"))
+    }
+}
+
+// MARK: - Einführung nativ: „Dein Plan wird erstellt“ und Ergebnis-Grafik
+// Die Web-App liefert die Daten (plangen.js: data-pg), iOS zeichnet und animiert selbst.
+// Am Ende der Animation ruft iOS window.pgFinish() auf, dann zeigt die Web-App die Ergebnis-Seite.
+
+struct PlanGenRun: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var start = Date()
+    @State private var stage = -1
+    @State private var finished = false
+
+    private struct Fact: Identifiable { let id: Int; let stage: Int; let text: String }
+
+    private var facts: [Fact] {
+        let raw = node.raw["facts"] as? [[Any]] ?? []
+        return raw.enumerated().compactMap { i, f in
+            guard f.count >= 2, let t = f[1] as? String, !t.isEmpty else { return nil }
+            return Fact(id: i, stage: (f[0] as? NSNumber)?.intValue ?? 0, text: t)
+        }
+    }
+    private var stages: [(Double, String)] {
+        (node.raw["stages"] as? [[Any]] ?? []).compactMap { s in
+            guard s.count >= 2, let l = s[1] as? String else { return nil }
+            return ((s[0] as? NSNumber)?.doubleValue ?? 0, l)
+        }
+    }
+    private var subs: [String] { node.strings("subs") }
+    private var duration: Double { (node.num("dur") ?? 6200) / 1000 }
+
+    // ungleichmäßiges Tempo wie bei einer echten Berechnung (gleiche Kurve wie im Web)
+    private static let keys: [(Double, Double)] = [(0, 0), (0.12, 0.05), (0.3, 0.26), (0.38, 0.29), (0.55, 0.5), (0.63, 0.52), (0.8, 0.74), (0.88, 0.9), (0.95, 0.94), (1, 1)]
+    private static func ease(_ t: Double) -> Double {
+        for i in 1..<keys.count where t <= keys[i].0 {
+            let (x0, y0) = keys[i - 1], (x1, y1) = keys[i]
+            let u = (t - x0) / (x1 - x0)
+            return y0 + (y1 - y0) * (u * u * (3 - 2 * u))
+        }
+        return 1
+    }
+
+    // Plätze um die Kugel (Prozent der Fläche): lange Texte oben/unten, mittlere in den Ecken, kurze an den Seiten
+    private static let spots: [String: [CGPoint]] = [
+        "l": [CGPoint(x: 50, y: 3), CGPoint(x: 50, y: 97)],
+        "m": [CGPoint(x: 27, y: 12.5), CGPoint(x: 73, y: 12.5), CGPoint(x: 27, y: 87.5), CGPoint(x: 73, y: 87.5),
+              CGPoint(x: 19, y: 23), CGPoint(x: 81, y: 23), CGPoint(x: 19, y: 77), CGPoint(x: 81, y: 77)],
+        "s": [CGPoint(x: 13, y: 38), CGPoint(x: 87, y: 38), CGPoint(x: 13, y: 62), CGPoint(x: 87, y: 62), CGPoint(x: 13, y: 50), CGPoint(x: 87, y: 50)],
+    ]
+    private func placed() -> [(Fact, CGPoint)] {
+        var used = Set<String>(), out: [(Fact, CGPoint)] = []
+        for f in facts {
+            let k = f.text.count > 20 ? "l" : f.text.count > 8 ? "m" : "s"
+            let order = k == "l" ? ["l"] : k == "m" ? ["m", "l"] : ["s", "m", "l"]
+            search: for g in order {
+                for (i, p) in (Self.spots[g] ?? []).enumerated() where !used.contains("\(g)\(i)") {
+                    used.insert("\(g)\(i)"); out.append((f, p)); break search
+                }
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        TimelineView(.animation) { tl in
+            let t = min(1, tl.date.timeIntervalSince(start) / duration)
+            let p = Self.ease(t)
+            let s = stages.lastIndex { p >= $0.0 } ?? 0
+            VStack(spacing: 26) {
+                GeometryReader { geo in
+                    let w = geo.size.width, h = geo.size.height
+                    ZStack {
+                        ForEach(placed(), id: \.0.id) { f, pt in
+                            let on = f.stage <= s + 1, hot = f.stage == s && t < 1, done = f.stage < s || t >= 1
+                            Text(f.text)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .foregroundStyle(hot ? Color.orange : Color.primary)
+                                .background(hot ? Color.orange.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                                .overlay(Capsule().strokeBorder(hot ? Color.orange.opacity(0.4) : Color.primary.opacity(0.08)))
+                                .opacity(!on ? 0.0 : done ? 0.42 : hot ? 1 : 0.9)
+                                .blur(radius: on ? 0 : 6)
+                                .scaleEffect(hot ? 1.06 : 1)
+                                .animation(.spring(duration: 0.5), value: s)
+                                .position(x: w * pt.x / 100, y: h * pt.y / 100)
+                        }
+                        orb(progress: p, label: s < stages.count ? stages[s].1 : "", date: tl.date)
+                            .frame(width: w * 0.52, height: w * 0.52)
+                    }
+                }
+                .aspectRatio(0.92, contentMode: .fit)
+                .frame(maxWidth: 380)
+                Text(s < subs.count ? subs[s] : "")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: 40, alignment: .top)
+                    .animation(.easeInOut(duration: 0.25), value: s)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 20)
+            .onChange(of: s) { _, v in
+                if v != stage { stage = v; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+            .onChange(of: t >= 1) { _, end in
+                guard end, !finished else { return }
+                finished = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { engine.js("window.pgFinish&&pgFinish()") }
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .onAppear { start = Date() }
+    }
+
+    private func orb(progress p: Double, label: String, date: Date) -> some View {
+        let phase = date.timeIntervalSinceReferenceDate
+        return ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [Color.orange.opacity(0.9), Color.orange.opacity(0.25)], center: .topLeading, startRadius: 4, endRadius: 160))
+                .blur(radius: 22).opacity(0.35)
+                .scaleEffect(1.12 + 0.04 * sin(phase * 1.3))
+            Circle()
+                .fill(RadialGradient(colors: [Color(red: 1, green: 0.78, blue: 0.55), Color.orange, Color(red: 0.85, green: 0.3, blue: 0.05)],
+                                     center: UnitPoint(x: 0.3, y: 0.25), startRadius: 2, endRadius: 120))
+                .scaleEffect(0.82 + 0.03 * sin(phase * 2.1))
+                .rotationEffect(.degrees(phase * 12))
+            Circle().stroke(Color.white.opacity(0.25), lineWidth: 6)
+            Circle().trim(from: 0, to: p)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 2) {
+                Text(label)
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .contentTransition(.opacity)
+                (Text("\(Int((p * 100).rounded()))").font(.system(size: 40, weight: .bold, design: .rounded))
+                 + Text("%").font(.system(size: 20, weight: .bold, design: .rounded)))
+                    .foregroundStyle(.white).monospacedDigit()
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+}
+
+// Erwarteter Verlauf auf der Ergebnis-Seite: Kraft steigt bzw. Körpergewicht sinkt, gestrichelt „Ohne Plan“
+struct PlanGraph: View {
+    let node: UINode
+    @State private var reveal: CGFloat = 0
+
+    private var down: Bool { node.bool("down") }
+    private var weeks: Int { Int(node.num("weeks") ?? 7) }
+    private var points: [(Double, Double)] {
+        let k = node.num("curve") ?? 1.7
+        return (0...24).map { i in
+            let t = Double(i) / 24, v = 1 - pow(1 - t, k)
+            return (t * Double(weeks), down ? 1 - v : v)
+        }
+    }
+    private var noPlan: [(Double, Double)] {
+        let n = node.num("no") ?? 0.1
+        return [(0, down ? 1 : 0), (Double(weeks), down ? 1 - n : n)]
+    }
+    private var milestones: [(Double, String)] {
+        (node.raw["ms"] as? [[Any]] ?? []).compactMap { m in
+            guard m.count >= 2, let l = m[1] as? String else { return nil }
+            return ((m[0] as? NSNumber)?.doubleValue ?? 0, l)
+        }
+    }
+    private func y(at t: Double) -> Double {
+        let k = node.num("curve") ?? 1.7, v = 1 - pow(1 - t, k)
+        return down ? 1 - v : v
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(node.str("title") ?? "").font(.headline)
+                Spacer()
+                Text(node.str("span") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 14) {
+                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(Color.orange).frame(width: 14, height: 4) }
+                Label { Text("Ohne Plan") } icon: { Capsule().stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 14, height: 4) }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            Chart {
+                ForEach(Array(points.enumerated()), id: \.offset) { _, p in
+                    AreaMark(x: .value("Woche", p.0), yStart: .value("Basis", down ? -0.08 : -0.08), yEnd: .value("Wert", p.1))
+                        .foregroundStyle(LinearGradient(colors: [Color.orange.opacity(0.28), Color.orange.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                }
+                ForEach(Array(points.enumerated()), id: \.offset) { _, p in
+                    LineMark(x: .value("Woche", p.0), y: .value("Wert", p.1), series: .value("Linie", "Plan"))
+                        .foregroundStyle(Color.orange)
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .interpolationMethod(.monotone)
+                }
+                ForEach(Array(noPlan.enumerated()), id: \.offset) { _, p in
+                    LineMark(x: .value("Woche", p.0), y: .value("Wert", p.1), series: .value("Linie", "Ohne"))
+                        .foregroundStyle(Color.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                }
+                ForEach(Array(milestones.enumerated()), id: \.offset) { _, m in
+                    PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
+                        .symbolSize(60)
+                        .foregroundStyle(Color.orange)
+                        .annotation(position: .top, spacing: 4) {
+                            Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                }
+                PointMark(x: .value("Woche", Double(weeks)), y: .value("Wert", down ? 0.0 : 1.0))
+                    .symbolSize(110)
+                    .foregroundStyle(Color.orange)
+                    .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6) {
+                        Text(node.str("end") ?? "")
+                            .font(.caption.weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.orange, in: Capsule())
+                    }
+                if down, let s = node.str("start") {
+                    PointMark(x: .value("Woche", 0.0), y: .value("Wert", 1.0))
+                        .symbolSize(50).foregroundStyle(Color.orange)
+                        .annotation(position: .bottom, alignment: .leading, spacing: 4) {
+                            Text(s).font(.caption.weight(.semibold))
+                        }
+                }
+            }
+            .chartYScale(domain: -0.08...1.15)
+            .chartYAxis(.hidden)
+            .chartXScale(domain: 0...Double(weeks))
+            .chartXAxis {
+                AxisMarks(values: [0.0, Double(weeks) / 2, Double(weeks)]) { v in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
+                    AxisValueLabel {
+                        let w = v.as(Double.self) ?? 0
+                        Text(w == 0 ? "Heute" : "Woche \(Int(w.rounded()))")
+                    }
+                }
+            }
+            .frame(height: 180)
+            .mask(alignment: .leading) {
+                GeometryReader { g in Rectangle().frame(width: g.size.width * reveal) }
+            }
+            .onAppear { withAnimation(.easeOut(duration: 1.6).delay(0.2)) { reveal = 1 } }
+            Text("Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+// MARK: - App-Einführung nativ (statt der Web-Folien in tour.js)
+
+struct GlowrepTour: View {
+    let short: Bool
+    let done: () -> Void
+    @State private var page = 0
+
+    private struct Slide { let title: String; let text: String; let art: Int }
+    private let all: [Slide] = [
+        Slide(title: "Willkommen bei Glowrep", text: "Vier Bereiche: Home für deinen Tag, Fitness für dein Training, Trends für deine Entwicklung und Plan für Ziele und Trainingsplan.", art: 0),
+        Slide(title: "Dein Tag auf einen Blick", text: "Auf Home siehst du Schlaf, Erholung und Belastung aus Apple Health und wie viel Energie du heute hast.", art: 1),
+        Slide(title: "Sätze in Sekunden", text: "Gewicht mit + und − anpassen, Satz abhaken, die Pause läuft von selbst. Am Ende hörst du einen leisen Ton.", art: 2),
+        Slide(title: "Fortschritt sehen", text: "Unter Trends siehst du, wie deine Werte steigen, welche Muskeln sich erholen und wo du am stärksten zulegst.", art: 3),
+        Slide(title: "Dein Plan, deine Ziele", text: "Unter Plan liegen Trainingsplan, Ziele und Körpergewicht. Tippe eine Kachel an, um etwas zu ändern.", art: 4),
+    ]
+    private var slides: [Slide] { short ? Array(all.prefix(3)) : all }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button("Überspringen") { done() }
+                    .font(.subheadline.weight(.semibold))
+                    .glowStyle(prominent: false)
+                    .buttonBorderShape(.capsule)
+                    .opacity(page == slides.count - 1 ? 0 : 1)
+            }
+            .padding(.horizontal, 16).padding(.top, 8)
+            TabView(selection: $page) {
+                ForEach(Array(slides.enumerated()), id: \.offset) { i, s in
+                    VStack(spacing: 26) {
+                        TourArt(kind: s.art, active: page == i)
+                            .frame(maxWidth: 330)
+                            .frame(height: 280)
+                        VStack(spacing: 10) {
+                            Text(s.title).font(.title.bold()).multilineTextAlignment(.center)
+                            Text(s.text).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: 400)
+                    }
+                    .padding(.horizontal, 24)
+                    .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            HStack(spacing: 7) {
+                ForEach(slides.indices, id: \.self) { i in
+                    Capsule().fill(i == page ? Color.orange : Color.secondary.opacity(0.3))
+                        .frame(width: i == page ? 20 : 7, height: 7)
+                }
+            }
+            .animation(.spring(duration: 0.3), value: page)
+            .padding(.bottom, 18)
+            Button {
+                if page < slides.count - 1 { withAnimation { page += 1 } } else { done() }
+            } label: {
+                Text(page == slides.count - 1 ? "Los geht’s" : "Weiter").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 30)
+            }
+            .glowStyle(prominent: true)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .frame(maxWidth: 400)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .onChange(of: page) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
+    }
+}
+
+// Kleine bewegte Bilder für die Folien
+struct TourArt: View {
+    let kind: Int
+    let active: Bool
+    @State private var on = false
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+            content.padding(20)
+        }
+        .onAppear { animate(active) }
+        .onChange(of: active) { _, a in animate(a) }
+    }
+
+    private func animate(_ a: Bool) {
+        on = false
+        guard a else { return }
+        withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true).delay(0.2)) { on = true }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch kind {
+        case 0: tabs
+        case 1: rings
+        case 2: sets
+        case 3: trend
+        default: tiles
+        }
+    }
+
+    private var tabs: some View {
+        let t = GlowrepTabBarController.nativeTabs
+        return VStack(spacing: 18) {
+            Image(systemName: on ? t[2].symbol : t[0].symbol)
+                .font(.system(size: 64)).foregroundStyle(Color.orange)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(height: 120)
+            HStack(spacing: 0) {
+                ForEach(Array(t.enumerated()), id: \.offset) { i, tab in
+                    let sel = on ? i == 2 : i == 0
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.symbol).font(.system(size: 18))
+                        Text(tab.title).font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundStyle(sel ? Color.orange : Color.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background { if sel { Capsule().fill(Color.orange.opacity(0.12)) } }
+                }
+            }
+            .padding(4)
+            .background(.regularMaterial, in: Capsule())
+        }
+    }
+
+    private var rings: some View {
+        let items: [(String, Color, Double)] = [("Schlaf", .indigo, 0.82), ("Erholung", .green, 0.68), ("Belastung", .orange, 0.45)]
+        return HStack(spacing: 14) {
+            ForEach(items, id: \.0) { name, c, v in
+                VStack(spacing: 8) {
+                    ZStack {
+                        Circle().stroke(c.opacity(0.18), lineWidth: 9)
+                        Circle().trim(from: 0, to: on ? v : 0.08)
+                            .stroke(c, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text("\(Int((on ? v : 0.08) * 100))").font(.system(.subheadline, design: .rounded).weight(.bold)).monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                    .frame(width: 76, height: 76)
+                    Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var sets: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Image(systemName: "minus").font(.title3.weight(.bold)).frame(width: 44, height: 44)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("Gewicht · Schritt 2,5").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(on ? "42,5 kg" : "40 kg").font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
+                        .contentTransition(.numericText())
+                }
+                Spacer()
+                Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(.white).frame(width: 44, height: 44)
+                    .background(Color.orange, in: Circle())
+            }
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(Color.orange.opacity(0.18), lineWidth: 7)
+                    Circle().trim(from: 0, to: on ? 0.95 : 0.1).stroke(Color.orange, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+                    Image(systemName: "bell.fill").foregroundStyle(Color.orange)
+                }
+                .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Satz 2 von 3").font(.subheadline.weight(.semibold))
+                    HStack(spacing: 8) {
+                        ForEach(0..<3) { i in
+                            Image(systemName: (i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle")
+                                .font(.title2).foregroundStyle((i == 0 || (on && i == 1)) ? Color.green : Color.secondary)
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                    }
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private var trend: some View {
+        let vals: [Double] = [0.30, 0.38, 0.36, 0.5, 0.56, 0.66, 0.84]
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Goblet Squat").font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("+7,5 kg").font(.caption.weight(.bold)).foregroundStyle(.green)
+                    .padding(.horizontal, 8).padding(.vertical, 3).background(Color.green.opacity(0.14), in: Capsule())
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(i == vals.count - 1 ? Color.orange : Color.orange.opacity(0.35))
+                        .frame(height: (on ? v : v * 0.35) * 150)
+                }
+            }
+            .frame(height: 150, alignment: .bottom)
+        }
+    }
+
+    private var tiles: some View {
+        let items: [(String, String, String, Color, Double)] = [
+            ("scalemass.fill", "Gewicht", "84 kg", .green, 0.45), ("calendar", "Plan", "4 Tage", .blue, 0.57),
+            ("target", "Ziele", "3 / 9", .orange, 0.33), ("pills.fill", "Supps", "5 / 7", .purple, 0.71)]
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(items, id: \.1) { sym, name, val, c, v in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: sym).font(.caption.weight(.bold)).foregroundStyle(.white)
+                            .frame(width: 22, height: 22).background(c, in: RoundedRectangle(cornerRadius: 6))
+                        Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    Text(val).font(.system(.headline, design: .rounded))
+                    GeometryReader { g in
+                        Capsule().fill(c.opacity(0.18)).overlay(alignment: .leading) {
+                            Capsule().fill(c).frame(width: g.size.width * (on ? v : 0.05))
+                        }
+                    }
+                    .frame(height: 5)
+                }
+                .padding(10)
+                .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
     }
 }
