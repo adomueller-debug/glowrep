@@ -11,9 +11,9 @@ Diese Schritte machst du einmal selbst. Alles andere ist im Code erledigt.
 3. **Upgrade auf Pro** (25 $ im Monat, Organization → Billing): Sehr zu empfehlen. Sonst wird das Projekt nach einer Woche ohne Nutzung pausiert, und es gibt keine automatischen Backups.
 4. **Eigener E-Mail-Versand** (Authentication → Emails → SMTP Settings): Ist nötig, damit fremde Nutzer Bestätigungs- und Passwort-Mails bekommen. Zum Beispiel mit Resend oder Brevo (beide für den Anfang kostenlos). Claude richtet das gern mit dir ein.
 
-## 2. Datenschutzerklärung fertig machen
+## 2. Datenschutzerklärung
 
-In `datenschutz.html` sind die gelb markierten Stellen noch Platzhalter: Name, Adresse, Kontakt-E-Mail und die Supabase-Region. Nach dem Ausfüllen ist sie erreichbar unter
+Die Datenschutzerklärung ist ausgefüllt (`datenschutz.html`). Nach dem Merge ist sie erreichbar unter
 https://adomueller-debug.github.io/glowrep/datenschutz.html
 
 Diese Adresse trägst du in App Store Connect bei "Datenschutzrichtlinie-URL" ein.
