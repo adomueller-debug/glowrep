@@ -110,6 +110,8 @@ final class LiveWorkoutData: ObservableObject {
 
 struct LiveWorkout: View {
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
+    @Environment(\.glowZoom) private var zoom
     @StateObject private var data = LiveWorkoutData()
     @State private var opened: Set<String> = []
     @State private var closed: Set<String> = []
@@ -128,7 +130,6 @@ struct LiveWorkout: View {
                         .glowStyle(prominent: true)
                         .buttonBorderShape(.capsule)
                         .controlSize(.large)
-                        .tint(.green)
                         .padding(.top, 4)
                     }
                 } else {
@@ -148,7 +149,8 @@ struct LiveWorkout: View {
 
     // Ein Teil: Kopf mit Zeit, darunter die Übungen als Karten
     @ViewBuilder private func block(_ b: LWBlock, _ m: LWModel) -> some View {
-        let color: Color = b.id == "w" ? .orange : b.id == "r" ? .green : .blue
+        // Alle Teile in der Tagesfarbe (Graphit + Tagesfarbe), erledigt bleibt grün
+        let color: Color = theme.day
         let doneCount = b.items.filter(\.done).count
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
@@ -165,7 +167,6 @@ struct LiveWorkout: View {
                 }
                 .glowStyle(prominent: false)
                 .buttonBorderShape(.capsule)
-                .tint(.orange)
             }
         }
     }
@@ -211,7 +212,10 @@ struct LiveWorkout: View {
         let current = it.id == m.cur
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Button { act("GW.open('\(it.kind)',\(it.index))") } label: {
+                Button {
+                    GlowZoom.pending = "\(it.kind)-\(it.index)"
+                    act("GW.open('\(it.kind)',\(it.index))")
+                } label: {
                     ZStack {
                         if let img = data.thumbs[it.ex] {
                             Image(uiImage: img).resizable().scaledToFill()
@@ -222,6 +226,7 @@ struct LiveWorkout: View {
                     .frame(width: 56, height: 56)
                     .background(Color(uiColor: .tertiarySystemFill))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .zoomSource("\(it.kind)-\(it.index)", in: zoom)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(it.name) ansehen")
@@ -305,7 +310,10 @@ struct LiveWorkout: View {
                     Label("Satz", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .glowStyle(prominent: false)
-                Button { act("GW.open('ex',\(it.index))") } label: {
+                Button {
+                    GlowZoom.pending = "ex-\(it.index)"
+                    act("GW.open('ex',\(it.index))")
+                } label: {
                     Label("Details", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .glowStyle(prominent: false)
@@ -390,6 +398,7 @@ struct SetCell: View {
 struct LiveClockCard: View {
     let model: LWModel
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -399,7 +408,7 @@ struct LiveClockCard: View {
                     if let s = model.start {
                         Text(s, style: .timer)
                             .font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.primary)
                     }
                 }
                 Spacer()
@@ -410,7 +419,7 @@ struct LiveClockCard: View {
                 let avail = max(0, g.size.width - CGFloat(max(0, model.blocks.count - 1)) * 3)
                 HStack(spacing: 3) {
                     ForEach(model.blocks) { b in
-                        let c: Color = b.id == "w" ? .orange : b.id == "r" ? .green : .blue
+                        let c: Color = theme.day
                         let w = avail * CGFloat(weight(b) / sum)
                         ZStack(alignment: .leading) {
                             Capsule().fill(c.opacity(0.22))
@@ -512,9 +521,10 @@ struct SummaryHead: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
                 Image(systemName: fresh ? "checkmark" : "figure.strengthtraining.traditional")
-                    .font(.system(size: 24, weight: .bold)).foregroundStyle(.white)
+                    .font(.system(size: 24, weight: .bold)).foregroundStyle(fresh ? Color.white : Glow.onInk)
                     .frame(width: 56, height: 56)
-                    .background(LinearGradient(colors: [.green, .mint], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                    .background(fresh ? Color.green : Glow.ink, in: Circle())
+                    .symbolEffect(.bounce, value: fresh)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(fresh ? "\(node.str("day") ?? "Training") geschafft" : (node.str("day") ?? "Training"))
                         .font(.title.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
@@ -522,12 +532,7 @@ struct SummaryHead: View {
                         .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 8) {
-                stat("clock.fill", .orange, Self.hm(node.num("min") ?? 0), "Dauer")
-                stat("square.stack.3d.up.fill", .blue, "\(Int(node.num("sets") ?? 0))", "Sätze")
-                stat("scalemass.fill", .purple, Self.kg(node.num("vol") ?? 0), "Volumen")
-                stat("flame.fill", .red, "\(Int(node.num("kcal") ?? 0))", node.bool("est") ? "kcal (ca.)" : "kcal")
-            }
+            // Bestwerte zuerst: das ist die Belohnung
             let recs = node.list("recs")
             if !recs.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -544,6 +549,19 @@ struct SummaryHead: View {
                 .padding(14)
                 .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
+            // Ruhige Kennzahlen: alle in Graphit, Kalorien nur, wenn der Wert aussagekräftig ist
+            let kcal = Int(node.num("kcal") ?? 0)
+            HStack(spacing: 8) {
+                stat("clock", Self.hm(node.num("min") ?? 0), "Dauer")
+                stat("square.stack.3d.up", "\(Int(node.num("sets") ?? 0))", "Sätze")
+                stat("scalemass", Self.kg(node.num("vol") ?? 0), "Volumen")
+                if kcal >= 20 { stat("flame", "\(kcal)", node.bool("est") ? "kcal (ca.)" : "kcal") }
+            }
+            if let line = compare {
+                Label(line.text, systemImage: line.up ? "arrow.up.right" : "arrow.down.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(line.up ? Color.green : Color.secondary)
+            }
             if let p = node.num("pain") {
                 let c: Color = p <= 2 ? .green : p <= 4 ? .orange : .red
                 Label("Schmerz \(Int(p))/10", systemImage: "cross.case.fill").font(.subheadline.weight(.semibold)).foregroundStyle(c)
@@ -552,10 +570,19 @@ struct SummaryHead: View {
         .padding(.top, 6)
     }
 
-    private func stat(_ sf: String, _ c: Color, _ v: String, _ l: String) -> some View {
+    // Volumen im Vergleich zum letzten gleichen Trainingstag (pvol aus der Web-App)
+    private var compare: (text: String, up: Bool)? {
+        guard let p = node.num("pvol"), p > 0, let v = node.num("vol"), v > 0 else { return nil }
+        let d = Int(((v - p) / p * 100).rounded())
+        guard abs(d) >= 1 else { return ("Volumen wie beim letzten \(node.str("day") ?? "Mal")", true) }
+        return ("\(d > 0 ? "+" : "−")\(abs(d)) % Volumen zum letzten \(node.str("day") ?? "Mal")", d > 0)
+    }
+
+    private func stat(_ sf: String, _ v: String, _ l: String) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(c)
+            Image(systemName: sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
             Text(v).font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
             Text(l).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)

@@ -3839,6 +3839,13 @@ function woOrder(s) {
   const done = Object.keys(s.ex || {}).filter(ex => EX[ex] && loggedSets(s, ex).length);
   return plan.filter(ex => done.includes(ex)).concat(done.filter(ex => !plan.includes(ex))).filter((x, i, A) => A.indexOf(x) === i);
 }
+// Volumen des letzten gleichen Trainingstags vor dieser Einheit (für „+8 % zum letzten Tag C“)
+function prevVol(s) {
+  if (!s || !s.day) return null;
+  let best = null;
+  Object.values(S.sessions || {}).forEach(x => { if (x && x !== s && x.day === s.day && x.date < s.date && (!best || x.date > best.date)) { const t = trSess(x); if (t.sets > 0) best = { date: x.date, vol: t.vol }; } });
+  return best ? Math.round(best.vol) : null;
+}
 function openWorkout(sid, fresh) {
   const s = S.sessions[sid]; if (!s) return;
   if (SH.wo !== sid) SH.woOpen = new Set();
@@ -3853,7 +3860,7 @@ function openWorkout(sid, fresh) {
     const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
     const nat = { fresh: !!fresh, day: DAYS[s.day] ? 'Tag ' + s.day : 'Training', focus: DAYS[s.day] ? DAYS[s.day].title : '', when: when2,
-      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null,
+      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s),
       recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     h += `<div data-nat="summary" data-json="${esc(JSON.stringify(nat))}"></div>`;
   } else {

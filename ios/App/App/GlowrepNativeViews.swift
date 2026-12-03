@@ -32,7 +32,7 @@ struct NativeRootView: View {
             HealthPrompt().environmentObject(engine)
         }
         .environmentObject(engine)
-        .tint(.blue)
+        .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
     }
 }
 
@@ -149,15 +149,21 @@ struct LoadingScreen: View {
 
 struct MainTabs: View {
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
+    @Namespace private var zoom
 
+    // Der gewählte Tab leuchtet in der Tagesfarbe, der Inhalt bleibt Graphit
     private var tabView: some View {
         TabView(selection: Binding(get: { engine.shown }, set: { engine.show($0) })) {
             ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                 TabScreen(tabID: tab.id)
+                    .tint(Glow.ink)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab.id)
             }
         }
+        .tint(theme.day)
+        .animation(.smooth(duration: 0.6), value: theme.tone)
     }
 
     // Laufendes Training: ab iOS 26 als Leiste an der Tab-Leiste, die beim Scrollen mit ihr kleiner wird.
@@ -198,7 +204,7 @@ struct MainTabs: View {
         }
         .sheet(isPresented: Binding(get: { !engine.settingsOpen && engine.sheetShown.wrappedValue },
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
-            SheetScreen().environmentObject(engine)
+            SheetScreen().environmentObject(engine).environment(\.glowZoom, zoom)
         }
         .background {
             // Einstellungen (Initialen-Button), eigenes Sheet: GlowrepHome.swift
@@ -206,6 +212,7 @@ struct MainTabs: View {
                 SettingsScreen().environmentObject(engine)
             }
         }
+        .environment(\.glowZoom, zoom)
     }
 }
 
@@ -427,6 +434,9 @@ struct ToolbarButton: View {
 
 struct SheetScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.glowZoom) private var zoomNS
+    // Karte, aus der das Sheet herauswächst (einmal beim Öffnen gemerkt, damit die Ansicht stabil bleibt)
+    @State private var zoomID = GlowZoom.pending
 
     var body: some View {
         let sheet = engine.sheet
@@ -489,6 +499,8 @@ struct SheetScreen: View {
                 }
         }
         .presentationDragIndicator(.visible)
+        .zoomTarget(zoomID, in: zoomNS)
+        .onDisappear { GlowZoom.pending = nil }
     }
 
     // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt
@@ -1192,7 +1204,7 @@ struct RowView: View {
                 Button { engine.tap(s.str("act")) } label: {
                     Label(s.str("label") ?? "", systemImage: s.str("sf") ?? "circle")
                 }
-                .tint(.blue)
+                .tint(Color(uiColor: .systemGray))
             }
         }
     }
@@ -1309,7 +1321,7 @@ struct PillButtons: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
                 }
-                .tint(it.bool("bad") ? Color.red : Color.accentColor)
+                .tint(it.bool("bad") ? Color.red : Glow.ink)
                 .glowStyle(prominent: it.bool("pri"))
                 .buttonBorderShape(.capsule)
                 .controlSize(.regular)
@@ -1360,9 +1372,9 @@ struct GlowButton: View {
             }
             .padding(.vertical, 4)
         }
-        .glowStyle(prominent: style == "pri" || node.bool("on"))
+        .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger")
         .controlSize(.large)
-        .tint(style == "danger" ? .red : .blue)
+        .tint(style == "danger" ? .red : Glow.ink)
         .disabled(node.bool("disabled"))
         .accessibilityLabel(node.str("label") ?? "")
     }
@@ -1370,15 +1382,17 @@ struct GlowButton: View {
 
 extension View {
     // Ab iOS 26 Liquid Glass, davor die normalen iOS-Buttons
-    @ViewBuilder func glowStyle(prominent: Bool) -> some View {
+    // ink: der Knopf hat die Graphit-Farbe der App, die Schrift darauf ist die Gegenfarbe (hell: weiß, dunkel: fast schwarz).
+    // Knöpfe mit eigener Farbe (Rot zum Löschen) übergeben ink: false und behalten weiße Schrift.
+    @ViewBuilder func glowStyle(prominent: Bool, ink: Bool = true) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
+            if prominent { self.buttonStyle(.glassProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.glass) }
         } else {
-            if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+            if prominent { self.buttonStyle(.borderedProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.bordered) }
         }
         #else
-        if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+        if prominent { self.buttonStyle(.borderedProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.bordered) }
         #endif
     }
 }
@@ -1396,7 +1410,7 @@ struct TextNode: View {
         case "bad": Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline)
         case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange).font(.subheadline)
         case "info", "note":
-            Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").foregroundStyle(.blue) }
+            Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").foregroundStyle(.secondary) }
                 .font(.subheadline)
         default: Text(text)
         }
@@ -1716,7 +1730,7 @@ struct WeekView: View {
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 Text(d.str("d") ?? "")
                     .font(.headline.monospacedDigit())
-                    .foregroundStyle(today ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+                    .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
                 ZStack {
                     if f == .rest {
                         Circle().strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
@@ -1745,7 +1759,7 @@ struct WeekView: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .fill(Color(uiColor: .secondarySystemGroupedBackground))
                         .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 1.5))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 1.5))
                         .matchedGeometryEffect(id: "sel", in: selNS)
                 }
             }
@@ -1868,7 +1882,7 @@ struct TrendCard: View {
             Chart {
                 ForEach(Array(vals.enumerated()), id: \.offset) { e in
                     BarMark(x: .value("Zeitraum", Double(e.offset)), y: .value("Wert", e.element), width: .ratio(0.62))
-                        .foregroundStyle(Color.accentColor.gradient)
+                        .foregroundStyle(Glow.ink.gradient)
                         .cornerRadius(4)
                 }
                 if avg > 0 {
@@ -1947,13 +1961,13 @@ struct RadarView: View {
                             .position(c)
                     }
                     Self.spokes(axes.count, c, r).stroke(Color(uiColor: .separator), lineWidth: 0.8)
-                    Self.shape(fr, c, r).fill(Color.accentColor.opacity(0.18))
-                    Self.shape(fr, c, r).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                    Self.shape(fr, c, r).fill(Glow.ink.opacity(0.18))
+                    Self.shape(fr, c, r).stroke(Glow.ink, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
                     ForEach(Array(axes.enumerated()), id: \.offset) { e in
                         VStack(spacing: 1) {
                             Text(e.element.str("label") ?? "").font(.footnote.weight(.semibold))
                             Text(e.element.str("value") ?? "").font(.footnote.weight(.bold)).monospacedDigit()
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Glow.ink)
                         }
                         .fixedSize()
                         .position(Self.point(e.offset, axes.count, 1.42, c, r))
@@ -2277,6 +2291,7 @@ struct DotsView: View {
 struct TimerBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         // Die Web-App schickt nur Start, +15 s und Ende (timer.end in ms); runtergezählt wird hier.
         // Ohne "end" (ältere Web-App) bleibt es bei time/pct aus dem letzten Bildschirm.
@@ -2285,7 +2300,7 @@ struct TimerBar: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
             let pct = left.map { 1 - Double(max(0, $0)) / total } ?? (node.num("pct") ?? 0)
-            let c: Color = (left ?? 1) < 0 ? .red : .blue
+            let c: Color = (left ?? 1) < 0 ? .red : theme.day
             HStack(spacing: 12) {
                 ZStack {
                     Circle().stroke(c.opacity(0.2), lineWidth: 4)
@@ -2308,6 +2323,8 @@ struct TimerBar: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .glassCard(cornerRadius: 22)
+            // Pause vorbei: kräftiger Tipp am Handgelenk bzw. in der Hand
+            .sensoryFeedback(trigger: (left ?? 1) <= 0) { _, over in over ? .impact(weight: .heavy, intensity: 1) : nil }
         }
     }
 }
@@ -2416,9 +2433,10 @@ struct StepRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(Int(node.num("n") ?? 1))")
-                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .font(.subheadline.weight(.bold))
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.blue))
+                .foregroundStyle(Glow.onInk)
+                .background(Circle().fill(Glow.ink))
             Text(node.str("text") ?? "").padding(.top, 3)
         }
         .padding(.vertical, 2)
@@ -2461,7 +2479,7 @@ struct SportGrid: View {
                         SportIcon(name: it.str("label") ?? "", emoji: it.str("icon") ?? "•", size: 28)
                             .frame(maxWidth: .infinity, minHeight: 62)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.blue, lineWidth: on ? 2.5 : 0))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Glow.ink, lineWidth: on ? 2.5 : 0))
                         Text(it.str("label") ?? "").font(.caption.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                             .lineLimit(1).minimumScaleFactor(0.8)
@@ -2976,6 +2994,7 @@ private func restEnd(_ node: UINode) -> Date? {
 struct RestRing: View {
     let node: UINode
     let side: CGFloat
+    @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         let end = restEnd(node)
         let total = max(1, node.num("total") ?? 1)
@@ -2983,7 +3002,7 @@ struct RestRing: View {
             let left = end.map { $0.timeIntervalSince(ctx.date) }
             let over = (left ?? 1) <= 0
             let pct = left.map { 1 - max(0, $0) / total } ?? (node.num("pct") ?? 0)
-            let c: Color = over ? .red : .blue
+            let c: Color = over ? .red : theme.day
             ZStack {
                 Circle().stroke(c.opacity(0.18), lineWidth: side * 0.11)
                 Circle().trim(from: 0, to: max(0.001, min(1, pct)))
@@ -2994,6 +3013,7 @@ struct RestRing: View {
             }
             .padding(side * 0.06)
             .frame(width: side, height: side)
+            .sensoryFeedback(trigger: over) { _, o in o ? .impact(weight: .heavy, intensity: 1) : nil }
         }
     }
 }
@@ -3006,7 +3026,7 @@ struct RestLeft: View {
             let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
             Text(left.map(restText) ?? (node.str("time") ?? ""))
                 .monospacedDigit()
-                .foregroundStyle((left ?? 1) < 0 ? Color.red : Color.blue)
+                .foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
                 .contentTransition(.numericText(countsDown: true))
         }
     }
@@ -3021,16 +3041,16 @@ struct RestButtons: View {
             Button { engine.tap(node.str("plus")) } label: {
                 Text("+15").font((compact ? Font.caption : Font.subheadline).weight(.semibold)).monospacedDigit()
                     .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
-                    .background(Color.blue.opacity(0.14), in: Capsule())
-                    .foregroundStyle(.blue)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("15 Sekunden mehr Pause")
             Button { engine.tap(node.str("skip")) } label: {
                 Text("Weiter").font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                     .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
-                    .background(Color.blue, in: Capsule())
-                    .foregroundStyle(.white)
+                    .background(Glow.ink, in: Capsule())
+                    .foregroundStyle(Glow.onInk)
             }
             .buttonStyle(.plain)
         }
@@ -3161,10 +3181,9 @@ struct GoalCard: View {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "target")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Glow.onInk)
                     .frame(width: 44, height: 44)
-                    .background(LinearGradient(colors: [Color.orange, Color.pink], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(active ? "DEIN ZIEL" : "ZIEL-ASSISTENT").font(.caption.weight(.bold)).foregroundStyle(.secondary)
@@ -3220,6 +3239,7 @@ struct ExerciseLog: View {
     @EnvironmentObject var engine: GlowrepEngine
     @State private var picked: Int?
     @State private var checked = 0
+    @AppStorage("glowrep.hint.swipe") private var hintSeen = 0   // Hinweis „Wischen …“ nur bei den ersten Sätzen
 
     static func isExercise(_ nodes: [UINode]) -> Bool {
         nodes.contains { $0.t == "stage" } && NodePrune.find(nodes) { $0.t == "sets" } != nil
@@ -3311,48 +3331,74 @@ struct ExerciseLog: View {
         .controlSize(.small)
     }
 
-    // Der aktuelle Satz groß: Werte mit − / +, ein Tipp hakt ab
+    // Ein-Tap-Satz: der aktuelle Satz groß, Werte sind schon vorausgefüllt (letztes Mal + Steigerung).
+    // Wischen über eine Zahl ändert sie, Antippen öffnet die Tastatur. „Satz fertig“ speichert und startet die Pause.
     @ViewBuilder private var focusCard: some View {
         if let i = focus {
             let r = rows[i]
             let done = r.bool("done")
-            VStack(spacing: 14) {
+            let fields = r.list("fields")
+            VStack(spacing: 18) {
                 HStack {
-                    Text(setTitle(r, i)).font(.headline)
+                    Text(Int(r.str("i") ?? "") != nil ? "\(setTitle(r, i)) von \(rows.count)" : setTitle(r, i)).font(.caption.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
                     Spacer()
-                    Text("\(rows.filter { $0.bool("done") }.count) von \(rows.count) erledigt").font(.footnote).foregroundStyle(.secondary)
+                    SetDots(rows: rows, focus: i)
                 }
-                HStack(spacing: 12) {
-                    ForEach(Array(r.list("fields").enumerated()), id: \.offset) { k, f in
+                HStack(alignment: .top, spacing: 4) {
+                    ForEach(Array(fields.enumerated()), id: \.offset) { k, f in
+                        if k > 0 {
+                            Text("×").font(.system(size: 28, weight: .light, design: .rounded)).foregroundStyle(.tertiary).padding(.top, 14)
+                        }
                         BigValue(node: f, unit: k < head.count ? head[k] : "")
                     }
                 }
-                Button {
-                    engine.tap(r.str("ok"))
-                    if !done { checked += 1 }
-                    picked = nil
-                } label: {
-                    Label(done ? "Haken entfernen" : "Satz abhaken", systemImage: done ? "arrow.uturn.backward" : "checkmark")
-                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                if hintSeen < 4 {
+                    Text("Zum Ändern wischen oder antippen").font(.caption).foregroundStyle(.tertiary)
                 }
-                .glowStyle(prominent: !done)
-                .tint(done ? .gray : .green)
-                .controlSize(.large)
+                VStack(spacing: 8) {
+                    Button {
+                        engine.tap(r.str("ok"))
+                        if !done { checked += 1; hintSeen += 1 }
+                        picked = nil
+                    } label: {
+                        InkButtonLabel(title: done ? "Haken entfernen" : "Satz fertig", symbol: done ? "arrow.uturn.backward" : nil)
+                            .padding(.vertical, 4)
+                    }
+                    .glowStyle(prominent: !done)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    if !done, let p = restHint {
+                        Text("Pause \(p) startet automatisch").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(18)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .animation(.snappy, value: i)
         } else if !rows.isEmpty {
             HStack(spacing: 12) {
                 Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(.green)
+                    .symbolEffect(.bounce, value: rows.count)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Alle Sätze geschafft").font(.headline)
-                    Text("Weiter mit der nächsten Übung unten, oder einen Satz antippen, um ihn zu ändern.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Weiter mit der nächsten Übung, oder einen Satz antippen, um ihn zu ändern.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
+    }
+
+    // Pausenlänge aus der Zielzeile („… · Pause 2:00“)
+    private var restHint: String? {
+        guard let items = target?.list("items") else { return nil }
+        for it in items {
+            guard let l = it.str("label"), let r = l.range(of: "Pause ") else { continue }
+            let v = l[r.upperBound...].trimmingCharacters(in: .whitespaces)
+            if !v.isEmpty { return v }
+        }
+        return nil
     }
 
     private func setTitle(_ r: UINode, _ i: Int) -> String {
@@ -3397,7 +3443,7 @@ struct ExerciseLog: View {
                     .accessibilityLabel(done ? "Haken entfernen" : "Abhaken")
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(sel ? Color.blue.opacity(0.08) : Color.clear)
+                .background(sel ? Color.primary.opacity(0.05) : Color.clear)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.snappy) { picked = i } }
                 .contextMenu {
@@ -3416,7 +3462,7 @@ struct ExerciseLog: View {
                         .padding(.horizontal, 12).padding(.vertical, 12)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.blue)
+                .foregroundStyle(.primary)
             }
         }
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -3435,36 +3481,68 @@ struct ExerciseLog: View {
 
 }
 
-// Großer Wert mit − und +, direkt eintippen geht auch
+// Großer Wert des aktuellen Satzes: nach rechts wischen = mehr, nach links = weniger
+// (ein Schritt alle 24 pt, mit Haptik). Antippen öffnet die Tastatur, − und + bleiben als kleine Knöpfe.
 struct BigValue: View {
     let node: UINode
     let unit: String
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
     @State private var text = ""
+    @State private var steps = 0
+    @State private var dragging = false
     @FocusState private var focused: Bool
+
+    private var shown: String { text.isEmpty ? (node.str("ph") ?? "–") : text }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-            HStack(spacing: 6) {
-                step("minus", node.str("dec"))
-                TextField(node.str("ph") ?? "–", text: $text)
+            ZStack {
+                // Unsichtbares Eingabefeld: übernimmt die Tastatur, die große Zahl liegt darüber
+                TextField("", text: $text)
                     .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
-                    .minimumScaleFactor(0.6)
                     .focused($focused)
-                    .frame(maxWidth: .infinity)
+                    .opacity(focused ? 1 : 0)
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
+                    .minimumScaleFactor(0.5)
+                if !focused {
+                    Text(shown)
+                        .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(dragging ? theme.day : .primary))
+                        .minimumScaleFactor(0.5).lineLimit(1)
+                        .contentTransition(.numericText())
+                        .scaleEffect(dragging ? 1.06 : 1)
+                        .animation(.snappy(duration: 0.18), value: text)
+                        .animation(.snappy, value: dragging)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .contentShape(Rectangle())
+                        .onTapGesture { focused = true }
+                        .simultaneousGesture(drag)
+                        .accessibilityLabel("\(shown) \(unit)")
+                        .accessibilityAdjustableAction { dir in
+                            switch dir {
+                            case .increment: engine.tap(node.str("inc"))
+                            case .decrement: engine.tap(node.str("dec"))
+                            @unknown default: break
+                            }
+                        }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 64)
+            HStack(spacing: 10) {
+                step("minus", node.str("dec"))
+                Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(minWidth: 34)
                 step("plus", node.str("inc"))
             }
         }
-        .padding(.vertical, 10).padding(.horizontal, 8)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .frame(maxWidth: .infinity)
         .onAppear { text = node.str("v") ?? "" }
         .onChange(of: node.str("v") ?? "") { _, v in if !focused && v != text { text = v } }
         .onChange(of: text) { _, v in if focused, v != (node.str("v") ?? "") { engine.set(node.str("act"), v) } }
         .onChange(of: focused) { _, f in if !f { engine.blur(node.str("act")) } }
+        .sensoryFeedback(.selection, trigger: node.str("v"))
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 if focused {
@@ -3475,14 +3553,53 @@ struct BigValue: View {
         }
     }
 
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { g in
+                // Nur waagerecht: senkrecht bleibt Scrollen der Seite
+                guard dragging || abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
+                dragging = true
+                let n = Int((g.translation.width / 24).rounded(.towardZero))
+                while steps < n { steps += 1; engine.tap(node.str("inc")) }
+                while steps > n { steps -= 1; engine.tap(node.str("dec")) }
+            }
+            .onEnded { _ in dragging = false; steps = 0 }
+    }
+
     private func step(_ sf: String, _ act: String?) -> some View {
         Button { engine.tap(act) } label: {
-            Image(systemName: sf).font(.system(size: 15, weight: .bold)).frame(width: 34, height: 34)
+            Image(systemName: sf).font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26)
         }
         .glowStyle(prominent: false)
         .buttonBorderShape(.circle)
+        .controlSize(.small)
         .disabled(act == nil)
-        .sensoryFeedback(.selection, trigger: node.str("v"))
+        .accessibilityLabel(sf == "plus" ? "Mehr \(unit)" : "Weniger \(unit)")
+    }
+}
+
+// Fortschritt der Sätze als Punkte: erledigt grün, aktueller Satz als Ring in der Tagesfarbe
+struct SetDots: View {
+    let rows: [UINode]
+    let focus: Int
+    @ObservedObject private var theme = GlowTheme.shared
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { k, r in
+                ZStack {
+                    if r.bool("done") {
+                        Circle().fill(Color.green)
+                        Image(systemName: "checkmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.white)
+                    } else {
+                        Circle().strokeBorder(k == focus ? theme.day : Color(uiColor: .tertiaryLabel), lineWidth: k == focus ? 2 : 1.5)
+                    }
+                }
+                .frame(width: 14, height: 14)
+                .animation(.snappy, value: r.bool("done"))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(rows.filter { $0.bool("done") }.count) von \(rows.count) Sätzen erledigt")
     }
 }
 

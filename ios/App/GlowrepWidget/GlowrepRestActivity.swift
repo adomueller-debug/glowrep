@@ -3,11 +3,13 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// Pausen-Timer im Sperrbildschirm und in der Dynamic Island.
+// Pausen-Timer und laufendes Training im Sperrbildschirm und in der Dynamic Island.
 // Der Countdown läuft vom System selbst weiter, auch wenn die App schläft.
+// Farben wie in der App: Graphit + Tagesfarbe (GlowTone). Rot nur, wenn die Pause überzogen ist.
 struct RestActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: GlowrepRestAttributes.self) { context in
+            let tone = toneOf(context.state)
             Group {
                 if context.state.resting == false {
                     WorkoutLockView(state: context.state, day: context.attributes.day)
@@ -15,58 +17,64 @@ struct RestActivityWidget: Widget {
                     RestLockView(state: context.state, day: context.attributes.day, over: context.isStale)
                 }
             }
-            .activitySystemActionForegroundColor(.blue)
+            .activitySystemActionForegroundColor(tone.color)
         } dynamicIsland: { context in
             let s = context.state
+            let tone = toneOf(s)
             if s.resting == false, let ws = s.workoutStart {
                 return DynamicIsland {
                     DynamicIslandExpandedRegion(.leading) {
-                        Label("Training", systemImage: "figure.strengthtraining.traditional").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                        Label(context.attributes.day.isEmpty ? "Training" : context.attributes.day, systemImage: "figure.strengthtraining.traditional")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(tone.color).lineLimit(1)
                     }
                     DynamicIslandExpandedRegion(.trailing) {
-                        Text(ws, style: .timer).monospacedDigit().font(.title2.weight(.bold)).foregroundStyle(.orange).frame(maxWidth: 110, alignment: .trailing)
+                        Text(ws, style: .timer).monospacedDigit().font(.title2.weight(.bold)).frame(maxWidth: 110, alignment: .trailing)
                     }
                     DynamicIslandExpandedRegion(.bottom) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.exercise).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            if let n = s.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                            if s.canTick == true { TickButton().padding(.top, 4) }
+                            Text(s.exercise).font(.headline).lineLimit(1)
+                            if let n = s.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                            if s.canTick == true { TickButton(tone: tone).padding(.top, 6) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } compactLeading: {
-                    Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.green)
+                    Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(tone.color)
                 } compactTrailing: {
-                    Text(ws, style: .timer).monospacedDigit().foregroundStyle(.orange).frame(width: 56)
+                    Text(ws, style: .timer).monospacedDigit().frame(width: 56)
                 } minimal: {
-                    Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.green)
+                    Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(tone.color)
                 }
-                .keylineTint(.green)
+                .keylineTint(tone.color)
             }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Pause", systemImage: "timer").font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
+                    Label("Pause", systemImage: "timer").font(.subheadline.weight(.semibold)).foregroundStyle(tone.color)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     RestCountdown(state: s, over: context.isStale).font(.title2.weight(.bold)).frame(maxWidth: 90, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(context.isStale ? "Los, nächster Satz" : s.exercise).font(.subheadline).lineLimit(1)
-                        RestBar(state: s)
-                        if s.workoutStart != nil { NextSetButton(over: context.isStale) }
+                        RestBar(state: s, tone: tone)
+                        if s.workoutStart != nil { RestActions(over: context.isStale, tone: tone) }
                     }
                 }
             } compactLeading: {
-                Image(systemName: "timer").foregroundStyle(.blue)
+                RestMiniRing(state: s, tone: tone)
             } compactTrailing: {
                 RestCountdown(state: s, over: context.isStale).frame(width: 54)
             } minimal: {
-                Image(systemName: "timer").foregroundStyle(.blue)
+                RestMiniRing(state: s, tone: tone)
             }
-            .keylineTint(.blue)
+            .keylineTint(tone.color)
         }
     }
+}
+
+private func toneOf(_ s: GlowrepRestAttributes.ContentState) -> GlowTone {
+    GlowTone(rawValue: s.tone ?? 0) ?? .neutral
 }
 
 private struct RestCountdown: View {
@@ -89,12 +97,29 @@ private struct RestCountdown: View {
 
 private struct RestBar: View {
     let state: GlowrepRestAttributes.ContentState
+    let tone: GlowTone
     var body: some View {
         if state.end > Date() {
             ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                .tint(.blue)
+                .tint(tone.color)
         } else {
             ProgressView(value: 1).tint(.red)
+        }
+    }
+}
+
+// Kleiner Ring für die eingeklappte Dynamic Island: füllt sich während der Pause
+private struct RestMiniRing: View {
+    let state: GlowrepRestAttributes.ContentState
+    let tone: GlowTone
+    var body: some View {
+        if state.end > Date() {
+            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                .progressViewStyle(.circular)
+                .tint(tone.color)
+                .frame(width: 20, height: 20)
+        } else {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
         }
     }
 }
@@ -104,77 +129,104 @@ private struct RestLockView: View {
     let day: String
     let over: Bool
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        let tone = toneOf(state)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Circle().fill(tone.color).frame(width: 8, height: 8)
+                Text(day.isEmpty ? "Glowrep" : "Glowrep · \(day)").font(.caption.weight(.semibold))
+                Spacer()
+                if let ws = state.workoutStart {
+                    Text(ws, style: .timer).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing).frame(maxWidth: 70, alignment: .trailing)
+                }
+            }
+            HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(over ? "Pause vorbei" : "Pause").font(.caption.weight(.semibold)).foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                    Text(state.exercise).font(.headline).lineLimit(1)
-                    if let n = state.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary) }
+                    Text(over ? "Pause vorbei" : "Pause").font(.subheadline).foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    RestCountdown(state: state, over: over)
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .foregroundStyle(over ? Color.red : tone.color)
                 }
                 Spacer()
-                RestCountdown(state: state, over: over).font(.system(size: 40, weight: .bold, design: .rounded))
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(state.exercise).font(.headline).lineLimit(1)
+                    if let n = state.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing) }
+                }
             }
-            RestBar(state: state)
-            if state.workoutStart != nil { NextSetButton(over: over) }
+            if state.workoutStart != nil {
+                RestActions(over: over, tone: tone)
+            } else {
+                RestBar(state: state, tone: tone)
+            }
         }
         .padding(16)
     }
 }
 
-// Laufendes Training: Übung, nächster Satz und die Zeit seit dem Start
+// Laufendes Training: Übung, nächster Satz mit Werten und ein großer Knopf "Satz fertig"
 private struct WorkoutLockView: View {
     let state: GlowrepRestAttributes.ContentState
     let day: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "figure.strengthtraining.traditional")
-                    .font(.title2)
-                    .foregroundStyle(.green)
-                    .frame(width: 40, height: 40)
-                    .background(Color.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(day.isEmpty ? "Training läuft" : "\(day) · läuft").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(state.exercise).font(.headline).lineLimit(1)
-                    if let n = state.next, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
+        let tone = toneOf(state)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Circle().fill(tone.color).frame(width: 8, height: 8)
+                Text(day.isEmpty ? "Glowrep · Training" : "Glowrep · \(day)").font(.caption.weight(.semibold))
                 Spacer()
                 Text(state.workoutStart ?? state.start, style: .timer)
-                    .monospacedDigit()
-                    .multilineTextAlignment(.trailing)
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: 130, alignment: .trailing)
+                    .monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing).frame(maxWidth: 70, alignment: .trailing)
             }
-            if state.canTick == true { TickButton() }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.exercise).font(.title3.weight(.bold)).lineLimit(1)
+                if let n = state.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            if state.canTick == true { TickButton(tone: tone) }
         }
         .padding(16)
     }
 }
 
-// Beendet die Pause (auch in der Minus-Zeit); danach zeigt die Activity den Satz mit "Satz erledigt"
-private struct NextSetButton: View {
+// In der Pause: "+15 s" und "Nächster Satz" nebeneinander (rot, wenn die Pause überzogen ist)
+private struct RestActions: View {
     let over: Bool
+    let tone: GlowTone
     var body: some View {
-        Button(intent: NextSetIntent()) {
-            Label("Nächster Satz", systemImage: "play.fill")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
+        HStack(spacing: 8) {
+            if !over {
+                Button(intent: PlusRestIntent()) {
+                    Text("+15 s").font(.subheadline.weight(.semibold)).monospacedDigit().frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.secondary)
+                .frame(maxWidth: 110)
+            }
+            Button(intent: NextSetIntent()) {
+                Label("Nächster Satz", systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(over ? Color.white : tone.onColor)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(over ? .red : tone.color)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(over ? .red : .blue)
     }
 }
 
 // Hakt den angezeigten Satz mit den vorgeschlagenen Werten ab und startet die Pause
 private struct TickButton: View {
+    let tone: GlowTone
     var body: some View {
         Button(intent: TickSetIntent()) {
-            Label("Satz erledigt", systemImage: "checkmark")
-                .font(.subheadline.weight(.semibold))
+            Label("Satz fertig", systemImage: "checkmark")
+                .font(.headline)
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 2)
+                .foregroundStyle(tone.onColor)
         }
         .buttonStyle(.borderedProminent)
-        .tint(.green)
+        .buttonBorderShape(.capsule)
+        .tint(tone.color)
     }
 }
