@@ -102,9 +102,9 @@ struct MainTabs: View {
         .overlay(alignment: .bottom) {
             // Läuft ein Training, steckt die Satzpause in der Live-Leiste unten (kein extra schwebender Bereich)
             if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
-                TimerBar(node: timer).padding(.horizontal, 16).padding(.bottom, 92)
+                TimerBar(node: timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 92)
             } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
-                LiveBar(node: live, timer: engine.timer).padding(.horizontal, 16).padding(.bottom, 92)
+                LiveBar(node: live, timer: engine.timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 92)
             }
         }
         .sheet(isPresented: Binding(get: { !engine.settingsOpen && engine.sheetShown.wrappedValue },
@@ -665,11 +665,28 @@ struct NodeList: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
+        .readableWidth()
         .contentMargins(.top, head == nil ? nil : 0, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
     }
+}
+
+// Breite Bildschirme (aufgeklapptes iPhone Duo, iPad-ähnliche Breiten): Inhalt höchstens ~720 pt breit und mittig,
+// damit Karten und Textzeilen nicht über die ganze Breite gezogen werden. Auf normalen iPhones ändert sich nichts.
+struct ReadableWidth: ViewModifier {
+    var limit: CGFloat = 720
+    @State private var width: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, width > limit + 60 ? (width - limit) / 2 : nil, for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+extension View {
+    func readableWidth(_ limit: CGFloat = 720) -> some View { modifier(ReadableWidth(limit: limit)) }
 }
 
 // Zeilen ohne Kartenhintergrund (Begrüßung, große Buttons, Hinweise)
@@ -2567,6 +2584,7 @@ struct PlanEditSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .readableWidth()
             .navigationTitle(node.str("title") ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

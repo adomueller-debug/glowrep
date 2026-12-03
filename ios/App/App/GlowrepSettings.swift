@@ -151,6 +151,7 @@ struct SettingsScreen: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableWidth()
         .navigationTitle("Einstellungen")
         .onAppear { need = coach.sleepNeed }
         .task {
@@ -317,6 +318,7 @@ struct ProfileEditor: View {
                 }
             } header: { Text("Konto & Daten") }
         }
+        .readableWidth()
         .navigationTitle("Profil")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -482,6 +484,7 @@ struct HealthSetup: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableWidth()
         .navigationTitle("Apple Health")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -568,6 +571,7 @@ struct CalendarSettings: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("Kalender")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -655,6 +659,7 @@ struct CalEventEditor: View {
                 Text(draft.own ? "Nur für diesen Termin." : "Es gilt die Standard-Uhrzeit (unter der Woche oder am Wochenende).")
             }
         }
+        .readableWidth()
         .navigationTitle(event.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
@@ -804,6 +809,7 @@ struct SuppDetail: View {
                 Button("Supplement löschen", role: .destructive) { onDelete(); dismiss() }
             }
         }
+        .readableWidth()
         .navigationTitle(item.name.isEmpty ? "Neues Supplement" : item.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

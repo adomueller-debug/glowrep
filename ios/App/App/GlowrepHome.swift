@@ -237,6 +237,7 @@ struct HomeScreen: View {
                 .onGeometryChange(for: CGFloat.self) { -$0.frame(in: .named("homeScroll")).minY } action: { scrollY = $0 }
             }
             .coordinateSpace(name: "homeScroll")
+            .readableWidth()
             .overlay(alignment: .top) {
                 TopBar()
                     .opacity(collapse)
@@ -488,6 +489,7 @@ struct VitalDetail: View {
                 }
                 .padding(16)
             }
+            .readableWidth()
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle(vital.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -639,6 +641,7 @@ struct ScoreDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.large)
