@@ -237,6 +237,7 @@ struct HomeScreen: View {
                 .onGeometryChange(for: CGFloat.self) { -$0.frame(in: .named("homeScroll")).minY } action: { scrollY = $0 }
             }
             .coordinateSpace(name: "homeScroll")
+            .readableWidth()
             .overlay(alignment: .top) {
                 TopBar()
                     .opacity(collapse)
@@ -488,6 +489,7 @@ struct VitalDetail: View {
                 }
                 .padding(16)
             }
+            .readableWidth()
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle(vital.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -639,6 +641,7 @@ struct ScoreDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.large)
@@ -793,7 +796,7 @@ final class HomeTraining: ObservableObject {
         let js = """
         (function(){try{
           var k=curDayKey(),d=DAYS[k],c=calTimes(),wd=new Date(curDate()+'T12:00').getDay(),s=d?S.sessions[sidFor(curDate(),k)]:null;
-          var items=d?d.items.filter(function(i){return i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps};}):[];
+          var cd=curDate(),items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps};}):[];
           return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,
             acts:actsFor(curDate()).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(curDate(),a.id)};})});

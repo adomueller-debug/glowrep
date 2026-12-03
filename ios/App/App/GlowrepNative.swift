@@ -80,7 +80,9 @@ final class GlowrepEngine: ObservableObject {
     @Published var shown = "home"           // Tab, den man im iPhone sieht (Home gibt es nur nativ, GlowrepHome.swift)
     @Published var settingsOpen = false     // Einstellungen (Initialen-Button oben rechts)
     private let launched = Date()
-    @Published var showWeb = false          // Einführung, Apple-Health-Frage, Vollbild-3D: die Web-Ansicht zeigen
+    @Published var showWeb = false          // Einführung, Vollbild-3D: die Web-Ansicht zeigen
+    @Published var healthAsk = false        // Frage „Mit Apple Health verbinden?“ (nativ, HealthPrompt)
+    @Published var tourShort: Bool? = nil   // App-Einführung offen (nativ, GlowrepTour); true = kurze Fassung nach dem Einrichten
     @Published var toast: Toast?
     @Published var cele: Cele?
     @Published var images: [String: UIImage] = [:]
@@ -112,6 +114,7 @@ final class GlowrepEngine: ObservableObject {
             timer = n.node("timer")
             live = n.node("live")
             showWeb = n.bool("overlay") || (s?.bool("web") ?? false)
+            healthAsk = n.bool("hk")
             if !ready { ready = true }
         case "tab":
             if let t = body["tab"] as? String {
@@ -125,6 +128,8 @@ final class GlowrepEngine: ObservableObject {
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image
             }
+        case "tour":
+            tourShort = body["short"] as? Bool ?? false
         case "toast":
             let t = Toast(text: body["text"] as? String ?? "", action: body["act"] as? String)
             withAnimation(.spring) { toast = t }
@@ -183,6 +188,15 @@ final class GlowrepEngine: ObservableObject {
         if target != tab { selectTab(target) }
     }
     func js(_ code: String) { run(code) }
+    // App-Einführung geschlossen: Web-App merkt sich, dass sie gesehen wurde
+    func tourDone() {
+        tourShort = nil
+        run("window.glowrepNative&&glowrepNative.tourDone&&glowrepNative.tourDone()")
+    }
+    // Antwort auf die Apple-Health-Frage: tippt in der Web-App „Verbinden“ bzw. „Später“
+    func healthAnswer(_ yes: Bool) {
+        run("(function(){var b=document.getElementById('\(yes ? "hkYes" : "hkNo")');if(b&&!b.disabled)b.click();})()")
+    }
     // JavaScript in der Web-App ausführen und einen Text zurückbekommen (immer einen String liefern lassen)
     func evaluate(_ code: String) async -> String? {
         guard let web = bridge?.webView else { return nil }

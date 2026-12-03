@@ -38,6 +38,7 @@ struct SettingsScreen: View {
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var need: Double = 480
     @State private var sound = true
+    @State private var askDelete = false
 
     // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (z. B. Daten & Backup)?
     private var section: UINode? {
@@ -123,12 +124,34 @@ struct SettingsScreen: View {
                 NavigationLink { HealthSetup() } label: { SettingLabel(title: "Apple Health", symbol: "heart.fill", color: .pink) }
             } header: { Text("Gesundheit") }
             Section {
+                Link(destination: URL(string: "https://adomueller-debug.github.io/glowrep/datenschutz.html")!) {
+                    SettingLabel(title: "Datenschutzerklärung", symbol: "hand.raised.fill", color: .blue)
+                }
+                .foregroundStyle(.primary)
+                Button { askDelete = true } label: {
+                    SettingLabel(title: "Konto löschen", symbol: "person.crop.circle.badge.xmark", color: .red)
+                }
+                .foregroundStyle(.red)
+            } header: { Text("Konto") } footer: {
+                Text("„Konto löschen“ entfernt dein Konto und alle Trainings, Ziele und Gewichte endgültig vom Server. Was in Apple Health gespeichert ist, bleibt dort.")
+            }
+            .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
+                Button("Konto endgültig löschen", role: .destructive) {
+                    engine.closeSettings()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.deleteAccount&&GB.deleteAccount(true)") }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
+            }
+            Section {
                 Button("Bisherige Ansicht verwenden") { engine.closeSettings(); GlowrepMode.switchTo(native: false) }
             } header: { Text("iPhone-App") } footer: {
                 Text("Wechselt zur bisherigen Ansicht der App. Zurück geht es unter Einstellungen → Glowrep.")
             }
         }
         .listStyle(.insetGrouped)
+        .readableWidth()
         .navigationTitle("Einstellungen")
         .onAppear { need = coach.sleepNeed }
         .task {
@@ -295,6 +318,7 @@ struct ProfileEditor: View {
                 }
             } header: { Text("Konto & Daten") }
         }
+        .readableWidth()
         .navigationTitle("Profil")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -460,6 +484,7 @@ struct HealthSetup: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableWidth()
         .navigationTitle("Apple Health")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -546,6 +571,7 @@ struct CalendarSettings: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("Kalender")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -633,6 +659,7 @@ struct CalEventEditor: View {
                 Text(draft.own ? "Nur für diesen Termin." : "Es gilt die Standard-Uhrzeit (unter der Woche oder am Wochenende).")
             }
         }
+        .readableWidth()
         .navigationTitle(event.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
@@ -715,13 +742,14 @@ struct SuppEditor: View {
                     }
                 }
                 .onDelete { idx in store.items.remove(atOffsets: idx); store.save(engine) }
+                .onMove { from, to in store.items.move(fromOffsets: from, toOffset: to); store.save(engine) }
                 Button {
                     editing = store.add()
                 } label: {
                     Label("Supplement hinzufügen", systemImage: "plus.circle.fill")
                 }
             } footer: {
-                if !store.items.isEmpty { Text("Zum Löschen nach links wischen.") }
+                if !store.items.isEmpty { Text(store.items.count > 1 ? "Zum Löschen nach links wischen. Zum Sortieren gedrückt halten und ziehen." : "Zum Löschen nach links wischen.") }
             }
             Section {
                 Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) }))
@@ -782,6 +810,7 @@ struct SuppDetail: View {
                 Button("Supplement löschen", role: .destructive) { onDelete(); dismiss() }
             }
         }
+        .readableWidth()
         .navigationTitle(item.name.isEmpty ? "Neues Supplement" : item.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
