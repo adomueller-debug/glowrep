@@ -1035,6 +1035,10 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   const CFG = window.GB_CONFIG || {};
   const URL0 = (CFG.url || '').replace(/\/+$/, ''), KEY = CFG.anonKey || '';
   const AKEY = 'gymbuch.auth', TABLE = 'gymbuch_docs';
+  const PRIVACY = 'https://adomueller-debug.github.io/glowrep/datenschutz.html';
+  // Einladungscode beim Registrieren (aus seit dem App-Store-Start, Jonas 2026-12-03). Konten ohne Freischaltung sehen weiter die Code-Seite,
+  // bis supabase/offen-fuer-alle.sql ausgeführt ist.
+  const INVITE = false;
   const $ = s => document.querySelector(s);
   let session = null, readyResolve;
   const ready = new Promise(r => { readyResolve = r; });
@@ -1155,13 +1159,13 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       return;
     }
     const reg = mode === 'register', forgot = mode === 'forgot';
-    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Glowrep</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du.' : 'Melde dich an, um dein Training zu tracken.'}</p>
+    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Glowrep</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training zu tracken.'}</p>
       <input class="inp" id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="E-Mail" required value="${(window.__gbMail || '').replace(/"/g, '')}">
       ${forgot ? '' : `<input class="inp" id="gPw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Passwort${reg ? ' (mind. 6 Zeichen)' : ''}" required minlength="6">`}
-      ${reg ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
+      ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
       <button class="btn pri" type="submit">${forgot ? 'Link senden' : reg ? 'Konto anlegen' : 'Anmelden'}</button>
       <div class="gate-msg" id="gMsg">${note || ''}</div>
-      <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button><button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
+      <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' + (reg ? '<button type="button" id="gbPrivacy">Datenschutzerklärung</button>' : '') : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button><button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
   }
   const LOGO = '<img src="icon-192.png" alt="" width="72" height="72">';
   function openApp() {
@@ -1173,6 +1177,8 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-gm]'); if (b) { const m = $('#gMail'); window.__gbMail = m ? m.value : ''; mode = b.dataset.gm; renderGate(); return; }
     if (e.target.closest('#gbLogout')) logout();
+    if (e.target.closest('#gbDelete')) deleteAccount();
+    if (e.target.closest('#gbPrivacy')) window.open(PRIVACY, '_blank');
   });
   document.addEventListener('submit', async e => {
     if (e.target.id !== 'gateForm') return; e.preventDefault();
@@ -1181,13 +1187,13 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
     btn.disabled = true; msg.textContent = '';
     try {
       if (mode === 'code') { const ok = await rpc('glowrep_redeem', { c: code }, await token()); if (ok === false) throw Object.assign(new Error('invite'), { code: 'invite' }); location.reload(); return; }
-      if (mode === 'register' && (await rpc('glowrep_check_invite', { c: code })) === false) throw Object.assign(new Error('invite'), { code: 'invite' });
+      if (mode === 'register' && INVITE && (await rpc('glowrep_check_invite', { c: code })) === false) throw Object.assign(new Error('invite'), { code: 'invite' });
       if (mode === 'newpw') { await authCall('user', { password: pw }, 'PUT', session.access_token); history.replaceState(null, '', location.pathname); openApp(); return; }
       if (mode === 'forgot') { await authCall('recover', { email: mail, redirect_to: window.GB_APP_URL }); msg.textContent = 'Link ist unterwegs. Schau in dein Postfach (auch im Spam).'; btn.disabled = false; return; }
       const s = mode === 'register' ? await authCall('signup', { email: mail, password: pw }) : await authCall('token?grant_type=password', { email: mail, password: pw });
       if (!s.access_token) { mode = 'login'; window.__gbMail = mail; renderGate('Fast geschafft: Bitte bestätige deine E-Mail über den Link im Postfach und melde dich dann an.'); return; }
       saveSession(withExp(s));
-      if (mode === 'register') { try { await rpc('glowrep_redeem', { c: code }, s.access_token); } catch (e) { } }
+      if (mode === 'register' && code) { try { await rpc('glowrep_redeem', { c: code }, s.access_token); } catch (e) { } }
       openApp();
     } catch (err) { msg.textContent = human(err); btn.disabled = false; }
   });
@@ -1196,9 +1202,36 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
     saveSession(null); location.replace(location.pathname);
   }
 
+  /* ---------- Konto löschen (Pflicht für den App Store): Konto und alle Daten auf dem Server endgültig entfernen ---------- */
+  // Datenbank-Funktion glowrep_delete_account (supabase/konto-loeschen.sql). sure = schon bestätigt (z. B. nativ in den iPhone-Einstellungen)
+  let delAsk = false;
+  async function deleteAccount(sure) {
+    if (!session) return;
+    if (!sure) {
+      const N = window.glowrepNative;
+      const c = N && N.menu ? await N.menu('Konto löschen?', 'Dein Konto und alle Trainings, Ziele und Gewichte werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.', [{ label: 'Konto endgültig löschen', role: 'destructive' }]) : null;
+      if (c === null || c === undefined) { // kein natives Menü: zweimal tippen
+        if (!delAsk) { delAsk = true; if (window.renderSetup) renderSetup(); return; }
+      } else if (c !== 0) return;
+    }
+    delAsk = false;
+    try {
+      const ok = await rpc('glowrep_delete_account', {}, await token());
+      if (ok !== true) throw new Error(ok === null ? 'setup' : 'fail');
+    } catch (e) {
+      if (window.renderSetup) renderSetup();
+      if (window.toast) toast(e.message === 'setup' ? 'Konto löschen ist auf dem Server noch nicht eingerichtet.' : 'Das Konto konnte nicht gelöscht werden. Bitte prüf die Internetverbindung und versuch es nochmal.');
+      return;
+    }
+    session = null;
+    try { localStorage.clear(); } catch (e) { }
+    try { sessionStorage.setItem('glowrep.deleted', '1'); } catch (e) { }
+    location.replace(location.pathname);
+  }
+
   /* ---------- account box in the "Daten" card ---------- */
-  window.GB_ACCOUNT = () => session ? `<div class="cap" style="font-size:14px">Angemeldet als <b style="color:var(--ink)">${String(session.user.email || '').replace(/[<>&"]/g, '')}</b></div><button class="btn sec" id="gbLogout">Abmelden</button>` : '';
-  window.GB = { ready, logout };
+  window.GB_ACCOUNT = () => session ? `<div class="cap" style="font-size:14px">Angemeldet als <b style="color:var(--ink)">${String(session.user.email || '').replace(/[<>&"]/g, '')}</b></div><button class="btn sec" id="gbLogout">Abmelden</button><button class="btn danger" id="gbDelete">${delAsk ? 'Wirklich Konto löschen? Tippen zum Bestätigen' : 'Konto löschen'}</button><div class="cap" style="font-size:13px">Löscht dein Konto und alle Daten auf dem Server endgültig. <a href="${PRIVACY}" target="_blank" rel="noopener">Datenschutzerklärung</a></div>` : '';
+  window.GB = { ready, logout, deleteAccount };
 
   /* ---------- start ---------- */
   function start() {
@@ -1216,7 +1249,8 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
     }
     if (h.get('error_description')) { history.replaceState(null, '', location.pathname); renderGate('Der Link ist abgelaufen. Bitte nochmal anfordern.'); return; }
     try { session = JSON.parse(localStorage.getItem(AKEY) || 'null'); } catch (e) { }
-    if (session && session.user && session.refresh_token) openApp(); else renderGate();
+    let gone = false; try { gone = sessionStorage.getItem('glowrep.deleted') === '1'; sessionStorage.removeItem('glowrep.deleted'); } catch (e) { }
+    if (session && session.user && session.refresh_token) openApp(); else renderGate(gone ? 'Dein Konto und deine Daten wurden gelöscht.' : undefined);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
