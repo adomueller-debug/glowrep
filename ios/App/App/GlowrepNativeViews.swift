@@ -194,7 +194,12 @@ struct TabScreen: View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
         NavigationStack {
-            if back == nil {
+            if back == nil, tabID == "today", engine.live != nil {
+                // Laufendes Training: Übersicht aller Übungen (GlowrepWorkout.swift)
+                LiveWorkout()
+                    .toolbar(.hidden, for: .navigationBar)
+                    .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
+            } else if back == nil {
                 // Hauptseite eines Tabs: oben immer die kleine Kopfleiste (Datum, Ringe, Profil), darunter der Tab-Titel groß
                 NodeList(nodes: nodes(screen, back: back), eyebrow: tabID == "today" ? nil : screen?.str("eyebrow"), showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
@@ -305,13 +310,14 @@ struct SheetScreen: View {
 
     var body: some View {
         let sheet = engine.sheet
-        let allBottom = sheet?.list("bottom") ?? []
+        let nat = (sheet?.list("nodes") ?? []).first { $0.t == "nat" }
+        let allBottom = nat?.str("kind") == "pain" ? [] : (sheet?.list("bottom") ?? [])
         // Nur ein Haupt-Button (z. B. „Eintragen“): wie bei Apple oben rechts, verdeckt dann nichts
         let confirm = allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
         let bottom = confirm == nil ? allBottom : []
         NavigationStack {
             sheetBody(sheet?.list("nodes") ?? [])
-                .navigationTitle(sheet?.str("title") ?? "")
+                .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -324,7 +330,7 @@ struct SheetScreen: View {
                     }
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            Text(sheet?.str("title") ?? "").font(.headline).lineLimit(1)
+                            if nat == nil { Text(sheet?.str("title") ?? "").font(.headline).lineLimit(1) }
                             if let sub = sheet?.str("sub") {
                                 Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -343,22 +349,23 @@ struct SheetScreen: View {
                         }
                     }
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if let timer = engine.timer {
-                        TimerBar(node: timer).padding(.horizontal, 16).padding(.vertical, 6)
-                    }
-                }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !bottom.isEmpty {
-                        HStack(spacing: 10) {
-                            ForEach(Array(bottom.enumerated()), id: \.offset) { _, b in
-                                GlowButton(node: b, full: !b.bool("icon"))
+                    // Pause läuft unten direkt über den Buttons (Jonas 2026-12-03)
+                    VStack(spacing: 8) {
+                        if let timer = engine.timer {
+                            TimerBar(node: timer)
+                        }
+                        if !bottom.isEmpty {
+                            HStack(spacing: 10) {
+                                ForEach(Array(bottom.enumerated()), id: \.offset) { _, b in
+                                    GlowButton(node: b, full: !b.bool("icon"))
+                                }
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, engine.timer != nil || !bottom.isEmpty ? 8 : 0)
+                    .padding(.bottom, 4)
                 }
         }
         .presentationDragIndicator(.visible)
@@ -366,7 +373,12 @@ struct SheetScreen: View {
 
     // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt
     @ViewBuilder private func sheetBody(_ nodes: [UINode]) -> some View {
-        if ExerciseLog.isExercise(nodes) {
+        if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "pain" }) {
+            ScrollView { PainCheck(node: n).padding(16) }
+                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
+            NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
+        } else if ExerciseLog.isExercise(nodes) {
             ExerciseLog(nodes: nodes)
         } else {
             NodeList(nodes: nodes, eyebrow: nil, showModeSwitch: false)
@@ -852,7 +864,13 @@ struct RowView: View {
             if node.bool("grouped") {
                 Capsule().fill(Color.orange.opacity(0.8)).frame(width: 3, height: 34)
             }
-            if node.has("check") {
+            if let ring = node.node("ring") {
+                // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
+                ProgressCheck(done: Int(ring.num("d") ?? 0), total: Int(ring.num("n") ?? 1)) {
+                    engine.js("(function(){try{GW.quick(\(Int(ring.num("i") ?? 0)));}catch(e){}})()")
+                }
+                .padding(.horizontal, -7)
+            } else if node.has("check") {
                 Button { engine.tap(node.str("checkAct") ?? node.str("act")) } label: {
                     Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle")
                         .font(.title2)

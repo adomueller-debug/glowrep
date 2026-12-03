@@ -2557,7 +2557,7 @@ const ADD_ROW = `<button class="add-row" id="addEx"><span class="add-ic" aria-hi
 function openAdd() { SH.pick = true; SH.addMode = true; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
 function exRow(it, i, s, sid) {
   const done = s ? doneSets(s, it.ex).length : 0;
-  return `<button class="row" data-ex="${i}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div>${(() => { const l = lastLine(it.ex, sid); return l ? `<div class="row-last">${l}</div>` : ''; })()}</span>${done >= it.sets ? `<span class="val num sc-done" aria-label="Alle ${it.sets} Sätze erledigt">✓ ${done}/${it.sets}</span>` : done ? `<span class="val num sc-part" aria-label="${done} von ${it.sets} Sätzen">${done}/${it.sets}</span>` : ''}</button>`;
+  return `<button class="row" data-ex="${i}" data-sets="${done}/${it.sets}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div>${(() => { const l = lastLine(it.ex, sid); return l ? `<div class="row-last">${l}</div>` : ''; })()}</span>${done >= it.sets ? `<span class="val num sc-done" aria-label="Alle ${it.sets} Sätze erledigt">✓ ${done}/${it.sets}</span>` : done ? `<span class="val num sc-part" aria-label="${done} von ${it.sets} Sätzen">${done}/${it.sets}</span>` : ''}</button>`;
 }
 function renderToday() {
   hcClear();
@@ -2974,6 +2974,7 @@ function openFinish() {
   <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="pain-n num" id="painN">${p}</div><div class="pain-l" id="painL"></div><input type="range" min="0" max="10" step="1" value="${p}" id="painR" aria-label="Schmerz 0 bis 10"><div class="cap" id="painT" style="font-size:15px;color:var(--ink2)"></div></div>`;
   $('#shBotIn').innerHTML = `<span></span><button class="btn pri" id="painSave">Speichern</button>`;
   $('#shBotIn').style.gridTemplateColumns = '0 1fr';
+  if (window.GLOWREP_SWIFTUI) { const q = `Wie hat sich ${rehaLegacy() ? 'die Leiste' : rehaPlace()} angefühlt?`; $('#sheetIn').insertAdjacentHTML('beforeend', `<div data-nat="pain" data-json="${esc(JSON.stringify({ v: p, q, day: 'Tag ' + key }))}"></div>`); }
   painUI(p); showSheet();
 }
 function painUI(p) {
@@ -3789,10 +3790,21 @@ function openWorkout(sid, fresh) {
   const all = order.flatMap(ex => loggedSets(s, ex)), ts = all.map(x => x.ts).filter(Boolean), t0 = ts.length ? Math.min(...ts) : null;
   const dd = parseISO(s.date), when = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]} ${dd.getFullYear()}${t0 ? ' · ' + new Date(t0 - 3 * 60000).toTimeString().slice(0, 5) + ' Uhr' : ''}`;
   let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Training</span>${order.length ? `<button class="icon-btn" id="woShare" aria-label="Teilen">${SHARE_IC}</button>` : '<span style="width:44px"></span>'}</div>`;
+  if (window.GLOWREP_SWIFTUI) {
+    // iPhone-App: Kopf, Kennzahlen und Rekorde zeichnet die App selbst (Jonas 2026-12-03)
+    const t1 = ts.length ? Math.max(...ts) : null, hm = x => new Date(x).toTimeString().slice(0, 5);
+    const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
+    const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
+    const nat = { fresh: !!fresh, day: DAYS[s.day] ? 'Tag ' + s.day : 'Training', focus: DAYS[s.day] ? DAYS[s.day].title : '', when: when2,
+      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null,
+      recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
+    h += `<div data-nat="summary" data-json="${esc(JSON.stringify(nat))}"></div>`;
+  } else {
   if (fresh) h += `<div class="eyebrow" style="color:var(--good)">Training fertig${rec.length ? ' · neuer Rekord' : ''}</div>`;
-  h += `<h1 class="ex-name">${esc(DAYS[s.day] ? `Tag ${s.day} · ${DAYS[s.day].title}` : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
-  h += `<div class="stats wo-stats"><div class="card stat"><b class="num">${esc(trHM(r.min).replace(' Std. ', ' h ').replace(' min', ' min'))}</b><span>Gesamtzeit</span></div><div class="card stat"><b class="num">${fmt(Math.round(r.vol), 0)} kg</b><span>Volumen</span></div><div class="card stat"><b class="num">${fmt(r.kcal, 0)}</b><span>Kalorien</span></div></div>`;
-  if (rec.length) h += `<div class="note wo-pr-note">🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}: ${esc(rec.map(x => `${EX[x.ex].n} ${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}`).join(', '))}</div>`;
+    h += `<h1 class="ex-name">${esc(DAYS[s.day] ? `Tag ${s.day} · ${DAYS[s.day].title}` : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
+    h += `<div class="stats wo-stats"><div class="card stat"><b class="num">${esc(trHM(r.min).replace(' Std. ', ' h ').replace(' min', ' min'))}</b><span>Gesamtzeit</span></div><div class="card stat"><b class="num">${fmt(Math.round(r.vol), 0)} kg</b><span>Volumen</span></div><div class="card stat"><b class="num">${fmt(r.kcal, 0)}</b><span>Kalorien</span></div></div>`;
+    if (rec.length) h += `<div class="note wo-pr-note">🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}: ${esc(rec.map(x => `${EX[x.ex].n} ${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}`).join(', '))}</div>`;
+  }
   // Muskeln dieser Einheit auf der Figur
   const lvS = woLevels(s);
   if (Object.keys(lvS).length) h += bmapHTML(lvS, 'wo-bm');
@@ -4010,10 +4022,115 @@ function liveTick() {
 function liveNative(L) {
   try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: 'Tag ' + L.key, canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
 }
+/* ---------- iPhone-App: native Trainings-Übersicht (Jonas 2026-12-03, Vorschlag 1–6) ----------
+   Liefert alle Übungen des laufenden Trainings als Daten und nimmt Eingaben direkt entgegen.
+   s.ph = { w: Ende Aufwärmen, t: Ende Training } (Zeitstempel), damit die Übersicht Dauer pro Teil zeigt. */
+const GW = window.GW = {
+  live() { const sid = liveSid(); if (!sid) return null; const s = S.sessions[sid]; return s && (s.day in DAYS) ? { sid, s, key: s.day, d: s.date } : null; },
+  sel() { const key = curDayKey(), d = curDate(); if (!(key in DAYS)) return null; const sid = sidFor(d, key); return { sid, s: sess(sid, key, d, true), key, d }; },
+  item(L, i) {
+    const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it || !EX[it.ex]) return null;
+    const arr = (s.ex || {})[it.ex] || [], n = Math.max(it.sets, arr.length), fl = fieldsFor(it.type);
+    const lab = setLabels(Array.from({ length: n }, (_, j) => arr[j] || null));
+    const rows = Array.from({ length: n }, (_, j) => { const x = arr[j], v = prefill(it, sid, j) || {}; return { lab: lab[j], d: !!(x && x.d), w: !!(x && x.w), v: fl.map(([f]) => v[f] == null ? '' : fmt(v[f], 2)) }; });
+    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: it.type === 'cardio' ? String(it.reps) : `${it.sets} × ${it.reps} ${unitOf(it.type)}${it.side ? ' pro Seite' : ''}`, fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null };
+  },
+  warmItem(L, w, i) { const cur = warmEx(L.s, w); return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, done: !!(L.s.warm && L.s.warm[w.ex]), sets: 1 }; },
+  model() {
+    const L = GW.live(); if (!L) return null;
+    const { s, key, d } = L, ph = s.ph || {}, st = liveStep(s, key, d), blk = [], items = dayItems(key, d);
+    const cur = st ? (st.warm != null ? 'warm:' + st.warm : 'ex:' + st.idx) : null;
+    const W = WARM.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'w' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i));
+    const wEnd = ph.w || (W.length && W.every(x => x.done) ? Date.now() : null);
+    if (W.length) blk.push({ g: 'w', t: 'Aufwärmen', items: W, ended: !!(phaseEnded(s, 'w') || ph.w || W.every(x => x.done)), a: s.started, b: ph.w || null });
+    const T = items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? null : GW.item(L, i)).filter(Boolean);
+    blk.push({ g: 't', t: 'Training', items: T, ended: T.every(x => x.done >= x.sets), a: ph.w || (W.length ? null : s.started), b: ph.t || null });
+    if (rehaOn() && !phaseEnded(s, 'r')) {
+      const R = WARM.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'r' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i))
+        .concat(items.map((it, i) => it.ex === 'copen' && !isSkipped(s, i) ? GW.item(L, i) : null).filter(Boolean));
+      if (R.length) blk.push({ g: 'r', t: 'Reha', items: R, ended: R.every(x => x.done >= x.sets), a: ph.t || null, b: null });
+    }
+    void wEnd;
+    const dd = dayDur(key), lf = dayLeft(key, s);
+    return { sid: L.sid, key, title: `Tag ${key} · ${DAYS[key].title}`, start: s.started, phase: st ? st.g : null, cur,
+      left: lf == null ? dd.total : lf, total: dd.total, dur: [dd.warm, dd.train, rehaOn() ? dd.reha : 0],
+      blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length) };
+  },
+  touch(L) { L.s.updated = Date.now(); persist('session', L.sid); try { hcClear(); renderToday(); } catch (e) { } liveSig = ''; try { liveTick(); } catch (e) { } },
+  // Aufwärm-/Reha-Übung abhaken (ein Tipp)
+  warm(i) {
+    const L = GW.live() || GW.sel(); if (!L) return; const s = L.s, w = WARM[i]; if (!w) return;
+    s.warm = Object.assign({}, s.warm); if (s.warm[w.ex]) delete s.warm[w.ex]; else s.warm[w.ex] = 1;
+    s.ph = Object.assign({}, s.ph);
+    if (wg(w) === 'w' && !s.ph.w && WARM.filter(x => wg(x) === 'w' && !warmSkipped(s, x)).every(x => s.warm[x.ex])) s.ph.w = Date.now();
+    if (wg(w) === 'r' && !s.ph.t && s.warm[w.ex]) s.ph.t = Date.now();
+    GW.touch(L);
+  },
+  // „Aufwärmen erledigt“: Teil abschließen, Dauer bleibt stehen
+  endWarm() { const L = GW.live(); if (!L) return; const s = L.s; s.pend = Object.assign({}, s.pend, { w: 1 }); s.ph = Object.assign({}, s.ph); if (!s.ph.w) s.ph.w = Date.now(); GW.touch(L); },
+  // Wert eines Satzes ändern (k = Feld-Nummer)
+  val(i, j, k, v) {
+    const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return;
+    const f = (fieldsFor(it.type)[k] || [])[0]; if (!f) return;
+    s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
+    for (let j2 = arr.length; j2 < j; j2++) arr[j2] = null;
+    const base = arr[j] ? {} : Object.assign({}, prefill(it, sid, j)); delete base.pre;
+    arr[j] = Object.assign({ d: 0 }, base, arr[j], { [f]: num(v) });
+    SH.draft[it.ex + ':' + j] = Object.assign({}, SH.draft[it.ex + ':' + j], { [f]: num(v), pre: 0 });
+    s.updated = Date.now(); clearTimeout(GW.saveT); GW.saveT = setTimeout(() => { persist('session', sid); try { hcClear(); renderToday(); } catch (e) { } }, 500);
+  },
+  // Satz abhaken oder zurücknehmen; true = erledigt, false = Wert fehlt
+  tick(i, j) {
+    audioUnlock();
+    const L = GW.live() || GW.sel(); if (!L) return false; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return false;
+    const t = it.type; s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
+    const x = arr[j], was = !!(x && x.d);
+    if (was) { arr[j] = Object.assign({}, x, { d: 0 }); GW.touch(L); return true; }
+    const v = Object.assign({}, prefill(it, sid, j), x || {}), o = {};
+    for (const [f] of fieldsFor(t)) { o[f] = num(v[f]); if (o[f] == null) { toast('Bitte erst ' + (f === 'kg' ? 'das Gewicht' : 'einen Wert') + ' eintragen'); return false; } }
+    const prevBest = (() => { const b = baselineOf(it.ex), h = exHistory(it.ex, sid); let m = metricOf(b && b.src === 'manual' ? b : null, t); h.forEach(y => { const q = metricOf(y.best, t); if (q != null) m = m == null ? q : Math.max(m, q); }); return m; })();
+    const todayBest = (() => { let m = null; arr.forEach((y, k) => { if (y && y.d && !y.w && k !== j) { const q = metricOf(bestOf([y], t), t); if (q != null) m = m == null ? q : Math.max(m, q); } }); return m; })();
+    for (let k = 0; k < j; k++) if (!arr[k]) { const p = Object.assign({}, prefill(it, sid, k), { d: 0 }); delete p.pre; arr[k] = p; }
+    arr[j] = Object.assign({}, o, { d: 1, ts: Date.now() }, x && x.w ? { w: 1 } : {}, x && x.k ? { k: x.k } : {});
+    delete SH.draft[it.ex + ':' + j];
+    s.ph = Object.assign({}, s.ph);
+    if (s.started && !s.ph.w) s.ph.w = Date.now();
+    if (it.ex === 'copen' && s.started && !s.ph.t) s.ph.t = Date.now();
+    const beforePct = overall().pct;
+    GW.touch(L);
+    const val = arr[j].w ? null : metricOf(bestOf([arr[j]], t), t), unit = t === 'iso' ? 's' : t === 'bw' ? 'Wdh' : 'kg';
+    if (t !== 'cardio' && val != null) {
+      if (prevBest == null && todayBest == null) toast('Startwert gespeichert: ' + fmt(val) + ' ' + unit);
+      else if (prevBest != null && val > prevBest && (todayBest == null || val > todayBest)) { const g = goalFrac(it.ex); celebrate({ k: t === 'w' || t === 'carry' ? 'Neues Gewicht' : 'Neuer Rekord', v: '+' + fmt(val - prevBest) + ' ' + unit, t: `${EX[it.ex].n}: ${fmt(val)} ${unit}`, from: beforePct, to: overall().pct, big: g != null && g >= 1 }); }
+    }
+    if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
+    return true;
+  },
+  // Kreis antippen: nächsten offenen Satz abhaken, fehlt ein Wert, öffnet sich die Übung
+  quick(i) {
+    const L = GW.live() || GW.sel(); if (!L) return; const it = itemFor(L.key, i, L.d); if (!it) return;
+    const n = GW.item(L, i); const j = n ? n.rows.findIndex(r => !r.d) : -1;
+    if (j < 0) { openEx(L.key, i); return; }
+    if (!GW.tick(i, j)) openEx(L.key, i);
+  },
+  add(i) { const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return; const n = Math.max(it.sets, s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n }); GW.touch(L); },
+  del(i, j) {
+    const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return;
+    const arr = (s.ex && s.ex[it.ex]) || [], n = Math.max(it.sets, arr.length);
+    if (n <= 1) { toast('Mindestens ein Satz bleibt'); return; }
+    s.ex = Object.assign({}, s.ex); const na = arr.slice(); if (j < na.length) na.splice(j, 1); s.ex[it.ex] = na;
+    s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n - 1 }); SH.draft = {}; GW.touch(L);
+  },
+  kind(i, j) { const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return; s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || []; for (let k = arr.length; k <= j; k++) arr[k] = arr[k] || null; if (!arr[j]) { const p = Object.assign({}, prefill(it, sid, j), { d: 0 }); delete p.pre; arr[j] = p; } cycleKind(arr[j]); GW.touch(L); },
+  open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); },
+  post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
+  thumbs(ids) { const o = {}; (ids || []).forEach(id => { try { const u = thumb(id); if (u) o[id] = u; } catch (e) { } }); return o; },
+};
 function liveOpen() {
   const L = liveInfo(); if (!L) return;
   S.selDate = today();
   if (S.tab !== 'today') setTab('today'); else renderToday();
+  if (window.GLOWREP_SWIFTUI) { GW.post('overview'); return; } // iPhone-App: die Übersicht zeigt alle Übungen
   if (!openStep(L)) { const f = $('#finish'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 }
 function liveStart() {
@@ -4022,7 +4139,7 @@ function liveStart() {
   if (!s.started) s.started = Date.now();
   s.updated = Date.now(); persist('session', sid);
   renderToday(); liveSig = ''; liveTick();
-  const L = liveInfo(); openStep(L);
+  const L = liveInfo(); if (window.GLOWREP_SWIFTUI) GW.post('overview'); else openStep(L);
   if (L && L.phase === 'w') toast('Los geht’s mit dem Aufwärmen.');
   if (navigator.vibrate) navigator.vibrate(12);
 }
@@ -4174,6 +4291,8 @@ function nativeUIStart(post) {
     if (has(e, 'late')) o.tint = 'warn';
     if (e.getAttribute('role') === 'radio') o.sel = e.getAttribute('aria-checked') === 'true';
     if (e.getAttribute('aria-pressed') != null && o.check == null) o.check = e.getAttribute('aria-pressed') === 'true';
+    // Übung mit Sätzen: gleicher Kreis wie beim Abhaken, als Ring (1 von 3 …)
+    if (e.dataset && e.dataset.sets && e.dataset.ex != null) { const [a, b] = e.dataset.sets.split('/').map(Number); o.ring = { d: a || 0, n: b || 1, i: +e.dataset.ex }; delete o.badge; delete o.value; }
     return o;
   }
   function weekNodes(wh, wk) {
@@ -4263,6 +4382,7 @@ function nativeUIStart(post) {
     const tag = e.tagName;
     // besondere Teile
     if (e.id === 'recCard' && e.dataset.rec) { try { return Object.assign({ t: 'recovery' }, JSON.parse(e.dataset.rec)); } catch (x) { } }
+    if (e.dataset && e.dataset.nat) { try { return Object.assign({ t: 'nat', kind: e.dataset.nat }, JSON.parse(e.dataset.json || '{}')); } catch (x) { return SKIP; } }
     if (e.id === 'sync' || (has(e, 'card') && /Als App auf dem iPhone|Erinnerungen aufs iPhone/.test(e.textContent))) return SKIP;
     if (has(e, 'mleg')) return { t: 'muscles', items: [...e.children].filter(vis).map(d => { const b = d.querySelector('b'), c = d.cloneNode(true); c.querySelectorAll('b,span').forEach(x => x.remove()); return { kind: d.querySelector('.mdot.p') ? 'p' : 's', label: b ? one(b) : '', names: c.textContent.split(/,\s*/).map(x => x.trim()).filter(Boolean) }; }) };
     if (has(e, 'sp-grid')) return { t: 'grid', items: [...e.querySelectorAll('button')].filter(vis).map(b => ({ icon: one(b.querySelector('span')), label: one(b.querySelector('b')) || one(b), on: b.getAttribute('aria-pressed') === 'true', act: id(b) })) };
