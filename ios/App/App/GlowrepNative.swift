@@ -121,6 +121,9 @@ final class GlowrepEngine: ObservableObject {
                 if t != tab { tab = t }
                 if !settingsOpen, Date().timeIntervalSince(launched) > 4 { shown = t }
             }
+        case "overview":
+            // Training gestartet oder Live-Leiste angetippt: Fitness-Tab mit der Übersicht aller Übungen
+            if !settingsOpen { show("today") }
         case "img":
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image
@@ -221,7 +224,7 @@ final class GlowrepEngine: ObservableObject {
         })
     }
 
-    private static func image(fromDataURL src: String) -> UIImage? {
+    static func image(fromDataURL src: String) -> UIImage? {
         guard let comma = src.firstIndex(of: ","), let data = Data(base64Encoded: String(src[src.index(after: comma)...])) else { return nil }
         return UIImage(data: data, scale: 3)
     }

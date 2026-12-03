@@ -877,6 +877,7 @@ final class PlanBoardData: ObservableObject {
 
 struct PlanBoard: View {
     let tiles: [UINode]
+    var assistant: UINode? = nil   // Ziel-Assistent (Fragen neu beantworten), steckt jetzt in der Ziel-Kachel
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
     @ObservedObject private var planFocus = PlanFocus.shared
@@ -892,8 +893,8 @@ struct PlanBoard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            weightCard
             goalCard
+            weightCard
             planCard
             rehaCard
             if d.reha { painCard }
@@ -945,7 +946,7 @@ struct PlanBoard: View {
 
     // Gewicht: aktuell (aus Health übernehmbar oder selbst eintragen) und Ziel als fester Wert
     private var weightCard: some View {
-        card("Körpergewicht", "scalemass.fill", .green, open: "Körpergewicht") {
+        card("Körpergewicht", "scalemass.fill", .green) {   // alles direkt hier änderbar, daher kein Pfeil
             HStack(alignment: .top, spacing: 12) {
                 numberField("Aktuell", $weight, 1)
                 numberField("Ziel", $target, 2)
@@ -1002,23 +1003,93 @@ struct PlanBoard: View {
         Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
     }
 
-    // Ziel direkt in Worten statt „0 von 1“
+    // EINE Ziel-Kachel (vorher Ziel-Assistent + Ziel doppelt): Ziel groß, Fortschritt als Ring, Zeitraum und Teilziele,
+    // darunter „Fragen neu beantworten“. Der Pfeil oben rechts öffnet die Ziele im Detail.
     private var goalCard: some View {
-        card("Ziel", "target", .orange, open: "Ziele") {
-            Text(d.goal.isEmpty ? "Noch kein Ziel festgelegt" : d.goal).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            if let p = d.pct {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                        Capsule().fill(LinearGradient(colors: [.orange, .pink], startPoint: .leading, endPoint: .trailing)).frame(width: max(8, g.size.width * p))
+        let a = assistant
+        let active = (a?.raw["goalActive"] as? Bool) ?? !d.goal.isEmpty
+        let p = d.pct ?? 0
+        let span = a?.str("goalSpan") ?? ""
+        let qAct = a?.str("goalAct") ?? ""
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "target")
+                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("DEIN ZIEL").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        if active && !d.goal.isEmpty {
+                            Text("Aktiv").font(.caption2.weight(.bold))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Color.green.opacity(0.16), in: Capsule())
+                                .foregroundStyle(.green)
+                        }
+                    }
+                    Text(d.goal.isEmpty ? "Noch kein Ziel festgelegt" : d.goal)
+                        .font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if let o = act("Ziele") {
+                    Button { engine.tap(o) } label: {
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
+                    }
+                    .tint(.secondary)
+                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+                    .accessibilityLabel("Ziele im Detail")
+                }
+            }
+            if !d.goal.isEmpty {
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 6)
+                        Circle().trim(from: 0, to: max(0.02, min(1, p)))
+                            .stroke(AngularGradient(colors: [.orange, .pink, .orange], center: .center),
+                                    style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text("\(Int((p * 100).rounded())) %").font(.caption.weight(.bold)).monospacedDigit()
+                    }
+                    .frame(width: 54, height: 54)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if d.goalsAll > 0 {
+                            Text("\(d.goalsDone) von \(d.goalsAll) Teilzielen erreicht").font(.subheadline.weight(.semibold))
+                        } else {
+                            Text("Noch keine Teilziele").font(.subheadline.weight(.semibold))
+                        }
+                        HStack(spacing: 6) {
+                            if !span.isEmpty { chip(span, "calendar") }
+                            if !d.until.isEmpty { chip("bis \(d.until)", "flag.checkered") }
+                        }
                     }
                 }
-                .frame(height: 8)
             }
-            Text([d.pct.map { "\(Int(($0 * 100).rounded())) % geschafft" }, d.until.isEmpty ? nil : "bis \(d.until)",
-                  d.goalsAll > 0 ? "\(d.goalsDone) von \(d.goalsAll) Teilzielen" : nil].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(.secondary)
+            if !qAct.isEmpty {
+                if active {
+                    Button { engine.tap(qAct) } label: {
+                        Label("Fragen neu beantworten", systemImage: "arrow.counterclockwise").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+                } else {
+                    Button { engine.tap(qAct) } label: {
+                        Text(a?.str("goalLabel") ?? "Ziele vorschlagen lassen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                    }
+                    .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.regular)
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func chip(_ text: String, _ symbol: String) -> some View {
+        Label(text, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .lineLimit(1)
     }
 
     // Wochentage mit Bild für den Schwerpunkt

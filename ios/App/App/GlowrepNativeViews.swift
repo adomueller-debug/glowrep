@@ -263,13 +263,31 @@ struct TabScreen: View {
         case "setup" where back == nil:
             // Supplements verwaltest du jetzt im Profil
             // Kacheln werden native, direkt änderbare Karten; Aufwärmen öffnet eine Auswahl mit Bildern
+            // Ziel-Assistent und Ziel-Kachel waren doppelt: jetzt EINE Ziel-Kachel oben im PlanBoard (GlowrepSettings.swift)
+            let assistant = NodePrune.find(all) { $0.t == "card" && GoalCard.matches($0) }
+            let info = assistant.map(GoalCard.parse)
             func swap(_ n: UINode) -> UINode {
-                if n.t == "tiles" { return UINode(["t": "planBoard", "items": n.list("items").map(\.raw)]) }
+                if n.t == "tiles" {
+                    var o: [String: Any] = ["t": "planBoard", "items": n.list("items").map(\.raw)]
+                    if let g = info {
+                        o["goalAct"] = g.act ?? ""; o["goalActive"] = g.active
+                        o["goalSpan"] = g.span ?? ""; o["goalLabel"] = g.label ?? ""
+                    }
+                    return UINode(o)
+                }
                 if n.t == "row", n.str("title") == "Aufwärmen" { return n.with(["t": "warmRow"]) }
                 let items = n.list("items")
                 return items.isEmpty ? n : n.with(["items": items.map { swap($0).raw }])
             }
-            return NodePrune.prune(all) { NodePrune.isSetting($0) }.map(swap)
+            return NodePrune.prune(all) { NodePrune.isSetting($0) || ($0.t == "card" && GoalCard.matches($0)) }.map(swap)
+        case "setup" where screen?.str("title") == "Startwerte & Ziele":
+            // Jeder Trainingstag lässt sich ein- und ausklappen (Jonas 2026-12-03)
+            func fold(_ n: UINode) -> UINode {
+                if n.t == "header", (n.str("text") ?? "").hasPrefix("Tag ") { return n.with(["fold": true]) }
+                let items = n.list("items")
+                return items.isEmpty ? n : n.with(["items": items.map { fold($0).raw }])
+            }
+            return all.map(fold)
         case "setup" where NodePrune.find(all, { $0.t == "peDay" }) != nil:
             // Trainingsplan-Seite: oben die Woche auf einen Blick
             return [UINode(["t": "planWeek"])] + all
@@ -283,11 +301,22 @@ struct TabScreen: View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
         NavigationStack {
-            if back == nil {
+            if back == nil, tabID == "today", engine.live != nil {
+                // Laufendes Training: Übersicht aller Übungen (GlowrepWorkout.swift)
+                LiveWorkout()
+                    .toolbar(.hidden, for: .navigationBar)
+                    .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
+            } else if back == nil {
                 // Hauptseite eines Tabs: oben immer die kleine Kopfleiste (Datum, Ringe, Profil), darunter der Tab-Titel groß
-                NodeList(nodes: nodes(screen, back: back), eyebrow: tabID == "today" ? nil : screen?.str("eyebrow"), showModeSwitch: false,
+                // Beschreibung direkt unter dem Titel statt als eigener Abschnitt (weniger Luft oben)
+                // Kopfleiste fest ÜBER der Liste statt als Safe-Area-Einschub: sonst springt die Liste nach dem
+                // Herunterziehen um die Höhe der Leiste zurück (Jonas 2026-12-03, Video)
+                VStack(spacing: 0) {
+                TopBar()
+                NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
-                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])
+                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [],
+                                      sub: tabID == "today" ? nil : screen?.str("eyebrow"))
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
                              // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
                              if tabID == "progress" {
@@ -295,8 +324,8 @@ struct TabScreen: View {
                                  TrendsBoard(recovery: NodePrune.find(screen?.list("nodes") ?? []) { $0.t == "recovery" })
                              }
                          }))
+                }
                     .toolbar(.hidden, for: .navigationBar)
-                    .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind).environmentObject(engine)
@@ -330,13 +359,20 @@ struct TabScreen: View {
 struct TabTitle: View {
     let title: String
     let toolbar: [UINode]
+    var sub: String? = nil
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.largeTitle.bold()).lineLimit(1)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
-                ToolbarButton(node: b).font(.title3)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.largeTitle.bold()).lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
+                    ToolbarButton(node: b).font(.title3)
+                }
+            }
+            if let sub = sub, !sub.isEmpty {
+                Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.top, 6)
@@ -394,13 +430,14 @@ struct SheetScreen: View {
 
     var body: some View {
         let sheet = engine.sheet
-        let allBottom = sheet?.list("bottom") ?? []
+        let nat = (sheet?.list("nodes") ?? []).first { $0.t == "nat" }
+        let allBottom = nat?.str("kind") == "pain" ? [] : (sheet?.list("bottom") ?? [])
         // Nur ein Haupt-Button (z. B. „Eintragen“): wie bei Apple oben rechts, verdeckt dann nichts
         let confirm = allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
         let bottom = confirm == nil ? allBottom : []
         NavigationStack {
             sheetBody(sheet?.list("nodes") ?? [])
-                .navigationTitle(sheet?.str("title") ?? "")
+                .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -413,7 +450,7 @@ struct SheetScreen: View {
                     }
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            Text(sheet?.str("title") ?? "").font(.headline).lineLimit(1)
+                            if nat == nil { Text(sheet?.str("title") ?? "").font(.headline).lineLimit(1) }
                             if let sub = sheet?.str("sub") {
                                 Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -432,22 +469,23 @@ struct SheetScreen: View {
                         }
                     }
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if let timer = engine.timer {
-                        TimerBar(node: timer).padding(.horizontal, 16).padding(.vertical, 6)
-                    }
-                }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !bottom.isEmpty {
-                        HStack(spacing: 10) {
-                            ForEach(Array(bottom.enumerated()), id: \.offset) { _, b in
-                                GlowButton(node: b, full: !b.bool("icon"))
+                    // Pause läuft unten direkt über den Buttons (Jonas 2026-12-03)
+                    VStack(spacing: 8) {
+                        if let timer = engine.timer {
+                            TimerBar(node: timer)
+                        }
+                        if !bottom.isEmpty {
+                            HStack(spacing: 10) {
+                                ForEach(Array(bottom.enumerated()), id: \.offset) { _, b in
+                                    GlowButton(node: b, full: !b.bool("icon"))
+                                }
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, engine.timer != nil || !bottom.isEmpty ? 8 : 0)
+                    .padding(.bottom, 4)
                 }
         }
         .presentationDragIndicator(.visible)
@@ -455,7 +493,12 @@ struct SheetScreen: View {
 
     // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt
     @ViewBuilder private func sheetBody(_ nodes: [UINode]) -> some View {
-        if ExerciseLog.isExercise(nodes) {
+        if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "pain" }) {
+            ScrollView { PainCheck(node: n).padding(16) }
+                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
+            NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
+        } else if ExerciseLog.isExercise(nodes) {
             ExerciseLog(nodes: nodes)
         } else if let run = nodes.first(where: { $0.t == "pgRun" }) {
             PlanGenRun(node: run)
@@ -721,8 +764,12 @@ struct NodeList: View {
     let showModeSwitch: Bool
     var head: AnyView? = nil
     @EnvironmentObject var engine: GlowrepEngine
+    // Einklappbare Abschnitte (z. B. Startwerte je Trainingstag): der erste ist offen, die anderen zu
+    @State private var toggled: Set<String> = []
 
     var body: some View {
+        let blocks = Blocks.make(nodes, eyebrow: eyebrow)
+        let firstFold = blocks.first { $0.header?.bool("fold") == true }?.id
         List {
             if let head = head {
                 Section {
@@ -732,17 +779,30 @@ struct NodeList: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
             }
-            ForEach(Blocks.make(nodes, eyebrow: eyebrow)) { block in
+            ForEach(blocks) { block in
+                let key = block.header?.str("text") ?? ""
+                let folds = block.header?.bool("fold") == true
+                let open = !folds || ((block.id == firstFold) != toggled.contains(key))
                 Section {
-                    ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
-                        NodeRow(node: n, bare: block.bare)
-                            .modifier(BareRow(bare: block.bare))
-                            .moveDisabled(n.str("mv") == nil)
+                    if open {
+                        ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
+                            NodeRow(node: n, bare: block.bare)
+                                .modifier(BareRow(bare: block.bare))
+                                .moveDisabled(n.str("mv") == nil)
+                        }
+                        // Übungen gedrückt halten und ziehen: Reihenfolge im heutigen Training oder im Plan ändern
+                        .onMove(perform: Reorder.handler(block.nodes, engine: engine))
                     }
-                    // Übungen gedrückt halten und ziehen: Reihenfolge im heutigen Training oder im Plan ändern
-                    .onMove(perform: Reorder.handler(block.nodes, engine: engine))
                 } header: {
-                    if let h = block.header { SectionHeader(node: h) }
+                    if let h = block.header {
+                        if folds {
+                            FoldHeader(text: key, open: open) {
+                                withAnimation(.snappy) { if toggled.contains(key) { toggled.remove(key) } else { toggled.insert(key) } }
+                            }
+                        } else {
+                            SectionHeader(node: h)
+                        }
+                    }
                 } footer: {
                     if let f = block.footer { Text(f) }
                 }
@@ -764,6 +824,28 @@ struct NodeList: View {
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
+    }
+}
+
+// Abschnittskopf zum Ein- und Ausklappen (ganze Zeile tippbar, Pfeil dreht sich)
+struct FoldHeader: View {
+    let text: String
+    let open: Bool
+    let toggle: () -> Void
+    var body: some View {
+        Button(action: toggle) {
+            HStack {
+                Text(text).font(.title3.weight(.bold)).foregroundStyle(.primary).textCase(nil)
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open ? 0 : -90))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(open ? "Einklappen" : "Ausklappen")
     }
 }
 
@@ -858,7 +940,7 @@ struct NodeRow: View {
     var body: some View {
         switch node.t {
         case "pills": PillButtons(items: node.list("items"))
-        case "planBoard": PlanBoard(tiles: node.list("items"))
+        case "planBoard": PlanBoard(tiles: node.list("items"), assistant: node)
         case "planWeek": PlanWeekHeader()
         case "warmRow": WarmRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
@@ -992,7 +1074,13 @@ struct RowView: View {
             if node.bool("grouped") {
                 Capsule().fill(Color.orange.opacity(0.8)).frame(width: 3, height: 34)
             }
-            if node.has("check") {
+            if let ring = node.node("ring") {
+                // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
+                ProgressCheck(done: Int(ring.num("d") ?? 0), total: Int(ring.num("n") ?? 1)) {
+                    engine.js("(function(){try{GW.quick(\(Int(ring.num("i") ?? 0)));}catch(e){}})()")
+                }
+                .padding(.horizontal, -7)
+            } else if node.has("check") {
                 Button { engine.tap(node.str("checkAct") ?? node.str("act")) } label: {
                     Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
@@ -1551,7 +1639,6 @@ struct WeekView: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @State private var dir: Edge = .trailing
-    @State private var stepped = 0
     @Namespace private var selNS
 
     private var days: [UINode] { node.list("days") }
@@ -1576,16 +1663,12 @@ struct WeekView: View {
             .id(days.first?.str("d") ?? "")
             .transition(.push(from: dir))
             .animation(.snappy(duration: 0.25), value: days.first(where: { $0.bool("sel") })?.str("d"))
-            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { v in
-                guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                let target = Int((-v.translation.width / 44).rounded(.towardZero))
-                if target != stepped { step(target - stepped); stepped = target }
-            }.onEnded { v in
-                // kurzer schneller Wisch: ein Tag weiter
-                if stepped == 0, abs(v.predictedEndTranslation.width) > 70, abs(v.translation.width) > abs(v.translation.height) {
-                    step(v.translation.width < 0 ? 1 : -1)
-                }
-                stepped = 0
+            // Wischen: genau ein Tag pro Wisch (nach links = nächster Tag, nach rechts = Tag davor).
+            // Erst beim Loslassen, damit die Leiste beim Ziehen nicht hin und her springt.
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { v in
+                let w = v.translation.width, h = v.translation.height
+                guard abs(w) > abs(h) * 1.4, abs(w) > 40 || abs(v.predictedEndTranslation.width) > 90 else { return }
+                step(w < 0 ? 1 : -1)
             })
             if let sel = days.first(where: { $0.bool("sel") }) {
                 let r = planFocus.focus(tag: sel.str("tag"), rest: sel.bool("rest"))
@@ -3048,6 +3131,18 @@ struct GoalCard: View {
         items.flatMap { [$0] + all($0.list("items")) }
     }
 
+    struct Info { let act: String?; let label: String?; let active: Bool; let span: String? }
+    static func parse(_ node: UINode) -> Info {
+        let items = all(node.list("items"))
+        let button = items.first { $0.t == "button" && labels.contains($0.str("label") ?? "") }
+        let texts = items.compactMap { $0.t == "button" ? nil : ($0.str("text") ?? $0.str("title")) }
+            .flatMap { $0.components(separatedBy: "\n") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let active = button?.str("label") == "Fragen neu beantworten"
+        let span = active ? texts.first { $0.contains("·") }?.components(separatedBy: " · ").first : nil
+        return Info(act: button?.str("act"), label: button?.str("label"), active: active, span: span)
+    }
+
     var body: some View {
         let items = GoalCard.all(node.list("items"))
         let button = items.first { $0.t == "button" && GoalCard.labels.contains($0.str("label") ?? "") }
@@ -3124,8 +3219,6 @@ struct ExerciseLog: View {
     let nodes: [UINode]
     @EnvironmentObject var engine: GlowrepEngine
     @State private var picked: Int?
-    @State private var strip: [ExStripItem] = []
-    @State private var current = -1
     @State private var checked = 0
 
     static func isExercise(_ nodes: [UINode]) -> Bool {
@@ -3160,7 +3253,7 @@ struct ExerciseLog: View {
 
     var body: some View {
         NodeList(nodes: rest, eyebrow: nil, showModeSwitch: false, head: AnyView(logger))
-            .task(id: engine.sheet?.str("sub")) { picked = nil; await loadStrip() }
+            .task(id: engine.sheet?.str("sub")) { picked = nil }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -3175,7 +3268,6 @@ struct ExerciseLog: View {
                 }
             }
             .sensoryFeedback(.success, trigger: checked)
-            .onChange(of: rows.filter { $0.bool("done") }.count) { _, _ in Task { await loadStrip() } }
     }
 
     private var logger: some View {
@@ -3185,7 +3277,6 @@ struct ExerciseLog: View {
                     .frame(height: 230)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
-            if strip.count > 1 { stripView }
             VStack(alignment: .leading, spacing: 6) {
                 if let t = target {
                     Text(t.list("items").compactMap { $0.str("label") }.joined(separator: " · "))
@@ -3198,40 +3289,6 @@ struct ExerciseLog: View {
             setList
         }
         .padding(.top, 4)
-    }
-
-    // Alle Übungen des Tages: antippen springt direkt hin
-    private var stripView: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(strip) { it in
-                        let on = it.id == current
-                        Button { jump(it.id) } label: {
-                            HStack(spacing: 6) {
-                                ZStack {
-                                    Circle().stroke(Color.green.opacity(0.25), lineWidth: 3)
-                                    Circle().trim(from: 0, to: it.sets > 0 ? min(1, Double(it.done) / Double(it.sets)) : 0)
-                                        .stroke(Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                                    if it.done >= it.sets && it.sets > 0 { Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.green) }
-                                }
-                                .frame(width: 16, height: 16)
-                                Text(it.name).font(.footnote.weight(on ? .bold : .medium)).lineLimit(1)
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .foregroundStyle(on ? Color.white : Color.primary)
-                            .background(on ? AnyShapeStyle(Color.blue) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
-                            .opacity(it.skipped ? 0.45 : 1)
-                        }
-                        .buttonStyle(.plain)
-                        .id(it.id)
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-            .onChange(of: current) { _, c in withAnimation { proxy.scrollTo(c, anchor: .center) } }
-            .onAppear { proxy.scrollTo(current, anchor: .center) }
-        }
     }
 
     private func variantMenu(_ v: UINode) -> some View {
@@ -3376,33 +3433,6 @@ struct ExerciseLog: View {
         return parts.joined(separator: " × ")
     }
 
-    private func jump(_ i: Int) {
-        guard i != current else { return }
-        picked = nil
-        engine.js("(function(){if(SH.idx==null)return;SH.idx=\(i);SH.draft={};SH.extra=0;renderSheet();var s=document.getElementById('sheet');if(s)s.scrollTop=0;})()")
-    }
-
-    private func loadStrip() async {
-        let expr = """
-        (function(){if(SH.idx==null||SH.warm!=null)return null;var d=curDate(),k=SH.day,s=S.sessions[sidFor(d,k)],L=dayItems(k,d);
-          return {cur:SH.idx,items:dayOrder(k,d,s).map(function(i){var it=L[i],a=s&&s.ex&&s.ex[it.ex]||[];return {i:i,n:(EX[it.ex]||{}).n||it.ex,sets:+it.sets||0,
-            done:a.filter(function(x){return x&&x.d&&!x.w;}).length,skip:isSkipped(s,i)};})};})()
-        """
-        guard let o = await engine.json(expr) as? [String: Any] else { strip = []; return }
-        current = (o["cur"] as? NSNumber)?.intValue ?? -1
-        strip = (o["items"] as? [[String: Any]] ?? []).enumerated().map { i, x in
-            ExStripItem(id: (x["i"] as? NSNumber)?.intValue ?? i, name: x["n"] as? String ?? "", sets: (x["sets"] as? NSNumber)?.intValue ?? 0,
-                        done: (x["done"] as? NSNumber)?.intValue ?? 0, skipped: x["skip"] as? Bool ?? false)
-        }
-    }
-}
-
-struct ExStripItem: Identifiable {
-    let id: Int
-    let name: String
-    let sets: Int
-    let done: Int
-    let skipped: Bool
 }
 
 // Großer Wert mit − und +, direkt eintippen geht auch
