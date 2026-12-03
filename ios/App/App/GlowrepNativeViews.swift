@@ -1411,7 +1411,6 @@ struct WeekView: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @State private var dir: Edge = .trailing
-    @State private var stepped = 0
     @Namespace private var selNS
 
     private var days: [UINode] { node.list("days") }
@@ -1436,16 +1435,12 @@ struct WeekView: View {
             .id(days.first?.str("d") ?? "")
             .transition(.push(from: dir))
             .animation(.snappy(duration: 0.25), value: days.first(where: { $0.bool("sel") })?.str("d"))
-            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { v in
-                guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                let target = Int((-v.translation.width / 44).rounded(.towardZero))
-                if target != stepped { step(target - stepped); stepped = target }
-            }.onEnded { v in
-                // kurzer schneller Wisch: ein Tag weiter
-                if stepped == 0, abs(v.predictedEndTranslation.width) > 70, abs(v.translation.width) > abs(v.translation.height) {
-                    step(v.translation.width < 0 ? 1 : -1)
-                }
-                stepped = 0
+            // Wischen: genau ein Tag pro Wisch (nach links = nächster Tag, nach rechts = Tag davor).
+            // Erst beim Loslassen, damit die Leiste beim Ziehen nicht hin und her springt.
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { v in
+                let w = v.translation.width, h = v.translation.height
+                guard abs(w) > abs(h) * 1.4, abs(w) > 40 || abs(v.predictedEndTranslation.width) > 90 else { return }
+                step(w < 0 ? 1 : -1)
             })
             if let sel = days.first(where: { $0.bool("sel") }) {
                 let r = planFocus.focus(tag: sel.str("tag"), rest: sel.bool("rest"))
@@ -2983,8 +2978,6 @@ struct ExerciseLog: View {
     let nodes: [UINode]
     @EnvironmentObject var engine: GlowrepEngine
     @State private var picked: Int?
-    @State private var strip: [ExStripItem] = []
-    @State private var current = -1
     @State private var checked = 0
 
     static func isExercise(_ nodes: [UINode]) -> Bool {
@@ -3019,7 +3012,7 @@ struct ExerciseLog: View {
 
     var body: some View {
         NodeList(nodes: rest, eyebrow: nil, showModeSwitch: false, head: AnyView(logger))
-            .task(id: engine.sheet?.str("sub")) { picked = nil; await loadStrip() }
+            .task(id: engine.sheet?.str("sub")) { picked = nil }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -3034,7 +3027,6 @@ struct ExerciseLog: View {
                 }
             }
             .sensoryFeedback(.success, trigger: checked)
-            .onChange(of: rows.filter { $0.bool("done") }.count) { _, _ in Task { await loadStrip() } }
     }
 
     private var logger: some View {
@@ -3044,7 +3036,6 @@ struct ExerciseLog: View {
                     .frame(height: 230)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
-            if strip.count > 1 { stripView }
             VStack(alignment: .leading, spacing: 6) {
                 if let t = target {
                     Text(t.list("items").compactMap { $0.str("label") }.joined(separator: " · "))
@@ -3057,40 +3048,6 @@ struct ExerciseLog: View {
             setList
         }
         .padding(.top, 4)
-    }
-
-    // Alle Übungen des Tages: antippen springt direkt hin
-    private var stripView: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(strip) { it in
-                        let on = it.id == current
-                        Button { jump(it.id) } label: {
-                            HStack(spacing: 6) {
-                                ZStack {
-                                    Circle().stroke(Color.green.opacity(0.25), lineWidth: 3)
-                                    Circle().trim(from: 0, to: it.sets > 0 ? min(1, Double(it.done) / Double(it.sets)) : 0)
-                                        .stroke(Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                                    if it.done >= it.sets && it.sets > 0 { Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.green) }
-                                }
-                                .frame(width: 16, height: 16)
-                                Text(it.name).font(.footnote.weight(on ? .bold : .medium)).lineLimit(1)
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .foregroundStyle(on ? Color.white : Color.primary)
-                            .background(on ? AnyShapeStyle(Color.blue) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
-                            .opacity(it.skipped ? 0.45 : 1)
-                        }
-                        .buttonStyle(.plain)
-                        .id(it.id)
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-            .onChange(of: current) { _, c in withAnimation { proxy.scrollTo(c, anchor: .center) } }
-            .onAppear { proxy.scrollTo(current, anchor: .center) }
-        }
     }
 
     private func variantMenu(_ v: UINode) -> some View {
@@ -3235,33 +3192,6 @@ struct ExerciseLog: View {
         return parts.joined(separator: " × ")
     }
 
-    private func jump(_ i: Int) {
-        guard i != current else { return }
-        picked = nil
-        engine.js("(function(){if(SH.idx==null)return;SH.idx=\(i);SH.draft={};SH.extra=0;renderSheet();var s=document.getElementById('sheet');if(s)s.scrollTop=0;})()")
-    }
-
-    private func loadStrip() async {
-        let expr = """
-        (function(){if(SH.idx==null||SH.warm!=null)return null;var d=curDate(),k=SH.day,s=S.sessions[sidFor(d,k)],L=dayItems(k,d);
-          return {cur:SH.idx,items:L.map(function(it,i){var a=s&&s.ex&&s.ex[it.ex]||[];return {n:(EX[it.ex]||{}).n||it.ex,sets:+it.sets||0,
-            done:a.filter(function(x){return x&&x.d&&!x.w;}).length,skip:isSkipped(s,i)};})};})()
-        """
-        guard let o = await engine.json(expr) as? [String: Any] else { strip = []; return }
-        current = (o["cur"] as? NSNumber)?.intValue ?? -1
-        strip = (o["items"] as? [[String: Any]] ?? []).enumerated().map { i, x in
-            ExStripItem(id: i, name: x["n"] as? String ?? "", sets: (x["sets"] as? NSNumber)?.intValue ?? 0,
-                        done: (x["done"] as? NSNumber)?.intValue ?? 0, skipped: x["skip"] as? Bool ?? false)
-        }
-    }
-}
-
-struct ExStripItem: Identifiable {
-    let id: Int
-    let name: String
-    let sets: Int
-    let done: Int
-    let skipped: Bool
 }
 
 // Großer Wert mit − und +, direkt eintippen geht auch

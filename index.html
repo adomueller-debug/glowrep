@@ -4110,10 +4110,14 @@ function nativeUIStart(post) {
   const g3keys = new WeakMap();
   function thumbOf(e) {
     const g = e.querySelector('.thumb img.g3-thumb');
-    if (g && g.src) {
-      let key = g3keys.get(g);
-      if (!key) { const s = g.src; let h = 0; for (let i = 0; i < s.length; i += 7) h = (h * 31 + s.charCodeAt(i)) | 0; key = 'g' + (h >>> 0).toString(36) + s.length.toString(36); g3keys.set(g, key); }
-      if (!imgs.has(key)) { imgs.set(key, g.src); post({ type: 'img', key, src: g.src }); }
+    // Noch die Skizze, das 3D-Bild ist aber schon fertig: gleich das Bild nehmen (sonst flackert es beim Auf- und Zuklappen)
+    const sk = !g && e.querySelector('.thumb svg.figsvg[data-fx]');
+    let pre = null; try { pre = sk && typeof TCACHE !== 'undefined' ? TCACHE.get(sk.dataset.fx) : null; } catch (x) { pre = null; }
+    if ((g && g.src) || pre) {
+      const s = g ? g.src : pre;
+      let key = g ? g3keys.get(g) : null;
+      if (!key) { let h = 0; for (let i = 0; i < s.length; i += 7) h = (h * 31 + s.charCodeAt(i)) | 0; key = 'g' + (h >>> 0).toString(36) + s.length.toString(36); if (g) g3keys.set(g, key); }
+      if (!imgs.has(key)) { imgs.set(key, s); post({ type: 'img', key, src: s }); }
       return { t: 'img', key, w: 52, h: 52, photo: true };
     }
     const sv = e.querySelector('.thumb svg');
