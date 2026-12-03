@@ -3521,10 +3521,12 @@ struct BigValue: View {
                         .simultaneousGesture(drag)
                         .accessibilityLabel("\(shown) \(unit)")
                         .accessibilityAdjustableAction { dir in
-                            switch dir {
-                            case .increment: engine.tap(node.str("inc"))
-                            case .decrement: engine.tap(node.str("dec"))
-                            @unknown default: break
+                            MainActor.assumeIsolated {
+                                switch dir {
+                                case .increment: engine.tap(node.str("inc"))
+                                case .decrement: engine.tap(node.str("dec"))
+                                @unknown default: break
+                                }
                             }
                         }
                 }
@@ -3556,14 +3558,17 @@ struct BigValue: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { g in
-                // Nur waagerecht: senkrecht bleibt Scrollen der Seite
-                guard dragging || abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
-                dragging = true
-                let n = Int((g.translation.width / 24).rounded(.towardZero))
-                while steps < n { steps += 1; engine.tap(node.str("inc")) }
-                while steps > n { steps -= 1; engine.tap(node.str("dec")) }
+                // Gesten-Rückrufe sind ab Xcode 26 nicht an den Main Actor gebunden, laufen aber auf dem Main Thread
+                MainActor.assumeIsolated {
+                    // Nur waagerecht: senkrecht bleibt Scrollen der Seite
+                    guard dragging || abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
+                    dragging = true
+                    let n = Int((g.translation.width / 24).rounded(.towardZero))
+                    while steps < n { steps += 1; engine.tap(node.str("inc")) }
+                    while steps > n { steps -= 1; engine.tap(node.str("dec")) }
+                }
             }
-            .onEnded { _ in dragging = false; steps = 0 }
+            .onEnded { _ in MainActor.assumeIsolated { dragging = false; steps = 0 } }
     }
 
     private func step(_ sf: String, _ act: String?) -> some View {
