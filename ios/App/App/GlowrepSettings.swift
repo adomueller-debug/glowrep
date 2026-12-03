@@ -38,6 +38,7 @@ struct SettingsScreen: View {
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var need: Double = 480
     @State private var sound = true
+    @State private var askDelete = false
 
     // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (z. B. Daten & Backup)?
     private var section: UINode? {
@@ -122,6 +123,27 @@ struct SettingsScreen: View {
                 NavigationLink { SuppEditor() } label: { SettingLabel(title: "Supplements", symbol: "pills.fill", color: .purple) }
                 NavigationLink { HealthSetup() } label: { SettingLabel(title: "Apple Health", symbol: "heart.fill", color: .pink) }
             } header: { Text("Gesundheit") }
+            Section {
+                Link(destination: URL(string: "https://adomueller-debug.github.io/glowrep/datenschutz.html")!) {
+                    SettingLabel(title: "Datenschutzerklärung", symbol: "hand.raised.fill", color: .blue)
+                }
+                .foregroundStyle(.primary)
+                Button { askDelete = true } label: {
+                    SettingLabel(title: "Konto löschen", symbol: "person.crop.circle.badge.xmark", color: .red)
+                }
+                .foregroundStyle(.red)
+            } header: { Text("Konto") } footer: {
+                Text("„Konto löschen“ entfernt dein Konto und alle Trainings, Ziele und Gewichte endgültig vom Server. Was in Apple Health gespeichert ist, bleibt dort.")
+            }
+            .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
+                Button("Konto endgültig löschen", role: .destructive) {
+                    engine.closeSettings()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.deleteAccount&&GB.deleteAccount(true)") }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
+            }
             Section {
                 Button("Bisherige Ansicht verwenden") { engine.closeSettings(); GlowrepMode.switchTo(native: false) }
             } header: { Text("iPhone-App") } footer: {
