@@ -174,13 +174,31 @@ struct TabScreen: View {
         case "setup" where back == nil:
             // Supplements verwaltest du jetzt im Profil
             // Kacheln werden native, direkt änderbare Karten; Aufwärmen öffnet eine Auswahl mit Bildern
+            // Ziel-Assistent und Ziel-Kachel waren doppelt: jetzt EINE Ziel-Kachel oben im PlanBoard (GlowrepSettings.swift)
+            let assistant = NodePrune.find(all) { $0.t == "card" && GoalCard.matches($0) }
+            let info = assistant.map(GoalCard.parse)
             func swap(_ n: UINode) -> UINode {
-                if n.t == "tiles" { return UINode(["t": "planBoard", "items": n.list("items").map(\.raw)]) }
+                if n.t == "tiles" {
+                    var o: [String: Any] = ["t": "planBoard", "items": n.list("items").map(\.raw)]
+                    if let g = info {
+                        o["goalAct"] = g.act ?? ""; o["goalActive"] = g.active
+                        o["goalSpan"] = g.span ?? ""; o["goalLabel"] = g.label ?? ""
+                    }
+                    return UINode(o)
+                }
                 if n.t == "row", n.str("title") == "Aufwärmen" { return n.with(["t": "warmRow"]) }
                 let items = n.list("items")
                 return items.isEmpty ? n : n.with(["items": items.map { swap($0).raw }])
             }
-            return NodePrune.prune(all) { NodePrune.isSetting($0) }.map(swap)
+            return NodePrune.prune(all) { NodePrune.isSetting($0) || ($0.t == "card" && GoalCard.matches($0)) }.map(swap)
+        case "setup" where screen?.str("title") == "Startwerte & Ziele":
+            // Jeder Trainingstag lässt sich ein- und ausklappen (Jonas 2026-12-03)
+            func fold(_ n: UINode) -> UINode {
+                if n.t == "header", (n.str("text") ?? "").hasPrefix("Tag ") { return n.with(["fold": true]) }
+                let items = n.list("items")
+                return items.isEmpty ? n : n.with(["items": items.map { fold($0).raw }])
+            }
+            return all.map(fold)
         case "setup" where NodePrune.find(all, { $0.t == "peDay" }) != nil:
             // Trainingsplan-Seite: oben die Woche auf einen Blick
             return [UINode(["t": "planWeek"])] + all
@@ -201,9 +219,15 @@ struct TabScreen: View {
                     .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
             } else if back == nil {
                 // Hauptseite eines Tabs: oben immer die kleine Kopfleiste (Datum, Ringe, Profil), darunter der Tab-Titel groß
-                NodeList(nodes: nodes(screen, back: back), eyebrow: tabID == "today" ? nil : screen?.str("eyebrow"), showModeSwitch: false,
+                // Beschreibung direkt unter dem Titel statt als eigener Abschnitt (weniger Luft oben)
+                // Kopfleiste fest ÜBER der Liste statt als Safe-Area-Einschub: sonst springt die Liste nach dem
+                // Herunterziehen um die Höhe der Leiste zurück (Jonas 2026-12-03, Video)
+                VStack(spacing: 0) {
+                TopBar()
+                NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
-                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [])
+                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [],
+                                      sub: tabID == "today" ? nil : screen?.str("eyebrow"))
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
                              // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
                              if tabID == "progress" {
@@ -211,8 +235,8 @@ struct TabScreen: View {
                                  TrendsBoard(recovery: NodePrune.find(screen?.list("nodes") ?? []) { $0.t == "recovery" })
                              }
                          }))
+                }
                     .toolbar(.hidden, for: .navigationBar)
-                    .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind).environmentObject(engine)
@@ -246,13 +270,20 @@ struct TabScreen: View {
 struct TabTitle: View {
     let title: String
     let toolbar: [UINode]
+    var sub: String? = nil
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.largeTitle.bold()).lineLimit(1)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
-                ToolbarButton(node: b).font(.title3)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.largeTitle.bold()).lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
+                    ToolbarButton(node: b).font(.title3)
+                }
+            }
+            if let sub = sub, !sub.isEmpty {
+                Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.top, 6)
@@ -642,8 +673,12 @@ struct NodeList: View {
     let showModeSwitch: Bool
     var head: AnyView? = nil
     @EnvironmentObject var engine: GlowrepEngine
+    // Einklappbare Abschnitte (z. B. Startwerte je Trainingstag): der erste ist offen, die anderen zu
+    @State private var toggled: Set<String> = []
 
     var body: some View {
+        let blocks = Blocks.make(nodes, eyebrow: eyebrow)
+        let firstFold = blocks.first { $0.header?.bool("fold") == true }?.id
         List {
             if let head = head {
                 Section {
@@ -653,14 +688,27 @@ struct NodeList: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
             }
-            ForEach(Blocks.make(nodes, eyebrow: eyebrow)) { block in
+            ForEach(blocks) { block in
+                let key = block.header?.str("text") ?? ""
+                let folds = block.header?.bool("fold") == true
+                let open = !folds || ((block.id == firstFold) != toggled.contains(key))
                 Section {
-                    ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
-                        NodeRow(node: n, bare: block.bare)
-                            .modifier(BareRow(bare: block.bare))
+                    if open {
+                        ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
+                            NodeRow(node: n, bare: block.bare)
+                                .modifier(BareRow(bare: block.bare))
+                        }
                     }
                 } header: {
-                    if let h = block.header { SectionHeader(node: h) }
+                    if let h = block.header {
+                        if folds {
+                            FoldHeader(text: key, open: open) {
+                                withAnimation(.snappy) { if toggled.contains(key) { toggled.remove(key) } else { toggled.insert(key) } }
+                            }
+                        } else {
+                            SectionHeader(node: h)
+                        }
+                    }
                 } footer: {
                     if let f = block.footer { Text(f) }
                 }
@@ -681,6 +729,28 @@ struct NodeList: View {
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
+    }
+}
+
+// Abschnittskopf zum Ein- und Ausklappen (ganze Zeile tippbar, Pfeil dreht sich)
+struct FoldHeader: View {
+    let text: String
+    let open: Bool
+    let toggle: () -> Void
+    var body: some View {
+        Button(action: toggle) {
+            HStack {
+                Text(text).font(.title3.weight(.bold)).foregroundStyle(.primary).textCase(nil)
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open ? 0 : -90))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(open ? "Einklappen" : "Ausklappen")
     }
 }
 
@@ -731,7 +801,7 @@ struct NodeRow: View {
     var body: some View {
         switch node.t {
         case "pills": PillButtons(items: node.list("items"))
-        case "planBoard": PlanBoard(tiles: node.list("items"))
+        case "planBoard": PlanBoard(tiles: node.list("items"), assistant: node)
         case "planWeek": PlanWeekHeader()
         case "warmRow": WarmRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
@@ -2918,6 +2988,18 @@ struct GoalCard: View {
     }
     static func all(_ items: [UINode]) -> [UINode] {
         items.flatMap { [$0] + all($0.list("items")) }
+    }
+
+    struct Info { let act: String?; let label: String?; let active: Bool; let span: String? }
+    static func parse(_ node: UINode) -> Info {
+        let items = all(node.list("items"))
+        let button = items.first { $0.t == "button" && labels.contains($0.str("label") ?? "") }
+        let texts = items.compactMap { $0.t == "button" ? nil : ($0.str("text") ?? $0.str("title")) }
+            .flatMap { $0.components(separatedBy: "\n") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let active = button?.str("label") == "Fragen neu beantworten"
+        let span = active ? texts.first { $0.contains("·") }?.components(separatedBy: " · ").first : nil
+        return Info(act: button?.str("act"), label: button?.str("label"), active: active, span: span)
     }
 
     var body: some View {
