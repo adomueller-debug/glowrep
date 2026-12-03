@@ -147,6 +147,10 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             GlowrepRest.shared.nextSet()
             self?.webView?.evaluateJavaScript("window.glowrepNextSet && glowrepNextSet()")
         }
+        // "+15 s" im Sperrbildschirm: derselbe Knopf wie in der App, die Web-App meldet die neue Endzeit zurück
+        GlowrepLockTick.plusHandler = { [weak self] in
+            self?.webView?.evaluateJavaScript("(function(){var b=document.getElementById('tPlus');if(b){b.click();return true}return false})()")
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(flushLockTicksOnReturn), name: UIApplication.willEnterForegroundNotification, object: nil)
         // Probleme mit der Live Activity als Hinweis in der App zeigen
         GlowrepRest.shared.report = { [weak self] text in

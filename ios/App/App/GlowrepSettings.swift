@@ -89,9 +89,9 @@ struct SettingsScreen: View {
                     HStack(spacing: 14) {
                         Text(GlowrepUser.initials(of: name).isEmpty ? "?" : GlowrepUser.initials(of: name))
                             .font(.system(size: 22, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Glow.onInk)
                             .frame(width: 56, height: 56)
-                            .background(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                            .background(Glow.ink, in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name.isEmpty ? "Dein Profil" : name).font(.title3.weight(.semibold))
                             Text("Ziele, Körper, Training, Reha und Konto").font(.subheadline).foregroundStyle(.secondary)
@@ -218,9 +218,9 @@ struct ProfileEditor: View {
                 VStack(spacing: 10) {
                     Text(GlowrepUser.initials(of: draft).isEmpty ? "?" : GlowrepUser.initials(of: draft))
                         .font(.system(size: 34, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Glow.onInk)
                         .frame(width: 88, height: 88)
-                        .background(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                        .background(Glow.ink, in: Circle())
                     if !email.isEmpty { Text(email).font(.footnote).foregroundStyle(.secondary) }
                 }
                 .frame(maxWidth: .infinity)
@@ -541,8 +541,8 @@ struct CalendarSettings: View {
                                 Text(String(Self.days[e.wd].prefix(2)))
                                     .font(.footnote.weight(.bold))
                                     .frame(width: 34, height: 34)
-                                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    .foregroundStyle(Color.accentColor)
+                                    .background(Glow.ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .foregroundStyle(Glow.ink)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(e.title).font(.body.weight(.semibold))
                                     Text("\(Self.days[e.wd]) · ca. \(e.minutes) min").font(.footnote).foregroundStyle(.secondary)
@@ -829,6 +829,7 @@ final class PlanBoardData: ObservableObject {
     @Published var goalW: Double?
     @Published var start: Double?
     @Published var series: [Double] = []
+    @Published var trend: [(Date, Double)] = []   // Gewichtseinträge mit Datum, für die Prognose
     @Published var goal = ""
     @Published var until = ""
     @Published var pct: Double?
@@ -851,6 +852,7 @@ final class PlanBoardData: ObservableObject {
           var pain=sessionsSorted().filter(function(x){return x[1].pain!=null;}).map(function(x){return [x[1].date,x[1].pain];})
             .concat((S.profile.checks||[]).filter(function(c){return c.pain!=null;}).map(function(c){return [c.d,c.pain];})).sort(function(a,b){return a[0]<b[0]?-1:1;});
           return {bw:num(bwNow()),goalW:num(bwGoalVal()),start:num(S.profile.bwStart),series:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-10).map(function(x){return +x.kg;}),
+            trend:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-40).map(function(x){return [x.d,+x.kg];}),
             goal:g?g[1]:'',until:until,pct:ov.pct,done:ov.done,n:ov.n,days:days,reha:rehaOn(),areas:rehaAreas().map(function(a){return REHA[a].t;}),groin:hasGroin(),
             pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1};})()
         """
@@ -858,6 +860,13 @@ final class PlanBoardData: ObservableObject {
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         bw = n(o["bw"]); goalW = n(o["goalW"]); start = n(o["start"])
         series = (o["series"] as? [Any] ?? []).compactMap { n($0) }
+        let iso = DateFormatter()
+        iso.locale = Locale(identifier: "en_US_POSIX")
+        iso.dateFormat = "yyyy-MM-dd"
+        trend = (o["trend"] as? [Any] ?? []).compactMap { e in
+            guard let a = e as? [Any], a.count == 2, let ds = a[0] as? String, let d = iso.date(from: ds), let kg = n(a[1]) else { return nil }
+            return (d, kg)
+        }
         goal = o["goal"] as? String ?? ""
         until = o["until"] as? String ?? ""
         pct = n(o["pct"])
@@ -924,8 +933,9 @@ struct PlanBoard: View {
     private func card<C: View>(_ title: String, _ symbol: String, _ color: Color, open: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 28, height: 28).background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                // Alle Plan-Kacheln mit demselben Graphit-Symbol (ruhiger als bunte Kacheln)
+                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Glow.onInk)
+                    .frame(width: 28, height: 28).background(Glow.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text(title).font(.headline)
                 Spacer()
                 if let a = open.flatMap(act) {
@@ -961,18 +971,50 @@ struct PlanBoard: View {
             if d.series.count >= 2 {
                 Chart {
                     ForEach(Array(d.series.enumerated()), id: \.offset) { i, v in
-                        LineMark(x: .value("i", i), y: .value("kg", v)).interpolationMethod(.catmullRom).foregroundStyle(Color.green)
+                        LineMark(x: .value("i", i), y: .value("kg", v)).interpolationMethod(.catmullRom).foregroundStyle(Glow.ink)
                     }
-                    if let g = d.goalW { RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.green.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+                    if let g = d.goalW { RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])) }
                 }
                 .chartXAxis(.hidden)
                 .chartYScale(domain: .automatic(includesZero: false))
                 .frame(height: 60)
             }
+            if let f = forecast {
+                Label(f, systemImage: "chart.line.downtrend.xyaxis")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
             if let s = d.start, let b = d.bw, abs(b - s) >= 0.1 {
                 Text("\(b < s ? "−" : "+")\(ProfileEditor.fmt(abs(b - s))) kg seit Start").font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    // Prognose aus dem Trend der letzten 6 Wochen (lineare Regression): „−0,6 kg pro Woche · Ziel ca. 14. Feb“
+    private var forecast: String? {
+        let since = Date().addingTimeInterval(-42 * 86400)
+        let pts = d.trend.filter { $0.0 >= since }
+        guard pts.count >= 3, let first = pts.first?.0, let last = pts.last,
+              last.0.timeIntervalSince(first) >= 10 * 86400 else { return nil }
+        let xs = pts.map { $0.0.timeIntervalSince(first) / 86400 }, ys = pts.map { $0.1 }
+        let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
+        let sxx = zip(xs, xs).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - mx) }
+        guard sxx > 0 else { return nil }
+        let slope = zip(xs, ys).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - my) } / sxx   // kg pro Tag
+        let week = slope * 7
+        let wk = "\(week < 0 ? "−" : "+")\(ProfileEditor.fmt(abs(week))) kg pro Woche"
+        if abs(week) < 0.05 { return "Gewicht stabil" }
+        guard let goal = d.goalW else { return wk }
+        let now = d.bw ?? last.1
+        let left = goal - now
+        if abs(left) < 0.2 { return "\(wk) · Ziel erreicht" }
+        guard left * slope > 0 else { return "\(wk) · gerade weg vom Ziel" }
+        let days = left / slope
+        guard days < 400 else { return wk }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        return "\(wk) · Ziel ca. \(f.string(from: Date().addingTimeInterval(days * 86400)))"
     }
 
     private func numberField(_ label: String, _ text: Binding<String>, _ id: Int) -> some View {
@@ -1014,10 +1056,9 @@ struct PlanBoard: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "target")
-                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(Glow.onInk)
                     .frame(width: 44, height: 44)
-                    .background(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("DEIN ZIEL").font(.caption.weight(.bold)).foregroundStyle(.secondary)
@@ -1046,7 +1087,7 @@ struct PlanBoard: View {
                     ZStack {
                         Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 6)
                         Circle().trim(from: 0, to: max(0.02, min(1, p)))
-                            .stroke(AngularGradient(colors: [.orange, .pink, .orange], center: .center),
+                            .stroke(Glow.ink,
                                     style: StrokeStyle(lineWidth: 6, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text("\(Int((p * 100).rounded())) %").font(.caption.weight(.bold)).monospacedDigit()

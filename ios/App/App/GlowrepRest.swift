@@ -78,10 +78,10 @@ final class GlowrepRest {
     private func refresh() {
         let content: ActivityContent<GlowrepRestAttributes.ContentState>
         if let end = end, let rs = restStart, end > Date().addingTimeInterval(-Self.overMax) {
-            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true, canTick: liveStart != nil && liveCanTick)
+            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true, canTick: liveStart != nil && liveCanTick, tone: tone.rawValue)
             content = ActivityContent(state: state, staleDate: end) // staleDate: das System zeichnet zum Pausenende neu (Minus-Zeit)
         } else if let ls = liveStart {
-            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick)
+            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick, tone: tone.rawValue)
             content = ActivityContent(state: state, staleDate: nil)
         } else {
             guard let a = activity else { return }
@@ -111,6 +111,14 @@ final class GlowrepRest {
     // Zeigt einen Hinweis in der App (setzt GlowrepTabs.swift), damit ein Fehler nicht unsichtbar bleibt
     var report: ((String) -> Void)?
     private var warnedOff = false
+
+    // Tagesfarbe für Sperrbildschirm und Dynamic Island (setzt GlowTheme, sobald die Erholung berechnet ist)
+    private var tone: GlowTone = .neutral
+    func setTone(_ t: GlowTone) {
+        guard t != tone else { return }
+        tone = t
+        if activity != nil { refresh() }
+    }
 
     // "Nächster Satz" im Sperrbildschirm: Pause beenden, die Activity zeigt wieder das Training
     func nextSet() {

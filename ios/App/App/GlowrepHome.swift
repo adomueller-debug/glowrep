@@ -86,6 +86,8 @@ struct Ring3D: View {
                 Text(value.map(String.init) ?? "–")
                     .font(.system(size: size * 0.27, weight: .bold, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(value ?? 0)))
+                    .animation(.snappy, value: value)
                 if value != nil && !unit.isEmpty {
                     Text(unit).font(.system(size: size * 0.12, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
                 }
@@ -131,7 +133,7 @@ struct InitialsButton: View {
                     Text(ini).font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
                 }
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Glow.ink)
             .frame(width: size, height: size)
             .modifier(GlassCircle())
         }
@@ -170,6 +172,7 @@ struct HomeScreen: View {
     @StateObject private var week = HomeWeek()
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var scrollY: CGFloat = 0
+    @Namespace private var zoom
 
     // 0 = großer Kopf sichtbar, 1 = Ringe sind weggescrollt, kleine Leiste oben voll da
     private var collapse: CGFloat { min(1, max(0, (scrollY - 95) / 45)) }
@@ -249,6 +252,7 @@ struct HomeScreen: View {
             .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine) }
             .navigationDestination(for: CoachKind.self) { kind in
                 ScoreDetail(kind: kind).environmentObject(engine)
+                    .zoomTarget("ring-\(kind)", in: zoom)
             }
         }
         .task { await coach.loadIfNeeded() }
@@ -271,9 +275,13 @@ struct HomeScreen: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(dateLine)
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    .lineLimit(1).fixedSize(horizontal: false, vertical: true)
+                // Der Punkt vor dem Datum zeigt die Tagesfarbe (Erholung), dieselbe Farbe wie die Tab-Leiste
+                HStack(spacing: 6) {
+                    DayDot(size: 7)
+                    Text(dateLine)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(hello)
                     .font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
@@ -294,6 +302,7 @@ struct HomeScreen: View {
                 NavigationLink(value: kind) {
                     VStack(spacing: 5) {
                         Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 76, line: 8)
+                            .zoomSource("ring-\(kind)", in: zoom)
                         Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
                         Text(s?.sub ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -513,9 +522,9 @@ struct VitalDetail: View {
                 let d = GlowrepShared.date(p.day, time: "12:00") ?? Date()
                 LineMark(x: .value("Tag", d), y: .value("Wert", p.v))
                     .interpolationMethod(.catmullRom)
-                    .foregroundStyle(Color.accentColor.opacity(0.5))
+                    .foregroundStyle(Glow.ink.opacity(0.5))
                 PointMark(x: .value("Tag", d), y: .value("Wert", p.v))
-                    .foregroundStyle(p.day == vital.history.last?.day ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(p.day == vital.history.last?.day ? Glow.ink : Color.secondary)
                     .symbolSize(p.day == vital.history.last?.day ? 70 : 28)
             }
             .chartYScale(domain: .automatic(includesZero: false))
@@ -1069,6 +1078,7 @@ struct TodayCard: View {
     @ObservedObject var train: HomeTraining
     let greet: UINode?
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
 
     private struct Rec { var symbol: String; var headline: String; var text: String; var level: Int? }
 
@@ -1120,7 +1130,8 @@ struct TodayCard: View {
         HomeCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Image(systemName: r.symbol).foregroundStyle(.orange)
+                    Image(systemName: r.symbol).foregroundStyle(theme.day)
+                        .contentTransition(.symbolEffect(.replace))
                     Text(r.headline).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
                 }
                 Text(r.text).font(.subheadline).foregroundStyle(.primary.opacity(0.85))
@@ -1287,7 +1298,7 @@ struct SuppCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Button { withAnimation(.snappy) { open.toggle() } } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "pills.fill").foregroundStyle(.purple)
+                            Image(systemName: "pills.fill").foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("Heute einnehmen").font(.headline)
                                 if !open { Text(summary).font(.footnote).foregroundStyle(.secondary) }
@@ -1572,7 +1583,7 @@ struct TrendsBoard: View {
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                                Capsule().fill(low.contains(m.0) ? Color.orange : Color.accentColor)
+                                Capsule().fill(low.contains(m.0) ? Color.orange : Glow.ink)
                                     .frame(width: max(6, g.size.width * m.1 / mx))
                             }
                         }
@@ -1598,7 +1609,7 @@ struct TrendsBoard: View {
                     ZStack {
                         Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 9)
                         Circle().trim(from: 0, to: data.goalPct ?? 0)
-                            .stroke(LinearGradient(colors: [.orange, .pink], startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .stroke(Glow.ink, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 0) {
                             Text(data.goalPct.map { "\(Int(($0 * 100).rounded()))" } ?? "–").font(.title2.bold()).monospacedDigit()
@@ -1621,8 +1632,8 @@ struct TrendsBoard: View {
                 if shown.count >= 2 {
                     Chart {
                         ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
-                            LineMark(x: .value("Tag", p.0), y: .value("kg", p.1)).interpolationMethod(.catmullRom).foregroundStyle(Color.accentColor)
-                            PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(18).foregroundStyle(Color.accentColor)
+                            LineMark(x: .value("Tag", p.0), y: .value("kg", p.1)).interpolationMethod(.catmullRom).foregroundStyle(Glow.ink)
+                            PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(18).foregroundStyle(Glow.ink)
                         }
                         if let g = data.bwGoal {
                             RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.green.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
@@ -1951,9 +1962,9 @@ struct WeekReviewCard: View {
                     .accessibilityLabel("Ausblenden")
                 }
                 HStack(spacing: 10) {
-                    tile("\(week.cur.t)/\(week.perWeek)", "Trainings", delta(Double(week.cur.t), Double(week.prev.t)), .orange)
-                    tile("\(week.cur.s)", "Sätze", delta(Double(week.cur.s), Double(week.prev.s)), .blue)
-                    tile(String(format: "%.1f t", week.cur.v / 1000).replacingOccurrences(of: ".", with: ","), "Volumen", delta(week.cur.v, week.prev.v), .purple)
+                    tile("\(week.cur.t)/\(week.perWeek)", "Trainings", delta(Double(week.cur.t), Double(week.prev.t)), Glow.ink)
+                    tile("\(week.cur.s)", "Sätze", delta(Double(week.cur.s), Double(week.prev.s)), Glow.ink)
+                    tile(String(format: "%.1f t", week.cur.v / 1000).replacingOccurrences(of: ".", with: ","), "Volumen", delta(week.cur.v, week.prev.v), Glow.ink)
                 }
                 if let t = t {
                     let s1 = avg(t.sleep.long, from: week.reviewWeek, days: 7), s0 = avg(t.sleep.long, from: prevWeek, days: 7)
