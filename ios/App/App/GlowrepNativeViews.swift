@@ -885,7 +885,9 @@ enum Reorder {
         }
         let old = nodes.compactMap { $0.str("mv") }.compactMap { $0.split(separator: ":").last.map(String.init) }
         guard order.count == keys.count, order != old else { return }
-        engine.tap("ord:\(prefix):\(order.joined(separator: ","))")
+        // onMove ruft auf dem Main Thread auf, ist im SDK aber nicht als Main Actor markiert
+        let act = "ord:\(prefix):\(order.joined(separator: ","))"
+        MainActor.assumeIsolated { engine.tap(act) }
     }
 }
 
