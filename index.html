@@ -4292,6 +4292,7 @@ function nativeUIStart(post) {
   function node(e, ctx, kids, k) {
     const tag = e.tagName;
     // besondere Teile
+    if (e.dataset && e.dataset.pg && (has(e, 'pg') || has(e, 'pr-g'))) { try { return Object.assign({ t: has(e, 'pg') ? 'pgRun' : 'pgGraph' }, JSON.parse(e.dataset.pg)); } catch (x) { } }
     if (e.id === 'recCard' && e.dataset.rec) { try { return Object.assign({ t: 'recovery' }, JSON.parse(e.dataset.rec)); } catch (x) { } }
     if (e.id === 'sync' || (has(e, 'card') && /Als App auf dem iPhone|Erinnerungen aufs iPhone/.test(e.textContent))) return SKIP;
     if (has(e, 'mleg')) return { t: 'muscles', items: [...e.children].filter(vis).map(d => { const b = d.querySelector('b'), c = d.cloneNode(true); c.querySelectorAll('b,span').forEach(x => x.remove()); return { kind: d.querySelector('.mdot.p') ? 'p' : 's', label: b ? one(b) : '', names: c.textContent.split(/,\s*/).map(x => x.trim()).filter(Boolean) }; }) };
@@ -4388,7 +4389,7 @@ function nativeUIStart(post) {
     if (!open) return null;
     const sh = screen(D.getElementById('sheetIn'), 'sheet');
     sh.bottom = [...D.querySelectorAll('#shBotIn > button')].map(button);
-    const web = D.querySelector('#sheetIn .pg-stage,#sheetIn canvas:not(.stage canvas)');
+    const web = D.querySelector('#sheetIn .pg:not([data-pg]) .pg-stage,#sheetIn canvas:not(.stage canvas)');
     if (web) sh.web = true;
     return sh;
   }
@@ -4409,7 +4410,7 @@ function nativeUIStart(post) {
   }
   function build() {
     const gated = D.body.classList.contains('gated');
-    const st = { type: 'ui', tab: S.tab, gated, overlay: !!D.querySelector('.tour.show,.hk-ov,.stage.g3full') };
+    const st = { type: 'ui', tab: S.tab, gated, overlay: !!D.querySelector('.tour.show,.stage.g3full'), hk: !!D.querySelector('.hk-ov') }; // Apple-Health-Frage zeigt iOS nativ (HealthPrompt)
     if (gated) st.gate = gateState();
     else {
       st.app = screen(D.getElementById('app'), 'app');
@@ -4517,6 +4518,11 @@ html.native-btns #shBotIn{visibility:hidden}
   const N = window.glowrepNative = { selectTab(t) { if (t === 'setup') S.setupSec = null; if (S.tab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (t !== 'setup') return; } webSetTab(t); } };
   // Neue iPhone-App (SwiftUI): iOS zeichnet alles selbst, die Web-App läuft unsichtbar dahinter und liefert Inhalt und Logik
   if (window.GLOWREP_SWIFTUI) { R.classList.remove('native-btns'); N.ui = nativeUIStart(post); }
+  // App-Einführung zeigt iOS nativ (GlowrepTour.swift), die Web-Folien bleiben für den Browser
+  if (window.GLOWREP_SWIFTUI) {
+    openTour = function (short) { TR.open = 1; post({ type: 'tour', short: !!short }); };
+    N.tourDone = () => { TR.open = 0; try { localStorage.setItem('glowrep.tour.' + DB.uid, '1'); } catch (e) { } if (!S.profile.tour) { S.profile.tour = today(); persist('profile'); } };
+  }
 
   /* --- Glas-Buttons: die Buttons unten im Blatt (#shBotIn) zeichnet iOS nativ, Tipp löst den Web-Button aus --- */
   const botBtns = () => [...document.querySelectorAll('#shBotIn > button')];
@@ -4608,7 +4614,7 @@ html.native-btns #shBotIn{visibility:hidden}
   let calm = 0;
   const maybeAsk = () => {
     if (!HK.ok || lsGet('glowrep.health') || !S.syncSettled || needsSetup()) { calm = 0; return; }
-    if (document.body.classList.contains('gated') || R.classList.contains('sheet-open') || document.querySelector('.tour.show,.hk-ov')) { calm = 0; return; }
+    if (document.body.classList.contains('gated') || R.classList.contains('sheet-open') || document.querySelector('.tour.show,.hk-ov') || (typeof TR !== 'undefined' && TR.open)) { calm = 0; return; }
     if (++calm >= 4) { calm = -1e9; hkSheet(); }
   };
   // Karte in "Ziele"
@@ -5454,6 +5460,9 @@ function pgRun() {
   const nDays = Object.keys(DAYS).length, nEx = Object.values(DAYS).reduce((s, d) => s + d.items.length, 0);
   const SUB = [`Wir werten deine Antworten aus.`, `Passende Übungen für <b>${esc((FOCUS.find(f => f[0] === S.profile.focus) || [, 'deinen Körper'])[1])}</b>.`, `<b>${nEx} Übungen</b> auf <b>${nDays} Tage</b> verteilt, mit Pausen dazwischen.`, `Aufwärmen${rehaOn() ? ', Reha' : ''} und Startwerte für jede Übung.`, `Gleich ist dein Plan fertig.`];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, DUR = reduce ? 1800 : 6200;
+  // iPhone-App: Animation läuft nativ (PlanGenRun in Swift), danach ruft iOS pgFinish()
+  el.querySelector('.pg').dataset.pg = JSON.stringify({ facts: F, stages: PG_STAGES, subs: SUB.map(s => s.replace(/<[^>]+>/g, '')), dur: DUR });
+  if (window.GLOWREP_SWIFTUI) { window.pgFinish = () => { if (el.querySelector('.pg')) { PG.done = 1; pgResult(); } }; return; }
   // uneven pace like a real job: quick start, short holds between steps, slow finish
   const ease = t => { const k = [[0, 0], [.12, .05], [.3, .26], [.38, .29], [.55, .5], [.63, .52], [.8, .74], [.88, .9], [.95, .94], [1, 1]]; for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const [x0, y0] = k[i - 1], [x1, y1] = k[i], u = (t - x0) / (x1 - x0); return y0 + (y1 - y0) * (u * u * (3 - 2 * u)); } return 1; };
   let st = -1; const t0 = performance.now();
@@ -5507,7 +5516,8 @@ function pgGraph(a) { // expected progress: body weight when losing fat, otherwi
   <g class="tag pop" style="--d:2.2s"><rect x="${(e[0] - tw).toFixed(1)}" y="${ty(e).toFixed(1)}" width="${tw.toFixed(1)}" height="20" rx="10"/><text x="${(e[0] - tw / 2).toFixed(1)}" y="${(ty(e) + 14).toFixed(1)}" text-anchor="middle">${esc(endTxt)}</text></g>
   <text x="${L}" y="${H - 6}">Heute</text><text x="${(L + R) / 2}" y="${H - 6}" text-anchor="middle">Woche ${Math.round(weeks / 2)}</text><text x="${R}" y="${H - 6}" text-anchor="end">Woche ${weeks}</text>
   </svg>`;
-  return { svg: s, title: down ? 'Erwartetes Körpergewicht' : 'Erwartete Kraft', str, down, kg: down ? bw - bwg : 0 };
+  return { svg: s, title: down ? 'Erwartetes Körpergewicht' : 'Erwartete Kraft', str, down, kg: down ? bw - bwg : 0,
+    data: { title: down ? 'Erwartetes Körpergewicht' : 'Erwartete Kraft', down, start: startTxt, end: endTxt, weeks, curve: down ? 1.25 : 1.7, no: down ? .06 : .1, ms: MS } }; // für die native Grafik
 }
 function pgResult() {
   const a = GA.a, g = pgGraph(a), keys = Object.keys(DAYS), nEx = keys.reduce((s, k) => s + DAYS[k].items.length, 0);
@@ -5515,7 +5525,7 @@ function pgResult() {
   const focus = (FOCUS.find(f => f[0] === S.profile.focus) || [])[1];
   let h = `<div class="pr-pill pr-up">Für dich erstellt</div><h1 class="ex-name pr-h pr-up" style="--d:.05s">Dein Plan ist bereit${a.name ? ', ' + esc(a.name) : ''}</h1>
   <p class="pr-p pr-up" style="--d:.1s">Abgestimmt auf ${keys.length} Trainingstage pro Woche${focus && S.profile.focus !== 'empty' ? `, Schwerpunkt ${esc(focus)}` : ''} und dein Ziel: ${esc(PG_GOAL[a.goal] || '')}.</p>
-  <div class="card pr-g pr-up" style="--d:.15s"><div class="pr-gh"><b>${g.title}</b><span>${pgSpan(a)}</span></div><div class="pr-leg"><span><i></i>Mit deinem Plan</span><span><i class="no"></i>Ohne Plan</span></div>${g.svg}<div class="pr-note">Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.</div></div>
+  <div class="card pr-g pr-up" style="--d:.15s" data-pg="${esc(JSON.stringify(Object.assign({ span: pgSpan(a) }, g.data)))}"><div class="pr-gh"><b>${g.title}</b><span>${pgSpan(a)}</span></div><div class="pr-leg"><span><i></i>Mit deinem Plan</span><span><i class="no"></i>Ohne Plan</span></div>${g.svg}<div class="pr-note">Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.</div></div>
   <div class="pr-tiles pr-up" style="--d:.25s"><div class="pr-tile"><b class="num" data-cnt="${weeks * keys.length}">0</b><span>Trainings</span></div><div class="pr-tile"><b class="num">${g.down ? '−' : '+'}<span data-cnt="${g.down ? Math.round(g.kg * 10) / 10 : g.str}" style="font:inherit;color:inherit">0</span>${g.down ? ' kg' : ' %'}</b><span>${g.down ? 'Körpergewicht' : 'Kraft'}</span></div><div class="pr-tile"><b class="num">${avg ? mins(avg) + '<small style="font-size:.6em;font-weight:700"> min</small>' : '–'}</b><span>pro Training</span></div></div>
   <h2 class="pr-up" style="--d:.3s;margin-top:6px">Deine Trainingstage</h2><div class="card pr-up" style="--d:.35s">${keys.map(k => { const d = DAYS[k], first = (d.items[0] || {}).ex; return `<div class="prow" style="grid-template-columns:48px 1fr"><span class="thumb">${first ? figSVG(first) : `<b>${k}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(d.title)}</div><div class="cap">${d.items.length ? `${d.items.length} Übungen · ca. ${fmtMin(dayDur(k).total)}` : 'Noch keine Übungen'}</div></div></div>`; }).join('')}</div>`;
   // goals per exercise: reuse the goal assistant's own summary
@@ -5526,7 +5536,7 @@ function pgResult() {
   $('#sheetIn').innerHTML = h;
   $('#shBotIn').innerHTML = `<button class="icon-btn" id="gaBack" aria-label="Zurück">${CHEV_L}</button><button class="btn pri" id="gaSave">Los geht’s</button>`;
   const svg = $('#sheetIn').querySelector('.pr-svg'); requestAnimationFrame(() => requestAnimationFrame(() => svg && svg.classList.add('go')));
-  $('#sheetIn').querySelectorAll('[data-cnt]').forEach(n => { const to = +n.dataset.cnt, dec = to % 1 ? 1 : 0, t0 = performance.now() + 500; const f = now => { const t = Math.max(0, Math.min(1, (now - t0) / 1400)), v = to * (1 - Math.pow(1 - t, 3)); n.textContent = dec ? fmt(Math.round(v * 10) / 10) : Math.round(v); if (t < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  $('#sheetIn').querySelectorAll('[data-cnt]').forEach(n => { const to = +n.dataset.cnt, dec = to % 1 ? 1 : 0, t0 = performance.now() + 500; if (window.GLOWREP_SWIFTUI) { n.textContent = dec ? fmt(to) : to; return; } const f = now => { const t = Math.max(0, Math.min(1, (now - t0) / 1400)), v = to * (1 - Math.pow(1 - t, 3)); n.textContent = dec ? fmt(Math.round(v * 10) / 10) : Math.round(v); if (t < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); });
 }
 
 // hooks into the wizard and the goal assistant (app.js stays unchanged)
