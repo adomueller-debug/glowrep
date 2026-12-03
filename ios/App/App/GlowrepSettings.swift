@@ -742,13 +742,14 @@ struct SuppEditor: View {
                     }
                 }
                 .onDelete { idx in store.items.remove(atOffsets: idx); store.save(engine) }
+                .onMove { from, to in store.items.move(fromOffsets: from, toOffset: to); store.save(engine) }
                 Button {
                     editing = store.add()
                 } label: {
                     Label("Supplement hinzufügen", systemImage: "plus.circle.fill")
                 }
             } footer: {
-                if !store.items.isEmpty { Text("Zum Löschen nach links wischen.") }
+                if !store.items.isEmpty { Text(store.items.count > 1 ? "Zum Löschen nach links wischen. Zum Sortieren gedrückt halten und ziehen." : "Zum Löschen nach links wischen.") }
             }
             Section {
                 Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) }))

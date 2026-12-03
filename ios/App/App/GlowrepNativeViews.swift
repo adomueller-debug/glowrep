@@ -737,7 +737,10 @@ struct NodeList: View {
                     ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
                         NodeRow(node: n, bare: block.bare)
                             .modifier(BareRow(bare: block.bare))
+                            .moveDisabled(n.str("mv") == nil)
                     }
+                    // Übungen gedrückt halten und ziehen: Reihenfolge im heutigen Training oder im Plan ändern
+                    .onMove(perform: Reorder.handler(block.nodes, engine: engine))
                 } header: {
                     if let h = block.header { SectionHeader(node: h) }
                 } footer: {
@@ -761,6 +764,34 @@ struct NodeList: View {
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
+    }
+}
+
+// Ziehen zum Sortieren. Jede verschiebbare Zeile trägt „mv“: „t:<Position>“ (heutiges Training) oder „p:<Tag>:<Position>“ (Plan).
+// Nach dem Ziehen schickt die App die neue Reihenfolge aller verschiebbaren Zeilen des Abschnitts an die Web-Logik,
+// z. B. „ord:t:3,0,1,2“ oder „ord:p:A:1,0,2“. Zeilen ohne „mv“ (Überschriften, „Übung hinzufügen“) bleiben, wo sie sind.
+enum Reorder {
+    // nil, wenn der Abschnitt weniger als zwei verschiebbare Zeilen hat: dann bietet die Liste kein Ziehen an
+    static func handler(_ nodes: [UINode], engine: GlowrepEngine) -> ((IndexSet, Int) -> Void)? {
+        guard nodes.filter({ $0.str("mv") != nil }).count > 1 else { return nil }
+        return { from, to in apply(nodes, from: from, to: to, engine: engine) }
+    }
+
+    static func apply(_ nodes: [UINode], from: IndexSet, to: Int, engine: GlowrepEngine) {
+        var list = nodes
+        list.move(fromOffsets: from, toOffset: to)
+        let keys = list.compactMap { $0.str("mv") }
+        guard let first = keys.first else { return }
+        let parts = first.split(separator: ":").map(String.init)
+        guard parts.count >= 2 else { return }
+        let prefix = parts.dropLast().joined(separator: ":")          // „t“ oder „p:A“
+        let order = keys.compactMap { k -> String? in
+            let p = k.split(separator: ":").map(String.init)
+            return p.dropLast().joined(separator: ":") == prefix ? p.last : nil
+        }
+        let old = nodes.compactMap { $0.str("mv") }.compactMap { $0.split(separator: ":").last.map(String.init) }
+        guard order.count == keys.count, order != old else { return }
+        engine.tap("ord:\(prefix):\(order.joined(separator: ","))")
     }
 }
 
@@ -3354,13 +3385,13 @@ struct ExerciseLog: View {
     private func loadStrip() async {
         let expr = """
         (function(){if(SH.idx==null||SH.warm!=null)return null;var d=curDate(),k=SH.day,s=S.sessions[sidFor(d,k)],L=dayItems(k,d);
-          return {cur:SH.idx,items:L.map(function(it,i){var a=s&&s.ex&&s.ex[it.ex]||[];return {n:(EX[it.ex]||{}).n||it.ex,sets:+it.sets||0,
+          return {cur:SH.idx,items:dayOrder(k,d,s).map(function(i){var it=L[i],a=s&&s.ex&&s.ex[it.ex]||[];return {i:i,n:(EX[it.ex]||{}).n||it.ex,sets:+it.sets||0,
             done:a.filter(function(x){return x&&x.d&&!x.w;}).length,skip:isSkipped(s,i)};})};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { strip = []; return }
         current = (o["cur"] as? NSNumber)?.intValue ?? -1
         strip = (o["items"] as? [[String: Any]] ?? []).enumerated().map { i, x in
-            ExStripItem(id: i, name: x["n"] as? String ?? "", sets: (x["sets"] as? NSNumber)?.intValue ?? 0,
+            ExStripItem(id: (x["i"] as? NSNumber)?.intValue ?? i, name: x["n"] as? String ?? "", sets: (x["sets"] as? NSNumber)?.intValue ?? 0,
                         done: (x["done"] as? NSNumber)?.intValue ?? 0, skipped: x["skip"] as? Bool ?? false)
         }
     }

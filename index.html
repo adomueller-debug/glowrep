@@ -2295,6 +2295,29 @@ function dayItems(day, date) {
 }
 const slotKey = (day, idx) => { const P = DAYS[day] && DAYS[day].items; if (P && idx < P.length) return P[idx].ex; const it = dayItems(day)[idx]; return it ? '+' + it.ex : String(idx); };
 const slotVal = (o, day, idx) => { if (!o) return undefined; const k = slotKey(day, idx); return k in o ? o[k] : o[idx]; };
+// Reihenfolge nur für dieses Training (s.ord, per Ziehen in der iPhone-App): Positionen in dayItems in Anzeige-Reihenfolge.
+// Gespeichert werden Slot-Schlüssel, nicht Positionen, damit Tauschen, Entfernen und Hinzufügen die Reihenfolge nicht verschieben.
+const ordKey = (day, L, i) => { const P = DAYS[day] && DAYS[day].items; return P && i < P.length ? P[i].ex : '+' + L[i].ex; };
+function dayOrder(day, date, s) {
+  const L = dayItems(day, date), ix = [...Array(L.length).keys()];
+  if (!s || !Array.isArray(s.ord) || !s.ord.length) return ix;
+  const pos = {}; s.ord.forEach((k, j) => { if (!(k in pos)) pos[k] = j; });
+  const rank = i => { const k = ordKey(day, L, i); return k in pos ? pos[k] : 1e6 + i; };
+  return ix.sort((a, b) => rank(a) - rank(b) || a - b);
+}
+// neue Reihenfolge für heute: list = dayItems-Positionen der verschiebbaren Zeilen in neuer Reihenfolge
+function reorderToday(list) {
+  const key = curDayKey(), d = curDate(); if (!(key in DAYS)) return;
+  const sid = sidFor(d, key), s = sess(sid, key, d, true), cur = dayOrder(key, d, s), mv = new Set(list);
+  if (list.some(i => !(i >= 0 && i < cur.length))) return;
+  let j = 0; const next = cur.map(i => mv.has(i) ? list[j++] : i);
+  const L = dayItems(key, d); s.ord = next.map(i => ordKey(key, L, i)); persist('session', sid); renderToday();
+}
+// neue Reihenfolge eines Tages im eigenen Plan (Plan-Tab → Mein Trainingsplan)
+function reorderPlanDay(k, list) {
+  if (!DAYS[k] || list.length !== DAYS[k].items.length || new Set(list).size !== list.length || list.some(i => !(i >= 0 && i < list.length))) return;
+  peEdit(P => { const a = P.days[k].items; P.days[k].items = list.map(i => a[i]); });
+}
 function itemFor(day, idx, date) {
   const r = itemFor0(day, idx, date), s = S.sessions[sidFor(date, day)], ns = s && slotVal(s.nset, day, idx);
   return ns > 0 && ns !== r.sets ? Object.assign({}, r, { sets: ns }) : r;
@@ -2616,7 +2639,7 @@ function renderToday() {
     if (lf != null) h += `<div class="card dur"><div class="dur-top"><div><div class="cap">${lf != null ? 'Noch ca.' : 'Dauer gesamt'}</div><div class="dur-big num">${fmtMin(lf != null ? lf : dd.total)}</div></div>${lf != null ? `<div class="cap" style="text-align:right">von ca. ${fmtMin(dd.total)}</div>` : ''}</div><div class="dur-bar"><i style="flex:${dd.warm};background:var(--warn)"></i><i style="flex:${dd.train};background:var(--accent)"></i><i style="flex:${dd.reha};background:var(--good)"></i></div><div class="dur-leg"><span><b style="background:var(--warn)"></b>Aufwärmen ${fmtMin(dd.warm)}</span><span><b style="background:var(--accent)"></b>Training ${fmtMin(dd.train)}</span>${dd.reha ? `<span><b style="background:var(--good)"></b>Reha ${fmtMin(dd.reha)}</span>` : ''}</div></div>`;
     h += prepCard('w', s, []);
     const firstTime = items.some(it => it.ex !== 'copen' && it.type !== 'cardio' && !baselineOf(it.ex) && !exHistory(it.ex, sid).length);
-    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}<div class="card list">${groupSS(items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? null : { ss: it.ss, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:</div><div class="card list">${ADD_ROW}</div>`;
+    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { ss: it.ss, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:</div><div class="card list">${ADD_ROW}</div>`;
     if (rehaOn()) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
@@ -2650,7 +2673,7 @@ function nextTraining() {
 const SH = { day: null, idx: null, warm: null, draft: {} };
 function openEx(day, idx) { SH.pick = false; SH.addMode = false; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
 // nächste Übung im selben Teil (Training oder Reha/Copenhagen), übersprungene ausgelassen
-function nextExIdx(key, i, s) { const L = dayItems(key), co = L[i] && L[i].ex === 'copen'; let n = i + 1; while (n < L.length && (isSkipped(s, n) || (L[n].ex === 'copen') !== co)) n++; return n < L.length ? n : null; }
+function nextExIdx(key, i, s) { const L = dayItems(key), co = L[i] && L[i].ex === 'copen', O = dayOrder(key, curDate(), s); let p = O.indexOf(i) + 1; while (p < O.length && (isSkipped(s, O[p]) || (L[O[p]].ex === 'copen') !== co)) p++; return p < O.length ? O[p] : null; }
 function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
 function showSheet() { setTimeout(() => { try { liveTick(); } catch (e) { } }); $('#sheet').classList.add('show'); $('#shBot').classList.add('show'); $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden'; wake(true); }
 function hideSheet() { SH.lib = false; SH.stat = null; SH.statFrom = null; SH.wo = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); try { liveTick(); } catch (e) { } }
@@ -2725,7 +2748,7 @@ function renderSheet() {
     const t = it.type, fl = fieldsFor(t);
     const sets = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0;
     const n = Math.max(it.sets, sets);
-    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Tag ${key} · ${SH.idx + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
+    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Tag ${key} · ${dayOrder(key, curDate(), S.sessions[sidFor(curDate(), key)]).indexOf(SH.idx) + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
     // Trainingsmodus: Figur kompakt, gleich darunter Titel, Ziel und Sätze; Variante, Muskeln, Notiz und Anleitung folgen unter den Sätzen
     h += `<div class="stage stage-ex" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
     h += `${it.ss ? '<div class="ss" style="margin-bottom:-10px">Supersatz</div>' : ''}<h1 class="ex-name">${esc(ex.n)}</h1>`;
@@ -3811,7 +3834,7 @@ function setLabels(arr) { let n = 0; return arr.map(x => x && x.w ? 'AW' : x && 
 function cycleKind(x) { if (x.w) { delete x.w; x.k = 'd'; } else if (x.k === 'd') x.k = 'f'; else if (x.k === 'f') delete x.k; else x.w = 1; }
 const KIND_N = { AW: 'Aufwärmsatz', D: 'Drop-Satz', V: 'Satz bis zum Versagen' };
 function woOrder(s) {
-  const plan = DAYS[s.day] ? dayItems(s.day, s.date).map((it, i) => itemFor(s.day, i, s.date).ex) : [];
+  const plan = DAYS[s.day] ? dayOrder(s.day, s.date, s).map(i => itemFor(s.day, i, s.date).ex) : [];
   const done = Object.keys(s.ex || {}).filter(ex => EX[ex] && loggedSets(s, ex).length);
   return plan.filter(ex => done.includes(ex)).concat(done.filter(ex => !plan.includes(ex))).filter((x, i, A) => A.indexOf(x) === i);
 }
@@ -3962,7 +3985,7 @@ function prepOpenIdx(s, g) { const r = []; if (g === 'r' && !rehaOn()) return r;
 function trainOpenIdx(s, key, d, copen) {
   const r = [], items = dayItems(key, d);
   if (copen && !rehaOn()) return r;
-  for (let i = 0; i < items.length; i++) { const it = itemFor(key, i, d); if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen') !== !!copen) continue; if ((s ? doneSets(s, it.ex).length : 0) < it.sets) r.push(i); }
+  for (const i of dayOrder(key, d, s)) { const it = itemFor(key, i, d); if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen') !== !!copen) continue; if ((s ? doneSets(s, it.ex).length : 0) < it.sets) r.push(i); }
   return r;
 }
 function liveStep(s, key, d) {
@@ -4258,6 +4281,7 @@ function nativeUIStart(post) {
     return { t: 'peRow', title: one(r.querySelector('.row-name')), img: thumbOf(r),
       variant: sel ? field(r.querySelector('label.var-sel') || sel) : null,
       sets: ins[0] ? { v: ins[0].value, act: id(ins[0]) } : null, reps: ins[1] ? { v: ins[1].value, act: id(ins[1]) } : null, unit: unit[1] ? one(unit[1]) : 'Wdh',
+      mv: bs[0] && bs[0].dataset.pemv ? 'p:' + bs[0].dataset.pemv.split(':').slice(0, 2).join(':') : null,
       up: bs[0] && !bs[0].disabled ? id(bs[0]) : null, down: bs[1] && !bs[1].disabled ? id(bs[1]) : null, del: bs[2] ? id(bs[2]) : null,
       link: link ? { on: link.getAttribute('aria-pressed') === 'true', act: id(link), label: one(link) } : null };
   }
@@ -4342,7 +4366,7 @@ function nativeUIStart(post) {
       if (has(e, 'btn') || has(e, 'icon-btn') || (!e.querySelector('div,span.row-txt,.row-name,b,.t') && one(e).length < 40)) return button(e);
       return row(e, id(e));
     }
-    if (has(e, 'swp')) { const r = e.querySelector('.row'); const n = r.tagName === 'BUTTON' ? row(r, id(r)) : rowFromDiv(r); n.swipe = e.dataset.swpw != null ? [{ label: 'Tauschen', act: 'swpw:' + e.dataset.swpw + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swpw:' + e.dataset.swpw + ':l', sf: 'trash', role: 'destructive' }] : [{ label: 'Tauschen', act: 'swp:' + e.dataset.swp + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swp:' + e.dataset.swp + ':l', sf: 'trash', role: 'destructive' }]; return n; }
+    if (has(e, 'swp')) { const r = e.querySelector('.row'); const n = r.tagName === 'BUTTON' ? row(r, id(r)) : rowFromDiv(r); if (e.dataset.swp != null && !e.closest('.prep')) n.mv = 't:' + e.dataset.swp; n.swipe = e.dataset.swpw != null ? [{ label: 'Tauschen', act: 'swpw:' + e.dataset.swpw + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swpw:' + e.dataset.swpw + ':l', sf: 'trash', role: 'destructive' }] : [{ label: 'Tauschen', act: 'swp:' + e.dataset.swp + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swp:' + e.dataset.swp + ':l', sf: 'trash', role: 'destructive' }]; return n; }
     if (has(e, 'row') || has(e, 'srow') || has(e, 'supp-r') || has(e, 'hist') || has(e, 'pick-r')) return rowFromDiv(e);
     if (has(e, 'card') && !e.querySelector(':scope > .row, :scope > .srow, :scope > button.row, :scope > button.add-row, :scope > button.srow, :scope > .supp-h, :scope > .supp-l, :scope > .hist, :scope > .swp, :scope > .setup-row, :scope > .pick-r, :scope > .warm-h, :scope > .ssg, :scope > .supp-ed, :scope > .sswp, :scope > .opts') && !has(e, 'list') && !has(e, 'stat')) {
       const items = nodes(e, ctx);
@@ -4432,6 +4456,8 @@ function nativeUIStart(post) {
     const a = String(nidOrAct);
     if (a.startsWith('swp:') || a.startsWith('swpw:')) return swipe(a);
     if (a === 'live:end') { liveEnd(); NUI.schedule(); return true; }
+    // Ziehen zum Sortieren: 'ord:t:3,0,1' (heutiges Training) oder 'ord:p:A:2,0,1' (Tag A im Plan)
+    if (a.startsWith('ord:')) { const p = a.split(':'), L = p[p.length - 1].split(',').filter(x => x !== '').map(Number); if (p[1] === 't') reorderToday(L); else if (p[1] === 'p') reorderPlanDay(p[2], L); NUI.schedule(); return true; }
     const e = els.get(a) || D.querySelector(`[data-nid="${a}"]`); if (!e) return false;
     if (e.tagName === 'DETAILS') { e.open = !e.open; fire(e, 'toggle'); NUI.schedule(); return true; }
     if (e.tagName === 'INPUT' && (e.type === 'checkbox' || e.type === 'radio')) { e.click(); return true; }
@@ -6674,7 +6700,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     const td = today(), key = dayKeyFor(td), base = { v: 1, date: td, live: 0, items: [] };
     if (!(key in DAYS)) return base;
     const sid = sidFor(td, key), s = S.sessions[sid], items = [];
-    dayItems(key, td).forEach((_, i) => {
+    dayOrder(key, td, s).forEach(i => {
       const it = itemFor(key, i, td);
       if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen' && !rehaOn())) return;
       const v = prefill(it, sid, nextIdx(s, it.ex)) || {};
