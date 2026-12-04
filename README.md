@@ -1,4 +1,4 @@
-# Glowrep
+# celado
 
 Trainings-Tracker als Web-App: https://adomueller-debug.github.io/glowrep/
 

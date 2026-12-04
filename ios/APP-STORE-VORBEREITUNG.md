@@ -1,4 +1,4 @@
-# Glowrep: Vorbereitung für den App Store
+# celado: Vorbereitung für den App Store
 
 Diese Schritte machst du einmal selbst. Alles andere ist im Code erledigt.
 

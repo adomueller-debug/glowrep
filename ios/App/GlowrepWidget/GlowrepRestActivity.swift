@@ -133,7 +133,7 @@ private struct RestLockView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Circle().fill(tone.color).frame(width: 8, height: 8)
-                Text(day.isEmpty ? "Glowrep" : "Glowrep · \(day)").font(.caption.weight(.semibold))
+                Text(day.isEmpty ? "celado" : "celado · \(day)").font(.caption.weight(.semibold))
                 Spacer()
                 if let ws = state.workoutStart {
                     Text(ws, style: .timer).monospacedDigit().font(.caption).foregroundStyle(.secondary)
@@ -172,7 +172,7 @@ private struct WorkoutLockView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Circle().fill(tone.color).frame(width: 8, height: 8)
-                Text(day.isEmpty ? "Glowrep · Training" : "Glowrep · \(day)").font(.caption.weight(.semibold))
+                Text(day.isEmpty ? "celado · Training" : "celado · \(day)").font(.caption.weight(.semibold))
                 Spacer()
                 Text(state.workoutStart ?? state.start, style: .timer)
                     .monospacedDigit().font(.caption).foregroundStyle(.secondary)

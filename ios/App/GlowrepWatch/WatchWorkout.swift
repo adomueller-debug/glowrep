@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 
 // Krafttraining auf der Uhr: Live-Puls, Kalorien und Dauer.
-// Solange es läuft, bleibt Glowrep auf der Uhr vorne (auch bei gesenktem Arm),
+// Solange es läuft, bleibt celado auf der Uhr vorne (auch bei gesenktem Arm),
 // und am Ende landet das Workout mit Puls und Kalorien in Apple Health.
 // Das iPhone legt dann kein zweites Workout an (GlowrepHealth.saveWorkout prüft das).
 
@@ -73,7 +73,7 @@ final class WatchWorkout: NSObject, ObservableObject {
             energy = 0
         } catch {
             problem = "Workout konnte nicht starten."
-            print("Glowrep Watch Workout:", error)
+            print("celado Watch Workout:", error)
         }
     }
 
@@ -91,7 +91,7 @@ final class WatchWorkout: NSObject, ObservableObject {
             try await b.addMetadata([HKMetadataKeyIndoorWorkout: true])
             _ = try await b.finishWorkout()
         } catch {
-            print("Glowrep Watch Workout beenden:", error)
+            print("celado Watch Workout beenden:", error)
         }
         summary = WorkoutSummary(duration: Date().timeIntervalSince(start), energy: energy, averageHeartRate: averageHeartRate, sets: sets)
         running = false
@@ -139,7 +139,7 @@ extension WatchWorkout: HKWorkoutSessionDelegate {
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
-        print("Glowrep Watch Workout Fehler:", error)
+        print("celado Watch Workout Fehler:", error)
     }
 }
 

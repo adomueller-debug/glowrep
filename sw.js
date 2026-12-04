@@ -1,4 +1,4 @@
-// Glowrep offline cache: the app page is loaded fresh when online and from cache when offline.
+// celado offline cache: the app page is loaded fresh when online and from cache when offline.
 // Database and login requests are never cached.
 const C = 'glowrep-6fb78c23c5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon-32.png', 'apple-touch-icon.png'];

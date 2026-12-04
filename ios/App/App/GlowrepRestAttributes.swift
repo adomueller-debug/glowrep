@@ -73,7 +73,7 @@ enum GlowrepLockTick {
 }
 
 // MARK: - Tagesfarbe (App und Widget)
-// Glowrep ist fast schwarz-weiß. Die einzige Farbe ist die Tagesform aus der Erholung:
+// celado ist fast schwarz-weiß. Die einzige Farbe ist die Tagesform aus der Erholung:
 // Grün an guten Tagen, Bernstein an mittleren, Koralle an Tagen mit wenig Erholung.
 // Ohne Health-Daten bleibt alles neutral (Graphit).
 enum GlowTone: Int, Codable {

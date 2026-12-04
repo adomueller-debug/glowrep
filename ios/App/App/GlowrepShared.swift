@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-// Gemeinsam für App und Widget: Daten, die Glowrep fürs Widget bereitlegt,
+// Gemeinsam für App und Widget: Daten, die celado fürs Widget bereitlegt,
 // und Supplements, die im Widget oder in einer Mitteilung abgehakt wurden.
 // Geteilt wird über eine App Group (bezahltes Apple-Konto) oder, mit dem kostenlosen
 // Konto, über den gemeinsamen Schlüsselbund (Keychain Sharing). Geht beides nicht,
@@ -48,7 +48,7 @@ enum GlowrepShared {
         return (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
     }
 
-    // Abgehakt außerhalb der App: wird beim nächsten Öffnen in die Glowrep-Daten übernommen
+    // Abgehakt außerhalb der App: wird beim nächsten Öffnen in die celado-Daten übernommen
     static func addPending(date: String, keys: [String], taken: Bool) {
         var list = pendingList()
         for key in keys {

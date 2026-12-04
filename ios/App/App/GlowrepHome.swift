@@ -237,7 +237,7 @@ struct HomeScreen: View {
                         HomeCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Apple Health verbinden").font(.headline)
-                                Text("Glowrep braucht Schlaf, Puls und HRV aus Apple Health, am besten von der Apple Watch.")
+                                Text("celado braucht Schlaf, Puls und HRV aus Apple Health, am besten von der Apple Watch.")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                 Button("Zugriff erlauben") { Task { await coach.requestAccess() } }
                                     .glowStyle(prominent: true).buttonBorderShape(.capsule)
@@ -486,7 +486,7 @@ struct VitalDetail: View {
     }
 
     private var verdict: String {
-        if vital.normal.isEmpty { return "Glowrep lernt noch deinen Normalbereich. Nach etwa einer Woche mit Apple Watch kannst du hier sehen, ob der Wert passt." }
+        if vital.normal.isEmpty { return "celado lernt noch deinen Normalbereich. Nach etwa einer Woche mit Apple Watch kannst du hier sehen, ob der Wert passt." }
         if vital.ok { return vital.key == "hr" ? "Ja, der Wert passt. Im Alltag liegt dein Puls meist bei \(vital.normal)." : "Ja, dein Wert liegt in deinem Normalbereich (\(vital.normal)) oder auf der guten Seite davon." }
         return "Dein Wert liegt \(vital.high ? "über" : "unter") deinem Normalbereich (\(vital.normal))."
     }
@@ -1009,7 +1009,7 @@ struct TodayCard: View {
         }
         guard let t = t else {
             return Rec(symbol: "dumbbell.fill", headline: train.dayKey == nil ? "Heute: Ruhetag" : "Heute steht \(tag) an",
-                       text: greet?.str("text") ?? "Verbinde Apple Health, dann passt Glowrep das Training an deine Erholung an.", level: nil)
+                       text: greet?.str("text") ?? "Verbinde Apple Health, dann passt celado das Training an deine Erholung an.", level: nil)
         }
         if train.dayKey == nil {
             if t.level == -1 { return Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: -1) }

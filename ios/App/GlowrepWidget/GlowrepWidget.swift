@@ -2,7 +2,7 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// Glowrep-Widgets für Home- und Sperrbildschirm:
+// celado-Widgets für Home- und Sperrbildschirm:
 // Heutiges Training, Wochenfortschritt und Supplements (mit Abhaken direkt im Widget).
 // Die Daten legt die App bereit (GlowrepShared.swift), das Widget liest sie nur.
 
@@ -112,7 +112,7 @@ struct NeedsSetup: View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: entry.group ? "arrow.up.forward.app" : "lock.circle")
                 .font(.title2).foregroundStyle(accent)
-            Text(entry.group ? "Öffne Glowrep einmal" : "Widgets brauchen noch einen Schritt")
+            Text(entry.group ? "Öffne celado einmal" : "Widgets brauchen noch einen Schritt")
                 .font(.headline)
             Text(entry.group ? "Dann erscheinen hier deine Daten." : "Siehe Anleitung: Widgets einschalten.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -366,7 +366,7 @@ struct SuppView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Header(icon: "pills.fill", text: "Supplements", color: suppGreen)
                 Text("Noch keine Supplements eingerichtet").font(.subheadline.weight(.semibold))
-                Text("In Glowrep unter Plan").font(.caption).foregroundStyle(.secondary)
+                Text("In celado unter Plan").font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {

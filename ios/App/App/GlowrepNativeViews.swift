@@ -48,7 +48,7 @@ struct HealthPrompt: View {
         Point(symbol: "figure.strengthtraining.traditional", color: .orange, title: "Workouts",
               text: "Deine Trainings landen in Health und zählen für deine Aktivitätsringe."),
         Point(symbol: "heart.text.square.fill", color: .pink, title: "Schlaf, Erholung und Belastung",
-              text: "Aus Schlaf, Puls und HRV berechnet Glowrep deine Tageswerte, direkt auf dem iPhone."),
+              text: "Aus Schlaf, Puls und HRV berechnet celado deine Tageswerte, direkt auf dem iPhone."),
         Point(symbol: "scalemass.fill", color: .teal, title: "Gewicht",
               text: "Wird abgeglichen, auch von deiner Waage oder anderen Apps."),
         Point(symbol: "lock.fill", color: .gray, title: "Du entscheidest",
@@ -128,7 +128,7 @@ struct LoadingScreen: View {
             if slow {
                 VStack(spacing: 14) {
                     Image(systemName: "wifi.exclamationmark").font(.system(size: 36)).foregroundStyle(.secondary)
-                    Text("Glowrep lädt nicht").font(.title3.weight(.semibold))
+                    Text("celado lädt nicht").font(.title3.weight(.semibold))
                     Text("Prüf deine Internetverbindung und versuch es noch einmal.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Neu laden") { slow = false; engine.reload() }
@@ -574,7 +574,7 @@ struct LoginScreen: View {
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
                 .padding(.top, 56)
 
-                Text(gate?.str("title") ?? "Glowrep")
+                Text(gate?.str("title") ?? "celado")
                     .font(.largeTitle.bold())
                     .padding(.top, 20)
                 if let t = gate?.str("text") {
@@ -4114,7 +4114,7 @@ struct GlowrepTour: View {
 
     private struct Slide { let title: String; let text: String; let art: Int }
     private let all: [Slide] = [
-        Slide(title: "Willkommen bei Glowrep", text: "Vier Bereiche: Home für deinen Tag, Fitness für dein Training, Trends für deine Entwicklung und Plan für Ziele und Trainingsplan.", art: 0),
+        Slide(title: "Willkommen bei celado", text: "Vier Bereiche: Home für deinen Tag, Fitness für dein Training, Trends für deine Entwicklung und Plan für Ziele und Trainingsplan.", art: 0),
         Slide(title: "Dein Tag auf einen Blick", text: "Auf Home siehst du Schlaf, Erholung und Belastung aus Apple Health und wie viel Energie du heute hast.", art: 1),
         Slide(title: "Sätze in Sekunden", text: "Gewicht mit + und − anpassen, Satz abhaken, die Pause läuft von selbst. Am Ende hörst du einen leisen Ton.", art: 2),
         Slide(title: "Fortschritt sehen", text: "Unter Trends siehst du, wie deine Werte steigen, welche Muskeln sich erholen und wo du am stärksten zulegst.", art: 3),

@@ -153,7 +153,7 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
         return c
     }
 
-    // Mitteilung auch zeigen, wenn Glowrep gerade offen ist
+    // Mitteilung auch zeigen, wenn celado gerade offen ist
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])

@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>de</string>
 	<key>CFBundleDisplayName</key>
-        <string>Glowrep</string>
+        <string>celado</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -63,9 +63,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Glowrep liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte sowie Alter und Geschlecht aus Apple Health. Daraus berechnet Glowrep direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
+	<string>celado liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte sowie Alter und Geschlecht aus Apple Health. Daraus berechnet celado direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Glowrep speichert deine Trainings als Workouts und dein Körpergewicht in Apple Health.</string>
+	<string>celado speichert deine Trainings als Workouts und dein Körpergewicht in Apple Health.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSSupportsLiveActivities</key>

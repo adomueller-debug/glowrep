@@ -13,7 +13,7 @@ import Combine
 
 @MainActor
 enum GlowrepMode {
-    // Gleicher Schlüssel wie in den iOS-Einstellungen (Settings.bundle): Einstellungen → Glowrep
+    // Gleicher Schlüssel wie in den iOS-Einstellungen (Settings.bundle): Einstellungen → celado
     static let key = "glowrep.nativeUI"
 
     // Die bisherige Ansicht ist nicht mehr wählbar (Jonas 2026-12-04): immer die neue SwiftUI-Ansicht
@@ -147,7 +147,7 @@ final class GlowrepEngine: ObservableObject {
                 if self?.cele == c { withAnimation { self?.cele = nil } }
             }
         case "uiError":
-            print("Glowrep native UI:", body["msg"] ?? "")
+            print("celado native UI:", body["msg"] ?? "")
         default:
             break
         }

@@ -418,7 +418,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Glowrep: holt bei jedem Build die aktuelle Web-App (index.html usw. aus dem Repo-Hauptordner) in die iOS-App.\n# So landet jede Aenderung an der Web-App automatisch in der App, sobald du in Xcode auf Run drueckst.\nset -e\nREPO=\"${SRCROOT}/../..\"\nFILES=\"index.html manifest.webmanifest apple-touch-icon.png favicon-32.png icon-192.png icon-512.png icon-maskable-512.png\"\nfor DEST in \"${SRCROOT}/App/public\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/public\"; do\n  mkdir -p \"$DEST\"\n  for f in $FILES; do\n    if [ -f \"$REPO/$f\" ]; then cp \"$REPO/$f\" \"$DEST/$f\"; fi\n  done\ndone\nif [ ! -f \"$REPO/index.html\" ]; then echo \"error: index.html fehlt im Repo-Ordner $REPO\"; exit 1; fi\necho \"Glowrep Web-App kopiert: $(shasum \"$REPO/index.html\" | cut -c1-10)\"\n# Dein Team (Apple-ID) lokal merken, damit Xcode die Projektdatei nicht dauerhaft aendert (Team.xcconfig ist nicht im Repo)\nTEAMF=\"${SRCROOT}/Team.xcconfig\"\nif [ -n \"$DEVELOPMENT_TEAM\" ] && ! grep -q \"= $DEVELOPMENT_TEAM\\$\" \"$TEAMF\" 2>/dev/null; then\n  printf '// Lokal, nicht im Repo: dein Apple-Team fuer das Signieren\\nDEVELOPMENT_TEAM = %s\\n' \"$DEVELOPMENT_TEAM\" > \"$TEAMF\"\n  echo \"warning: Team $DEVELOPMENT_TEAM in ios/App/Team.xcconfig gemerkt. Du kannst die Aenderung an project.pbxproj jetzt in GitHub Desktop verwerfen.\"\nfi\n";
+			shellScript = "# celado: holt bei jedem Build die aktuelle Web-App (index.html usw. aus dem Repo-Hauptordner) in die iOS-App.\n# So landet jede Aenderung an der Web-App automatisch in der App, sobald du in Xcode auf Run drueckst.\nset -e\nREPO=\"${SRCROOT}/../..\"\nFILES=\"index.html manifest.webmanifest apple-touch-icon.png favicon-32.png icon-192.png icon-512.png icon-maskable-512.png\"\nfor DEST in \"${SRCROOT}/App/public\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/public\"; do\n  mkdir -p \"$DEST\"\n  for f in $FILES; do\n    if [ -f \"$REPO/$f\" ]; then cp \"$REPO/$f\" \"$DEST/$f\"; fi\n  done\ndone\nif [ ! -f \"$REPO/index.html\" ]; then echo \"error: index.html fehlt im Repo-Ordner $REPO\"; exit 1; fi\necho \"celado Web-App kopiert: $(shasum \"$REPO/index.html\" | cut -c1-10)\"\n# Dein Team (Apple-ID) lokal merken, damit Xcode die Projektdatei nicht dauerhaft aendert (Team.xcconfig ist nicht im Repo)\nTEAMF=\"${SRCROOT}/Team.xcconfig\"\nif [ -n \"$DEVELOPMENT_TEAM\" ] && ! grep -q \"= $DEVELOPMENT_TEAM\\$\" \"$TEAMF\" 2>/dev/null; then\n  printf '// Lokal, nicht im Repo: dein Apple-Team fuer das Signieren\\nDEVELOPMENT_TEAM = %s\\n' \"$DEVELOPMENT_TEAM\" > \"$TEAMF\"\n  echo \"warning: Team $DEVELOPMENT_TEAM in ios/App/Team.xcconfig gemerkt. Du kannst die Aenderung an project.pbxproj jetzt in GitHub Desktop verwerfen.\"\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -751,9 +751,9 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GlowrepWatch/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Glowrep;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Glowrep zeigt während des Trainings deinen Puls und deine Kalorien.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Glowrep speichert dein Krafttraining mit Puls und Kalorien in Apple Health.";
+				INFOPLIST_KEY_CFBundleDisplayName = celado;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "celado zeigt während des Trainings deinen Puls und deine Kalorien.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "celado speichert dein Krafttraining mit Puls und Kalorien in Apple Health.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.adomueller.glowrep;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
@@ -786,9 +786,9 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GlowrepWatch/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Glowrep;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Glowrep zeigt während des Trainings deinen Puls und deine Kalorien.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Glowrep speichert dein Krafttraining mit Puls und Kalorien in Apple Health.";
+				INFOPLIST_KEY_CFBundleDisplayName = celado;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "celado zeigt während des Trainings deinen Puls und deine Kalorien.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "celado speichert dein Krafttraining mit Puls und Kalorien in Apple Health.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.adomueller.glowrep;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;

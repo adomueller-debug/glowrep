@@ -1,7 +1,7 @@
 import SwiftUI
 import WatchKit
 
-// Ansichten der Watch-App im Glowrep-Stil: schwarz, Systemschrift, iOS-Farben,
+// Ansichten der Watch-App im celado-Stil: schwarz, Systemschrift, iOS-Farben,
 // große Tippflächen, Zahlen gerundet und gleich breit.
 
 struct WatchRootView: View {
@@ -45,7 +45,7 @@ struct StartView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text(model.plan == nil ? "Öffne Glowrep auf dem iPhone, dann erscheint hier dein Plan." : "Heute ist kein Training geplant.")
+                    Text(model.plan == nil ? "Öffne celado auf dem iPhone, dann erscheint hier dein Plan." : "Heute ist kein Training geplant.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -65,7 +65,7 @@ struct StartView: View {
             }
             .padding(.horizontal, 4)
         }
-        .navigationTitle("Glowrep")
+        .navigationTitle("celado")
     }
 }
 
@@ -329,7 +329,7 @@ struct NoPlanView: View {
                 Text(workout.heartRate > 0 ? "\(Int(workout.heartRate))" : "–")
                     .font(.system(size: 40, weight: .semibold, design: .rounded)).monospacedDigit()
             }
-            Text("Öffne Glowrep auf dem iPhone, dann erscheint hier dein Plan.")
+            Text("Öffne celado auf dem iPhone, dann erscheint hier dein Plan.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
     }

@@ -907,7 +907,7 @@ struct SleepPlanCard: View {
                                 }
                             }
                             .tint(Glow.ink)
-                            Text("Die Schlafenszeit rechnet Glowrep jeden Tag neu aus deinem Bedarf. Den Wecker selbst stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
+                            Text("Die Schlafenszeit rechnet celado jeden Tag neu aus deinem Bedarf. Den Wecker selbst stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.top, 10)
@@ -1233,9 +1233,9 @@ struct ScoreDetail: View {
 
     static func method(_ kind: CoachKind) -> String {
         switch kind {
-        case .recovery: return "So rechnet Glowrep: Jeder Baustein wird mit deinem eigenen Normalbereich verglichen. HRV der letzten Nacht 35 % (gegen 60 Tage), HRV-Trend der letzten 7 Nächte 15 %, Ruhepuls 20 %, Schlaf 20 %, Belastung der letzten 7 Tage im Verhältnis zu 4 Wochen 10 %. Erhöhte Atemfrequenz, Hauttemperatur oder ein deutlich höherer Ruhepuls ziehen ab (frühe Infekt-Zeichen). Ein normaler Tag liegt bei etwa 58. Über den Tag zieht deine Belastung etwas ab. Grundlagen: Plews et al. 2012/2013 (HRV-Trend), Buchheit 2014 (Ruhepuls), Williams et al. 2017 (Lastverhältnis), Mishra et al. 2020 (Infekt-Zeichen)."
-        case .sleep: return "So rechnet Glowrep: Dauer im Verhältnis zu deinem Bedarf 40 Punkte, Schlafschuld der letzten 7 Nächte 10, Effizienz 15 (ab 85 % voll), Wachzeit und Aufwachen 10 (bis 20 min voll), Tief- und REM-Anteil 10 (Tiefschlaf-Norm nach Alter), Regelmäßigkeit der Schlafzeiten 15. Grundlagen: AASM-Empfehlung 2015, National Sleep Foundation 2017 (Ohayon et al.), Van Dongen et al. 2003 (Schlafschuld), Windred et al. 2024 (Regelmäßigkeit)."
-        case .strain: return "So rechnet Glowrep: Jede Minute mit erhöhtem Puls zählt, gewichtet nach Höhe in deiner Pulsreserve (Trainingsimpuls nach Banister). Beim Krafttraining unterschätzt der Puls die Belastung, deshalb zählt eine Krafteinheit mindestens wie 60 % Pulsreserve über die ganze Dauer. Dazu kommen Schritte ohne erhöhten Puls (1.000 Schritte ≈ 1 %). Das Ziel richtet sich nach deiner Erholung und deinem typischen Trainingstag der letzten 4 Wochen und sinkt, wenn die letzten 7 Tage deutlich über deinem 4-Wochen-Schnitt lagen."
+        case .recovery: return "So rechnet celado: Jeder Baustein wird mit deinem eigenen Normalbereich verglichen. HRV der letzten Nacht 35 % (gegen 60 Tage), HRV-Trend der letzten 7 Nächte 15 %, Ruhepuls 20 %, Schlaf 20 %, Belastung der letzten 7 Tage im Verhältnis zu 4 Wochen 10 %. Erhöhte Atemfrequenz, Hauttemperatur oder ein deutlich höherer Ruhepuls ziehen ab (frühe Infekt-Zeichen). Ein normaler Tag liegt bei etwa 58. Über den Tag zieht deine Belastung etwas ab. Grundlagen: Plews et al. 2012/2013 (HRV-Trend), Buchheit 2014 (Ruhepuls), Williams et al. 2017 (Lastverhältnis), Mishra et al. 2020 (Infekt-Zeichen)."
+        case .sleep: return "So rechnet celado: Dauer im Verhältnis zu deinem Bedarf 40 Punkte, Schlafschuld der letzten 7 Nächte 10, Effizienz 15 (ab 85 % voll), Wachzeit und Aufwachen 10 (bis 20 min voll), Tief- und REM-Anteil 10 (Tiefschlaf-Norm nach Alter), Regelmäßigkeit der Schlafzeiten 15. Grundlagen: AASM-Empfehlung 2015, National Sleep Foundation 2017 (Ohayon et al.), Van Dongen et al. 2003 (Schlafschuld), Windred et al. 2024 (Regelmäßigkeit)."
+        case .strain: return "So rechnet celado: Jede Minute mit erhöhtem Puls zählt, gewichtet nach Höhe in deiner Pulsreserve (Trainingsimpuls nach Banister). Beim Krafttraining unterschätzt der Puls die Belastung, deshalb zählt eine Krafteinheit mindestens wie 60 % Pulsreserve über die ganze Dauer. Dazu kommen Schritte ohne erhöhten Puls (1.000 Schritte ≈ 1 %). Das Ziel richtet sich nach deiner Erholung und deinem typischen Trainingstag der letzten 4 Wochen und sinkt, wenn die letzten 7 Tage deutlich über deinem 4-Wochen-Schnitt lagen."
         }
     }
 }
