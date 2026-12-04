@@ -1,4 +1,4 @@
-# Glowrep als iPhone-App (Xcode auf dem Mac)
+# celado als iPhone-App (Xcode auf dem Mac)
 
 Die iOS-App und die Web-App nutzen **dieselben Dateien**. Die App holt sich bei jedem
 Build in Xcode automatisch die aktuelle Web-App (`index.html` usw. aus dem Hauptordner
@@ -48,7 +48,7 @@ Ohne iPhone geht es auch im **Simulator**: oben statt deinem iPhone z. B. „iPh
 1. **GitHub Desktop** öffnen → oben **Fetch origin**, dann **Pull origin**.
 2. In Xcode **▶** drücken. Fertig, die App hat jetzt denselben Stand wie die Web-App.
 
-Im Build-Protokoll steht dabei „Glowrep Web-App kopiert: …“.
+Im Build-Protokoll steht dabei „celado Web-App kopiert: …“.
 
 ## Was du in Xcode änderst und was hier im Projekt
 
@@ -74,7 +74,7 @@ Buttons aus Liquid Glass. Die Web-App läuft unsichtbar dahinter weiter und lief
 in der iPhone-App.
 
 - **Umschalten:** In der App ganz unten unter *Ziele → Bisherige Ansicht verwenden*, zurück über
-  **Einstellungen (iPhone) → Glowrep → Neue Ansicht**.
+  **Einstellungen (iPhone) → celado → Neue Ansicht**.
 - Einführung, Apple-Health-Frage und die 3D-Vollbildansicht zeigen kurz die Web-Ansicht.
 - Die App braucht jetzt **iOS 17 oder neuer**.
 - Fehler beim Bauen in Xcode? Screenshot der roten Meldung an Claude schicken.
@@ -92,8 +92,8 @@ in der iPhone-App.
 - **Apple Health** (`GlowrepHealth.swift`): nach dem Einrichten bzw. beim ersten Start fragt die App
   einmal, ob sie sich verbinden soll. Danach: jedes beendete Training wird als Workout
   (Krafttraining) gespeichert, dein eingetragenes Gewicht landet in Health, und Gewichte aus
-  Health (z. B. von deiner Waage) übernimmt Glowrep. Später ein- oder ausschalten: *Ziele → Apple Health*,
-  Freigaben ändern: Health-App → Profilbild → Apps → Glowrep.
+  Health (z. B. von deiner Waage) übernimmt celado. Später ein- oder ausschalten: *Ziele → Apple Health*,
+  Freigaben ändern: Health-App → Profilbild → Apps → celado.
 
 ### Apple Health in Xcode
 
@@ -106,23 +106,23 @@ bezahlten Developer-Account fügst du es wieder hinzu (*+ Capability → HealthK
 ### Supplement-Mitteilungen
 
 Zu jeder Uhrzeit, die du in *Ziele → Supplements* einträgst, schickt das iPhone eine echte
-Mitteilung, auch wenn Glowrep geschlossen ist (`GlowrepExtras.swift`). Beim ersten Mal fragt iOS,
-ob Glowrep Mitteilungen senden darf. In der Mitteilung (lange drücken oder nach unten ziehen)
+Mitteilung, auch wenn celado geschlossen ist (`GlowrepExtras.swift`). Beim ersten Mal fragt iOS,
+ob celado Mitteilungen senden darf. In der Mitteilung (lange drücken oder nach unten ziehen)
 tippst du **Genommen** oder **In 15 Minuten erinnern**. Abgehakt wird beim nächsten Öffnen der App
 übernommen. Ein- und ausschalten: *Ziele → Supplements → Mitteilungen*. Geplant wird für die
 nächsten bis zu 14 Tage, das frischt die App bei jedem Öffnen auf.
 
 ### Puls aus Apple Health
 
-Glowrep liest Puls, aktive Kalorien und Ruhepuls (beim nächsten Start fragt iOS einmal nach den
+celado liest Puls, aktive Kalorien und Ruhepuls (beim nächsten Start fragt iOS einmal nach den
 neuen Freigaben). Den Puls im Training misst praktisch nur die **Apple Watch**: am einfachsten mit der
-Glowrep-Watch-App (siehe „Apple Watch“ unten), sonst auf der Uhr das Workout **Krafttraining**
-starten und in Glowrep wie gewohnt die Sätze abhaken. Glowrep ordnet jedem
+celado-Watch-App (siehe „Apple Watch“ unten), sonst auf der Uhr das Workout **Krafttraining**
+starten und in celado wie gewohnt die Sätze abhaken. celado ordnet jedem
 Satz den höchsten Puls zu und misst, wie stark er in der Minute danach fällt (Erholung). Zu sehen:
 in der Übung („Puls bei dieser Übung“), in der Zusammenfassung nach dem Training und im
-Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt Glowrep kein zweites an.
+Fortschritt. Hat die Uhr das Training schon als Workout gespeichert, legt celado kein zweites an.
 
-**Erholung:** Glowrep liest außerdem Schlaf, Herzfrequenzvariabilität (HRV) und Schritte. Auf der
+**Erholung:** celado liest außerdem Schlaf, Herzfrequenzvariabilität (HRV) und Schritte. Auf der
 Training-Seite steht jeden Tag ein kurzer Hinweis (gut, normal oder wenig erholt), berechnet aus dem
 Schlaf der letzten Nacht und deiner HRV und deinem Ruhepuls im Vergleich zu den letzten 30 Tagen.
 Im Fortschritt siehst du unter „Puls & Erholung“ die Wochenwerte.
@@ -144,7 +144,7 @@ Eingestellt ist **2** (Schlüsselbund), das klappt mit dem kostenlosen Konto. Mi
 Konto kannst du auf 1 wechseln, nötig ist das aber nicht.
 
 Widget hinzufügen: Home-Bildschirm lange drücken, oben links **Bearbeiten → Widget hinzufügen**,
-nach „Glowrep“ suchen. Öffne Glowrep einmal, dann erscheinen deine Daten im Widget.
+nach „celado“ suchen. Öffne celado einmal, dann erscheinen deine Daten im Widget.
 
 Symbole der Tabs ändern: in `GlowrepTabs.swift` oben bei `tabs` den Namen eines SF Symbols
 eintragen (kostenlose App „SF Symbols“ von Apple zeigt alle Namen).
@@ -156,8 +156,8 @@ iPhone-App zusammen installiert. Sie kann:
 
 - den **Plan von heute** vom iPhone zeigen (Übung, Satz, Gewicht, Wiederholungen),
 - einen **Satz abhaken**: Gewicht oder Wiederholungen antippen und mit der **Krone** ändern,
-  dann **Satz fertig**. Der Satz erscheint in Glowrep auf dem iPhone, auch wenn das iPhone
-  in der Tasche liegt (spätestens, wenn du Glowrep wieder öffnest),
+  dann **Satz fertig**. Der Satz erscheint in celado auf dem iPhone, auch wenn das iPhone
+  in der Tasche liegt (spätestens, wenn du celado wieder öffnest),
 - die **Pause** zählen und am Ende vibrieren (+30 s oder „Los“ zum Überspringen),
 - **Live-Puls und Kalorien** über ein Krafttraining-Workout. Es landet am Ende in Apple Health,
   das iPhone legt dann kein zweites Workout an.
@@ -180,7 +180,7 @@ noch grob, das genaue Zählen kommt in Phase 3.
 Links auf der Steuerungsseite gibt es zwei Schalter: **Sätze erkennen** und **Bewegung
 aufzeichnen**. Die Aufzeichnung (Sensordaten plus welcher Satz wann war und ob du „Nein“
 getippt hast) geht nach dem Training ans iPhone. Du findest sie in der **Dateien-App →
-Auf meinem iPhone → Glowrep → Bewegungsdaten**. Diese Dateien brauchen wir, um die Erkennung
+Auf meinem iPhone → celado → Bewegungsdaten**. Diese Dateien brauchen wir, um die Erkennung
 und später das Zählen der Wiederholungen an echten Sätzen einzustellen: Einfach ab und zu in
 den Projekt-Chat schicken (eine Stunde Training sind etwa 10 MB).
 

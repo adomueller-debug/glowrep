@@ -1,6 +1,6 @@
 {
   "appId": "com.adomueller.glowrep",
-  "appName": "Glowrep",
+  "appName": "celado",
   "webDir": "www",
   "ios": {
     "contentInset": "never",

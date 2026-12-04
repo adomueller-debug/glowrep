@@ -46,7 +46,7 @@ final class GlowrepHealth {
         return true
     }
 
-    // Gewicht eines Tages speichern (ersetzt einen älteren Glowrep-Eintrag desselben Tages)
+    // Gewicht eines Tages speichern (ersetzt einen älteren celado-Eintrag desselben Tages)
     func saveWeight(day: String, kilograms: Double) async throws -> Bool {
         guard available, kilograms > 0, let date = Self.noon(of: day) else { return false }
         let id = "glowrep-bw-\(day)"
@@ -105,11 +105,11 @@ final class GlowrepHealth {
     }
 }
 
-// MARK: - Körpergewicht zwischen Apple Health und Glowrep abgleichen
-// Health → Glowrep: Messungen der Waage (oder anderer Apps) werden automatisch übernommen, die neueste ist das aktuelle Gewicht.
-// Glowrep → Health: selbst eingetragene Messungen (z. B. beim Arzt gewogen) werden in Health gespeichert.
+// MARK: - Körpergewicht zwischen Apple Health und celado abgleichen
+// Health → celado: Messungen der Waage (oder anderer Apps) werden automatisch übernommen, die neueste ist das aktuelle Gewicht.
+// celado → Health: selbst eingetragene Messungen (z. B. beim Arzt gewogen) werden in Health gespeichert.
 extension GlowrepHealth {
-    // Muss Glowrep für das Gewicht noch um Freigabe bitten? (Lesen + Schreiben)
+    // Muss celado für das Gewicht noch um Freigabe bitten? (Lesen + Schreiben)
     func weightNeedsAccess() async -> Bool {
         guard available else { return false }
         let status = try? await store.statusForAuthorizationRequest(toShare: [bodyMass], read: [bodyMass])

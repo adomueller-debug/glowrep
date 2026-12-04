@@ -6,7 +6,7 @@ import WatchConnectivity
 // - liest 50 Mal pro Sekunde Beschleunigung, Drehung und Lage (CoreMotion),
 // - gibt sie an die Satz-Erkennung (SetDetector.swift),
 // - zeichnet sie auf Wunsch mit den Sätzen als Beschriftung auf (Trainingsdaten für Phase 3/4)
-//   und schickt die Dateien nach dem Training ans iPhone (Dateien-App: Glowrep > Bewegungsdaten).
+//   und schickt die Dateien nach dem Training ans iPhone (Dateien-App: celado > Bewegungsdaten).
 // Läuft nur, solange das Workout läuft; dann darf die App auch bei gesenktem Arm weiterrechnen.
 
 final class WatchMotion {

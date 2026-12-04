@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 import WatchConnectivity
 
-// Verbindung zur Glowrep-Watch-App.
+// Verbindung zur celado-Watch-App.
 // iPhone -> Uhr: der Plan von heute als JSON ("ctx", kommt aus watch-link.js in der Web-App).
 // Uhr -> iPhone: abgehakte Sätze und "Training gestartet". Die Nachrichten werden hier gesammelt
 // (auch wenn die App im Hintergrund ist) und von der Web-App abgeholt (watchTake / watchDone),
@@ -42,7 +42,7 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
         guard !json.isEmpty else { return false }
         defaults.set(json, forKey: Self.ctxKey)
         guard let s = session, s.isPaired, s.isWatchAppInstalled else { return false }
-        do { try s.updateApplicationContext(["ctx": json]) } catch { print("Glowrep Watch:", error) }
+        do { try s.updateApplicationContext(["ctx": json]) } catch { print("celado Watch:", error) }
         if s.isReachable { s.sendMessage(["ctx": json], replyHandler: nil, errorHandler: nil) }
         return true
     }
@@ -56,7 +56,7 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
         let store = healthStore
         return await withCheckedContinuation { cont in
             store.startWatchApp(with: config) { ok, error in
-                if let error = error { print("Glowrep Watch starten:", error) }
+                if let error = error { print("celado Watch starten:", error) }
                 cont.resume(returning: ok)
             }
         }
@@ -127,7 +127,7 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
     }
 
     // Phase 2: Bewegungsdaten-Aufzeichnungen von der Uhr (CSV + Beschriftungen).
-    // Liegen in der Dateien-App unter „Auf meinem iPhone > Glowrep > Bewegungsdaten“.
+    // Liegen in der Dateien-App unter „Auf meinem iPhone > celado > Bewegungsdaten“.
     static var motionFolder: URL {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Bewegungsdaten", isDirectory: true)
@@ -140,6 +140,6 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
         let name = (file.metadata?["name"] as? String) ?? file.fileURL.lastPathComponent
         let dest = Self.motionFolder.appendingPathComponent((name as NSString).lastPathComponent)
         try? FileManager.default.removeItem(at: dest)
-        do { try FileManager.default.moveItem(at: file.fileURL, to: dest) } catch { print("Glowrep Bewegungsdaten:", error) }
+        do { try FileManager.default.moveItem(at: file.fileURL, to: dest) } catch { print("celado Bewegungsdaten:", error) }
     }
 }

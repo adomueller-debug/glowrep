@@ -183,7 +183,7 @@ struct SettingsScreen: View {
 // MARK: - Kacheln für Einstellungen und Profil (gleiches Aussehen wie die Plan-Kacheln)
 
 extension View {
-    // Kartenhintergrund wie überall in Glowrep
+    // Kartenhintergrund wie überall in celado
     func glowCardBackground() -> some View {
         background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
@@ -547,7 +547,7 @@ struct ProfileEditor: View {
                     .frame(maxWidth: .infinity)
             }
             .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
-            Text("Tage und Uhrzeiten änderst du unter Trainingstage. Für einen anderen Schwerpunkt erstellt Glowrep den Plan neu.")
+            Text("Tage und Uhrzeiten änderst du unter Trainingstage. Für einen anderen Schwerpunkt erstellt celado den Plan neu.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -749,7 +749,7 @@ struct FlowChips: View {
     }
 }
 
-// MARK: - Apple Health: was Glowrep liest, Freigaben anfragen und in Health ändern
+// MARK: - Apple Health: was celado liest, Freigaben anfragen und in Health ändern
 
 struct HealthSetup: View {
     @ObservedObject private var coach = GlowrepCoach.shared
@@ -775,8 +775,8 @@ struct HealthSetup: View {
                         }
                     }
                 }
-            } header: { Text("Was Glowrep liest") } footer: {
-                Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. Glowrep liest nur und schreibt nichts in Health. Alles wird auf dem iPhone gerechnet.")
+            } header: { Text("Was celado liest") } footer: {
+                Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. celado liest nur und schreibt nichts in Health. Alles wird auf dem iPhone gerechnet.")
             }
             Section {
                 Button { Task { await coach.askAgain() } } label: {
@@ -804,7 +804,7 @@ struct HealthSetup: View {
                 VStack(alignment: .leading, spacing: 8) {
                     step(1, "Oben rechts auf dein Profilbild tippen")
                     step(2, "„Apps“ unter Datenschutz wählen")
-                    step(3, "„Glowrep“ antippen")
+                    step(3, "„celado“ antippen")
                     step(4, "Datenarten ein- oder ausschalten")
                 }
                 .padding(.vertical, 4)
@@ -1083,7 +1083,7 @@ struct SuppEditor: View {
             Section {
                 Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) }))
             } footer: {
-                Text("Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn Glowrep geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.")
+                Text("Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn celado geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.")
             }
         }
         .navigationTitle("Supplements")
@@ -1576,7 +1576,7 @@ struct PlanBoard: View {
                 Text("0–2 gut · 3–4 vorsichtig · ab 5 Last senken. Werte kommen aus dem Check nach dem Training und dem Sonntags-Check.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text("Noch kein Wert. Nach jedem Training und beim Sonntags-Check fragt Glowrep nach deinem Schmerz von 0 bis 10.")
+                Text("Noch kein Wert. Nach jedem Training und beim Sonntags-Check fragt celado nach deinem Schmerz von 0 bis 10.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

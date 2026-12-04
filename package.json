@@ -2,7 +2,7 @@
   "name": "glowrep",
   "private": true,
   "version": "1.0.0",
-  "description": "Glowrep: Web-App (GitHub Pages) und iOS-App (Capacitor) aus denselben Dateien",
+  "description": "celado: Web-App (GitHub Pages) und iOS-App (Capacitor) aus denselben Dateien",
   "scripts": {
     "ios:sync": "bash ios/web-kopieren.sh && npx cap sync ios",
     "ios:open": "npx cap open ios"

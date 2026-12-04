@@ -2,7 +2,7 @@ import HealthKit
 import SwiftUI
 import WatchKit
 
-// Glowrep auf der Apple Watch (Phase 1):
+// celado auf der Apple Watch (Phase 1):
 // Plan von heute vom iPhone, Satz auf der Uhr abhaken (Gewicht/Wiederholungen mit der Krone),
 // Pause mit Vibration am Ende, Live-Puls und Kalorien über ein Krafttraining-Workout.
 
@@ -39,7 +39,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     }
 }
 
-// Farben der Glowrep-App (iOS-Systemfarben, dunkel). Gehen als Color.glowAccent und als .foregroundStyle(.glowAccent)
+// Farben der celado-App (iOS-Systemfarben, dunkel). Gehen als Color.glowAccent und als .foregroundStyle(.glowAccent)
 extension ShapeStyle where Self == Color {
     static var glowAccent: Color { Color(red: 10 / 255, green: 132 / 255, blue: 255 / 255) } // #0A84FF
     static var glowGreen: Color { Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255) }   // #30D158

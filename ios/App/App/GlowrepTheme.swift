@@ -1,7 +1,7 @@
 import Combine
 import SwiftUI
 
-// Farbsystem von Glowrep: Graphit + Tagesfarbe.
+// Farbsystem von celado: Graphit + Tagesfarbe.
 // Alles Bedienbare (Knöpfe, Links, Schalter) ist Graphit. Die einzige Farbe der App ist die Tagesform
 // (GlowTone in GlowrepRestAttributes.swift): Tab-Leiste, aktueller Satz, Pausen-Ring, Sperrbildschirm.
 // Grün bleibt zusätzlich für „erledigt“, Rot für Warnungen. Daten-Diagramme (Ringe, Schlaf) behalten ihre Farben.

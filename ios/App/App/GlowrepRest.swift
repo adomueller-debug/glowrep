@@ -96,14 +96,14 @@ final class GlowrepRest {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             if !warnedOff {
                 warnedOff = true
-                report?("Live-Aktivitäten sind für Glowrep aus. Einschalten unter Einstellungen › Glowrep › Live-Aktivitäten.")
+                report?("Live-Aktivitäten sind für celado aus. Einschalten unter Einstellungen › celado › Live-Aktivitäten.")
             }
             return
         }
         do {
             activity = try Activity.request(attributes: GlowrepRestAttributes(day: day), content: content, pushType: nil)
         } catch {
-            print("Glowrep Live Activity:", error)
+            print("celado Live Activity:", error)
             report?("Live-Aktivität konnte nicht starten: \(error.localizedDescription)")
         }
     }

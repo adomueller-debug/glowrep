@@ -234,7 +234,7 @@ final class GlowrepCoach: ObservableObject {
             raw = try await fetch()
             recompute()
         } catch {
-            print("Glowrep Coach:", error)
+            print("celado Coach:", error)
         }
         loading = false
         if dirty { dirty = false; await load(force: true) }
@@ -293,7 +293,7 @@ final class GlowrepCoach: ObservableObject {
         found = f
     }
 
-    @Published var found: Set<String> = []   // welche Datenarten Glowrep in Apple Health gefunden hat
+    @Published var found: Set<String> = []   // welche Datenarten celado in Apple Health gefunden hat
 
     // Neuestes Körpergewicht und Alter aus Apple Health (für das Profil)
     func bodyMass() async -> (Date, Double)? {
@@ -568,7 +568,7 @@ enum CoachMath {
     // a/b getrennt für Männer (0,64/1,92) und Frauen (0,86/1,67). Die Gewichtung bildet den Laktat-Anstieg ab:
     // eine Minute bei 85 % Pulsreserve zählt etwa 4-mal so viel wie eine Minute bei 50 %.
     // Krafttraining: Der Puls unterschätzt die Belastung (kurze Sätze, lange Pausen). Für Kraft-, Core- und
-    // HIIT-Einheiten aus Apple Health rechnet Glowrep deshalb mindestens mit einer Belastung wie bei 60 %
+    // HIIT-Einheiten aus Apple Health rechnet celado deshalb mindestens mit einer Belastung wie bei 60 %
     // Pulsreserve über die ganze Dauer (entspricht einer Einheit mit Session-RPE ≈ 7, Foster 2001, Day 2004).
 
     struct StrainResult { var trimp = 0.0; var value = 0; var easy = 0.0; var mid = 0.0; var hard = 0.0; var steps = 0.0; var stepTrimp = 0.0; var strengthTrimp = 0.0; var strengthMin = 0.0 }
@@ -970,8 +970,8 @@ enum CoachMath {
             if !rec.sick && !rec.driver.isEmpty { t.recovery.summary += " " + rec.driver }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
-            t.recovery.summary = rec.calibrating ? "Glowrep lernt gerade deinen Normalbereich. Nach 7 Nächten mit Apple Watch gibt es hier einen Wert."
-                : "Für die Erholung braucht Glowrep HRV-Messungen der Apple Watch aus der Nacht."
+            t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich. Nach 7 Nächten mit Apple Watch gibt es hier einen Wert."
+                : "Für die Erholung braucht celado HRV-Messungen der Apple Watch aus der Nacht."
         }
 
         // Belastung + Ziel je nach Erholung
@@ -1003,7 +1003,7 @@ enum CoachMath {
             }
         } else {
             t.strain.sub = "keine Daten"
-            t.strain.summary = "Für die Belastung braucht Glowrep Puls- oder Schrittdaten aus Apple Health."
+            t.strain.summary = "Für die Belastung braucht celado Puls- oder Schrittdaten aus Apple Health."
         }
 
         // Erholung live: der Morgenwert ist die Basis, die Belastung des Tages zehrt daran,
@@ -1063,11 +1063,11 @@ enum CoachMath {
             }
         } else if let sv = sv {
             t.headline = sv >= 70 ? "Gut geschlafen" : "Kurze Nacht"; t.symbol = "moon.stars.fill"; t.level = 1
-            t.advice = sv >= 70 ? "Gute Grundlage für heute. Für die Erholung lernt Glowrep noch deinen Normalbereich."
+            t.advice = sv >= 70 ? "Gute Grundlage für heute. Für die Erholung lernt celado noch deinen Normalbereich."
                 : "Der Schlaf war knapp. Trainiere normal, aber steigere heute nicht."
         } else {
             t.headline = "Willkommen bei Home"; t.symbol = "applewatch"
-            t.advice = "Trag die Apple Watch auch nachts. Dann zeigt Glowrep hier jeden Morgen Schlaf, Erholung und Belastung mit einer Empfehlung."
+            t.advice = "Trag die Apple Watch auch nachts. Dann zeigt celado hier jeden Morgen Schlaf, Erholung und Belastung mit einer Empfehlung."
         }
         if let p = rec.hrvPct { t.chips.append(CoachChip(text: "HRV \(pct(p))", tone: p >= 0.03 ? 1 : p <= -0.1 ? -1 : 0)) }
         if let d = rec.dRHR { t.chips.append(CoachChip(text: "Ruhepuls \(d >= 0 ? "+" : "−")\(Int(abs(d).rounded()))", tone: d <= -1 ? 1 : d >= 3 ? -1 : 0)) }

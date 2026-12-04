@@ -8,9 +8,9 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>Glowrep</title>
+<title>celado</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Glowrep">
+<meta name="apple-mobile-web-app-title" content="celado">
 <meta name="theme-color" content="#F2F2F7">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
@@ -528,7 +528,7 @@ button.supp-h{width:100%;text-align:left}
 .supp:not(.open) .supp-h{padding-bottom:14px}
 .supp .supp-h .chev{color:var(--ink3);transition:transform .25s}
 .supp.open .supp-h .chev{transform:rotate(90deg)}
-/* ===== Glowrep design: Apple-like, system font, iOS colours, Liquid Glass controls ===== */
+/* ===== celado design: Apple-like, system font, iOS colours, Liquid Glass controls ===== */
 :root{
   --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --ink2:#6C6C70; --ink3:#AEAEB2; --line:rgba(60,60,67,.13);
   --fill:#E5E5EA; --fill2:#F2F2F7; --accent:#007AFF; --accent-ink:#FFFFFF; --accent-soft:rgba(0,122,255,.1);
@@ -673,7 +673,7 @@ h2,.fold-t{font-weight:700;font-size:22px;letter-spacing:-.02em}
 <div class="toast" id="toast"></div>
 <div class="savepill" id="savePill" aria-live="polite"></div>
 <style>
-/* ===== Glowrep UI polish (v30): iOS springs, Liquid Glass, motion. Loaded after head.html, overrides only. ===== */
+/* ===== celado UI polish (v30): iOS springs, Liquid Glass, motion. Loaded after head.html, overrides only. ===== */
 :root{
   --spring:linear(0,.103,.331,.589,.815,.98,1.079,1.122,1.123,1.101,1.069,1.038,1.012,.996,.987,.984,.986,.989,.993,.997,1,1.001,1.002,1.002,1.002,1.001,1.001,1,1);
   --spring-soft:linear(0,.084,.263,.461,.638,.778,.88,.947,.988,1.009,1.018,1.02,1.018,1.014,1.01,1.007,1.004,1.002,1.001,1,1);
@@ -1028,7 +1028,7 @@ body.gated .tabs{display:none}
 window.GB_CONFIG = { url: 'https://acvkmmppiuekcjgywcnr.supabase.co', anonKey: 'sb_publishable_iJcSihRAIbPHDPVe6TMKVg_xRdO0QXi' };
 
 window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.pathname : 'https://adomueller-debug.github.io/glowrep/'; // in der iOS-App (capacitor://) zeigen Links auf die Web-App
-/* Glowrep web edition: login (Supabase Auth, email + password) and a small adapter
+/* celado web edition: login (Supabase Auth, email + password) and a small adapter
    that offers the same storage interface the app used inside Claude (window.claude.use('db' | 'user')).
    Data lives in one table, gymbuch_docs(user_id, path, data); row level security limits every user to own rows. */
 (function () {
@@ -1151,7 +1151,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   function renderGate(note) {
     const g = $('#gate'); g.hidden = false; document.body.classList.add('gated');
     if (mode === 'code') {
-      g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Einladungscode</h1><p class="cap">Glowrep ist gerade nur auf Einladung offen. Gib den Code ein, den du bekommen hast.</p><input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required><button class="btn pri" type="submit">Freischalten</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" id="gbLogout">Abmelden</button></div></form>`;
+      g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Einladungscode</h1><p class="cap">celado ist gerade nur auf Einladung offen. Gib den Code ein, den du bekommen hast.</p><input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required><button class="btn pri" type="submit">Freischalten</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" id="gbLogout">Abmelden</button></div></form>`;
       return;
     }
     if (mode === 'newpw') {
@@ -1159,7 +1159,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       return;
     }
     const reg = mode === 'register', forgot = mode === 'forgot';
-    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Glowrep</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training zu tracken.'}</p>
+    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training zu tracken.'}</p>
       <input class="inp" id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="E-Mail" required value="${(window.__gbMail || '').replace(/"/g, '')}">
       ${forgot ? '' : `<input class="inp" id="gPw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Passwort${reg ? ' (mind. 6 Zeichen)' : ''}" required minlength="6">`}
       ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
@@ -1237,7 +1237,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   function start() {
     const sm = /(?:^|[#&])stage=([^&]+)/.exec(location.hash); // iPhone-App: nur die 3D-Figur zeigen, ohne Anmeldung
     if (sm) { const go = () => window.GB_STAGE ? GB_STAGE(decodeURIComponent(sm[1])) : setTimeout(go, 30); go(); return; }
-    if (!URL0 || !KEY) { $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>Glowrep</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
+    if (!URL0 || !KEY) { $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>celado</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('access_token')) { // link from an email (password reset or confirmation)
       saveSession(withExp({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_in: +h.get('expires_in') || 3600, user: null }));
@@ -2640,7 +2640,7 @@ function renderToday() {
   if (key in DAYS && !needsSetup()) h += liveCardHTML(d, key, S.sessions[sidFor(d, key)]);
   if (needsSetup() && !S.profile.isNew && DB.ready) { S.profile.isNew = 1; applyPlan(); persist('profile'); return renderToday(); }
   if (needsSetup() && !S.wzShown && !$('#sheet').classList.contains('show')) { S.wzShown = true; setTimeout(() => { if (needsSetup()) openWizard(); }, 250); }
-  if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen bei Glowrep</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
+  if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen bei celado</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
   if (parseISO(d).getDay() === 0 && d <= today()) h += checkCard(d);
   h += reviewCard(d) + deloadCard(d);
   h += suppCard(d);
@@ -3244,7 +3244,7 @@ function importBackup(file) {
   const r = new FileReader();
   r.onload = () => {
     let d; try { d = JSON.parse(r.result); } catch (e) { toast('Datei ist kein gültiges Backup'); return; }
-    if (!d || d.app !== 'gymbuch') { toast('Datei ist kein Glowrep-Backup'); return; }
+    if (!d || d.app !== 'gymbuch') { toast('Datei ist kein celado-Backup'); return; }
     const ids = Object.keys(d.sessions || {});
     Object.assign(S.sessions, d.sessions || {}); S.baselines = Object.assign({}, S.baselines, d.baselines || {}); S.profile = Object.assign({}, S.profile, d.profile || {}); if (d.profile && !d.profile.myPlan) { delete S.profile.myPlan; delete S.profile.setup; }
     ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile');
@@ -3441,19 +3441,19 @@ function calEvents() {
     const end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
     const lines = [`Tag ${k}: ${D.title}`, `Dauer ca. ${fmtMin(dur.total)} (Aufwärmen ${fmtMin(dur.warm)}${dur.reha ? `, Reha ${fmtMin(dur.reha)}` : ''}, Training ${fmtMin(dur.train)})`, ''];
     D.items.forEach((it, i) => { const e = EX[it.ex]; if (!e) return; const u = it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''; lines.push(`${i + 1}. ${e.n}: ${it.type === 'cardio' ? it.reps : `${it.sets} × ${it.reps}${u}${it.side ? ' pro Seite' : ''}${it.rir && it.rir !== '–' ? ` · RIR ${it.rir}` : ''}`}${it.ss ? ' (Supersatz)' : ''}`); });
-    lines.push('', 'Sätze abhaken in Glowrep.');
-    out.push({ k, wd: +wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `Glowrep · Tag ${k} – ${D.title}`, desc: lines.join('\n'), mn });
+    lines.push('', 'Sätze abhaken in celado.');
+    out.push({ k, wd: +wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `celado · Tag ${k} – ${D.title}`, desc: lines.join('\n'), mn });
   }
   actList().filter(a => actWeekly(a) && (!a.to || a.to >= today())).forEach(a => {
     const d = new Date(t0); d.setDate(t0.getDate() + ((a.wd - t0.getDay() + 7) % 7)); if (a.from && iso(d) < a.from) d.setDate(d.getDate() + 7);
     const hm = calT('a:' + a.id) || (a.wd === 0 || a.wd === 6 ? T.we : T.wk), mn = clamp(Math.round(+a.min || 60), 5, 600), end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
-    out.push({ k: null, act: a.id, lbl: actName(a), wd: a.wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `${actIc(a)} ${actName(a)}`, desc: `${actName(a)} · ${actDur(a)} · ${INT[a.int] ? INT[a.int][0] : ''}\n\nIn Glowrep abhaken.`, mn });
+    out.push({ k: null, act: a.id, lbl: actName(a), wd: a.wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `${actIc(a)} ${actName(a)}`, desc: `${actName(a)} · ${actDur(a)} · ${INT[a.int] ? INT[a.int][0] : ''}\n\nIn celado abhaken.`, mn });
   });
   return out.sort((a, b) => ((a.wd + 6) % 7) - ((b.wd + 6) % 7));
 }
 function buildICS() {
   const now = new Date(), st = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Glowrep//Trainingsplan//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Glowrep Training'];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//celado//Trainingsplan//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:celado Training'];
   calEvents().forEach(e => { L.push('BEGIN:VEVENT', `UID:glowrep-${(DB.uid || 'local').slice(0, 16)}-${e.act ? 'act-' + e.act : 'tag-' + e.k}@glowrep`, `DTSTAMP:${st}`, `DTSTART:${e.start}`, `DTEND:${e.end}`, `RRULE:FREQ=WEEKLY;BYDAY=${BY[e.wd]}`, `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Training', 'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT'); });
   L.push('END:VCALENDAR');
   return L.map(icsFold).join('\r\n') + '\r\n';
@@ -3465,7 +3465,7 @@ async function exportCalendar() {
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   try {
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' }), url = URL.createObjectURL(blob);
-    if (ios) { const f = new File([ics], fn, { type: 'text/calendar' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Glowrep Training' }); return; } location.href = url; return; }
+    if (ios) { const f = new File([ics], fn, { type: 'text/calendar' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'celado Training' }); return; } location.href = url; return; }
     const a = document.createElement('a'); a.href = url; a.download = fn; document.body.appendChild(a); a.click(); a.remove(); toast('Kalenderdatei geladen: öffnen zum Hinzufügen');
   } catch (e) { if (e && e.name === 'AbortError') return; toast('Export hier nicht möglich'); }
 }
@@ -3970,14 +3970,14 @@ async function woShareImg(sid) {
   const st = [[trHM(r.min).replace(' Std. ', ' h ').replace(' min', ' min'), 'Zeit'], [r.vol >= 10000 ? fmt(r.vol / 1000, 1) + ' t' : fmt(Math.round(r.vol), 0) + ' kg', 'Volumen'], [String(r.sets), 'Sätze']];
   let sx = 80; st.forEach(([v, l]) => { font(64, 800); g.fillStyle = '#fff'; g.fillText(v, sx, 1080); const w = g.measureText(v).width; font(30, 500); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(l, sx, 1126); sx += Math.max(250, w + 90); });
   if (rec.length) { font(32, 600); g.fillStyle = '#FFB27A'; const t = rec.slice(0, 2).map(x => `${EX[x.ex].n} ${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}`).join(' · '); g.fillText(t.length > 52 ? t.slice(0, 51) + '…' : t, 80, 1200); }
-  font(28, 500); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillText('Mit Glowrep trainiert', 80, H - 70);
+  font(28, 500); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillText('Mit celado trainiert', 80, H - 70);
   return c.toDataURL('image/jpeg', .9);
 }
 function dataURLFile(u, name) { const b = atob(u.split(',')[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], name, { type: 'image/jpeg' }); }
 async function woShare(sid) {
   let u = SH.woImg && SH.woImg.sid === sid ? SH.woImg.u : null;
   const W = window.webkit && webkit.messageHandlers;
-  if (W && W.glowrepAsk) { if (!u) u = await woShareImg(sid); try { if (await W.glowrepAsk.postMessage({ type: 'extra', action: 'shareImage', src: u, text: 'Mein Training mit Glowrep' })) return; } catch (e) { } }
+  if (W && W.glowrepAsk) { if (!u) u = await woShareImg(sid); try { if (await W.glowrepAsk.postMessage({ type: 'extra', action: 'shareImage', src: u, text: 'Mein Training mit celado' })) return; } catch (e) { } }
   if (!u) { toast('Bild wird erstellt …'); u = await woShareImg(sid); SH.woImg = { sid, u }; toast('Bild fertig, nochmal auf Teilen tippen'); return; }
   const f = dataURLFile(u, 'glowrep-training.jpg');
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Mein Training' }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
@@ -4574,7 +4574,7 @@ function nativeUIStart(post) {
     els.clear();
     const g = D.getElementById('gate'), f = g.querySelector('form') || g;
     const sub = g.querySelector('p.cap,.cap'), msg = g.querySelector('.gate-msg'), btn = f.querySelector('button[type=submit],.btn.pri');
-    return { title: one(g.querySelector('h1')) || 'Glowrep', text: sub ? one(sub) : '', msg: msg ? one(msg) : '',
+    return { title: one(g.querySelector('h1')) || 'celado', text: sub ? one(sub) : '', msg: msg ? one(msg) : '',
       fields: [...f.querySelectorAll('input')].filter(vis).map(i => field(i)).filter(Boolean),
       submit: btn ? button(btn) : null,
       links: [...g.querySelectorAll('.gate-links button,[data-gm]')].filter(vis).map(button) };
@@ -4742,7 +4742,7 @@ html.native-btns #shBotIn{visibility:hidden}
   const hk = (action, data) => ask(Object.assign({ type: 'health', action }, data || {}));
   N.health = hk;
   hk('status').then(r => { HK.ok = !!(r && r.available); HK.on = HK.ok && lsGet('glowrep.health') === 'on'; if (HK.on) setTimeout(hkSync, 1500); }).catch(() => { });
-  // Gewicht: Glowrep -> Health (eigene Einträge) und Health -> Glowrep (z. B. Waage), Workouts beim Abschluss
+  // Gewicht: celado -> Health (eigene Einträge) und Health -> celado (z. B. Waage), Workouts beim Abschluss
   async function hkSync() {
     if (!HK.on || !S.syncSettled) return;
     try {
@@ -5313,7 +5313,7 @@ async function sharePlan() {
   if (!days.length) { toast('Dein Plan hat noch keine Übungen'); return; }
   const cust = {}; days.forEach(d => d.items.forEach(it => { const c = (S.profile.custom || {})[it.ex]; if (c) cust[it.ex] = c; }));
   const url = (window.GB_APP_URL || location.origin + location.pathname) + '#plan=' + b64e(JSON.stringify({ v: 1, n: userName(), days, cust }));
-  try { if (navigator.share) { await navigator.share({ title: 'Mein Glowrep-Trainingsplan', text: 'Hier ist mein Trainingsplan für Glowrep:', url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { if (navigator.share) { await navigator.share({ title: 'Mein celado-Trainingsplan', text: 'Hier ist mein Trainingsplan für celado:', url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch (e) { prompt('Plan-Link', url); }
 }
 function cleanPlan(d) {
@@ -5953,7 +5953,7 @@ const TRI = {
 };
 const tmRow = (n, m, cls) => `<div class="tm-row ${cls || ''}"><span class="tm-th"></span><div style="min-width:0"><div class="tm-n">${n}</div><div class="tm-m">${m}</div></div><span class="tm-dots"><i></i><i></i><i></i></span></div>`;
 const TOUR = [
-  { t: 'Willkommen bei Glowrep', p: 'Drei Bereiche, mehr brauchst du nicht: <b>Training</b> für heute, <b>Trends</b> für deine Entwicklung und <b>Plan</b> für Plan, Ziele und Einstellungen.',
+  { t: 'Willkommen bei celado', p: 'Drei Bereiche, mehr brauchst du nicht: <b>Training</b> für heute, <b>Trends</b> für deine Entwicklung und <b>Plan</b> für Plan, Ziele und Einstellungen.',
     m: `<div class="t1-scr a"><div class="t1-h">Training</div><div class="tm-c">${tmRow('Goblet Squat', '3 × 8–10')}${tmRow('Latzug', '3 × 8–12')}</div></div>
       <div class="t1-scr b"><div class="t1-h">Trends</div><div class="tm-c t1-bars">${[38, 46, 44, 58, 62, 70, 84].map(h => `<i style="height:${h}%"></i>`).join('')}</div></div>
       <div class="t1-scr c"><div class="t1-h">Plan</div><div class="t1-tg">${[['#34C759', '84 kg'], ['#007AFF', '4 Tage'], ['#FF9500', '3 / 9'], ['#AF52DE', '7']].map(([c, v]) => `<div class="tm-c"><i class="t1-ic" style="display:block;background:${c}"></i><b>${v}</b></div>`).join('')}</div></div>
@@ -6037,7 +6037,7 @@ function tourAuto() {
 setInterval(tourAuto, 900);
 document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) openTour(); });
 
-/* ===== Glowrep UI polish (v30): spring press feedback, Liquid Glass glow, tab lens, page + sheet motion, haptics =====
+/* ===== celado UI polish (v30): spring press feedback, Liquid Glass glow, tab lens, page + sheet motion, haptics =====
    Self-contained: only reads S / setTab globals from app.js and listens to DOM events, so app logic stays untouched. */
 (function () {
   'use strict';
@@ -6253,7 +6253,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   }
 })();
 
-/* ===== Glowrep Liquid Glass tab bar (v34) =====
+/* ===== celado Liquid Glass tab bar (v34) =====
    Behaves like the iOS 26 tab bar: press -> the selection turns into a clear glass drop that floats above the bar,
    drag sideways -> the drop follows the finger and magnifies/refracts the icons under it, release -> it springs
    onto the nearest tab and settles back into a tinted pill.
@@ -6482,9 +6482,9 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     const i = h.indexOf('<div class="card pad cap supp-info"'); if (i >= 0) h = h.slice(0, i);
     const on = notifyOn();
     const txt = !on ? 'Aus. Du hakst deine Supplements nur in der App ab.'
-      : notifyState === 'denied' ? 'Mitteilungen sind in den iPhone-Einstellungen für Glowrep ausgeschaltet.'
-        : notifyState === 'on' ? 'Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn Glowrep geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.'
-          : 'Dein iPhone erinnert dich zu jeder Uhrzeit. Beim Einschalten fragt es einmal, ob Glowrep Mitteilungen schicken darf.';
+      : notifyState === 'denied' ? 'Mitteilungen sind in den iPhone-Einstellungen für celado ausgeschaltet.'
+        : notifyState === 'on' ? 'Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn celado geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.'
+          : 'Dein iPhone erinnert dich zu jeder Uhrzeit. Beim Einschalten fragt es einmal, ob celado Mitteilungen schicken darf.';
     h += `<div class="card pad" id="suppNotif"><label class="tgl"><span><span class="row-name">Mitteilungen</span><span class="cap" style="display:block;margin-top:2px">${esc(txt)}</span></span><input type="checkbox" id="suppNotifTgl" ${on ? 'checked' : ''}><i></i></label>${on && notifyState === 'denied' ? '<button class="btn ghost" id="suppNotifSet" style="margin-top:10px">In den Einstellungen erlauben</button>' : ''}</div>`;
     return h;
   };
@@ -6498,7 +6498,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     e.preventDefault(); ask('notifySettings').catch(() => { });
   }, true);
 
-  // Im Widget oder in der Mitteilung abgehakt -> in die Glowrep-Daten übernehmen
+  // Im Widget oder in der Mitteilung abgehakt -> in die celado-Daten übernehmen
   let pendBusy = false;
   async function applyPending() {
     if (!S.syncSettled || pendBusy) return; pendBusy = true;
