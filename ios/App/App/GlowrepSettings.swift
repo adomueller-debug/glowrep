@@ -364,7 +364,7 @@ struct ProfileEditor: View {
 
     private func saveWeight() {
         guard loaded, let n = Self.num(weight), n >= 30, n <= 250 else { return }
-        engine.saveProfile("if(bwNow()!==\(n)){S.profile.bw=(S.profile.bw||[]).filter(function(x){return x.d!==today();}).concat([{d:today(),kg:\(n)}]);if(S.profile.bwStart==null)S.profile.bwStart=\(n);}")
+        engine.saveProfile("if(bwNow()!==\(n)){S.profile.bw=(S.profile.bw||[]).filter(function(x){return x.d!==today();}).concat([{d:today(),kg:\(n),t:Date.now()}]);if(S.profile.bwStart==null)S.profile.bwStart=\(n);}")
     }
 
     private func saveAreas() {
@@ -826,6 +826,8 @@ struct SuppDetail: View {
 @MainActor
 final class PlanBoardData: ObservableObject {
     @Published var bw: Double?
+    @Published var bwFrom = ""     // Herkunft der neuesten Messung: „health“ oder leer (selbst eingetragen)
+    @Published var bwWhen = ""     // „heute“, „gestern“ oder „3. Dez“
     @Published var goalW: Double?
     @Published var start: Double?
     @Published var series: [Double] = []
@@ -851,7 +853,9 @@ final class PlanBoardData: ObservableObject {
           var ov=overall(),days={};Object.keys(WD_MAP).forEach(function(w){var k=WD_MAP[w];if(k&&(DAYS[k]||k==='Y'))days[w]=k;});
           var pain=sessionsSorted().filter(function(x){return x[1].pain!=null;}).map(function(x){return [x[1].date,x[1].pain];})
             .concat((S.profile.checks||[]).filter(function(c){return c.pain!=null;}).map(function(c){return [c.d,c.pain];})).sort(function(a,b){return a[0]<b[0]?-1:1;});
-          return {bw:num(bwNow()),goalW:num(bwGoalVal()),start:num(S.profile.bwStart),series:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-10).map(function(x){return +x.kg;}),
+          var bl=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).pop();
+          var bwWhen=!bl?'':bl.d===today()?'heute':bl.d===addDays(today(),-1)?'gestern':shortDate(bl.d);
+          return {bw:num(bwNow()),bwFrom:bl&&bl.src||'',bwWhen:bwWhen,goalW:num(bwGoalVal()),start:num(S.profile.bwStart),series:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-10).map(function(x){return +x.kg;}),
             trend:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-40).map(function(x){return [x.d,+x.kg];}),
             goal:g?g[1]:'',until:until,pct:ov.pct,done:ov.done,n:ov.n,days:days,reha:rehaOn(),areas:rehaAreas().map(function(a){return REHA[a].t;}),groin:hasGroin(),
             pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1};})()
@@ -859,6 +863,7 @@ final class PlanBoardData: ObservableObject {
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         bw = n(o["bw"]); goalW = n(o["goalW"]); start = n(o["start"])
+        bwFrom = o["bwFrom"] as? String ?? ""; bwWhen = o["bwWhen"] as? String ?? ""
         series = (o["series"] as? [Any] ?? []).compactMap { n($0) }
         let iso = DateFormatter()
         iso.locale = Locale(identifier: "en_US_POSIX")
@@ -894,7 +899,8 @@ struct PlanBoard: View {
     @AppStorage("glowrep.plan.painScale") private var scale = "pain"
     @State private var weight = ""
     @State private var target = ""
-    @State private var health: Double?
+    @State private var hkAsk = false        // Gewicht aus Apple Health ist noch nicht freigegeben
+    @State private var addWeight = false    // Blatt „Messung eintragen“
     @State private var rehaOn = false
     @FocusState private var field: Int?
 
@@ -909,6 +915,15 @@ struct PlanBoard: View {
             if d.reha { painCard }
         }
         .task(id: engine.app?.str("title")) { await reload() }
+        .sheet(isPresented: $addWeight) {
+            WeightEntrySheet(start: d.bw) { day, kg in
+                Task {
+                    await GlowrepHealth.shared.addManualWeight(engine, day: day, kilograms: kg)
+                    try? await Task.sleep(nanoseconds: 300_000_000); await reload()
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .onChange(of: rehaOn) { _, v in
             guard d.loaded, v != d.reha else { return }
             engine.saveProfile("S.profile.reha=\(v);syncCopen()")
@@ -923,11 +938,13 @@ struct PlanBoard: View {
     }
 
     private func reload() async {
+        // Neue Messungen der Waage zuerst übernehmen, damit „Aktuell“ immer das neueste Gewicht zeigt
+        await GlowrepHealth.shared.syncWeights(engine)
+        hkAsk = await GlowrepHealth.shared.weightNeedsAccess()
         await d.load(engine)
         weight = d.bw.map(ProfileEditor.fmt) ?? ""
         target = d.goalW.map(ProfileEditor.fmt) ?? ""
         rehaOn = d.reha
-        health = await coach.bodyMass()?.1
     }
 
     private func card<C: View>(_ title: String, _ symbol: String, _ color: Color, open: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
@@ -961,9 +978,25 @@ struct PlanBoard: View {
                 numberField("Aktuell", $weight, 1)
                 numberField("Ziel", $target, 2)
             }
-            if let h = health, abs(h - (ProfileEditor.num(weight) ?? 0)) >= 0.1 {
-                Button { weight = ProfileEditor.fmt(h); saveWeights() } label: {
-                    Label("Aus Apple Health: \(ProfileEditor.fmt(h)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+            HStack(spacing: 8) {
+                if !d.bwWhen.isEmpty {
+                    Label(d.bwFrom == "health" ? "Apple Health · \(d.bwWhen)" : "Selbst eingetragen · \(d.bwWhen)",
+                          systemImage: d.bwFrom == "health" ? "heart.fill" : "pencil")
+                        .font(.footnote).foregroundStyle(.secondary).labelStyle(WeightSourceLabel(health: d.bwFrom == "health"))
+                }
+                Spacer(minLength: 0)
+                Button { addWeight = true } label: {
+                    Label("Messung", systemImage: "plus").font(.footnote.weight(.semibold))
+                }
+                .tint(.primary)
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                .accessibilityLabel("Messung eintragen")
+            }
+            if hkAsk {
+                Button {
+                    Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
+                } label: {
+                    Label("Gewicht aus Apple Health übernehmen", systemImage: "heart.fill").font(.footnote.weight(.semibold))
                 }
                 .tint(.pink)
                 .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
@@ -1035,13 +1068,14 @@ struct PlanBoard: View {
     }
 
     private func saveWeights() {
-        var js = ""
+        var changed = false
+        // „Aktuell“ geändert = heute selbst gewogen (landet auch in Apple Health)
         if let n = ProfileEditor.num(weight), n >= 30, n <= 250, n != d.bw {
-            js += "S.profile.bw=(S.profile.bw||[]).filter(function(x){return x.d!==today();}).concat([{d:today(),kg:\(n)}]);if(S.profile.bwStart==null)S.profile.bwStart=\(n);"
+            changed = true
+            Task { await GlowrepHealth.shared.addManualWeight(engine, day: WeightEntrySheet.day(Date()), kilograms: n) }
         }
-        if let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW { js += "S.profile.bwGoal=\(n);" }
-        guard !js.isEmpty else { return }
-        engine.saveProfile(js)
+        if let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW { engine.saveProfile("S.profile.bwGoal=\(n)"); changed = true }
+        guard changed else { return }
         Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
     }
 
@@ -1365,5 +1399,66 @@ struct PlanWeekHeader: View {
         count = (o["n"] as? NSNumber)?.intValue ?? 0
         exercises = (o["ex"] as? NSNumber)?.intValue ?? 0
         minutes = (o["min"] as? NSNumber)?.intValue ?? 0
+    }
+}
+
+// Herkunft der Gewichts-Messung: Herz in Pink für Apple Health, sonst ein Stift
+private struct WeightSourceLabel: LabelStyle {
+    let health: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.foregroundStyle(health ? Color.pink : Color.secondary).font(.caption2)
+            configuration.title
+        }
+    }
+}
+
+// Blatt „Messung eintragen“: für alle ohne smarte Waage oder wenn man woanders gewogen hat
+struct WeightEntrySheet: View {
+    var start: Double?
+    var onSave: (String, Double) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var date = Date()
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    static func day(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private var value: Double? {
+        guard let n = ProfileEditor.num(text), n >= 30, n <= 250 else { return nil }
+        return n
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        TextField("–", text: $text)
+                            .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                            .keyboardType(.decimalPad).focused($focused)
+                        Text("kg").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    DatePicker("Gewogen am", selection: $date, in: ...Date(), displayedComponents: .date)
+                } footer: {
+                    Text("Die Messung wird auch in Apple Health gespeichert. Gibt es für den Tag schon einen Wert, wird er ersetzt.")
+                }
+            }
+            .navigationTitle("Messung eintragen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        if let v = value { onSave(Self.day(date), v); dismiss() }
+                    }
+                    .fontWeight(.semibold).disabled(value == nil)
+                }
+            }
+            .onAppear { text = start.map(ProfileEditor.fmt) ?? ""; focused = true }
+        }
     }
 }

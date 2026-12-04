@@ -68,11 +68,12 @@ final class GlowrepHealth {
             NSCompoundPredicate(notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default()))
         ])
         let found = try await query(bodyMass, predicate: predicate, limit: HKObjectQueryNoLimit)
-        var perDay: [String: Double] = [:]
+        var perDay: [String: (Double, Date)] = [:]
         for case let s as HKQuantitySample in found.sorted(by: { $0.startDate < $1.startDate }) {
-            perDay[Self.day(s.startDate)] = s.quantity.doubleValue(for: kg)
+            perDay[Self.day(s.startDate)] = (s.quantity.doubleValue(for: kg), s.startDate)
         }
-        return perDay.keys.sorted().map { ["d": $0, "kg": perDay[$0]!] }
+        // t = Zeitpunkt der Messung (ms), damit eine spätere Waagen-Messung einen früheren Eintrag desselben Tages ablöst
+        return perDay.keys.sorted().map { ["d": $0, "kg": perDay[$0]!.0, "t": (perDay[$0]!.1.timeIntervalSince1970 * 1000).rounded()] }
     }
 
     // MARK: - Hilfen
@@ -101,5 +102,54 @@ final class GlowrepHealth {
         let p = day.split(separator: "-").compactMap { Int($0) }
         guard p.count == 3 else { return nil }
         return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+    }
+}
+
+// MARK: - Körpergewicht zwischen Apple Health und Glowrep abgleichen
+// Health → Glowrep: Messungen der Waage (oder anderer Apps) werden automatisch übernommen, die neueste ist das aktuelle Gewicht.
+// Glowrep → Health: selbst eingetragene Messungen (z. B. beim Arzt gewogen) werden in Health gespeichert.
+extension GlowrepHealth {
+    // Muss Glowrep für das Gewicht noch um Freigabe bitten? (Lesen + Schreiben)
+    func weightNeedsAccess() async -> Bool {
+        guard available else { return false }
+        let status = try? await store.statusForAuthorizationRequest(toShare: [bodyMass], read: [bodyMass])
+        return status == .shouldRequest
+    }
+
+    func requestWeightAccess() async {
+        guard available else { return }
+        try? await store.requestAuthorization(toShare: [bodyMass], read: [bodyMass])
+    }
+
+    // Holt die Messungen der letzten 120 Tage und trägt sie in die Gewichtsliste ein.
+    // Regeln: Tag ohne Eintrag → Health-Wert. Eintrag stammt aus Health → aktualisieren.
+    // Selbst eingetragen → bleibt, außer die Waage hat am selben Tag später gemessen.
+    // Gibt die Zahl der geänderten Tage zurück.
+    @MainActor @discardableResult
+    func syncWeights(_ engine: GlowrepEngine) async -> Int {
+        guard available, let got = try? await readWeights(days: 120), !got.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: got), let list = String(data: data, encoding: .utf8) else { return 0 }
+        let js = """
+        (function(){if(!S.syncSettled||!S.profile)return 0;var got=\(list),bw=(S.profile.bw||[]).slice(),ch=0,t=today();
+          got.forEach(function(x){if(!x||!x.d||!(x.kg>0)||x.d>t)return;var kg=Math.round(x.kg*10)/10,i=-1;
+            bw.forEach(function(e,j){if(e&&e.d===x.d)i=j;});
+            if(i<0){bw.push({d:x.d,kg:kg,src:'health',t:x.t});ch++;return;}
+            var e=bw[i];if(e.src==='health'){if(Math.abs(e.kg-kg)>=0.05||e.t!==x.t){bw[i]={d:x.d,kg:kg,src:'health',t:x.t};ch++;}return;}
+            if(e.t&&x.t>e.t&&Math.abs(e.kg-kg)>=0.05){bw[i]={d:x.d,kg:kg,src:'health',t:x.t};ch++;}});
+          if(!ch)return 0;S.profile.bw=bw;if(S.profile.bwStart==null)S.profile.bwStart=bwNow();
+          persist('profile');try{rerender();}catch(e){}return ch;})()
+        """
+        return (await engine.json(js) as? NSNumber)?.intValue ?? 0
+    }
+
+    // Selbst gewogen: Messung für einen Tag eintragen (ersetzt den Eintrag dieses Tages) und in Health speichern
+    @MainActor
+    func addManualWeight(_ engine: GlowrepEngine, day: String, kilograms: Double) async {
+        guard kilograms >= 30, kilograms <= 250, day.count == 10, day.allSatisfy({ $0.isNumber || $0 == "-" }) else { return }
+        let kg = (kilograms * 10).rounded() / 10
+        engine.saveProfile("var _t=Date.now();S.profile.bw=(S.profile.bw||[]).filter(function(x){return x&&x.d!=='\(day)';}).concat([{d:'\(day)',kg:\(kg),t:_t}]);if(S.profile.bwStart==null)S.profile.bwStart=bwNow()")
+        guard available else { return }
+        if await weightNeedsAccess() { await requestWeightAccess() }
+        _ = try? await saveWeight(day: day, kilograms: kg)
     }
 }

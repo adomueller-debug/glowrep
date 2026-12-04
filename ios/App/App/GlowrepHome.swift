@@ -256,11 +256,13 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine) } }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine) }
+            // Neue Messung der Waage aus Apple Health übernehmen (aktuelles Gewicht für Plan und Trends)
+            Task { try? await Task.sleep(for: .seconds(2)); await GlowrepHealth.shared.syncWeights(engine) }
         }
         // Läuft die App, rechnet Home alle 5 Minuten neu (Energie sinkt mit der Zeit), neue Health-Daten kommen sofort
         .task {
