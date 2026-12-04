@@ -6,16 +6,15 @@ import SwiftUI
 // und berechnet daraus drei Werte von 0 bis 100: Schlaf, Erholung und Belastung.
 // Alles wird auf dem iPhone gerechnet, keine Gesundheitsdaten verlassen das Gerät.
 //
-// Grundidee: Jeder Wert vergleicht dich mit dir selbst (deinem Normalbereich der letzten 30 Tage),
-// nicht mit Durchschnittsmenschen.
+// Grundidee: Jeder Wert vergleicht dich mit dir selbst (deinem Normalbereich der letzten 30–60 Tage),
+// nicht mit Durchschnittsmenschen. Gewichte und Schwellen stammen aus der Forschung, Quellen stehen
+// bei den einzelnen Rechnungen (Abschnitte Belastung, Schlaf, Erholung).
 //
-// Erholung  = 50 % HRV im Schlaf (logarithmiert) + 25 % Ruhepuls + 15 % Schlaf-Score,
-//             dazu Abzug bei erhöhter Atemfrequenz / Hauttemperatur (Infekt-Zeichen).
-//             Die gewichtete Abweichung wird über die Normalverteilung auf 0–100 umgerechnet (normaler Tag ≈ 60).
-// Schlaf    = 45 % Dauer im Verhältnis zum Bedarf, 20 % Schlafphasen, 15 % Effizienz,
-//             15 % Regelmäßigkeit, 5 % Unterbrechungen.
-// Belastung = Trainingslast des Tages aus dem Puls (TRIMP nach Banister, mit Herzfrequenz-Reserve),
-//             auf 0–100 % umgerechnet: 100 · (1 − e^(−TRIMP / 120)).
+// Erholung  = 35 % HRV der Nacht + 15 % HRV-Trend (7 Nächte) + 20 % Ruhepuls + 20 % Schlaf
+//             + 10 % Belastung der Vortage (7 zu 28 Tage), Abzug bei Infekt-Zeichen. Normaler Tag ≈ 58.
+// Schlaf    = 40 Dauer/Bedarf + 10 Schlafschuld + 15 Effizienz + 10 Wachphasen + 10 Phasen + 15 Regelmäßigkeit.
+// Belastung = Trainingsimpuls (TRIMP nach Banister) aus dem Puls, Kraft-Ausgleich, Schritte;
+//             100 · (1 − e^(−TRIMP / 120)). Ziel = typischer Trainingstag × Faktor nach Erholung.
 
 // MARK: - Rohdaten einer Nacht
 
@@ -47,6 +46,7 @@ struct CoachRaw {
     var workouts: [CoachWorkout] = []                // Trainings aus Apple Health seit gestern
     var hrMax: Double = 190
     var female = false
+    var age: Int?
     var loadedAt = Date()
 }
 
@@ -104,6 +104,7 @@ struct CoachWorkout: Identifiable {
     let end: Date
     let name: String
     let symbol: String
+    var strength = false   // Kraft, Core, HIIT: der Puls unterschätzt hier die Belastung
     var id: Date { start }
 }
 
@@ -147,6 +148,8 @@ struct CoachToday {
     var recovery = CoachScore()
     var strain = CoachScore()
     var strainTarget: ClosedRange<Int>?
+    var targetNote = ""                   // warum das Ziel so liegt (Erholung, typischer Trainingstag, Lastverhältnis)
+    var acwr: Double?                     // akute (7 Tage) zu chronischer (28 Tage) Belastung
     var zones: (easy: Int, mid: Int, hard: Int) = (0, 0, 0)
     var night: CoachNight?
     var sleepNeed: Double = 480
@@ -320,7 +323,8 @@ final class GlowrepCoach: ObservableObject {
     private func fetch() async throws -> CoachRaw {
         var r = CoachRaw()
         let cal = Calendar.current, now = Date()
-        let start = cal.date(byAdding: .day, value: -45, to: cal.startOfDay(for: now)) ?? now
+        // 60 Tage: stabiler Normalbereich für die HRV (Plews et al. 2012/2013 empfehlen lange Referenzzeiträume)
+        let start = cal.date(byAdding: .day, value: -60, to: cal.startOfDay(for: now)) ?? now
         let bpm = HKUnit.count().unitDivided(by: .minute())
 
         r.nights = try await nights(from: start, to: now)
@@ -366,13 +370,13 @@ final class GlowrepCoach: ObservableObject {
         }
         r.stepBins = bins
 
-        // Trainings seit gestern (für die Energiekurve)
-        let wStart = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) ?? now
-        let wq = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: wStart, end: now))],
-                                         sortDescriptors: [SortDescriptor(\.startDate)], limit: 50)
+        // Trainings der letzten 30 Tage (Energiekurve, Krafttraining in der Belastung)
+        let wq = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: hrStart, end: now))],
+                                         sortDescriptors: [SortDescriptor(\.startDate)], limit: 300)
         r.workouts = try await wq.result(for: store).map {
             let n = Self.workoutName($0.workoutActivityType)
-            return CoachWorkout(start: $0.startDate, end: $0.endDate, name: n.0, symbol: n.1)
+            let strength: Set<HKWorkoutActivityType> = [.traditionalStrengthTraining, .functionalStrengthTraining, .coreTraining, .highIntensityIntervalTraining, .crossTraining]
+            return CoachWorkout(start: $0.startDate, end: $0.endDate, name: n.0, symbol: n.1, strength: strength.contains($0.workoutActivityType))
         }
 
         // Maximalpuls: Formel nach Tanaka (208 − 0,7 × Alter) oder der höchste gemessene Wert, je nachdem was höher ist
@@ -382,6 +386,7 @@ final class GlowrepCoach: ObservableObject {
         }
         let formula = age.map { 208 - 0.7 * Double($0) } ?? 190
         r.hrMax = max(formula, min(seenMax, 220))
+        r.age = age
         r.female = (try? store.biologicalSex().biologicalSex) == .female
         r.loadedAt = now
         return r
@@ -548,12 +553,25 @@ enum CoachMath {
     }
 
     // MARK: Belastung
+    //
+    // Grundlage: Trainingsimpuls (TRIMP) nach Banister (1991): Minuten × Pulsreserve-Anteil × a·e^(b·Anteil),
+    // a/b getrennt für Männer (0,64/1,92) und Frauen (0,86/1,67). Die Gewichtung bildet den Laktat-Anstieg ab:
+    // eine Minute bei 85 % Pulsreserve zählt etwa 4-mal so viel wie eine Minute bei 50 %.
+    // Krafttraining: Der Puls unterschätzt die Belastung (kurze Sätze, lange Pausen). Für Kraft-, Core- und
+    // HIIT-Einheiten aus Apple Health rechnet Glowrep deshalb mindestens mit einer Belastung wie bei 60 %
+    // Pulsreserve über die ganze Dauer (entspricht einer Einheit mit Session-RPE ≈ 7, Foster 2001, Day 2004).
 
-    struct StrainResult { var trimp = 0.0; var value = 0; var easy = 0.0; var mid = 0.0; var hard = 0.0; var steps = 0.0; var stepTrimp = 0.0 }
+    struct StrainResult { var trimp = 0.0; var value = 0; var easy = 0.0; var mid = 0.0; var hard = 0.0; var steps = 0.0; var stepTrimp = 0.0; var strengthTrimp = 0.0; var strengthMin = 0.0 }
 
-    // Ein Stück Belastung: eine Pulsminute (zone 0–2) oder 15 Minuten Schritte ohne erhöhten Puls (zone 3)
+    // Ein Stück Belastung: eine Pulsminute (zone 0–2), 15 Minuten Schritte ohne erhöhten Puls (zone 3)
+    // oder der Kraft-Ausgleich einer Trainingseinheit (zone 4)
     struct LoadBit { let t: Date; let trimp: Double; let minutes: Double; let zone: Int }
     static let trimpPerStep = 0.0015   // 1000 Schritte ≈ 1,5 TRIMP (10 000 Schritte Alltag ≈ 12 % Belastung)
+    static let trimpScale = 120.0      // Belastung % = 100 · (1 − e^(−TRIMP / 120)): 60 min Lauf bei 70 % Pulsreserve ≈ 58 %
+    static let strengthHRR = 0.6       // Mindest-Intensität für Krafttraining (Anteil Pulsreserve)
+
+    static func percent(_ trimp: Double) -> Int { Int((100 * (1 - exp(-max(0, trimp) / trimpScale))).rounded()) }
+    static func trimpFor(percent p: Double) -> Double { -trimpScale * log(1 - clamp(p / 100, 0, 0.99)) }
 
     static func loadBits(raw: CoachRaw, day: String) -> [LoadBit] {
         let base = baseline(raw.rhr, before: day)
@@ -571,6 +589,18 @@ enum CoachMath {
             covered.insert(Int(m.0.timeIntervalSince1970 / 900))
             out.append(LoadBit(t: m.0, trimp: dt * hrr * a * exp(b * hrr), minutes: dt, zone: hrr < 0.5 ? 0 : hrr < 0.7 ? 1 : 2))
         }
+        // Krafttraining: fehlende Belastung bis zur Mindest-Intensität ergänzen
+        let perMin = strengthHRR * a * exp(b * strengthHRR)
+        for w in raw.workouts where w.strength && GlowrepShared.day(w.start) == day {
+            let minutes = min(150, w.end.timeIntervalSince(w.start) / 60)
+            guard minutes >= 5 else { continue }
+            let measured = out.filter { $0.zone <= 2 && $0.t >= w.start && $0.t < w.end }.reduce(0) { $0 + $1.trimp }
+            let extra = minutes * perMin - measured
+            if extra > 0 {
+                out.append(LoadBit(t: w.end.addingTimeInterval(-60), trimp: extra, minutes: minutes, zone: 4))
+                for k in stride(from: w.start.timeIntervalSince1970, to: w.end.timeIntervalSince1970, by: 900) { covered.insert(Int(k / 900)) }
+            }
+        }
         for s in raw.stepBins[day] ?? [] where !covered.contains(Int(s.0.timeIntervalSince1970 / 900)) {
             out.append(LoadBit(t: s.0, trimp: s.1 * trimpPerStep, minutes: s.1, zone: 3))
         }
@@ -586,12 +616,66 @@ enum CoachMath {
             case 0: r.easy += bit.minutes
             case 1: r.mid += bit.minutes
             case 2: r.hard += bit.minutes
+            case 4: r.strengthTrimp += bit.trimp; r.strengthMin += bit.minutes
             default: r.stepTrimp += bit.trimp
             }
         }
         r.steps = (raw.stepBins[day] ?? []).reduce(0) { $0 + $1.1 }
-        r.value = Int((100 * (1 - exp(-r.trimp / 120))).rounded())
+        r.value = percent(r.trimp)
         return r
+    }
+
+    // Tageslast (TRIMP) für alle Tage mit Daten
+    static func dailyLoads(raw: CoachRaw) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for d in Set(raw.hrMinutes.keys).union(raw.stepBins.keys) {
+            if let s = strain(raw: raw, day: d) { out[d] = s.trimp }
+        }
+        return out
+    }
+
+    // Akute (7 Tage) und chronische (28 Tage) Last als exponentiell gewichtete Mittel (Williams et al. 2017),
+    // jeweils bis einschließlich dem Vortag von `day`. nil, solange weniger als 14 Tage Daten da sind.
+    struct LoadState { var acute: Double; var chronic: Double; var ratio: Double?; var typical: Double; var days: Int }
+
+    static func loadState(_ loads: [String: Double], before day: String) -> LoadState? {
+        let known = loads.keys.filter { $0 < day }.sorted()
+        guard let first = known.first else { return nil }
+        let la = 2.0 / (7 + 1), lc = 2.0 / (28 + 1)
+        var a = 0.0, c = 0.0, d = first, n = 0
+        while d < day && n < 400 {
+            let l = loads[d] ?? 0
+            if n == 0 { a = l; c = l } else { a = la * l + (1 - la) * a; c = lc * l + (1 - lc) * c }
+            d = addDays(d, 1); n += 1
+        }
+        // typischer Trainingstag: Median der Tage mit mindestens 25 % Belastung in den letzten 28 Tagen
+        let from = addDays(day, -28)
+        let train = known.filter { $0 >= from }.compactMap { loads[$0] }.filter { $0 >= trimpFor(percent: 25) }.sorted()
+        let typical = train.count >= 3 ? train[train.count / 2] : trimpFor(percent: 50)
+        return LoadState(acute: a, chronic: c, ratio: n >= 14 && c >= 8 ? a / c : nil, typical: typical, days: n)
+    }
+
+    // Zielbelastung: dein typischer Trainingstag × Faktor nach Erholung, gebremst, wenn die letzten 7 Tage
+    // schon deutlich über deinem 4-Wochen-Schnitt lagen (Lastverhältnis > 1,3; Gabbett 2016, Williams 2017).
+    static func strainTarget(recovery rv: Int, sick: Bool, load: LoadState?) -> (ClosedRange<Int>, String) {
+        let typical = load?.typical ?? trimpFor(percent: 50)
+        let f: (Double, Double), why: String
+        if sick { f = (0, 0.2); why = "Infekt-Zeichen in der Nacht, daher nur leichte Bewegung." }
+        else if rv >= 67 { f = (0.9, 1.3); why = "Gut erholt: ein normaler bis etwas härterer Trainingstag als sonst." }
+        else if rv >= 34 { f = (0.6, 1.0); why = "Mittel erholt: höchstens ein normaler Trainingstag." }
+        else { f = (0.2, 0.55); why = "Wenig erholt: deutlich leichter als an einem normalen Trainingstag." }
+        var lo = typical * f.0, hi = typical * f.1
+        var note = why
+        if let r = load?.ratio, !sick {
+            if r > 1.5 { lo *= 0.65; hi *= 0.65; note += " Die letzten 7 Tage lagen \(Int(((r - 1) * 100).rounded())) % über deinem 4-Wochen-Schnitt, daher deutlich weniger." }
+            else if r > 1.3 { lo *= 0.8; hi *= 0.8; note += " Die letzten 7 Tage lagen \(Int(((r - 1) * 100).rounded())) % über deinem 4-Wochen-Schnitt, daher etwas weniger." }
+        }
+        var a = percent(lo), b = percent(hi)
+        if b - a < 10 { b = min(100, a + 10) }
+        if sick { a = 0; b = min(b, 20) }
+        a = max(0, a)
+        note += " Dein typischer Trainingstag liegt bei \(percent(typical)) %."
+        return (a...b, note)
     }
 
     // MARK: Energie
@@ -651,28 +735,50 @@ enum CoachMath {
     }
 
     // MARK: Schlaf
+    //
+    // Gewichte (Summe 100):
+    //  40 Dauer im Verhältnis zum Bedarf (Watson et al. 2015, AASM/SRS: Erwachsene ≥ 7 h; Bedarf einstellbar)
+    //  10 Schlafschuld der letzten 7 Nächte, neuere Nächte zählen mehr (Van Dongen et al. 2003: Defizite summieren sich)
+    //  15 Effizienz: ≥ 85 % gut, ≤ 74 % schlecht (Ohayon et al. 2017, National Sleep Foundation)
+    //  10 Wachzeit nach dem Einschlafen und Aufwachen > 5 min: ≤ 20 min / ≤ 1-mal gut, ≥ 51 min / ≥ 4-mal schlecht (Ohayon 2017)
+    //  10 Tief- und REM-Anteil, Tiefschlaf-Normalbereich sinkt mit dem Alter (Ohayon et al. 2004).
+    //     Bewusst niedrig gewichtet: Uhren erkennen Schlafphasen nur mäßig genau.
+    //  15 Regelmäßigkeit der Schlafzeiten (Windred et al. 2024: Regelmäßigkeit sagt Gesundheit besser vorher als die Dauer)
 
-    struct SleepResult { var value = 0; var factors: [CoachFactor] = []; var need = 480.0; var parts: [(String, Double)] = [] }
+    struct SleepResult { var value = 0; var factors: [CoachFactor] = []; var need = 480.0; var parts: [(String, Double)] = []; var debt = 0.0 }
+
+    // Gewichtetes Schlafdefizit der 7 Nächte vor `day` in Minuten (Gewicht 1, 0,8, 0,64 …)
+    static func sleepDebt(raw: CoachRaw, day: String, needBase: Double) -> Double {
+        var debt = 0.0, w = 1.0
+        for i in 1...7 {
+            if let p = raw.nights[addDays(day, -i)] { debt += w * max(0, needBase - p.asleep) }
+            w *= 0.8
+        }
+        return debt
+    }
 
     static func sleep(raw: CoachRaw, day: String, needBase: Double) -> SleepResult? {
         guard let n = raw.nights[day] else { return nil }
-        // Bedarf: Grundbedarf + halbe Schlafschuld der letzten 3 Nächte (max. 1 h) + 15 min nach harter Belastung gestern
-        var debt = 0.0
-        for i in 1...3 { if let p = raw.nights[addDays(day, -i)] { debt += max(0, needBase - p.asleep) } }
-        var need = needBase + min(60, debt * 0.5)
+        // Bedarf: Grundbedarf + ein Viertel der Schlafschuld (max. 1 h) + 15 min nach harter Belastung gestern
+        let debt = sleepDebt(raw: raw, day: day, needBase: needBase)
+        var need = needBase + min(60, debt * 0.25)
         let yStrain = strain(raw: raw, day: addDays(day, -1))?.value ?? 0
         if yStrain >= 60 { need += 15 }
 
         var parts: [(String, Double, Double)] = [] // Name, Gewicht, Punkte 0…1
-        let dur = clamp((n.asleep / need - 0.5) / 0.5)
-        parts.append(("Dauer", 45, dur))
+        parts.append(("Dauer", 40, clamp((n.asleep / need - 0.6) / 0.4)))
+        parts.append(("Schlafschuld", 10, clamp(1 - debt / 240)))
+        parts.append(("Effizienz", 15, clamp((n.efficiency - 0.74) / 0.11)))
+        let waso = max(0, n.span - n.asleep)
+        let wasoPts = clamp(1 - (waso - 20) / 31), wakePts = clamp(1 - Double(max(0, n.wakeups - 1)) / 3)
+        parts.append(("Wachphasen", 10, n.hasStages ? 0.6 * wasoPts + 0.4 * wakePts : wasoPts))
         if n.hasStages {
+            let age = Double(raw.age ?? 30)
+            let deepA = age < 30 ? 0.13 : age < 50 ? 0.11 : 0.08
             let deepShare = n.deep / n.asleep, remShare = n.rem / n.asleep
-            let st = (band(deepShare, lo: 0.05, a: 0.13, b: 0.23, hi: 0.35) + band(remShare, lo: 0.08, a: 0.20, b: 0.25, hi: 0.38)) / 2
-            parts.append(("Phasen", 20, st))
-            parts.append(("Unterbrechungen", 5, clamp(1 - Double(max(0, n.wakeups - 1)) / 3)))
+            let st = (band(deepShare, lo: 0.03, a: deepA, b: 0.25, hi: 0.38) + band(remShare, lo: 0.08, a: 0.18, b: 0.26, hi: 0.38)) / 2
+            parts.append(("Phasen", 10, st))
         }
-        parts.append(("Effizienz", 15, clamp((n.efficiency - 0.7) / 0.2)))
         let week = (0..<7).compactMap { raw.nights[addDays(day, -$0)] }
         if week.count >= 3 {
             // Uhrzeiten als Minuten ab 18 Uhr des Vorabends (damit Mitternacht kein Sprung ist)
@@ -685,58 +791,111 @@ enum CoachMath {
         }
         let total = parts.reduce(0) { $0 + $1.1 }
         let score = parts.reduce(0) { $0 + $1.1 * $1.2 } / total * 100
+        func pts(_ name: String) -> Double? { parts.first(where: { $0.0 == name })?.2 }
+        func share(_ name: String) -> String {
+            guard let p = parts.first(where: { $0.0 == name }) else { return "" }
+            return " · \(Int((p.2 * p.1).rounded())) von \(Int(p.1)) Punkten"
+        }
+        func eff(_ p: Double?) -> Int { guard let p = p else { return 0 }; return p >= 0.8 ? 1 : p < 0.5 ? -1 : 0 }
 
         var f: [CoachFactor] = []
-        let short = need - n.asleep
-        f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf", effect: short <= 15 ? 1 : short > 60 ? -1 : 0))
+        f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
+        f.append(CoachFactor(name: "Schlafschuld (7 Nächte)", detail: (debt < 15 ? "keine" : "\(hm(debt)) gewichtet") + share("Schlafschuld"), effect: eff(pts("Schlafschuld"))))
+        f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen" + share("Effizienz"), effect: eff(pts("Effizienz"))))
+        f.append(CoachFactor(name: "Wachphasen", detail: "\(Int(waso.rounded())) min wach" + (n.hasStages ? ", \(n.wakeups)-mal aufgewacht" : "") + share("Wachphasen"), effect: eff(pts("Wachphasen"))))
         if n.hasStages {
-            let ph = parts.first(where: { $0.0 == "Phasen" })?.2 ?? 1
             f.append(CoachFactor(name: "Tiefschlaf und REM",
-                                 detail: "Tief \(Int((n.deep / n.asleep * 100).rounded())) % · REM \(Int((n.rem / n.asleep * 100).rounded())) %",
-                                 effect: ph >= 0.8 ? 1 : ph < 0.5 ? -1 : 0))
+                                 detail: "Tief \(Int((n.deep / n.asleep * 100).rounded())) % · REM \(Int((n.rem / n.asleep * 100).rounded())) %" + share("Phasen"),
+                                 effect: eff(pts("Phasen"))))
         }
-        f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen", effect: n.efficiency >= 0.88 ? 1 : n.efficiency < 0.8 ? -1 : 0))
-        if let reg = parts.first(where: { $0.0 == "Regelmäßigkeit" }) {
-            f.append(CoachFactor(name: "Regelmäßigkeit", detail: reg.2 >= 0.8 ? "feste Schlafzeiten" : reg.2 < 0.4 ? "Schlafzeiten schwanken stark" : "Schlafzeiten schwanken etwas", effect: reg.2 >= 0.8 ? 1 : reg.2 < 0.4 ? -1 : 0))
+        if let reg = pts("Regelmäßigkeit") {
+            f.append(CoachFactor(name: "Regelmäßigkeit", detail: (reg >= 0.8 ? "feste Schlafzeiten" : reg < 0.4 ? "Schlafzeiten schwanken stark" : "Schlafzeiten schwanken etwas") + share("Regelmäßigkeit"), effect: eff(reg)))
         }
-        if n.hasStages {
-            f.append(CoachFactor(name: "Unterbrechungen", detail: n.wakeups == 1 ? "1-mal wach" : "\(n.wakeups)-mal wach", effect: n.wakeups <= 1 ? 1 : n.wakeups >= 3 ? -1 : 0))
-        }
-        return SleepResult(value: Int(score.rounded()), factors: f, need: need, parts: parts.map { ($0.0, $0.2) })
+        return SleepResult(value: Int(score.rounded()), factors: f, need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
     }
 
     // MARK: Erholung
+    //
+    // Jeder Baustein wird als Abweichung von deinem eigenen Normalbereich gemessen (z-Wert = Abweichung / Streuung):
+    //  35 % HRV der letzten Nacht (ln SDNN der Apple Watch) gegen deine letzten 60 Tage
+    //  15 % HRV-Trend: Schnitt der letzten 7 Nächte gegen deinen Normalbereich. Plews et al. (2012, 2013):
+    //       der 7-Tage-Schnitt zeigt Ermüdung zuverlässiger als ein einzelner Tag; außerhalb ±0,5 Streuung zählt.
+    //  20 % Ruhepuls gegen deine letzten 30 Tage (erhöht = Ermüdung, Stress oder Infekt; Buchheit 2014)
+    //  20 % Schlaf-Score der Nacht
+    //  10 % Belastung der Vortage: Verhältnis 7-Tage- zu 28-Tage-Last (Williams et al. 2017)
+    // Abzüge: Atemfrequenz > +1/min oder Hauttemperatur > +0,5 °C über normal (frühe Infekt-Zeichen,
+    // Mishra et al. 2020, Natarajan et al. 2020). Ergebnis über die Normalverteilung auf 1–99: ein normaler Tag ≈ 58.
 
-    struct RecoveryResult { var value: Int?; var calibrating = false; var factors: [CoachFactor] = []; var zHRV: Double?; var dRHR: Double?; var hrvPct: Double?; var sick = false }
+    struct RecoveryResult { var value: Int?; var calibrating = false; var factors: [CoachFactor] = []; var zHRV: Double?; var dRHR: Double?; var hrvPct: Double?; var sick = false; var z = 0.0; var driver = "" }
 
-    static func recovery(raw: CoachRaw, day: String, sleepScore: Int?) -> RecoveryResult {
+    static func recovery(raw: CoachRaw, day: String, sleepScore: Int?, load: LoadState? = nil) -> RecoveryResult {
         var r = RecoveryResult()
-        let hrvBase = baseline(raw.hrv, before: day).filter { $0 > 0 }
+        let hrvBase = baseline(raw.hrv, before: day, days: 60).filter { $0 > 0 }
         let rhrBase = baseline(raw.rhr, before: day).filter { $0 > 0 }
         guard let hrv = raw.hrv[day], hrvBase.count >= 7 else {
             r.calibrating = raw.hrv[day] != nil || raw.nights[day] != nil
             return r
         }
-        var sum = 0.0, wsum = 0.0
+        var parts: [(String, Double, Double)] = []   // Name, Gewicht, z
+        func tag(_ z: Double) -> Int { z >= 0.3 ? 1 : z <= -0.5 ? -1 : 0 }
+
+        // HRV heute
         let lnBase = hrvBase.map { log($0) }
-        let zH = (log(hrv) - mean(lnBase)) / max(0.08, sd(lnBase))
-        sum += 0.5 * clamp(zH, -3, 3); wsum += 0.5
+        let m = mean(lnBase), s = max(0.08, sd(lnBase))
+        let zH = clamp((log(hrv) - m) / s, -3, 3)
+        parts.append(("hrv", 0.35, zH))
         r.zHRV = zH
-        r.hrvPct = hrv / exp(mean(lnBase)) - 1
-        r.factors.append(CoachFactor(name: "HRV (Herzratenvariabilität)", detail: "\(Int(hrv.rounded())) ms · Schnitt \(Int(exp(mean(lnBase)).rounded())) ms · 50 %", effect: zH >= 0.3 ? 1 : zH <= -0.5 ? -1 : 0))
+        r.hrvPct = hrv / exp(m) - 1
+        r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "\(Int(hrv.rounded())) ms · Normal \(Int(exp(m - s).rounded()))–\(Int(exp(m + s).rounded())) ms · 35 %", effect: tag(zH)))
+
+        // HRV-Trend (7 Nächte inkl. heute)
+        let last7 = (0..<7).compactMap { raw.hrv[addDays(day, -$0)] }.filter { $0 > 0 }
+        if last7.count >= 4 {
+            let m7 = mean(last7.map { log($0) })
+            let z7 = clamp((m7 - m) / s, -3, 3)   // innerhalb ±0,5 Streuung (kleinste relevante Änderung) gilt als stabil
+            parts.append(("trend", 0.15, z7))
+            let d = exp(m7) / exp(m) - 1
+            r.factors.append(CoachFactor(name: "HRV-Trend (7 Nächte)", detail: "Schnitt \(Int(exp(m7).rounded())) ms · \(CoachMath.pct(d)) zum Normalwert · 15 %", effect: abs(m7 - m) < 0.5 * s ? 0 : tag(z7)))
+        }
+
+        // Ruhepuls
         if let rhr = raw.rhr[day], rhrBase.count >= 7 {
-            let zR = -(rhr - mean(rhrBase)) / max(1.5, sd(rhrBase))
-            sum += 0.25 * clamp(zR, -3, 3); wsum += 0.25
-            r.dRHR = rhr - mean(rhrBase)
-            r.factors.append(CoachFactor(name: "Ruhepuls", detail: "\(Int(rhr.rounded())) · Schnitt \(Int(mean(rhrBase).rounded())) · 25 %", effect: zR >= 0.3 ? 1 : zR <= -0.5 ? -1 : 0))
+            let mr = mean(rhrBase), sr = max(1.5, sd(rhrBase))
+            let zR = clamp(-(rhr - mr) / sr, -3, 3)
+            parts.append(("rhr", 0.2, zR))
+            r.dRHR = rhr - mr
+            r.factors.append(CoachFactor(name: "Ruhepuls", detail: "\(Int(rhr.rounded())) S/min · Normal \(Int((mr - sr).rounded()))–\(Int((mr + sr).rounded())) · 20 %", effect: tag(zR)))
         }
-        if let s = sleepScore {
-            let zS = (Double(s) - 70) / 15
-            sum += 0.15 * clamp(zS, -3, 3); wsum += 0.15
-            r.factors.append(CoachFactor(name: "Schlaf", detail: "Schlaf-Score \(s) · 15 %", effect: s >= 75 ? 1 : s < 60 ? -1 : 0))
+
+        // Schlaf
+        if let sc = sleepScore {
+            let zS = clamp((Double(sc) - 70) / 15, -3, 3)
+            parts.append(("sleep", 0.2, zS))
+            r.factors.append(CoachFactor(name: "Schlaf", detail: "Schlaf-Score \(sc) · 20 %", effect: sc >= 75 ? 1 : sc < 60 ? -1 : 0))
         }
-        var z = sum / wsum * 0.9
-        // Infekt-Zeichen: Atemfrequenz +1/min oder Hauttemperatur +0,5 °C über dem Normalbereich
+
+        // Belastung der Vortage
+        if let ratio = load?.ratio {
+            // 0,8–1,3 gilt als ausgewogen; darüber zieht es ab, deutlich darunter (Entlastung) hilft etwas
+            let zL = ratio > 1.3 ? -clamp((ratio - 1.3) / 0.2, 0, 3) : ratio < 0.8 ? clamp((0.8 - ratio) / 0.4, 0, 1) : 0
+            parts.append(("load", 0.1, zL))
+            r.factors.append(CoachFactor(name: "Belastung der letzten 7 Tage",
+                                         detail: "\(Int((ratio * 100).rounded())) % deines 4-Wochen-Schnitts · 10 %",
+                                         effect: ratio > 1.3 ? -1 : ratio < 0.8 ? 1 : 0))
+        }
+
+        // Was den Wert heute am meisten bewegt (Gewicht × Abweichung)
+        let names = ["hrv": "deine HRV der letzten Nacht", "trend": "dein HRV-Trend der letzten 7 Nächte", "rhr": "dein Ruhepuls",
+                     "sleep": "dein Schlaf", "load": "deine Belastung der letzten Tage"]
+        if let lo = parts.min(by: { $0.1 * $0.2 < $1.1 * $1.2 }), lo.1 * lo.2 <= -0.1 {
+            r.driver = "Am stärksten drückt heute \(names[lo.0] ?? lo.0)."
+        } else if let hi = parts.max(by: { $0.1 * $0.2 < $1.1 * $1.2 }), hi.1 * hi.2 >= 0.1 {
+            r.driver = "Am stärksten hilft heute \(names[hi.0] ?? hi.0)."
+        }
+        let wsum = parts.reduce(0) { $0 + $1.1 }
+        var z = parts.reduce(0) { $0 + $1.1 * $1.2 } / wsum
+
+        // Infekt-Zeichen
         var penalty = 0.0, notes: [String] = []
         let respBase = baseline(raw.resp, before: day)
         if let resp = raw.resp[day], respBase.count >= 7 {
@@ -748,10 +907,12 @@ enum CoachMath {
             let d = t - mean(tempBase)
             if d > 0.5 { penalty += (d - 0.5) * 3; notes.append("Temperatur +\(String(format: "%.1f", d)) °C") }
         }
-        z -= 0.1 * min(3, penalty) * 3
+        if let d = r.dRHR, d >= 5 { penalty += (d - 4) * 0.15; notes.append("Ruhepuls +\(Int(d.rounded()))") }
+        z -= 0.9 * min(3, penalty)
         r.sick = penalty >= 0.75
-        r.factors.append(CoachFactor(name: "Atmung und Temperatur", detail: notes.isEmpty ? "im Normalbereich · 10 %" : notes.joined(separator: " · "), effect: notes.isEmpty ? 0 : -1))
-        r.value = Int((100 * clamp(phi(0.25 + 1.3 * z), 0.01, 0.99)).rounded())
+        r.factors.append(CoachFactor(name: "Infekt-Zeichen", detail: notes.isEmpty ? "Atmung und Temperatur normal · Abzug nur bei Abweichung" : notes.joined(separator: " · "), effect: notes.isEmpty ? 0 : -1))
+        r.z = z
+        r.value = Int((100 * clamp(phi(0.2 + 1.25 * z), 0.01, 0.99)).rounded())
         return r
     }
 
@@ -780,17 +941,21 @@ enum CoachMath {
         }
 
         // Erholung
-        let rec = recovery(raw: raw, day: day, sleepScore: sl?.value)
+        let loads = dailyLoads(raw: raw)
+        let load = loadState(loads, before: day)
+        t.acwr = load?.ratio
+        let rec = recovery(raw: raw, day: day, sleepScore: sl?.value, load: load)
         t.recovery.value = rec.value
         t.recovery.calibrating = rec.calibrating
         t.recovery.factors = rec.factors
         if let v = rec.value {
             t.recovery.word = word(v)
             t.recovery.sub = word(v)
-            t.recovery.summary = rec.sick ? "Atmung oder Temperatur sind erhöht. Das kann ein Infekt sein: heute lieber Pause."
+            t.recovery.summary = rec.sick ? "Atmung, Hauttemperatur oder Ruhepuls sind deutlich erhöht. Das kann ein Infekt sein: heute lieber Pause."
                 : v >= 67 ? "Gut erholt. Dein Nervensystem ist im Gleichgewicht, du kannst heute normal bis intensiv trainieren."
                 : v >= 34 ? "Mittel erholt. Normal trainieren geht, steigere nur, wenn sich die ersten Sätze gut anfühlen."
                 : "Wenig erholt. Dein Körper arbeitet noch an den letzten Tagen. Heute leichter trainieren oder aktiv erholen."
+            if !rec.sick && !rec.driver.isEmpty { t.recovery.summary += " " + rec.driver }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
             t.recovery.summary = rec.calibrating ? "Glowrep lernt gerade deinen Normalbereich. Nach 7 Nächten mit Apple Watch gibt es hier einen Wert."
@@ -799,7 +964,9 @@ enum CoachMath {
 
         // Belastung + Ziel je nach Erholung
         if let rv = rec.value {
-            t.strainTarget = rec.sick ? 0...20 : rv >= 67 ? 60...85 : rv >= 34 ? 40...65 : 15...35
+            let tg = strainTarget(recovery: rv, sick: rec.sick, load: load)
+            t.strainTarget = tg.0
+            t.targetNote = tg.1
         }
         if let st = strain(raw: raw, day: day) {
             t.strain.value = st.value
@@ -810,12 +977,15 @@ enum CoachMath {
                 CoachFactor(name: "Locker (20–50 % Pulsreserve)", detail: "\(Int(st.easy.rounded())) min", effect: 0),
                 CoachFactor(name: "Mittel (50–70 %)", detail: "\(Int(st.mid.rounded())) min", effect: 0),
                 CoachFactor(name: "Hart (über 70 %)", detail: "\(Int(st.hard.rounded())) min", effect: 0),
-                CoachFactor(name: "Alltag (Schritte)", detail: "\(thousands(st.steps)) Schritte · +\(Int((100 * (1 - exp(-st.stepTrimp / 120))).rounded())) %", effect: 0)
+                CoachFactor(name: "Alltag (Schritte)", detail: "\(thousands(st.steps)) Schritte · +\(percent(st.stepTrimp)) %", effect: 0)
             ]
+            if st.strengthTrimp > 0 {
+                t.strain.factors.append(CoachFactor(name: "Krafttraining-Ausgleich", detail: "\(Int(st.strengthMin.rounded())) min Training · +\(percent(st.strengthTrimp)) % (Puls unterschätzt Kraftsätze)", effect: 0))
+            }
             if let tg = t.strainTarget {
-                t.strain.summary = st.value < tg.lowerBound ? "Noch unter deinem Ziel für heute (\(tg.lowerBound)–\(tg.upperBound) %). Das Training bringt dich dahin."
-                    : st.value > tg.upperBound ? "Über deinem Ziel für heute. Mehr ist heute nicht nötig, gönn dir Erholung."
-                    : "Genau im Ziel für heute. Gut dosiert."
+                t.strain.summary = (st.value < tg.lowerBound ? "Noch unter deinem Ziel für heute (\(tg.lowerBound)–\(tg.upperBound) %)."
+                    : st.value > tg.upperBound ? "Über deinem Ziel für heute (\(tg.lowerBound)–\(tg.upperBound) %). Mehr ist heute nicht nötig, gönn dir Erholung."
+                    : "Genau im Ziel für heute (\(tg.lowerBound)–\(tg.upperBound) %). Gut dosiert.") + " " + t.targetNote
             } else {
                 t.strain.summary = "Belastung aus deinem Puls über den Tag. Je länger und höher der Puls, desto mehr."
             }
@@ -853,8 +1023,8 @@ enum CoachMath {
             let d = addDays(day, -i)
             let s = sleep(raw: raw, day: d, needBase: need)
             if let v = s?.value { t.sleep.long.append(CoachPoint(day: d, value: v)) }
-            if let v = recovery(raw: raw, day: d, sleepScore: s?.value).value { t.recovery.long.append(CoachPoint(day: d, value: v)) }
-            if let v = strain(raw: raw, day: d)?.value { t.strain.long.append(CoachPoint(day: d, value: v)) }
+            if let v = recovery(raw: raw, day: d, sleepScore: s?.value, load: loadState(loads, before: d)).value { t.recovery.long.append(CoachPoint(day: d, value: v)) }
+            if let v = loads[d] { t.strain.long.append(CoachPoint(day: d, value: percent(v))) }
         }
         t.sleep.history = t.sleep.long.filter { $0.day >= week }
         t.recovery.history = t.recovery.long.filter { $0.day >= week }
@@ -864,7 +1034,7 @@ enum CoachMath {
         let sv = t.sleep.value, rv = rec.value
         if rec.sick {
             t.headline = "Heute: Pause"; t.symbol = "cross.case.fill"; t.level = -1
-            t.advice = "Atmung oder Hauttemperatur sind in der Nacht erhöht. Das ist oft ein früher Infekt. Lass das Training heute aus, trink viel und geh früh schlafen."
+            t.advice = "Atmung, Hauttemperatur oder Ruhepuls sind in der Nacht erhöht. Das ist oft ein früher Infekt. Lass das Training heute aus, trink viel und geh früh schlafen."
         } else if let rv = rv {
             if rv >= 67 && (sv ?? 100) >= 70 {
                 t.headline = "Heute: Gas geben"; t.symbol = "flame.fill"; t.level = 2
