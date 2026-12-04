@@ -114,25 +114,25 @@ struct SettingsScreen: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     NavigationLink { CalendarSettings() } label: {
                         SettingTile(symbol: "calendar", title: "Kalender", value: calValue.isEmpty ? "Termine" : calValue,
-                                    sub: calSub.isEmpty ? "Tage und Uhrzeiten" : calSub, chevron: true)
+                                    sub: calSub.isEmpty ? "Tage und Uhrzeiten" : calSub, chevron: true, color: .red)
                     }
                     .buttonStyle(.plain)
-                    SettingTile(symbol: sound ? "bell.fill" : "bell.slash.fill", title: "Pausen-Ton", value: sound ? "An" : "Aus", sub: "Ton am Ende der Pause") {
-                        Toggle("Pausen-Ton", isOn: $sound).labelsHidden()
+                    SettingTile(symbol: sound ? "bell.fill" : "bell.slash.fill", title: "Pausen-Ton", value: sound ? "An" : "Aus", sub: "Ton am Ende der Pause", color: .orange) {
+                        Toggle("Pausen-Ton", isOn: $sound).labelsHidden().tint(.green)
                     }
                     Button {
                         engine.closeSettings()
                         engine.watchTour()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.js("window.openTour && openTour()") }
                     } label: {
-                        SettingTile(symbol: "play.fill", title: "Einführung", value: "Ansehen", sub: "Die App in 1 Minute", chevron: true)
+                        SettingTile(symbol: "play.fill", title: "Einführung", value: "Ansehen", sub: "Die App in 1 Minute", chevron: true, color: .blue)
                     }
                     .buttonStyle(.plain)
                 }
 
                 GlowSectionLabel(text: "Gesundheit")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    SettingTile(symbol: "bed.double.fill", title: "Schlafbedarf", value: CoachMath.hm(need), sub: "pro Nacht") {
+                    SettingTile(symbol: "bed.double.fill", title: "Schlafbedarf", value: CoachMath.hm(need), sub: "pro Nacht", color: .indigo) {
                         HStack(spacing: 6) {
                             stepButton("minus") { need = max(360, need - 15) }
                             stepButton("plus") { need = min(600, need + 15) }
@@ -140,12 +140,12 @@ struct SettingsScreen: View {
                     }
                     NavigationLink { SuppEditor() } label: {
                         SettingTile(symbol: "pills.fill", title: "Supplements", value: suppCount == 0 ? "Keine" : "\(suppCount)",
-                                    sub: suppCount == 0 ? "Tippen zum Einrichten" : "eingetragen", chevron: true)
+                                    sub: suppCount == 0 ? "Tippen zum Einrichten" : "eingetragen", chevron: true, color: .mint)
                     }
                     .buttonStyle(.plain)
                     NavigationLink { HealthSetup() } label: {
                         SettingTile(symbol: "heart.fill", title: "Apple Health", value: coach.found.isEmpty ? "Einrichten" : "\(coach.found.count) Datenarten",
-                                    sub: "Freigaben und Daten", chevron: true)
+                                    sub: "Freigaben und Daten", chevron: true, color: .pink)
                     }
                     .buttonStyle(.plain)
                 }
@@ -220,17 +220,18 @@ struct SettingTile<Accessory: View>: View {
     let value: String
     var sub: String? = nil
     var chevron = false
+    var color: Color? = nil
     let accessory: Accessory
 
-    init(symbol: String, title: String, value: String, sub: String? = nil, chevron: Bool = false, @ViewBuilder accessory: () -> Accessory) {
-        self.symbol = symbol; self.title = title; self.value = value; self.sub = sub; self.chevron = chevron
+    init(symbol: String, title: String, value: String, sub: String? = nil, chevron: Bool = false, color: Color? = nil, @ViewBuilder accessory: () -> Accessory) {
+        self.symbol = symbol; self.title = title; self.value = value; self.sub = sub; self.chevron = chevron; self.color = color
         self.accessory = accessory()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
-                GlowIcon(symbol: symbol)
+                GlowIcon(symbol: symbol, color: color)
                 Spacer(minLength: 4)
                 accessory
                 if chevron {
@@ -257,8 +258,8 @@ struct SettingTile<Accessory: View>: View {
 }
 
 extension SettingTile where Accessory == EmptyView {
-    init(symbol: String, title: String, value: String, sub: String? = nil, chevron: Bool = false) {
-        self.init(symbol: symbol, title: title, value: value, sub: sub, chevron: chevron) { EmptyView() }
+    init(symbol: String, title: String, value: String, sub: String? = nil, chevron: Bool = false, color: Color? = nil) {
+        self.init(symbol: symbol, title: title, value: value, sub: sub, chevron: chevron, color: color) { EmptyView() }
     }
 }
 
@@ -292,12 +293,21 @@ struct GlowCardRow<Trailing: View>: View {
     let trailing: Trailing
     init(_ title: String, @ViewBuilder trailing: () -> Trailing) { self.title = title; self.trailing = trailing() }
     var body: some View {
-        HStack(spacing: 10) {
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            trailing
+        // Passt alles in eine Zeile: Titel links, Wert rechts. Sonst steht der Wert unter dem Titel,
+        // statt dass beide Texte umbrechen und sich überlagern.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(title).foregroundStyle(.primary).lineLimit(1).fixedSize()
+                Spacer(minLength: 12)
+                trailing.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                trailing.frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .frame(minHeight: 34)
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
     }
 }
 
@@ -408,15 +418,27 @@ struct ProfileEditor: View {
         }
     }
 
+    // Auswahl-Zeile: eigenes Menü-Label statt Picker-Knopf, damit lange Werte sauber umbrechen
+    // und die Zeile mitwächst (vorher lagen „Hauptziel“ und „Zeitraum“ übereinander).
     private func picker(_ title: String, _ sel: Binding<String>, _ key: String) -> some View {
-        GlowCardRow(title) {
-            Picker(title, selection: sel) {
-                if !(opts[key] ?? []).contains(where: { $0.first == sel.wrappedValue }) { Text("–").tag(sel.wrappedValue) }
-                ForEach(opts[key] ?? [], id: \.self) { o in Text(o.count > 1 ? o[1] : o[0]).tag(o[0]) }
+        let current = (opts[key] ?? []).first { $0.first == sel.wrappedValue }.map { $0.count > 1 ? $0[1] : $0[0] } ?? "–"
+        return GlowCardRow(title) {
+            Menu {
+                Picker(title, selection: sel) {
+                    if !(opts[key] ?? []).contains(where: { $0.first == sel.wrappedValue }) { Text("–").tag(sel.wrappedValue) }
+                    ForEach(opts[key] ?? [], id: \.self) { o in Text(o.count > 1 ? o[1] : o[0]).tag(o[0]) }
+                }
+            } label: {
+                HStack(alignment: .center, spacing: 5) {
+                    Text(current)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .tint(.secondary)
+            .buttonStyle(.plain)
         }
     }
 
@@ -447,7 +469,7 @@ struct ProfileEditor: View {
     }
 
     private var bodyCard: some View {
-        GlowCard("Körper", symbol: "figure.stand") {
+        GlowCard("Körper", symbol: "figure.stand", color: .blue) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Alter").font(.caption).foregroundStyle(.secondary)
@@ -492,7 +514,7 @@ struct ProfileEditor: View {
     }
 
     private var goalCard: some View {
-        GlowCard("Ziel", symbol: "target") {
+        GlowCard("Ziel", symbol: "target", color: .orange) {
             VStack(spacing: 0) {
                 picker("Hauptziel", $goal, "goal")
                 Divider()
@@ -506,7 +528,7 @@ struct ProfileEditor: View {
     }
 
     private var trainingCard: some View {
-        GlowCard("Training", symbol: "dumbbell.fill") {
+        GlowCard("Training", symbol: "dumbbell.fill", color: .green) {
             NavigationLink { CalendarSettings() } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -537,7 +559,7 @@ struct ProfileEditor: View {
                 Divider()
                 picker("Aufwärmen", $warm, "warm")
                 Divider()
-                GlowCardRow("Mobilisation zum Aufwärmen") { Toggle("Mobilisation", isOn: $mob).labelsHidden() }
+                GlowCardRow("Mobilisation zum Aufwärmen") { Toggle("Mobilisation", isOn: $mob).labelsHidden().tint(.green) }
             }
             Button {
                 engine.closeSettings()
@@ -553,7 +575,7 @@ struct ProfileEditor: View {
     }
 
     private var sportsCard: some View {
-        GlowCard("Sportarten", symbol: "figure.run") {
+        GlowCard("Sportarten", symbol: "figure.run", color: .teal) {
             if sports.isEmpty {
                 Text("Noch keine").foregroundStyle(.secondary)
             } else {
@@ -579,7 +601,7 @@ struct ProfileEditor: View {
             Toggle(isOn: $reha) {
                 Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
             }
-            .tint(.red)
+            .tint(.green)
             if reha {
                 // Bereiche als Marken zum Antippen
                 FlowChips(items: (opts["reha"] ?? []).map { ($0[0], $0.count > 1 ? $0[1] : $0[0]) }, selected: areas) { k in
@@ -593,7 +615,7 @@ struct ProfileEditor: View {
     }
 
     private var dataCard: some View {
-        GlowCard("Konto & Daten", symbol: "externaldrive.fill") {
+        GlowCard("Konto & Daten", symbol: "externaldrive.fill", color: .gray) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(count)").font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
                 Text(count == 1 ? "gespeichertes Training" : "gespeicherte Trainings").font(.subheadline).foregroundStyle(.secondary)
@@ -617,7 +639,7 @@ struct ProfileEditor: View {
             VStack(spacing: 0) {
                 Link(destination: URL(string: "https://adomueller-debug.github.io/glowrep/datenschutz.html")!) {
                     HStack(spacing: 12) {
-                        GlowIcon(symbol: "hand.raised.fill")
+                        GlowIcon(symbol: "hand.raised.fill", color: .blue)
                         Text("Datenschutzerklärung").foregroundStyle(.primary)
                         Spacer()
                         Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -847,6 +869,8 @@ struct CalendarSettings: View {
     @State private var on = false
     @State private var ok = false
     @State private var loaded = false
+    @State private var adding = false
+    @State private var toDelete: CalEvent?
 
     static let days = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"]
     static let order = [1, 2, 3, 4, 5, 6, 0]
@@ -860,9 +884,16 @@ struct CalendarSettings: View {
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 
+    // Wochentage, an denen noch kein Trainingstag (Tag A …) liegt
+    private var freeDays: [Int] {
+        let used = Set(events.filter { $0.id.hasPrefix("k:") }.map(\.wd))
+        return Self.order.filter { !used.contains($0) }
+    }
+    private var planDayCount: Int { events.filter { $0.id.hasPrefix("k:") }.count }
+
     var body: some View {
         Form {
-            if !events.isEmpty {
+            if !events.isEmpty || loaded {
                 Section {
                     ForEach(events) { e in
                         NavigationLink { CalEventEditor(event: e) { changed in apply(old: e, new: changed) } } label: {
@@ -880,9 +911,22 @@ struct CalendarSettings: View {
                                 Text(e.time).font(.body.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
+                        // Wischen zum Löschen wie in Apple-Listen; ein Trainingstag muss mindestens bleiben
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if !(e.id.hasPrefix("k:") && planDayCount <= 1) {
+                                Button(role: .destructive) { toDelete = e } label: { Label("Löschen", systemImage: "trash") }
+                            }
+                        }
+                    }
+                    if !freeDays.isEmpty {
+                        Button { adding = true } label: {
+                            Label("Trainingstag hinzufügen", systemImage: "plus.circle.fill")
+                                .symbolRenderingMode(.hierarchical)
+                                .font(.body.weight(.semibold))
+                        }
                     }
                 } header: { Text("Deine Trainingstage") } footer: {
-                    Text("Antippen, um Wochentag oder Uhrzeit zu ändern. Liegt auf dem neuen Tag schon ein Training, tauschen die beiden.")
+                    Text("Antippen, um Wochentag oder Uhrzeit zu ändern. Liegt auf dem neuen Tag schon ein Training, tauschen die beiden. Zum Löschen nach links wischen.")
                 }
             }
             Section {
@@ -903,6 +947,20 @@ struct CalendarSettings: View {
         .readableWidth()
         .navigationTitle("Kalender")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $adding) {
+            AddTrainingDay(free: freeDays) { wd, name in addDay(wd: wd, name: name) }
+                .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog(toDelete.map { "„\($0.title)“ löschen?" } ?? "",
+                            isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) { if let e = toDelete { delete(e) }; toDelete = nil }
+            Button("Abbrechen", role: .cancel) { toDelete = nil }
+        } message: {
+            Text(toDelete?.id.hasPrefix("k:") == true
+                 ? "Der Tag und seine Übungen verschwinden aus dem Plan. Bisherige Trainings bleiben gespeichert."
+                 : "Die Sportart wird ab heute nicht mehr wöchentlich eingeplant. Bisherige Einträge bleiben.")
+        }
         .task { await load() }
         .onChange(of: wk) { _, v in if loaded { set("wk", v) } }
         .onChange(of: we) { _, v in if loaded { set("we", v) } }
@@ -914,6 +972,32 @@ struct CalendarSettings: View {
     }
 
     private func reload() { Task { try? await Task.sleep(nanoseconds: 400_000_000); await load() } }
+
+    // Neuer Trainingstag ohne Übungen; die Übungen kommen im Plan-Tab dazu
+    private func addDay(wd: Int, name: String) {
+        let t = jsString(name.trimmingCharacters(in: .whitespaces).isEmpty ? "Training" : name.trimmingCharacters(in: .whitespaces))
+        engine.js("""
+        (function(){try{peEdit(function(P){if(Object.keys(P.days).some(function(k){return P.days[k].wd===\(wd);}))return;
+          P.days[newDayKey(P)]={wd:\(wd),title:\(t),items:[]};});toast('Trainingstag hinzugefügt');}catch(e){}})()
+        """)
+        reload()
+    }
+
+    // Trainingstag aus dem Plan nehmen bzw. wöchentliche Sportart austragen
+    private func delete(_ e: CalEvent) {
+        let id = jsString(String(e.id.dropFirst(2)))
+        if e.id.hasPrefix("k:") {
+            engine.js("""
+            (function(){try{if(Object.keys(DAYS).length<=1){toast('Mindestens ein Trainingstag');return;}
+              peEdit(function(P){delete P.days[\(id)];});toast('Tag entfernt');}catch(e){}})()
+            """)
+        } else {
+            // Wöchentliche Sportart endet gestern: bisherige Einträge bleiben im Verlauf
+            engine.saveProfile("(S.profile.acts||[]).forEach(function(a){if(String(a.id)===\(id)&&a.wd!=null)a.to=addDays(today(),-1);})")
+        }
+        withAnimation { events.removeAll { $0.id == e.id } }
+        reload()
+    }
 
     // Tag und Uhrzeit eines Termins speichern
     private func apply(old: CalEvent, new: CalEvent) {
@@ -956,6 +1040,48 @@ struct CalendarSettings: View {
     }
 }
 
+// Neuen Trainingstag anlegen: Name und freier Wochentag
+struct AddTrainingDay: View {
+    let free: [Int]
+    let add: (Int, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var wd: Int
+
+    init(free: [Int], add: @escaping (Int, String) -> Void) {
+        self.free = free; self.add = add
+        _wd = State(initialValue: free.first ?? 1)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name, z. B. Ganzkörper", text: $name)
+                        .submitLabel(.done)
+                } header: { Text("Name") }
+                Section {
+                    Picker("Wochentag", selection: $wd) {
+                        ForEach(free, id: \.self) { d in Text(CalendarSettings.days[d]).tag(d) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: { Text("Wochentag") } footer: {
+                    Text("Der Tag startet leer. Übungen fügst du im Plan-Tab unter „Mein Trainingsplan“ hinzu.")
+                }
+            }
+            .navigationTitle("Trainingstag")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Hinzufügen") { add(wd, name); dismiss() }.fontWeight(.semibold)
+                }
+            }
+        }
+    }
+}
+
 // Einen Termin ändern: Wochentag und (eigene) Uhrzeit
 struct CalEventEditor: View {
     let event: CalEvent
@@ -980,7 +1106,7 @@ struct CalEventEditor: View {
                 .labelsHidden()
             }
             Section {
-                Toggle("Eigene Uhrzeit", isOn: $draft.own)
+                Toggle("Eigene Uhrzeit", isOn: $draft.own).tint(.green)
                 if draft.own {
                     DatePicker("Beginn", selection: $time, displayedComponents: .hourAndMinute)
                 }
@@ -1081,7 +1207,7 @@ struct SuppEditor: View {
                 if !store.items.isEmpty { Text(store.items.count > 1 ? "Zum Löschen nach links wischen. Zum Sortieren gedrückt halten und ziehen." : "Zum Löschen nach links wischen.") }
             }
             Section {
-                Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) }))
+                Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) })).tint(.green)
             } footer: {
                 Text("Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn celado geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.")
             }
@@ -1514,7 +1640,7 @@ struct PlanBoard: View {
                     Text(d.reha ? "Reha-Block am Ende jedes Trainings" : "Aus: kein Reha-Block im Training").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .tint(.red)
+            .tint(.green)
             // Bereiche als rote Marken wie im Fitness-Tab
             if d.reha && !d.areas.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1622,6 +1748,7 @@ struct RotateRow: View {
                 }
             }
         }
+        .tint(.green)
         .onAppear { on = saved }
         .onChange(of: saved) { _, v in on = v }
         .onChange(of: on) { _, v in
@@ -1674,6 +1801,7 @@ struct WarmPicker: View {
                         Text("Waden, Hüftbeuger, Hüfte und Brustwirbelsäule, ca. 5 Minuten").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                .tint(.green)
                 .padding(16)
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 16)
