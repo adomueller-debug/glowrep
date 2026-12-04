@@ -16,7 +16,8 @@ enum GlowrepMode {
     // Gleicher Schlüssel wie in den iOS-Einstellungen (Settings.bundle): Einstellungen → Glowrep
     static let key = "glowrep.nativeUI"
 
-    static var native: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    // Die bisherige Ansicht ist nicht mehr wählbar (Jonas 2026-12-04): immer die neue SwiftUI-Ansicht
+    static var native: Bool { true }
 
     static func makeRoot() -> UIViewController {
         native ? NativeRootController() : GlowrepTabBarController()
