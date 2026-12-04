@@ -906,7 +906,7 @@ struct SleepPlanCard: View {
                                     Text("Mitteilung zum Abschalten und zur Schlafenszeit").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
-                            .tint(Glow.ink)
+                            .tint(.green)
                             Text("Die Schlafenszeit rechnet celado jeden Tag neu aus deinem Bedarf. Den Wecker selbst stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
