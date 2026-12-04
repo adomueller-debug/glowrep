@@ -40,6 +40,8 @@ struct CoachRaw {
     var resp: [String: Double] = [:]         // Atemzüge/min im Schlaf
     var temp: [String: Double] = [:]         // °C Handgelenk im Schlaf
     var steps: [String: Double] = [:]
+    var spo2: [String: Double] = [:]         // % Sauerstoffsättigung im Schlaf
+    var energy: [String: Double] = [:]       // kcal aktive Energie je Tag
     var hrMinutes: [String: [(Date, Double)]] = [:]  // Puls je Minute (letzte 31 Tage, für Belastung + Trends)
     var stepBins: [String: [(Date, Double)]] = [:]   // Schritte je 15 Minuten (letzte 31 Tage, Alltagsaktivität)
     var hrvAll: [(Date, Double)] = []                // alle HRV-Messungen, auch die von tagsüber
@@ -174,14 +176,14 @@ final class GlowrepCoach: ObservableObject {
     nonisolated static let shared = GlowrepCoach()
     nonisolated init() {}
     static let needKey = "glowrep.sleepNeed"   // Schlafbedarf in Minuten (Standard 8 h)
-    static let askedKey = "glowrep.coach.asked.v1"
+    static let askedKey = "glowrep.coach.asked.v2"   // v2: Sauerstoffsättigung dazu, fragt einmal neu
 
     @Published var today: CoachToday?
     @Published var loading = false
     @Published var available = HKHealthStore.isHealthDataAvailable()
 
     private let store = HKHealthStore()
-    private var raw: CoachRaw?
+    private(set) var raw: CoachRaw?
 
     var sleepNeed: Double {
         get { let v = UserDefaults.standard.double(forKey: Self.needKey); return v >= 300 ? v : 480 }
@@ -195,6 +197,7 @@ final class GlowrepCoach: ObservableObject {
             HKQuantityType(.restingHeartRate),
             HKQuantityType(.heartRate),
             HKQuantityType(.respiratoryRate),
+            HKQuantityType(.oxygenSaturation),
             HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned),
             HKQuantityType(.appleSleepingWristTemperature),
@@ -323,8 +326,9 @@ final class GlowrepCoach: ObservableObject {
     private func fetch() async throws -> CoachRaw {
         var r = CoachRaw()
         let cal = Calendar.current, now = Date()
-        // 60 Tage: stabiler Normalbereich für die HRV (Plews et al. 2012/2013 empfehlen lange Referenzzeiträume)
-        let start = cal.date(byAdding: .day, value: -60, to: cal.startOfDay(for: now)) ?? now
+        // 100 Tage: 60 Tage Normalbereich für die HRV (Plews et al. 2012/2013 empfehlen lange Referenzzeiträume)
+        // und gut drei Monate für den Monatskalender
+        let start = cal.date(byAdding: .day, value: -100, to: cal.startOfDay(for: now)) ?? now
         let bpm = HKUnit.count().unitDivided(by: .minute())
 
         r.nights = try await nights(from: start, to: now)
@@ -339,6 +343,12 @@ final class GlowrepCoach: ObservableObject {
 
         let tempSamples = try await samples(HKQuantityType(.appleSleepingWristTemperature), from: start, to: now)
         for s in tempSamples { r.temp[CoachMath.nightKey(s.endDate)] = s.quantity.doubleValue(for: .degreeCelsius()) }
+
+        // Sauerstoffsättigung im Schlaf (Apple Watch misst nachts), in Prozent
+        if let o2 = try? await samples(HKQuantityType(.oxygenSaturation), from: start, to: now) {
+            r.spo2 = Self.nightly(o2.map { ($0.startDate, $0.quantity.doubleValue(for: .percent()) * 100) }, nights: r.nights, log: false)
+        }
+        r.energy = (try? await perDay(HKQuantityType(.activeEnergyBurned), .cumulativeSum, .kilocalorie(), from: start, to: now)) ?? [:]
 
         r.rhr = try await perDay(HKQuantityType(.restingHeartRate), .discreteAverage, bpm, from: start, to: now)
         r.steps = try await perDay(HKQuantityType(.stepCount), .cumulativeSum, .count(), from: start, to: now)
@@ -918,8 +928,10 @@ enum CoachMath {
 
     // MARK: Alles für heute
 
-    static func today(raw: CoachRaw, need: Double) -> CoachToday {
-        let day = GlowrepShared.day(Date())
+    // Ohne `day` rechnet es heute (mit Live-Werten), mit `day` einen vergangenen Tag (Kalender, Detailseiten)
+    static func today(raw: CoachRaw, need: Double, day pick: String? = nil) -> CoachToday {
+        let day = pick ?? GlowrepShared.day(Date())
+        let isToday = day == GlowrepShared.day(Date())
         var t = CoachToday()
         t.night = raw.nights[day]
         t.hasWatchData = !raw.hrv.isEmpty || !raw.hrMinutes.isEmpty
@@ -996,7 +1008,7 @@ enum CoachMath {
 
         // Erholung live: der Morgenwert ist die Basis, die Belastung des Tages zehrt daran,
         // frische HRV-Messungen von tagsüber (Apple Watch misst mehrmals am Tag) korrigieren leicht
-        if let v = rec.value, !rec.sick {
+        if let v = rec.value, !rec.sick, isToday {
             var live = Double(v) - 0.2 * Double(t.strain.value ?? 0)
             let startToday = Calendar.current.startOfDay(for: Date())
             let wakeT = t.night?.wake ?? startToday.addingTimeInterval(9 * 3600)
@@ -1062,6 +1074,18 @@ enum CoachMath {
         if let n = t.night {
             let diff = n.asleep - t.sleepNeed
             t.chips.append(CoachChip(text: abs(diff) < 15 ? "Schlaf \(hm(n.asleep))" : "Schlaf \(diff > 0 ? "+" : "−")\(hm(abs(diff)))", tone: diff >= -15 ? 1 : diff < -60 ? -1 : 0))
+        }
+
+        // Vergangene Tage: Scores reichen, Körperwerte und Energie gibt es nur live
+        if !isToday {
+            if let v = t.strain.value, let tg = t.strainTarget {
+                t.strain.summary = v < tg.lowerBound ? "An diesem Tag unter deinem Ziel (\(tg.lowerBound)–\(tg.upperBound) %)."
+                    : v > tg.upperBound ? "An diesem Tag über deinem Ziel (\(tg.lowerBound)–\(tg.upperBound) %)."
+                    : "An diesem Tag genau im Ziel."
+            }
+            t.steps = raw.steps[day]
+            t.updated = raw.loadedAt
+            return t
         }
 
         // Körperwerte: immer der neueste Wert, verglichen mit deinem Normalbereich (Schnitt ± 1 Streuung)
