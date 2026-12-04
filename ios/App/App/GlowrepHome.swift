@@ -32,6 +32,7 @@ struct Ring3D: View {
     var size: CGFloat = 104
     var line: CGFloat = 11
     var unit = "%"
+    var band: ClosedRange<Int>? = nil   // Zielbereich als helles Stück in der Rille (Belastung)
     @State private var p: Double = 0
 
     private var target: Double { Double(min(100, max(0, value ?? 0))) / 100 }
@@ -48,6 +49,12 @@ struct Ring3D: View {
                 Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: line)
                 Circle().stroke(LinearGradient(colors: [.black.opacity(0.10), .clear, .white.opacity(0.35)],
                                                startPoint: .top, endPoint: .bottom), lineWidth: line)
+                if let b = band {
+                    Circle()
+                        .trim(from: CGFloat(b.lowerBound) / 100, to: CGFloat(min(100, b.upperBound)) / 100)
+                        .stroke(end.opacity(0.25), style: StrokeStyle(lineWidth: line, lineCap: .butt))
+                        .rotationEffect(.degrees(-90))
+                }
                 if p > 0.002 {
                     Circle()
                         .trim(from: 0, to: p)
@@ -172,6 +179,9 @@ struct HomeScreen: View {
     @StateObject private var week = HomeWeek()
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var scrollY: CGFloat = 0
+    @State private var calendar = false
+    @State private var route: HealthRoute?
+    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
     @Namespace private var zoom
 
     // 0 = großer Kopf sichtbar, 1 = Ringe sind weggescrollt, kleine Leiste oben voll da
@@ -254,10 +264,19 @@ struct HomeScreen: View {
                 ScoreDetail(kind: kind).environmentObject(engine)
                     .zoomTarget("ring-\(kind)", in: zoom)
             }
+            .navigationDestination(item: $route) { r in
+                ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
+            }
+            .sheet(isPresented: $calendar) {
+                HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
+                    route = HealthRoute(kind: k, day: d)
+                }
+            }
         }
         .task { await coach.loadIfNeeded() }
         .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
+        .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine) }
@@ -278,11 +297,11 @@ struct HomeScreen: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 // Der Punkt vor dem Datum zeigt die Tagesfarbe (Erholung), dieselbe Farbe wie die Tab-Leiste
+                // Datum antippen: Kalender mit allen Tagen (Ringe je Tag), ein Tag öffnet seine Detailseite
                 HStack(spacing: 6) {
                     DayDot(size: 7)
-                    Text(dateLine)
-                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        .lineLimit(1).fixedSize(horizontal: false, vertical: true)
+                    DateChevron(text: dateLine) { calendar = true }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(hello)
                     .font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7)
@@ -567,112 +586,6 @@ struct TipsCard: View {
                     }
                 }
             }
-        }
-    }
-}
-
-// MARK: - Detailseite eines Werts
-
-struct ScoreDetail: View {
-    let kind: CoachKind
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @State private var need: Double = 480
-
-    var body: some View {
-        let t = coach.today
-        let s: CoachScore? = t.map { kind == .sleep ? $0.sleep : kind == .recovery ? $0.recovery : $0.strain }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 190, line: 18, unit: kind == .strain ? "%" : "")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                if let s = s, !s.summary.isEmpty {
-                    HomeCard { Text(s.summary).font(.body).fixedSize(horizontal: false, vertical: true) }
-                }
-                if kind == .strain, let t = t, let tg = t.strainTarget, let v = t.strain.value {
-                    HomeCard { StrainTargetBar(value: v, target: tg) }
-                }
-                if kind == .sleep, let n = t?.night { SleepStages(night: n) }
-                if let s = s, !s.factors.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HomeSectionTitle(text: kind == .strain ? "Pulszonen und Alltag" : "So setzt sich der Wert zusammen")
-                        HomeCard {
-                            VStack(spacing: 0) {
-                                ForEach(Array(s.factors.enumerated()), id: \.element.id) { i, f in
-                                    if i > 0 { Divider().padding(.vertical, 9) }
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(f.name).font(.subheadline)
-                                            Text(f.detail).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        if kind != .strain {
-                                            Image(systemName: f.effect > 0 ? "plus.circle.fill" : f.effect < 0 ? "minus.circle.fill" : "equal.circle.fill")
-                                                .foregroundStyle(f.effect > 0 ? Color.green : f.effect < 0 ? Color.red : Color.secondary)
-                                                .font(.title3)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let s = s, s.history.count >= 2 {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HomeSectionTitle(text: "Letzte 7 Tage")
-                        HomeCard {
-                            Chart(s.history) { h in
-                                BarMark(x: .value("Tag", Self.weekday(h.day)), y: .value("Wert", h.value), width: .ratio(0.55))
-                                    .foregroundStyle(CoachColors.colors(kind, h.value).last ?? .blue)
-                                    .cornerRadius(6)
-                            }
-                            .chartYScale(domain: 0...100)
-                            .chartYAxis { AxisMarks(values: [0, 50, 100]) }
-                            .frame(height: 150)
-                        }
-                    }
-                }
-                if kind == .sleep {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HomeSectionTitle(text: "Dein Schlafbedarf")
-                        HomeCard {
-                            Stepper(value: $need, in: 360...600, step: 15) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(CoachMath.hm(need)).font(.headline).monospacedDigit()
-                                    Text("Grundbedarf pro Nacht. Nach kurzen Nächten und harten Tagen rechnet Glowrep automatisch etwas dazu.")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .onChange(of: need) { _, v in coach.sleepNeed = v }
-                        }
-                    }
-                }
-                Text(Self.method(kind)).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 30)
-        }
-        .readableWidth()
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(kind.title)
-        .navigationBarTitleDisplayMode(.large)
-        .onAppear { need = coach.sleepNeed }
-        .toolbar(.visible, for: .navigationBar)
-    }
-
-    static func weekday(_ day: String) -> String {
-        guard let d = GlowrepShared.date(day, time: "12:00") else { return day }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "EE"
-        return f.string(from: d).replacingOccurrences(of: ".", with: "")
-    }
-
-    static func method(_ kind: CoachKind) -> String {
-        switch kind {
-        case .recovery: return "So rechnet Glowrep: Jeder Baustein wird mit deinem eigenen Normalbereich verglichen. HRV der letzten Nacht 35 % (gegen 60 Tage), HRV-Trend der letzten 7 Nächte 15 %, Ruhepuls 20 %, Schlaf 20 %, Belastung der letzten 7 Tage im Verhältnis zu 4 Wochen 10 %. Erhöhte Atemfrequenz, Hauttemperatur oder ein deutlich höherer Ruhepuls ziehen ab (frühe Infekt-Zeichen). Ein normaler Tag liegt bei etwa 58. Über den Tag zieht deine Belastung etwas ab. Grundlagen: Plews et al. 2012/2013 (HRV-Trend), Buchheit 2014 (Ruhepuls), Williams et al. 2017 (Lastverhältnis), Mishra et al. 2020 (Infekt-Zeichen)."
-        case .sleep: return "So rechnet Glowrep: Dauer im Verhältnis zu deinem Bedarf 40 Punkte, Schlafschuld der letzten 7 Nächte 10, Effizienz 15 (ab 85 % voll), Wachzeit und Aufwachen 10 (bis 20 min voll), Tief- und REM-Anteil 10 (Tiefschlaf-Norm nach Alter), Regelmäßigkeit der Schlafzeiten 15. Grundlagen: AASM-Empfehlung 2015, National Sleep Foundation 2017 (Ohayon et al.), Van Dongen et al. 2003 (Schlafschuld), Windred et al. 2024 (Regelmäßigkeit)."
-        case .strain: return "So rechnet Glowrep: Jede Minute mit erhöhtem Puls zählt, gewichtet nach Höhe in deiner Pulsreserve (Trainingsimpuls nach Banister). Beim Krafttraining unterschätzt der Puls die Belastung, deshalb zählt eine Krafteinheit mindestens wie 60 % Pulsreserve über die ganze Dauer. Dazu kommen Schritte ohne erhöhten Puls (1.000 Schritte ≈ 1 %). Das Ziel richtet sich nach deiner Erholung und deinem typischen Trainingstag der letzten 4 Wochen und sinkt, wenn die letzten 7 Tage deutlich über deinem 4-Wochen-Schnitt lagen."
         }
     }
 }
@@ -1197,14 +1110,18 @@ struct TodayCard: View {
 // Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
 struct TopBar: View {
     @ObservedObject private var coach = GlowrepCoach.shared
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var calendar = false
+    @State private var route: HealthRoute?
+    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
     var body: some View {
         let t = coach.today
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d. MMM"
         return HStack(spacing: 0) {
-            Text(f.string(from: Date()))
-                .font(.subheadline.weight(.semibold))
+            DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
+                .foregroundStyle(.primary)
                 .frame(width: 70, alignment: .leading)
             Spacer(minLength: 0)
             HStack(spacing: 14) {
@@ -1229,6 +1146,14 @@ struct TopBar: View {
                 .overlay(alignment: .bottom) { Divider() }
         }
         .task { await coach.loadIfNeeded() }
+        .sheet(isPresented: $calendar) {
+            HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
+                route = HealthRoute(kind: k, day: d)
+            }
+        }
+        .navigationDestination(item: $route) { r in
+            ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
+        }
     }
 
     static func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
