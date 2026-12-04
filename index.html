@@ -2563,9 +2563,24 @@ function dayKeyFor(dt) {
   return WD_MAP[parseISO(dt).getDay()] || 'R';
 }
 function curDayKey() { return dayKeyFor(curDate()); }
+function weekDates(off) {
+  const n = parseISO(today()), mon = new Date(n); mon.setDate(n.getDate() - (n.getDay() + 6) % 7 + off * 7);
+  return Array.from({ length: 7 }, (_, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); return iso(d); });
+}
+/* Tage einer Woche als Daten (iPhone-App: Wochenleiste zum Wischen zeigt auch die Nachbarwochen) */
+function weekDayData(off) {
+  const sel = curDate(), td = today();
+  return weekDates(off).map(dt => {
+    const d = parseISO(dt), k = dayKeyFor(dt);
+    const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
+    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+    const tag = k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+    return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
+  });
+}
+window.GW_WEEK = function (off) { try { return { off: S.weekOff, weeks: [off - 1, off, off + 1].map(o => ({ off: o, days: weekDayData(o) })) }; } catch (e) { return null; } };
 function weekStrip() {
-  const n = parseISO(today()), mon = new Date(n); mon.setDate(n.getDate() - (n.getDay() + 6) % 7 + S.weekOff * 7);
-  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); return iso(d); });
+  const days = weekDates(S.weekOff);
   const sel = curDate(), td = today();
   const a = parseISO(days[0]), b = parseISO(days[6]);
   const label = S.weekOff === 0 ? 'Diese Woche' : S.weekOff === 1 ? 'Nächste Woche' : S.weekOff === -1 ? 'Letzte Woche' : `${a.getDate()}.${a.getMonth() + 1}. – ${b.getDate()}.${b.getMonth() + 1}.`;
@@ -4362,7 +4377,8 @@ function nativeUIStart(post) {
   function weekNodes(wh, wk) {
     const o = { t: 'week', days: [] };
     if (wh) { const bs = wh.querySelectorAll('button'); o.title = one(wh.querySelector('b')); o.sub = one(wh.querySelector('.cap')); if (bs[0]) o.prev = id(bs[0]); if (bs[1]) o.next = id(bs[1]); }
-    wk.querySelectorAll('button').forEach(b => o.days.push({ wd: one(b.querySelector('small')), d: one(b.querySelector('b')), tag: one(b.querySelector('.tag')), sel: b.getAttribute('aria-pressed') === 'true', today: has(b, 'is-today'), rest: has(b, 'rest'), logged: !!b.querySelector('.ld'), act: id(b) }));
+    wk.querySelectorAll('button').forEach(b => o.days.push({ wd: one(b.querySelector('small')), d: one(b.querySelector('b')), tag: one(b.querySelector('.tag')), sel: b.getAttribute('aria-pressed') === 'true', today: has(b, 'is-today'), rest: has(b, 'rest'), logged: !!b.querySelector('.ld'), act: id(b), date: b.dataset.date || '' }));
+    o.off = S.weekOff;
     return o;
   }
   function ringNode(r) {

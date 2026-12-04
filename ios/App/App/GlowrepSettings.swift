@@ -38,7 +38,6 @@ struct SettingsScreen: View {
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var need: Double = 480
     @State private var sound = true
-    @State private var askDelete = false
 
     // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (z. B. Daten & Backup)?
     private var section: UINode? {
@@ -82,81 +81,223 @@ struct SettingsScreen: View {
         }
     }
 
+    @State private var calValue = ""
+    @State private var calSub = ""
+    @State private var suppCount = 0
+
+    // Einstellungen als Kacheln wie im Rest der App (Jonas 2026-12-04): oben das Profil, darunter je Eintrag eine Kachel.
+    // Datenschutz und Konto löschen stehen jetzt ganz unten im Profil.
     private var root: some View {
-        List {
-            Section {
+        ScrollView {
+            VStack(spacing: 14) {
                 NavigationLink { ProfileEditor() } label: {
                     HStack(spacing: 14) {
                         Text(GlowrepUser.initials(of: name).isEmpty ? "?" : GlowrepUser.initials(of: name))
-                            .font(.system(size: 22, weight: .semibold, design: .rounded))
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
                             .foregroundStyle(Glow.onInk)
-                            .frame(width: 56, height: 56)
+                            .frame(width: 60, height: 60)
                             .background(Glow.ink, in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(name.isEmpty ? "Dein Profil" : name).font(.title3.weight(.semibold))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(name.isEmpty ? "Dein Profil" : name).font(.title3.weight(.bold))
                             Text("Ziele, Körper, Training, Reha und Konto").font(.subheadline).foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
-                    .padding(.vertical, 4)
+                    .padding(16)
+                    .glowCardBackground()
+                    .contentShape(Rectangle())
                 }
-            }
-            Section {
-                NavigationLink { CalendarSettings() } label: { SettingLabel(title: "Kalender", symbol: "calendar", color: .red) }
-                Toggle(isOn: $sound) { SettingLabel(title: "Pausen-Ton", symbol: "bell.fill", color: .orange) }
-                    .onChange(of: sound) { _, v in engine.saveProfile("S.profile.sound=\(v ? "true" : "false")") }
-                Button {
-                    engine.closeSettings()
-                    engine.watchTour()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.js("window.openTour && openTour()") }
-                } label: { SettingLabel(title: "App-Einführung ansehen", symbol: "play.fill", color: .blue) }
-                .foregroundStyle(.primary)
-            } header: { Text("Allgemein") }
-            Section {
-                Stepper(value: $need, in: 360...600, step: 15) {
-                    HStack {
-                        SettingLabel(title: "Schlafbedarf", symbol: "bed.double.fill", color: .indigo)
-                        Spacer()
-                        Text(CoachMath.hm(need)).foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+
+                GlowSectionLabel(text: "Allgemein")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    NavigationLink { CalendarSettings() } label: {
+                        SettingTile(symbol: "calendar", title: "Kalender", value: calValue.isEmpty ? "Termine" : calValue,
+                                    sub: calSub.isEmpty ? "Tage und Uhrzeiten" : calSub, chevron: true)
                     }
+                    .buttonStyle(.plain)
+                    SettingTile(symbol: sound ? "bell.fill" : "bell.slash.fill", title: "Pausen-Ton", value: sound ? "An" : "Aus", sub: "Ton am Ende der Pause") {
+                        Toggle("Pausen-Ton", isOn: $sound).labelsHidden()
+                    }
+                    Button {
+                        engine.closeSettings()
+                        engine.watchTour()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.js("window.openTour && openTour()") }
+                    } label: {
+                        SettingTile(symbol: "play.fill", title: "Einführung", value: "Ansehen", sub: "Die App in 1 Minute", chevron: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .onChange(of: need) { _, v in coach.sleepNeed = v }
-                NavigationLink { SuppEditor() } label: { SettingLabel(title: "Supplements", symbol: "pills.fill", color: .purple) }
-                NavigationLink { HealthSetup() } label: { SettingLabel(title: "Apple Health", symbol: "heart.fill", color: .pink) }
-            } header: { Text("Gesundheit") }
-            Section {
-                Link(destination: URL(string: "https://adomueller-debug.github.io/glowrep/datenschutz.html")!) {
-                    SettingLabel(title: "Datenschutzerklärung", symbol: "hand.raised.fill", color: .blue)
+
+                GlowSectionLabel(text: "Gesundheit")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    SettingTile(symbol: "bed.double.fill", title: "Schlafbedarf", value: CoachMath.hm(need), sub: "pro Nacht") {
+                        HStack(spacing: 6) {
+                            stepButton("minus") { need = max(360, need - 15) }
+                            stepButton("plus") { need = min(600, need + 15) }
+                        }
+                    }
+                    NavigationLink { SuppEditor() } label: {
+                        SettingTile(symbol: "pills.fill", title: "Supplements", value: suppCount == 0 ? "Keine" : "\(suppCount)",
+                                    sub: suppCount == 0 ? "Tippen zum Einrichten" : "eingetragen", chevron: true)
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink { HealthSetup() } label: {
+                        SettingTile(symbol: "heart.fill", title: "Apple Health", value: coach.found.isEmpty ? "Einrichten" : "\(coach.found.count) Datenarten",
+                                    sub: "Freigaben und Daten", chevron: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .foregroundStyle(.primary)
-                Button { askDelete = true } label: {
-                    SettingLabel(title: "Konto löschen", symbol: "person.crop.circle.badge.xmark", color: .red)
-                }
-                .foregroundStyle(.red)
-            } header: { Text("Konto") } footer: {
-                Text("„Konto löschen“ entfernt dein Konto und alle Trainings, Ziele und Gewichte endgültig vom Server. Was in Apple Health gespeichert ist, bleibt dort.")
             }
-            .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
-                Button("Konto endgültig löschen", role: .destructive) {
-                    engine.closeSettings()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.deleteAccount&&GB.deleteAccount(true)") }
-                }
-                Button("Abbrechen", role: .cancel) {}
-            } message: {
-                Text("Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
-            }
-            Section {
-                Button("Bisherige Ansicht verwenden") { engine.closeSettings(); GlowrepMode.switchTo(native: false) }
-            } header: { Text("iPhone-App") } footer: {
-                Text("Wechselt zur bisherigen Ansicht der App. Zurück geht es unter Einstellungen → Glowrep.")
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .listStyle(.insetGrouped)
-        .readableWidth()
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Einstellungen")
         .onAppear { need = coach.sleepNeed }
+        .onChange(of: need) { _, v in coach.sleepNeed = v }
+        .onChange(of: sound) { _, v in engine.saveProfile("S.profile.sound=\(v ? "true" : "false")") }
+        .sensoryFeedback(.selection, trigger: need)
         .task {
             if let v = await engine.json("S.profile.sound!==false") as? Bool { sound = v }
+            if let o = await engine.json("(function(){var T=calTimes(),a=!!(S.profile.cal&&S.profile.cal.on&&calSubOK());return {cal:a?'Abonniert':T.wk+' Uhr',sub:a?'im iPhone-Kalender':'Mo–Fr, am Wochenende '+T.we,n:suppList().length};})()") as? [String: Any] {
+                calValue = o["cal"] as? String ?? ""
+                calSub = o["sub"] as? String ?? ""
+                suppCount = (o["n"] as? NSNumber)?.intValue ?? 0
+            }
         }
+    }
+
+    private func stepButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.caption.weight(.bold)).frame(width: 14, height: 14)
+        }
+        .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+    }
+}
+
+// MARK: - Kacheln für Einstellungen und Profil (gleiches Aussehen wie die Plan-Kacheln)
+
+extension View {
+    // Kartenhintergrund wie überall in Glowrep
+    func glowCardBackground() -> some View {
+        background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+// Graphit-Symbol im abgerundeten Quadrat (Rot nur für Reha und Löschen)
+struct GlowIcon: View {
+    let symbol: String
+    var color: Color? = nil
+    var size: CGFloat = 28
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(color == nil ? Glow.onInk : Color.white)
+            .frame(width: size, height: size)
+            .background(color ?? Glow.ink, in: RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
+    }
+}
+
+// Kleine Überschrift über einer Gruppe von Kacheln
+struct GlowSectionLabel: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.title3.weight(.bold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .padding(.top, 6)
+    }
+}
+
+// Eine Einstellung als Kachel: Symbol, Titel, großer Wert, Hinweis; rechts oben ein Pfeil oder ein Bedienelement
+struct SettingTile<Accessory: View>: View {
+    let symbol: String
+    let title: String
+    let value: String
+    var sub: String? = nil
+    var chevron = false
+    let accessory: Accessory
+
+    init(symbol: String, title: String, value: String, sub: String? = nil, chevron: Bool = false, @ViewBuilder accessory: () -> Accessory) {
+        self.symbol = symbol; self.title = title; self.value = value; self.sub = sub; self.chevron = chevron
+        self.accessory = accessory()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                GlowIcon(symbol: symbol)
+                Spacer(minLength: 4)
+                accessory
+                if chevron {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+            }
+            .frame(height: 32)
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                Text(value).font(.title3.weight(.bold)).foregroundStyle(.primary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .contentTransition(.numericText())
+                if let sub = sub {
+                    Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 136, alignment: .topLeading)
+        .glowCardBackground()
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+extension SettingTile where Accessory == EmptyView {
+    init(symbol: String, title: String, value: String, sub: String? = nil, chevron: Bool = false) {
+        self.init(symbol: symbol, title: title, value: value, sub: sub, chevron: chevron) { EmptyView() }
+    }
+}
+
+// Karte mit Kopf (Symbol + Titel) und Inhalt, für das Profil
+struct GlowCard<Content: View>: View {
+    let title: String
+    let symbol: String
+    var color: Color? = nil
+    let content: Content
+    init(_ title: String, symbol: String, color: Color? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title; self.symbol = symbol; self.color = color; self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                GlowIcon(symbol: symbol, color: color)
+                Text(title).font(.headline)
+                Spacer()
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .glowCardBackground()
+    }
+}
+
+// Zeile in einer Karte: Titel links, Wert oder Bedienelement rechts
+struct GlowCardRow<Trailing: View>: View {
+    let title: String
+    let trailing: Trailing
+    init(_ title: String, @ViewBuilder trailing: () -> Trailing) { self.title = title; self.trailing = trailing() }
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title).foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .frame(minHeight: 34)
     }
 }
 
@@ -205,7 +346,9 @@ struct ProfileEditor: View {
     @State private var count = 0
     @State private var age: Int?
     @State private var health: (Date, Double)?
+    @State private var askDelete = false
     @FocusState private var focused: Bool
+    @FocusState private var field: Int?
 
     private var dataRow: UINode? {
         guard engine.tab == "setup", engine.app?.node("back") == nil else { return nil }
@@ -213,112 +356,41 @@ struct ProfileEditor: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                VStack(spacing: 10) {
-                    Text(GlowrepUser.initials(of: draft).isEmpty ? "?" : GlowrepUser.initials(of: draft))
-                        .font(.system(size: 34, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Glow.onInk)
-                        .frame(width: 88, height: 88)
-                        .background(Glow.ink, in: Circle())
-                    if !email.isEmpty { Text(email).font(.footnote).foregroundStyle(.secondary) }
-                }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
+        // Jeder Bereich als eigene Kachel wie im Rest der App (Jonas 2026-12-04); ganz unten Datenschutz und Konto löschen
+        ScrollView {
+            VStack(spacing: 14) {
+                heroCard
+                bodyCard
+                goalCard
+                trainingCard
+                sportsCard
+                rehaCard
+                dataCard
+                accountCard
             }
-            Section("Name") {
-                TextField("Vorname", text: $draft)
-                    .textContentType(.givenName)
-                    .submitLabel(.done)
-                    .focused($focused)
-                    .onSubmit(saveName)
-            }
-            Section {
-                LabeledContent("Alter", value: age.map { "\($0) Jahre" } ?? "–")
-                HStack {
-                    Text("Gewicht")
-                    Spacer()
-                    TextField("kg", text: $weight).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
-                    Text("kg").foregroundStyle(.secondary)
-                }
-                if let h = health, abs(h.1 - (Self.num(weight) ?? 0)) >= 0.1 {
-                    Button("Aus Apple Health übernehmen: \(Self.fmt(h.1)) kg") { weight = Self.fmt(h.1); saveWeight() }
-                        .font(.subheadline)
-                }
-                HStack {
-                    Text("Zielgewicht")
-                    Spacer()
-                    TextField("kg", text: $goalWeight).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
-                    Text("kg").foregroundStyle(.secondary)
-                }
-            } header: { Text("Körper") } footer: {
-                Text(age == nil ? "Das Alter kommt aus Apple Health (Geburtsdatum), dort kannst du es eintragen." : "Alter aus Apple Health.")
-            }
-            Section("Ziel") {
-                picker("Hauptziel", $goal, "goal")
-                picker("Zeitraum", $span, "span")
-                if goal == "fat" || goal == "recomp" { picker("Tempo beim Abnehmen", $rate, "rate") }
-            }
-            Section {
-                NavigationLink { CalendarSettings() } label: {
-                    LabeledContent("Trainingstage", value: days.map { String(CalendarSettings.days[$0.0].prefix(2)) }.joined(separator: ", "))
-                }
-                LabeledContent("Schwerpunkt", value: label("focus", focus))
-                picker("Erfahrung", $exp, "exp")
-                picker("Aufwärmen", $warm, "warm")
-                Toggle("Mobilisation zum Aufwärmen", isOn: $mob)
-                Button("Plan neu erstellen …") {
-                    engine.closeSettings()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
-                }
-            } header: { Text("Training") } footer: {
-                Text("Tage und Uhrzeiten änderst du unter Trainingstage. Für einen anderen Schwerpunkt erstellt Glowrep den Plan neu.")
-            }
-            Section {
-                if sports.isEmpty {
-                    Text("Noch keine").foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(sports.enumerated()), id: \.offset) { _, s in
-                        HStack(spacing: 12) {
-                            SportIcon(name: s.0, emoji: "🏅", size: 22).frame(width: 30)
-                            Text(s.0)
-                            Spacer()
-                            Text(s.1).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            } header: { Text("Sportarten") } footer: {
-                Text("Neue Sportarten trägst du im Fitness-Tab unter „Sportart eintragen“ ein.")
-            }
-            Section {
-                Toggle("Reha-Übungen und Schmerzskala", isOn: $reha)
-                if reha {
-                    ForEach(opts["reha"] ?? [], id: \.self) { o in
-                        Button {
-                            if areas.contains(o[0]) { areas.remove(o[0]) } else { areas.insert(o[0]) }
-                            saveAreas()
-                        } label: {
-                            HStack {
-                                Text(o[1]).foregroundStyle(.primary)
-                                Spacer()
-                                if areas.contains(o[0]) { Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold) }
-                            }
-                        }
-                    }
-                    picker("Wann spürst du es?", $lvl, "lvl")
-                }
-            } header: { Text("Beschwerden & Reha") }
-            Section {
-                LabeledContent("Gespeicherte Trainings", value: "\(count)")
-                if let r = dataRow {
-                    Button("Backup, Abmelden & Zurücksetzen") {
-                        dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.tap(r.str("act")) }
-                    }
-                }
-            } header: { Text("Konto & Daten") }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .readableWidth()
+        .background(Color(uiColor: .systemGroupedBackground))
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Fertig") { focused = false; field = nil; saveName(); saveWeight() }
+            }
+        }
+        .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
+            Button("Konto endgültig löschen", role: .destructive) {
+                engine.closeSettings()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.deleteAccount&&GB.deleteAccount(true)") }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
+        }
         .navigationTitle("Profil")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -337,10 +409,242 @@ struct ProfileEditor: View {
     }
 
     private func picker(_ title: String, _ sel: Binding<String>, _ key: String) -> some View {
-        Picker(title, selection: sel) {
-            if !(opts[key] ?? []).contains(where: { $0.first == sel.wrappedValue }) { Text("–").tag(sel.wrappedValue) }
-            ForEach(opts[key] ?? [], id: \.self) { o in Text(o.count > 1 ? o[1] : o[0]).tag(o[0]) }
+        GlowCardRow(title) {
+            Picker(title, selection: sel) {
+                if !(opts[key] ?? []).contains(where: { $0.first == sel.wrappedValue }) { Text("–").tag(sel.wrappedValue) }
+                ForEach(opts[key] ?? [], id: \.self) { o in Text(o.count > 1 ? o[1] : o[0]).tag(o[0]) }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .tint(.secondary)
         }
+    }
+
+    // MARK: Kacheln
+
+    private var heroCard: some View {
+        VStack(spacing: 12) {
+            Text(GlowrepUser.initials(of: draft).isEmpty ? "?" : GlowrepUser.initials(of: draft))
+                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .foregroundStyle(Glow.onInk)
+                .frame(width: 88, height: 88)
+                .background(Glow.ink, in: Circle())
+            TextField("Vorname", text: $draft)
+                .font(.title2.weight(.bold))
+                .multilineTextAlignment(.center)
+                .textContentType(.givenName)
+                .submitLabel(.done)
+                .focused($focused)
+                .onSubmit(saveName)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .frame(maxWidth: 260)
+            if !email.isEmpty { Text(email).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20).padding(.horizontal, 16)
+        .glowCardBackground()
+    }
+
+    private var bodyCard: some View {
+        GlowCard("Körper", symbol: "figure.stand") {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Alter").font(.caption).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(age.map { "\($0)" } ?? "–").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text("J.").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .tertiarySystemFill).opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .frame(maxWidth: .infinity)
+                kgField("Gewicht", $weight, 1)
+                kgField("Ziel", $goalWeight, 2)
+            }
+            if let h = health, abs(h.1 - (Self.num(weight) ?? 0)) >= 0.1 {
+                Button { weight = Self.fmt(h.1); saveWeight() } label: {
+                    Label("Aus Apple Health: \(Self.fmt(h.1)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                }
+                .tint(.pink)
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+            }
+            Text(age == nil ? "Das Alter kommt aus Apple Health (Geburtsdatum), dort kannst du es eintragen." : "Alter aus Apple Health.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func kgField(_ label: String, _ text: Binding<String>, _ id: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                TextField("–", text: text)
+                    .font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    .keyboardType(.decimalPad)
+                    .focused($field, equals: id)
+                Text("kg").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var goalCard: some View {
+        GlowCard("Ziel", symbol: "target") {
+            VStack(spacing: 0) {
+                picker("Hauptziel", $goal, "goal")
+                Divider()
+                picker("Zeitraum", $span, "span")
+                if goal == "fat" || goal == "recomp" {
+                    Divider()
+                    picker("Tempo beim Abnehmen", $rate, "rate")
+                }
+            }
+        }
+    }
+
+    private var trainingCard: some View {
+        GlowCard("Training", symbol: "dumbbell.fill") {
+            NavigationLink { CalendarSettings() } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Trainingstage").foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(CalendarSettings.order, id: \.self) { wd in
+                            let on = days.contains { $0.0 == wd }
+                            Text(String(CalendarSettings.days[wd].prefix(2)))
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity).frame(height: 30)
+                                .foregroundStyle(on ? Glow.onInk : Color.secondary)
+                                .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
+                                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            VStack(spacing: 0) {
+                Divider()
+                GlowCardRow("Schwerpunkt") { Text(label("focus", focus)).foregroundStyle(.secondary) }
+                Divider()
+                picker("Erfahrung", $exp, "exp")
+                Divider()
+                picker("Aufwärmen", $warm, "warm")
+                Divider()
+                GlowCardRow("Mobilisation zum Aufwärmen") { Toggle("Mobilisation", isOn: $mob).labelsHidden() }
+            }
+            Button {
+                engine.closeSettings()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
+            } label: {
+                Label("Plan neu erstellen", systemImage: "arrow.triangle.2.circlepath").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+            Text("Tage und Uhrzeiten änderst du unter Trainingstage. Für einen anderen Schwerpunkt erstellt Glowrep den Plan neu.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var sportsCard: some View {
+        GlowCard("Sportarten", symbol: "figure.run") {
+            if sports.isEmpty {
+                Text("Noch keine").foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(sports.enumerated()), id: \.offset) { i, s in
+                        if i > 0 { Divider() }
+                        HStack(spacing: 12) {
+                            SportIcon(name: s.0, emoji: "🏅", size: 22).frame(width: 30)
+                            Text(s.0)
+                            Spacer()
+                            Text(s.1).foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: 40)
+                    }
+                }
+            }
+            Text("Neue Sportarten trägst du im Fitness-Tab unter „Sportart eintragen“ ein.").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var rehaCard: some View {
+        GlowCard("Beschwerden & Reha", symbol: "cross.case.fill", color: .red) {
+            Toggle(isOn: $reha) {
+                Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
+            }
+            .tint(.red)
+            if reha {
+                // Bereiche als Marken zum Antippen
+                FlowChips(items: (opts["reha"] ?? []).map { ($0[0], $0.count > 1 ? $0[1] : $0[0]) }, selected: areas) { k in
+                    if areas.contains(k) { areas.remove(k) } else { areas.insert(k) }
+                    saveAreas()
+                }
+                Divider()
+                picker("Wann spürst du es?", $lvl, "lvl")
+            }
+        }
+    }
+
+    private var dataCard: some View {
+        GlowCard("Konto & Daten", symbol: "externaldrive.fill") {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(count)").font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                Text(count == 1 ? "gespeichertes Training" : "gespeicherte Trainings").font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let r = dataRow {
+                Button {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.tap(r.str("act")) }
+                } label: {
+                    Label("Backup, Abmelden & Zurücksetzen", systemImage: "arrow.up.doc").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+            }
+        }
+    }
+
+    // Ganz unten: Datenschutz und Konto löschen (vorher in den Einstellungen)
+    private var accountCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 0) {
+                Link(destination: URL(string: "https://adomueller-debug.github.io/glowrep/datenschutz.html")!) {
+                    HStack(spacing: 12) {
+                        GlowIcon(symbol: "hand.raised.fill")
+                        Text("Datenschutzerklärung").foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 40)
+                Button { askDelete = true } label: {
+                    HStack(spacing: 12) {
+                        GlowIcon(symbol: "person.crop.circle.badge.xmark", color: .red)
+                        Text("Konto löschen").foregroundStyle(.red)
+                        Spacer()
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .glowCardBackground()
+            Text("„Konto löschen“ entfernt dein Konto und alle Trainings, Ziele und Gewichte endgültig vom Server. Was in Apple Health gespeichert ist, bleibt dort.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+        }
+        .padding(.top, 6)
     }
 
     private func label(_ key: String, _ v: String) -> String {
@@ -417,6 +721,31 @@ struct ProfileEditor: View {
         health = await coach.bodyMass()
         try? await Task.sleep(nanoseconds: 50_000_000)
         loaded = true
+    }
+}
+
+// Marken nebeneinander, die in die nächste Zeile umbrechen (z. B. Reha-Bereiche)
+struct FlowChips: View {
+    let items: [(String, String)]   // Schlüssel, Name
+    let selected: Set<String>
+    let tap: (String) -> Void
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(items, id: \.0) { it in
+                let on = selected.contains(it.0)
+                Button { tap(it.0) } label: {
+                    HStack(spacing: 5) {
+                        if on { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+                        Text(it.1).font(.footnote.weight(.semibold))
+                    }
+                    .padding(.horizontal, 11).padding(.vertical, 7)
+                    .foregroundStyle(on ? Color.red : Color.primary)
+                    .background(on ? Color.red.opacity(0.12) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 
@@ -947,12 +1276,13 @@ struct PlanBoard: View {
         rehaOn = d.reha
     }
 
-    private func card<C: View>(_ title: String, _ symbol: String, _ color: Color, open: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+    // accent: eigene Farbe fürs Symbol (nur Reha in Rot, wie im Fitness-Tab); sonst Graphit
+    private func card<C: View>(_ title: String, _ symbol: String, _ color: Color, accent: Bool = false, open: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 // Alle Plan-Kacheln mit demselben Graphit-Symbol (ruhiger als bunte Kacheln)
-                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Glow.onInk)
-                    .frame(width: 28, height: 28).background(Glow.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(accent ? Color.white : Glow.onInk)
+                    .frame(width: 28, height: 28).background(accent ? color : Glow.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text(title).font(.headline)
                 Spacer()
                 if let a = open.flatMap(act) {
@@ -1177,11 +1507,24 @@ struct PlanBoard: View {
     }
 
     private var rehaCard: some View {
-        card("Reha", "cross.case.fill", .red, open: d.reha ? "Reha" : nil) {
+        card("Reha", "cross.case.fill", .red, accent: true, open: d.reha ? "Reha" : nil) {
             Toggle(isOn: $rehaOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
-                    Text(d.reha && !d.areas.isEmpty ? d.areas.joined(separator: ", ") : "Aus: kein Reha-Block im Training").font(.footnote).foregroundStyle(.secondary)
+                    Text(d.reha ? "Reha-Block am Ende jedes Trainings" : "Aus: kein Reha-Block im Training").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .tint(.red)
+            // Bereiche als rote Marken wie im Fitness-Tab
+            if d.reha && !d.areas.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(d.areas, id: \.self) { a in
+                            Text(a).font(.footnote.weight(.semibold)).foregroundStyle(.red)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Color.red.opacity(0.12), in: Capsule())
+                        }
+                    }
                 }
             }
         }
@@ -1259,6 +1602,32 @@ struct WarmRow: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $open) { WarmPicker().presentationDetents([.medium, .large]) }
+    }
+}
+
+// Abwechslung (Übungen wöchentlich variieren) direkt als Schalter in der Zeile
+struct RotateRow: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var on = false
+    private var saved: Bool { node.str("value") == "An" }
+    var body: some View {
+        Toggle(isOn: $on) {
+            HStack(spacing: 12) {
+                Image(systemName: "shuffle").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 29, height: 29).background(Color.gray, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Abwechslung").foregroundStyle(.primary)
+                    Text("Übungen wöchentlich variieren").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onAppear { on = saved }
+        .onChange(of: saved) { _, v in on = v }
+        .onChange(of: on) { _, v in
+            guard v != saved else { return }
+            engine.saveProfile("S.profile.rotate=\(v)")
+        }
     }
 }
 

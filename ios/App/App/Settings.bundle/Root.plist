@@ -3,25 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>PreferenceSpecifiers</key>
-	<array>
-		<dict>
-			<key>Type</key>
-			<string>PSGroupSpecifier</string>
-			<key>Title</key>
-			<string>Ansicht</string>
-			<key>FooterText</key>
-			<string>An: die neue Ansicht ganz in iOS-Stil (SwiftUI). Aus: die bisherige Ansicht. Deine Daten bleiben in beiden gleich.</string>
-		</dict>
-		<dict>
-			<key>Type</key>
-			<string>PSToggleSwitchSpecifier</string>
-			<key>Title</key>
-			<string>Neue Ansicht</string>
-			<key>Key</key>
-			<string>glowrep.nativeUI</string>
-			<key>DefaultValue</key>
-			<true/>
-		</dict>
-	</array>
+	<array/>
 </dict>
 </plist>
