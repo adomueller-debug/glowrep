@@ -3989,6 +3989,122 @@ struct PlanGraph: View {
     }
 }
 
+// Zahl, die während der Animation als EIN Text mitzählt (keine Überblendung von zwei Texten)
+struct CountText: View, Animatable {
+    var value: Double
+    let format: (Double) -> String
+    init(value: Double, format: @escaping (Double) -> String) { self.value = value; self.format = format }
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+    var body: some View {
+        Text(format(value))
+            .monospacedDigit()
+            .contentTransition(.identity)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+// Mini-Vorschau je Tab für Folie 1 (Home, Fitness, Trends, Plan)
+struct TourTabPreview: View {
+    let index: Int
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            switch index {
+            case 0: home
+            case 1: fitness
+            case 2: trends
+            default: plan
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { withAnimation(.easeOut(duration: 0.7).delay(0.12)) { shown = true } }
+    }
+
+    private var home: some View {
+        let items: [(String, Color, Double)] = [("Schlaf", .indigo, 0.82), ("Erholung", .green, 0.68), ("Belastung", .orange, 0.45)]
+        return VStack(spacing: 10) {
+            Text("Heute").font(.headline)
+            HStack(spacing: 16) {
+                ForEach(items, id: \.0) { name, c, v in
+                    VStack(spacing: 6) {
+                        ZStack {
+                            Circle().stroke(c.opacity(0.18), lineWidth: 7)
+                            Circle().trim(from: 0, to: shown ? v : 0.02)
+                                .stroke(c, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        }
+                        .frame(width: 52, height: 52)
+                        Text(name).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private var fitness: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "dumbbell.fill").font(.subheadline.weight(.bold)).foregroundStyle(Glow.onInk)
+                    .frame(width: 34, height: 34).background(Glow.ink, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Goblet Squat").font(.subheadline.weight(.semibold))
+                    Text("3 × 10 · 40 kg").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(0..<3) { i in
+                    Image(systemName: shown && i < 2 ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(shown && i < 2 ? Color.green : Color.secondary)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+        }
+        .frame(maxWidth: 220, alignment: .leading)
+    }
+
+    private var trends: some View {
+        let vals: [Double] = [0.30, 0.42, 0.38, 0.55, 0.62, 0.74, 0.9]
+        return HStack(alignment: .bottom, spacing: 8) {
+            ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(i == vals.count - 1 ? Glow.ink : Glow.ink.opacity(0.22))
+                    .frame(width: 16, height: (shown ? v : 0.08) * 110)
+            }
+        }
+        .frame(height: 120, alignment: .bottom)
+    }
+
+    private var plan: some View {
+        let days = ["M", "D", "M", "D", "F", "S", "S"]
+        let train: Set<Int> = [0, 2, 4, 6]
+        return VStack(spacing: 12) {
+            Text("4 Trainingstage").font(.headline)
+            HStack(spacing: 7) {
+                ForEach(days.indices, id: \.self) { i in
+                    let on = train.contains(i)
+                    VStack(spacing: 5) {
+                        Text(days[i]).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Circle()
+                            .fill(on && shown ? Glow.ink : Color.secondary.opacity(0.15))
+                            .frame(width: 26, height: 26)
+                            .overlay {
+                                if on && shown {
+                                    Image(systemName: "dumbbell.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Glow.onInk)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - App-Einführung nativ (statt der Web-Folien in tour.js)
 
 struct GlowrepTour: View {
@@ -4037,7 +4153,7 @@ struct GlowrepTour: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             HStack(spacing: 7) {
                 ForEach(slides.indices, id: \.self) { i in
-                    Capsule().fill(i == page ? Color.orange : Color.secondary.opacity(0.3))
+                    Capsule().fill(i == page ? Glow.ink : Color.secondary.opacity(0.3))
                         .frame(width: i == page ? 20 : 7, height: 7)
                 }
             }
@@ -4060,11 +4176,15 @@ struct GlowrepTour: View {
     }
 }
 
-// Kleine bewegte Bilder für die Folien
+// Kleine bewegte Bilder für die Folien.
+// Kein repeatForever mehr: ein Task schaltet die Zustände einzeln um, und Zahlen zählen
+// als EIN Text hoch (CountText), damit nie alte und neue Ziffern übereinander stehen.
 struct TourArt: View {
     let kind: Int
     let active: Bool
     @State private var on = false
+    @State private var step = 0
+    @Namespace private var tabNS
 
     var body: some View {
         ZStack {
@@ -4072,14 +4192,27 @@ struct TourArt: View {
                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
             content.padding(20)
         }
-        .onAppear { animate(active) }
-        .onChange(of: active) { _, a in animate(a) }
+        .task(id: active) { await run() }
     }
 
-    private func animate(_ a: Bool) {
-        on = false
-        guard a else { return }
-        withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true).delay(0.2)) { on = true }
+    private func run() async {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { on = false; step = 0 }
+        guard active else { return }
+        if kind == 0 {
+            // Home -> Fitness -> Trends -> Plan, dann wieder von vorn
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.4))
+                if Task.isCancelled { break }
+                withAnimation(.smooth(duration: 0.45)) { step = (step + 1) % 4 }
+            }
+        } else {
+            try? await Task.sleep(for: .seconds(0.25))
+            while !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 1.4)) { on.toggle() }
+                try? await Task.sleep(for: .seconds(on ? 2.4 : 1.8))
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -4092,23 +4225,37 @@ struct TourArt: View {
         }
     }
 
+    // Folie 1: oben die Grafik des Bereichs, unten die Leiste, nur der aktive Tab hervorgehoben
     private var tabs: some View {
         let t = GlowrepTabBarController.nativeTabs
-        return VStack(spacing: 18) {
-            Image(systemName: on ? t[2].symbol : t[0].symbol)
-                .font(.system(size: 64)).foregroundStyle(Color.orange)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(height: 120)
+        let cur = min(step, t.count - 1)
+        return VStack(spacing: 16) {
+            ZStack {
+                TourTabPreview(index: cur)
+                    .id(cur)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .leading).combined(with: .opacity)))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 150)
+            .clipped()
             HStack(spacing: 0) {
                 ForEach(Array(t.enumerated()), id: \.offset) { i, tab in
-                    let sel = on ? i == 2 : i == 0
+                    let sel = i == cur
                     VStack(spacing: 3) {
                         Image(systemName: tab.symbol).font(.system(size: 18))
-                        Text(tab.title).font(.system(size: 10, weight: .medium))
+                            .symbolEffect(.bounce, value: sel)
+                        Text(tab.title).font(.system(size: 10, weight: sel ? .semibold : .medium))
                     }
-                    .foregroundStyle(sel ? Color.orange : Color.secondary)
+                    .foregroundStyle(sel ? Glow.ink : Color.secondary)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background { if sel { Capsule().fill(Color.orange.opacity(0.12)) } }
+                    .background {
+                        if sel {
+                            Capsule().fill(Glow.ink.opacity(0.1))
+                                .matchedGeometryEffect(id: "tabSel", in: tabNS)
+                        }
+                    }
                 }
             }
             .padding(4)
@@ -4126,8 +4273,8 @@ struct TourArt: View {
                         Circle().trim(from: 0, to: on ? v : 0.08)
                             .stroke(c, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Text("\(Int((on ? v : 0.08) * 100))").font(.system(.subheadline, design: .rounded).weight(.bold)).monospacedDigit()
-                            .contentTransition(.numericText())
+                        CountText(value: (on ? v : 0.08) * 100) { "\(Int($0.rounded()))" }
+                            .font(.system(.subheadline, design: .rounded).weight(.bold))
                     }
                     .frame(width: 76, height: 76)
                     Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -4144,12 +4291,16 @@ struct TourArt: View {
                 Spacer()
                 VStack(spacing: 2) {
                     Text("Gewicht · Schritt 2,5").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(on ? "42,5 kg" : "40 kg").font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
-                        .contentTransition(.numericText())
+                    CountText(value: on ? 42.5 : 40) { v in
+                        let r = (v * 2).rounded() / 2
+                        return r == r.rounded(.down) ? "\(Int(r)) kg" : "\(Int(r)),5 kg"
+                    }
+                    .font(.system(.title, design: .rounded).weight(.bold))
                 }
                 Spacer()
-                Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(.white).frame(width: 44, height: 44)
-                    .background(Color.orange, in: Circle())
+                Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(Glow.onInk).frame(width: 44, height: 44)
+                    .background(Glow.ink, in: Circle())
+                    .scaleEffect(on ? 1 : 0.92)
             }
             HStack(spacing: 14) {
                 ZStack {
@@ -4185,7 +4336,7 @@ struct TourArt: View {
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
                     RoundedRectangle(cornerRadius: 5)
-                        .fill(i == vals.count - 1 ? Color.orange : Color.orange.opacity(0.35))
+                        .fill(i == vals.count - 1 ? Glow.ink : Glow.ink.opacity(0.22))
                         .frame(height: (on ? v : v * 0.35) * 150)
                 }
             }
