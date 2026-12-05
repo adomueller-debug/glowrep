@@ -518,6 +518,9 @@ html.g3lock #sheet{transform:none!important}
 .ssg-h{display:flex;align-items:center;gap:6px;padding:12px 16px 0 88px;color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
 .ssg-h svg{width:13px;height:13px}
 .ssg-c{color:var(--ink3);font-weight:500;letter-spacing:0;text-transform:none;font-size:12.5px}
+.ssg-x{margin-left:auto;border:0;background:var(--fill,rgba(120,120,128,.12));color:var(--ink2);font:600 12.5px/1 var(--f);letter-spacing:0;text-transform:none;padding:6px 11px;border-radius:99px;cursor:pointer}
+.ss-tip{margin:-4px 4px 8px}
+.ssg-h .ssg-c{white-space:nowrap}
 .ssg::before{content:"";position:absolute;left:0;top:38px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--accent);z-index:2}
 .ssg .swp>.row .thumb{position:relative;z-index:1}
 .list>.swp+.ssg::after{content:"";position:absolute;left:88px;right:0;top:0;height:1px;background:var(--line)}
@@ -2311,12 +2314,112 @@ function reorderToday(list) {
   const sid = sidFor(d, key), s = sess(sid, key, d, true), cur = dayOrder(key, d, s), mv = new Set(list);
   if (list.some(i => !(i >= 0 && i < cur.length))) return;
   let j = 0; const next = cur.map(i => mv.has(i) ? list[j++] : i);
-  const L = dayItems(key, d); s.ord = next.map(i => ordKey(key, L, i)); persist('session', sid); renderToday();
+  const L = dayItems(key, d); s.ord = next.map(i => ordKey(key, L, i));
+  const O = ssVis(key, d, s); ssApplyToday(key, d, s, O, O.map(i => ssOf(key, d, s, i)), true);
+  persist('session', sid); renderToday();
 }
 // neue Reihenfolge eines Tages im eigenen Plan (Plan-Tab → Mein Trainingsplan)
 function reorderPlanDay(k, list) {
   if (!DAYS[k] || list.length !== DAYS[k].items.length || new Set(list).size !== list.length || list.some(i => !(i >= 0 && i < list.length))) return;
-  peEdit(P => { const a = P.days[k].items; P.days[k].items = list.map(i => a[i]); });
+  peEdit(P => { const a = P.days[k].items; P.days[k].items = ssPlanSet(list.map(i => a[i]), list.map(i => a[i].ss || null)); });
+}
+
+/* ---------- Supersätze per Ziehen (Jonas 2026-12-04): Übung halten und auf eine andere legen = Supersatz ----------
+   Dazwischen ablegen = nur umsortieren. Eine Gruppe = benachbarte Übungen mit gleicher Kennung (it.ss), im Wechsel trainiert.
+   Heute (Fitness-Tab): s.ssx = { Slot-Schlüssel: Kennung | 0 } gilt nur für dieses Training und überschreibt die Kennung aus dem Plan.
+   Plan (Mein Trainingsplan): it.ss direkt im Trainingstag. */
+const ssNew = () => 'S' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
+const SS_NAME = n => n === 2 ? 'Supersatz' : n === 3 ? 'Dreisatz' : 'Zirkel';
+function ssOf(day, date, s, i, L) {
+  L = L || dayItems(day, date); const it = L[i]; if (!it || it.ex === 'copen') return null;
+  const k = ordKey(day, L, i);
+  if (s && s.ssx && k in s.ssx) return s.ssx[k] || null;
+  return it.ss || null;
+}
+// sichtbare Übungen in Anzeige-Reihenfolge (ohne entfernte und ohne Reha)
+function ssVis(day, date, s) { const L = dayItems(day, date); return dayOrder(day, date, s).filter(i => L[i] && L[i].ex !== 'copen' && !isSkipped(s, i)); }
+// Gruppen von heute: Listen von Positionen (mindestens zwei benachbarte mit gleicher Kennung)
+function ssGroups(day, date, s) {
+  if (!(day in DAYS)) return [];
+  const L = dayItems(day, date), O = ssVis(day, date, s), lab = O.map(i => ssOf(day, date, s, i, L)), out = [];
+  for (let a = 0; a < O.length;) { let b = a + 1; if (lab[a]) while (b < O.length && lab[b] === lab[a]) b++; if (b - a > 1) out.push(O.slice(a, b)); a = b; }
+  return out;
+}
+const ssGroupOf = (day, date, s, i) => ssGroups(day, date, s).find(g => g.includes(i)) || null;
+// Kennungen aufräumen. join: wer zwischen zwei Übungen derselben Gruppe abgelegt wird, gehört dazu.
+// Von einer Gruppe abgetrennte Reste und einzelne Übungen verlieren die Kennung.
+function ssTidy(labs, join) {
+  const a = labs.map(x => x || null);
+  if (join) for (let k = 1; k < a.length - 1; k++) if (a[k - 1] && a[k - 1] === a[k + 1] && a[k] !== a[k - 1] && a[k] !== a[k + 1]) a[k] = a[k - 1];
+  const runs = [];
+  for (let k = 0; k < a.length;) { let j = k + 1; if (a[k]) { while (j < a.length && a[j] === a[k]) j++; runs.push([a[k], k, j]); } k = j; }
+  const best = {}; runs.forEach(r => { const b = best[r[0]]; if (!b || r[2] - r[1] > b[2] - b[1]) best[r[0]] = r; });
+  runs.forEach(r => { if (best[r[0]] !== r || r[2] - r[1] < 2) for (let k = r[1]; k < r[2]; k++) a[k] = null; });
+  return a;
+}
+// heutige Kennungen speichern (O = sichtbare Positionen in Anzeige-Reihenfolge, labs = gewünschte Kennungen)
+function ssApplyToday(key, d, s, O, labs, join) {
+  const L = dayItems(key, d), t = ssTidy(labs, join), x = Object.assign({}, s.ssx);
+  O.forEach((i, k) => { const want = t[k] || null, sk = ordKey(key, L, i), base = (L[i] && L[i].ss) || null; if (want === base) delete x[sk]; else x[sk] = want || 0; });
+  if (Object.keys(x).length) s.ssx = x; else delete s.ssx;
+}
+// Übung a auf Übung b gelegt (Positionen in dayItems): a kommt direkt hinter b bzw. ans Ende von b's Gruppe
+function ssLinkToday(a, b) {
+  const key = curDayKey(), d = curDate(); if (!(key in DAYS)) return;
+  const sid = sidFor(d, key), s = sess(sid, key, d, true), L = dayItems(key, d);
+  if (a === b || !L[a] || !L[b] || L[a].ex === 'copen' || L[b].ex === 'copen') return;
+  const g = ssGroupOf(key, d, s, b), lab = (g && ssOf(key, d, s, b, L)) || ssNew();
+  const mem = (g || [b]).filter(i => i !== a), after = mem.length ? mem[mem.length - 1] : b;
+  const ord = dayOrder(key, d, s).filter(i => i !== a); ord.splice(ord.indexOf(after) + 1, 0, a);
+  s.ord = ord.map(i => ordKey(key, L, i));
+  const O = ssVis(key, d, s), labs = O.map(i => i === a || i === b ? lab : ssOf(key, d, s, i, L));
+  ssApplyToday(key, d, s, O, labs, false);
+  persist('session', sid); ssTipDone(); hcClear(); renderToday();
+  const ng = ssGroupOf(key, d, s, a); if (ng) toast(`${SS_NAME(ng.length)}: ${ng.map(i => EX[itemFor(key, i, d).ex].n).join(' + ')}`);
+}
+// Gruppe von heute trennen (list = Positionen)
+function ssSplitToday(list) {
+  const key = curDayKey(), d = curDate(); if (!(key in DAYS)) return;
+  const sid = sidFor(d, key), s = sess(sid, key, d, true), L = dayItems(key, d), out = new Set(list);
+  const O = ssVis(key, d, s); ssApplyToday(key, d, s, O, O.map(i => out.has(i) ? null : ssOf(key, d, s, i, L)), false);
+  persist('session', sid); hcClear(); renderToday(); toast('Supersatz getrennt');
+}
+// Plan: Kennungen setzen und Pausen anpassen (in der Gruppe keine Pause, nach der letzten Übung die normale)
+function ssPlanSet(items, labs, join) {
+  const t = ssTidy(labs, join !== false), restOf = it => (TRACK[it.ex] || {}).rest || 90;
+  const a = items.map((it, k) => { const o = Object.assign({}, it); if (t[k]) o.ss = t[k]; else { delete o.ss; if (it.ss && !o.rest) o.rest = restOf(o); } return o; });
+  for (let k = 0; k < a.length; k++) if (a[k].ss) { if (k + 1 < a.length && a[k + 1].ss === a[k].ss) a[k].rest = 0; else if (!a[k].rest) a[k].rest = restOf(a[k]); }
+  return a;
+}
+function ssLinkPlan(k, a, b) {
+  if (!DAYS[k]) return; let name = '';
+  peEdit(P => {
+    const A = P.days[k].items; if (a === b || !A[a] || !A[b] || A[a].ex === 'copen' || A[b].ex === 'copen') return;
+    const labs = A.map(x => x.ss || null); let lo = b, hi = b;
+    if (labs[b]) { while (lo > 0 && labs[lo - 1] === labs[b]) lo--; while (hi < A.length - 1 && labs[hi + 1] === labs[b]) hi++; }
+    const lab = hi > lo ? labs[b] : ssNew(), mem = []; for (let i = lo; i <= hi; i++) if (i !== a) mem.push(i);
+    const ord = [...A.keys()].filter(i => i !== a); ord.splice(ord.indexOf(mem[mem.length - 1]) + 1, 0, a);
+    P.days[k].items = ssPlanSet(ord.map(i => A[i]), ord.map(i => i === a || i === b ? lab : labs[i]), false);
+    const n = P.days[k].items.filter(x => x.ss === lab).length; if (n > 1) name = SS_NAME(n);
+  });
+  ssTipDone(); if (name) toast(`${name} im Plan erstellt`);
+}
+function ssSplitPlan(k, list) {
+  if (!DAYS[k]) return; const out = new Set(list);
+  peEdit(P => { const A = P.days[k].items; P.days[k].items = ssPlanSet(A, A.map((x, i) => out.has(i) ? null : x.ss || null), false); });
+}
+// Hinweis „halten und auf eine andere Übung legen“ nur, bis man es einmal gemacht hat
+function ssTipDone() { if (!S.profile.ssTip) { S.profile.ssTip = 1; persist('profile'); } }
+// Pause nach einem Satz: im Supersatz erst, wenn alle Übungen der Runde dran waren
+function restGo(key, d, s, i, it) {
+  const g = it && it.ex !== 'copen' && i != null ? ssGroupOf(key, d, s, i) : null;
+  if (g) {
+    const n = doneSets(s, it.ex).length, others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
+    if (others.some(x => { const dn = doneSets(s, x.ex).length; return dn < n && dn < x.sets; })) { if (TM.over) stopTimer(); return; }
+    const sec = Math.max(0, ...g.map(j => +itemFor(key, j, d).rest || 0)) || (TRACK[it.ex] || {}).rest || 90;
+    startTimer(sec, SS_NAME(g.length)); return;
+  }
+  if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
 }
 function itemFor(day, idx, date) {
   const r = itemFor0(day, idx, date), s = S.sessions[sidFor(date, day)], ns = s && slotVal(s.nset, day, idx);
@@ -2654,7 +2757,7 @@ function renderToday() {
     if (lf != null) h += `<div class="card dur"><div class="dur-top"><div><div class="cap">${lf != null ? 'Noch ca.' : 'Dauer gesamt'}</div><div class="dur-big num">${fmtMin(lf != null ? lf : dd.total)}</div></div>${lf != null ? `<div class="cap" style="text-align:right">von ca. ${fmtMin(dd.total)}</div>` : ''}</div><div class="dur-bar"><i style="flex:${dd.warm};background:var(--warn)"></i><i style="flex:${dd.train};background:var(--accent)"></i><i style="flex:${dd.reha};background:var(--good)"></i></div><div class="dur-leg"><span><b style="background:var(--warn)"></b>Aufwärmen ${fmtMin(dd.warm)}</span><span><b style="background:var(--accent)"></b>Training ${fmtMin(dd.train)}</span>${dd.reha ? `<span><b style="background:var(--good)"></b>Reha ${fmtMin(dd.reha)}</span>` : ''}</div></div>`;
     h += prepCard('w', s, []);
     const firstTime = items.some(it => it.ex !== 'copen' && it.type !== 'cardio' && !baselineOf(it.ex) && !exHistory(it.ex, sid).length);
-    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { ss: it.ss, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:</div><div class="card list">${ADD_ROW}</div>`;
+    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}${ssHint(key, d, s)}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:</div><div class="card list">${ADD_ROW}</div>`;
     if (rehaOn()) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
@@ -2847,7 +2950,7 @@ function toggleSet(i) {
         if ((arr[i].reps || 0) > maxR && maxR > 0) celebrate({ k: 'Mehr Wiederholungen', v: '+' + (arr[i].reps - maxR) + ' Wdh', t: `${EX[it.ex].n} mit ${fmt(val)} kg`, small: true });
       }
     }
-    if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
+    restGo(key, d, s, SH.idx, it);
     rirAsk(i, it);
   } else rirAsk(null);
 }
@@ -3679,11 +3782,16 @@ function warmPickHTML() {
 
 /* ---------- supersets: grouped display + linking in the plan editor ---------- */
 const SS_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+// iPhone-App: kurzer Hinweis, bis man den ersten Supersatz per Ziehen gebaut hat
+function ssHint(key, d, s) {
+  if (!window.GLOWREP_SWIFTUI || S.profile.ssTip || ssVis(key, d, s).length < 2 || ssGroups(key, d, s).length) return '';
+  return '<div class="cap ss-tip">Halte eine Übung und leg sie auf eine andere: So entsteht ein Supersatz. Dazwischen ablegen sortiert nur um.</div>';
+}
 function groupSS(rows) {
   let h = '';
   for (let i = 0; i < rows.length;) {
     let j = i + 1; if (rows[i].ss) while (j < rows.length && rows[j].ss === rows[i].ss) j++;
-    if (j - i > 1) h += `<div class="ssg"><div class="ssg-h">${SS_IC}<span>${j - i === 2 ? 'Supersatz' : j - i === 3 ? 'Dreisatz' : 'Zirkel'}</span><span class="ssg-c">· im Wechsel</span></div>${rows.slice(i, j).map(r => r.html).join('')}</div>`;
+    if (j - i > 1) { const ix = rows.slice(i, j).map(r => r.i).filter(x => x != null); h += `<div class="ssg"><div class="ssg-h">${SS_IC}<span>${SS_NAME(j - i)}</span><span class="ssg-c">· im Wechsel</span>${ix.length === j - i ? `<button class="ssg-x" data-ssx="${ix.join(',')}">Trennen</button>` : ''}</div>${rows.slice(i, j).map(r => r.html).join('')}</div>`; }
     else h += rows[i].html;
     i = j;
   }
@@ -4020,7 +4128,16 @@ function trainOpenIdx(s, key, d, copen) {
   const r = [], items = dayItems(key, d);
   if (copen && !rehaOn()) return r;
   for (const i of dayOrder(key, d, s)) { const it = itemFor(key, i, d); if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen') !== !!copen) continue; if ((s ? doneSets(s, it.ex).length : 0) < it.sets) r.push(i); }
-  return r;
+  if (copen || r.length < 2) return r;
+  // Supersatz: im Wechsel – innerhalb der Gruppe ist die Übung mit den wenigsten Sätzen dran (A1, B1, A2, B2 …)
+  const G = ssGroups(key, d, s); if (!G.length) return r;
+  const cnt = i => s ? doneSets(s, itemFor(key, i, d).ex).length : 0, out = [], seen = new Set();
+  r.forEach(i => {
+    if (seen.has(i)) return; const g = G.find(x => x.includes(i));
+    const grp = g ? g.filter(j => r.includes(j)).sort((x, y) => cnt(x) - cnt(y) || g.indexOf(x) - g.indexOf(y)) : [i];
+    grp.forEach(j => { out.push(j); seen.add(j); });
+  });
+  return out;
 }
 function liveStep(s, key, d) {
   const items = dayItems(key, d), trained = items.some(it => it.ex !== 'copen' && doneSets(s, it.ex).length);
@@ -4077,7 +4194,7 @@ window.glowrepLockTick = function (id) {
   arr[i] = Object.assign(o, { d: 1, ts: Date.now() }, arr[i] && arr[i].k ? { k: arr[i].k } : {});
   delete SH.draft[it.ex + ':' + i];
   s.updated = Date.now(); persist('session', L.sid);
-  if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
+  restGo(L.key, s.date, s, L.idx, it);
   const sheetOn = $('#sheet').classList.contains('show');
   if (sheetOn && SH.day === L.key && SH.idx === L.idx && SH.warm == null) renderSheet(); else if (!sheetOn) rerender();
   liveTick(); return true;
@@ -4122,7 +4239,8 @@ const GW = window.GW = {
     const W = WARM.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'w' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i));
     const wEnd = ph.w || (W.length && W.every(x => x.done) ? Date.now() : null);
     if (W.length) blk.push({ g: 'w', t: 'Aufwärmen', items: W, ended: !!(phaseEnded(s, 'w') || ph.w || W.every(x => x.done)), a: s.started, b: ph.w || null });
-    const T = items.map((it, i) => it.ex === 'copen' || isSkipped(s, i) ? null : GW.item(L, i)).filter(Boolean);
+    const T = dayOrder(key, d, s).map(i => items[i].ex === 'copen' || isSkipped(s, i) ? null : GW.item(L, i)).filter(Boolean);
+    ssGroups(key, d, s).forEach((g, n) => T.forEach(x => { if (g.includes(x.i)) { x.g = 'g' + n; x.gt = SS_NAME(g.length); } }));
     blk.push({ g: 't', t: 'Training', items: T, ended: T.every(x => x.done >= x.sets), a: ph.w || (W.length ? null : s.started), b: ph.t || null });
     if (rehaOn() && !phaseEnded(s, 'r')) {
       const R = WARM.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'r' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i))
@@ -4182,7 +4300,7 @@ const GW = window.GW = {
       if (prevBest == null && todayBest == null) toast('Startwert gespeichert: ' + fmt(val) + ' ' + unit);
       else if (prevBest != null && val > prevBest && (todayBest == null || val > todayBest)) { const g = goalFrac(it.ex); celebrate({ k: t === 'w' || t === 'carry' ? 'Neues Gewicht' : 'Neuer Rekord', v: '+' + fmt(val - prevBest) + ' ' + unit, t: `${EX[it.ex].n}: ${fmt(val)} ${unit}`, from: beforePct, to: overall().pct, big: g != null && g >= 1 }); }
     }
-    if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
+    restGo(key, d, s, i, it);
     return true;
   },
   // Kreis antippen: nächsten offenen Satz abhaken, fehlt ein Wert, öffnet sich die Übung
@@ -4451,7 +4569,7 @@ function nativeUIStart(post) {
     for (let k = 0; k < kids.length; k++) {
       const e = kids[k];
       if (!vis(e) && !e.matches('details')) continue;
-      if (e.matches('script,style,template,.swp-bg,.sh-grab,.sdel-hint,.sync,.view-tag,.ztag,#ztag')) continue;
+      if (e.matches('script,style,template,.swp-bg,.sh-grab,.sdel-hint,.sync,.view-tag,.ztag,#ztag,.ssg-h')) continue;
       const n = node(e, ctx, kids, k);
       if (n === SKIP) continue;
       if (Array.isArray(n)) out.push(...n); else if (n) out.push(n);
@@ -4507,7 +4625,7 @@ function nativeUIStart(post) {
     if (has(e, 'field') || (tag === 'LABEL' && e.querySelector('input,select,textarea')) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (has(e, 'tgl') || (e.querySelector && e.querySelector('input[type=checkbox]'))) { const inp = e.matches('input') ? e : e.querySelector('input[type=checkbox]'); return toggleNode(e, inp); } return field(e); }
     if (has(e, 'hdr2')) { const tg = e.querySelector('.daytag'); return { t: 'greet', title: one(e.querySelector('h1')), text: one(e.querySelector('.greet-m,p')), tag: tg ? one(tg.querySelector('.dt-k')) : null, meta: tg ? one(tg.querySelector('.dt-m')) : null }; }
     if (has(e, 'dur')) { const bigs = e.querySelectorAll('.dur-top .cap'); return { t: 'dur', label: one(bigs[0]), big: one(e.querySelector('.dur-big')), of: bigs[1] ? one(bigs[1]) : null, parts: [...e.querySelectorAll('.dur-bar i')].map((i, n) => { const lg = e.querySelectorAll('.dur-leg span')[n]; return { frac: parseFloat(i.style.flex) || 0, color: bgColor(i), label: lg ? one(lg) : '' }; }) }; }
-    if (has(e, 'ssg')) { return { t: 'group', label: one(e.querySelector('.ssg-h')), items: nodes(e, ctx).filter(x => x.t !== 'img' && !(x.t === 'text' && /im Wechsel|Supersatz|Dreisatz|Zirkel/i.test(x.text))) }; }
+    if (has(e, 'ssg')) { const h = e.querySelector('.ssg-h'), x = h && h.querySelector('.ssg-x'); return { t: 'group', label: h ? one(h.querySelector('span')) : 'Supersatz', sub: 'im Wechsel', split: x ? id(x) : null, items: nodes(e, ctx).filter(x => x.t !== 'img' && !(x.t === 'text' && /im Wechsel|Supersatz|Dreisatz|Zirkel/i.test(x.text))) }; }
     if ((tag === 'BUTTON' || tag === 'A') && (has(e, 'row') || has(e, 'srow') || has(e, 'supp-r') || has(e, 'add-row') || has(e, 'hist') || has(e, 'warm-h') || has(e, 'supp-h') || has(e, 'pick-r') || has(e, 'tile'))) return row(e, id(e));
     if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') {
       if (has(e, 'btn') || has(e, 'icon-btn') || (!e.querySelector('div,span.row-txt,.row-name,b,.t') && one(e).length < 40)) return button(e);
@@ -4604,6 +4722,13 @@ function nativeUIStart(post) {
     if (a.startsWith('swp:') || a.startsWith('swpw:')) return swipe(a);
     if (a === 'live:end') { liveEnd(); NUI.schedule(); return true; }
     // Ziehen zum Sortieren: 'ord:t:3,0,1' (heutiges Training) oder 'ord:p:A:2,0,1' (Tag A im Plan)
+    // Supersatz per Ziehen: 'ss:t:4:2' = Übung 4 auf Übung 2 gelegt (heute), 'ss:p:A:4:2' im Plan; 'ssx:t:2,4' / 'ssx:p:A:2,4' trennt
+    if (a.startsWith('ss:') || a.startsWith('ssx:')) {
+      const p = a.split(':');
+      if (p[0] === 'ss') { if (p[1] === 't') ssLinkToday(+p[2], +p[3]); else if (p[1] === 'p') ssLinkPlan(p[2], +p[3], +p[4]); }
+      else { const L = p[p.length - 1].split(',').filter(x => x !== '').map(Number); if (p[1] === 't') ssSplitToday(L); else if (p[1] === 'p') ssSplitPlan(p[2], L); }
+      NUI.schedule(); return true;
+    }
     if (a.startsWith('ord:')) { const p = a.split(':'), L = p[p.length - 1].split(',').filter(x => x !== '').map(Number); if (p[1] === 't') reorderToday(L); else if (p[1] === 'p') reorderPlanDay(p[2], L); NUI.schedule(); return true; }
     const e = els.get(a) || D.querySelector(`[data-nid="${a}"]`); if (!e) return false;
     if (e.tagName === 'DETAILS') { e.open = !e.open; fire(e, 'toggle'); NUI.schedule(); return true; }
@@ -4881,6 +5006,7 @@ $('#app').addEventListener('change', e => {
   if (el.dataset.b) { const m = S.baselines[el.dataset.b] = Object.assign({}, S.baselines[el.dataset.b]); if (v == null) delete m[el.dataset.k]; else m[el.dataset.k] = v; if (!Object.keys(m).length) delete S.baselines[el.dataset.b]; persist('baselines'); return; }
   if (el.dataset.g) { S.profile.goals = Object.assign({}, S.profile.goals); if (v == null) delete S.profile.goals[el.dataset.g]; else S.profile.goals[el.dataset.g] = v; persist('profile'); return; }
 });
+$('#app').addEventListener('click', e => { const b = e.target.closest('[data-ssx]'); if (!b) return; ssSplitToday(b.dataset.ssx.split(',').map(Number)); });
 $('#app').addEventListener('click', e => { const g = e.target.closest('[data-bar]'); if (g) { S.barSel = +g.dataset.bar; renderProgress(); } });
 $('#app').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'bwIn') $('#bwSave').click(); });
 
@@ -6846,13 +6972,14 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   function plan() {
     const td = today(), key = dayKeyFor(td), base = { v: 1, date: td, live: 0, items: [] };
     if (!(key in DAYS)) return base;
-    const sid = sidFor(td, key), s = S.sessions[sid], items = [];
+    const sid = sidFor(td, key), s = S.sessions[sid], items = [], G = ssGroups(key, td, s);
     dayOrder(key, td, s).forEach(i => {
       const it = itemFor(key, i, td);
       if (!it || !EX[it.ex] || isSkipped(s, i) || (it.ex === 'copen' && !rehaOn())) return;
       const v = prefill(it, sid, nextIdx(s, it.ex)) || {};
       items.push({ i, ex: it.ex, n: EX[it.ex].n, t: it.type || 'w', sets: +it.sets || 1, done: s ? doneSets(s, it.ex).length : 0,
         kg: nr(v.kg), reps: nr(v.reps), sec: nr(v.sec), min: nr(v.min), target: String(it.reps == null ? '' : it.reps), rest: +it.rest || 0, side: it.side ? 1 : 0 });
+      const gi = G.findIndex(g => g.includes(i)); if (gi >= 0) { const o = items[items.length - 1]; o.g = 'g' + gi; o.rest = Math.max(0, ...G[gi].map(j => +itemFor(key, j, td).rest || 0)) || (TRACK[it.ex] || {}).rest || 90; }
     });
     // Reha (Copenhagen) kommt wie in der App am Ende des Trainings
     items.sort((a, b) => (a.ex === 'copen') - (b.ex === 'copen'));
