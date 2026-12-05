@@ -1007,6 +1007,28 @@ button.hist{width:100%;text-align:left;font:inherit;color:inherit;background:non
 .lg-lens.lg-on .lg-bg{opacity:1}
 @media (prefers-color-scheme: dark){.lg-lens.lg-on{background:rgba(255,255,255,.07)}}
 @media (prefers-reduced-motion: reduce){.tabs-in.lg-press{scale:1}}
+/* complaint areas: "Alle Bereiche" chip + bottom sheet with every area */
+.chip-t.reha-all{display:inline-flex;align-items:center;gap:6px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}
+.chip-t.reha-all .chev{width:7px;height:12px;color:var(--ink3)}
+.rsh{position:fixed;inset:0;z-index:80;pointer-events:none}
+.rsh-bg{position:absolute;inset:0;background:rgba(0,0,0,.32);opacity:0;transition:opacity .3s}
+.rsh-pan{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;height:min(88vh,calc(100% - env(safe-area-inset-top,0px) - 24px));background:var(--bg);border-radius:22px 22px 0 0;box-shadow:0 -8px 40px rgba(0,0,0,.18);display:flex;flex-direction:column;transform:translateY(104%);transition:transform .42s cubic-bezier(.2,.9,.25,1)}
+.rsh.show{pointer-events:auto}.rsh.show .rsh-bg{opacity:1}.rsh.show .rsh-pan{transform:none}
+.rsh-top{padding:8px 16px 10px;display:flex;flex-direction:column;gap:10px;touch-action:none}
+.rsh-grab{display:block;width:38px;height:5px;border-radius:3px;background:var(--ink3);opacity:.45;margin:0 auto 2px}
+.rsh-hd{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.rsh-t{font-size:20px;font-weight:750;letter-spacing:-.01em}
+.rsh-done{width:auto;min-height:38px;height:38px;padding:0 18px;font-size:15px}
+.rsh-top .pick-q{font-size:16px;font-weight:500;margin:0}
+.rsh-body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 16px calc(24px + env(safe-area-inset-bottom,0px))}
+.rsh-g{font-size:13px;font-weight:650;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;margin:16px 6px 6px}
+.rsh-l{overflow:hidden}
+.rsh-r{display:grid;grid-template-columns:1fr 26px;gap:12px;align-items:center;width:100%;text-align:left;padding:11px 16px;min-height:58px;position:relative}
+.rsh-r+.rsh-r::before{content:"";position:absolute;left:16px;right:0;top:0;height:1px;background:var(--line)}
+.rsh-r:active{background:var(--fill2)}
+.rsh-ck{width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink3);display:grid;place-items:center;transition:background .15s,box-shadow .15s}
+.rsh-r.on .rsh-ck{background:var(--ink);box-shadow:none}
+.rsh-r.on .rsh-ck::after{content:"";width:10px;height:6px;border:solid var(--bg);border-width:0 0 2.2px 2.2px;transform:translateY(-1px) rotate(-45deg)}
 </style>
 <style>
 #gate{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom));overflow:auto}
@@ -1654,7 +1676,7 @@ const REHA = {
     R('stepdown', '3 × 10 pro Seite, höhere Stufe', 110, [3]), R('bandwalk', '3 × 10 Schritte je Richtung', 90, [3])] },
   shoulder: { t: 'Schulter', s: 'z. B. Schmerz beim Heben über Kopf', p: 'die Schulter', items: [
     R('wallslide', '2 × 10', 60, [1, 2]), R('extrot', '2 × 15 pro Seite, leicht', 100, [1]), R('extrot', '3 × 12–15 pro Seite', 130, [2, 3]),
-    R('pullapart', '2 × 15', 60), R('ytw', '1 × 8 je Buchstabe', 90, [2, 3])] },
+    R('pullapart', '2 × 15', 60), R('ytw', '1 × 8 je Buchstabe', 90, [2, 3]), R('extrotdb', '3 × 12 pro Seite', 130, [3])] },
   calf: { t: 'Wade und Achillessehne', s: 'z. B. Achillessehne, Zerrung', p: 'die Wade', items: [
     R('calfiso', '5 × 30 s, beidbeinig', 180, [1]), R('seatedcalf', '3 × 15, leicht', 120, [1, 2]),
     R('heeldrop', '3 × 15 pro Seite, langsam ablassen', 180, [2, 3]), R('calf', '3 × 10 einbeinig, zügig hoch', 120, [3])] },
@@ -1667,10 +1689,61 @@ const REHA = {
   ankle: { t: 'Sprunggelenk', s: 'z. B. nach Umknicken', p: 'das Sprunggelenk', items: [
     R('kneewall', '10 pro Seite', 70, [1, 2]), R('balance', '3 × 30 s pro Seite', 200, [1]), R('balance', '3 × 30 s pro Seite, Augen zu oder auf Kissen', 200, [2]),
     R('calf', '3 × 12, langsam', 110, [1, 2]), R('starex', '3 Runden pro Seite', 150, [2, 3]), R('calf', '3 × 10 einbeinig', 120, [3])] },
+  // v2 (2026-12): more areas, sources in reha/reha-recherche-v2.md
+  neck: { t: 'Nacken', s: 'z. B. verspannter Nacken, Schreibtisch', p: 'der Nacken', q: 'hals halswirbelsäule hws kopf trapez', items: [
+    R('chintuck', '10 × 10 s halten', 120), R('neckiso', 'je Richtung 5 × 5 s, ca. 30 %', 120, [1]), R('neckiso', 'je Richtung 5 × 8 s, ca. 60 %', 140, [2, 3]),
+    R('pullapart', '2 × 15', 60, [1, 2]), R('openbook', '8 pro Seite', 60, [1]), R('dbshrug', '3 × 12, leicht', 120, [2, 3]), R('reversefly', '3 × 12', 120, [3])] },
+  upback: { t: 'Oberer Rücken', s: 'z. B. zwischen den Schulterblättern', p: 'der obere Rücken', q: 'brustwirbelsäule bws schulterblatt rundrücken haltung', items: [
+    R('openbook', '8 pro Seite', 60, [1, 2]), R('pullapart', '2 × 15', 60), R('catcamel', '1 × 8 langsam', 50, [1]),
+    R('csrow', '3 × 12', 130, [2, 3]), R('ytw', '1 × 8 je Buchstabe', 90, [2, 3]), R('facepull', '3 × 15', 120, [3])] },
+  chest: { t: 'Brust', s: 'z. B. Zerrung am Brustmuskel', p: 'die Brust', q: 'brustmuskel pec pectoralis', items: [
+    R('pecstretch', '3 × 30 s pro Seite, sanft', 110, [1, 2]), R('inclinepush', '2 × 10, langsam', 70, [1]), R('inclinepush', '3 × 12', 100, [2]),
+    R('cablepress', '3 × 12, leicht', 120, [2, 3]), R('kneepush', '3 × 10', 100, [3]), R('dbfly', '3 × 12, leicht, kleiner Bewegungsweg', 120, [3])] },
+  abs: { t: 'Bauch', s: 'z. B. Zerrung der Bauchmuskeln', p: 'der Bauch', q: 'bauchmuskel rumpf core seitlich', items: [
+    R('curlup', '5 · 3 · 1 Wdh, je 10 s halten', 90, [1, 2]), R('deadbug', '2 × 6 pro Seite, langsam', 80, [1, 2]), R('pallof', '3 × 10 pro Seite', 120, [2, 3]),
+    R('plank', '3 × 20 s', 80, [2]), R('plank', '3 × 40 s', 120, [3]), R('sideplank', '3 × 20 s pro Seite', 100, [3])] },
+  biceps: { t: 'Bizeps', s: 'z. B. Sehne vorne an Schulter oder Ellbogen', p: 'der Bizeps', q: 'oberarm vorne bizepssehne', items: [
+    R('biceiso', '5 × 30 s, ca. 50 %', 150, [1]), R('biceiso', '4 × 45 s, ca. 70 %', 170, [2]), R('extrot', '2 × 15 pro Seite, leicht', 100, [1, 2]),
+    R('curl', '3 × 10, 3 s ablassen', 120, [2, 3]), R('ropehammer', '3 × 12', 120, [3]), R('inclinecurl', '3 × 10, leicht', 120, [3])] },
+  triceps: { t: 'Trizeps', s: 'z. B. Trizepssehne hinten am Ellbogen', p: 'der Trizeps', q: 'oberarm hinten trizepssehne', items: [
+    R('triceiso', '5 × 30 s, ca. 50 %', 150, [1]), R('triceiso', '4 × 45 s, ca. 70 %', 170, [2]), R('pushdown', '2 × 15, sehr leicht', 90, [1]),
+    R('pushdown', '3 × 12, 3 s zurück', 120, [2, 3]), R('ohext', '3 × 10, leicht', 120, [3])] },
+  elbowl: { t: 'Ellbogen außen', s: 'z. B. Tennisarm', p: 'der Ellbogen', q: 'tennisellenbogen tennisarm epicondylitis lateral unterarm', items: [
+    R('wristextiso', '5 × 45 s, ca. 50 %', 200, [1, 2]), R('revwrist', '3 × 15, 3 s senken', 130, [2, 3]), R('extrot', '2 × 15 pro Seite', 100),
+    R('gripsq', '3 × 10, je 5 s drücken', 120, [2, 3]), R('revcurl', '3 × 12, leicht', 120, [3])] },
+  elbowm: { t: 'Ellbogen innen', s: 'z. B. Golferarm', p: 'der Ellbogen', q: 'golferellenbogen golferarm epicondylitis medial unterarm', items: [
+    R('wristflexiso', '5 × 45 s, ca. 50 %', 200, [1, 2]), R('wristcurl', '3 × 15, 3 s senken', 130, [2, 3]), R('extrot', '2 × 15 pro Seite, leicht', 100, [1]),
+    R('pronation', '3 × 12 pro Seite, leicht', 130, [2, 3]), R('gripsq', '3 × 10, je 5 s drücken', 120, [2, 3])] },
+  wrist: { t: 'Handgelenk', s: 'z. B. nach Sturz oder bei Liegestützen', p: 'das Handgelenk', q: 'handgelenk unterarm tfcc karpal', items: [
+    R('wristrom', '2 × 15, langsam', 70, [1, 2]), R('wristflexiso', '3 × 30 s, leicht', 120, [1]), R('wristextiso', '3 × 30 s, leicht', 120, [1]),
+    R('wristcurl', '3 × 15, leicht', 120, [2, 3]), R('revwrist', '3 × 15, leicht', 120, [2, 3]), R('pronation', '3 × 12 pro Seite, leicht', 130, [2, 3]), R('farmer', '3 × 30 m', 150, [3])] },
+  hand: { t: 'Hand und Finger', s: 'z. B. Fingergelenke, Daumen, Griffkraft', p: 'die Hand', q: 'finger daumen griff fingergelenk arthrose', items: [
+    R('gripsq', '3 × 10, je 5 s, weicher Ball', 120, [1, 2]), R('wristrom', '2 × 15, langsam', 70, [1, 2]), R('gripsq', '3 × 10, je 5 s, fester Ball', 120, [3]),
+    R('wristcurl', '3 × 15, leicht', 120, [2, 3]), R('farmer', '3 × 30 m', 150, [3]), R('deadhang', '3 × 15–20 s', 120, [3])] },
+  hipflex: { t: 'Hüftbeuger', s: 'z. B. Leiste vorne, beim Knieheben', p: 'der Hüftbeuger', q: 'hüfte vorne leiste psoas iliopsoas', items: [
+    R('hipflexor', '45 s pro Seite', 100, [1, 2]), R('hipflexiso', '5 × 10 s pro Seite, ca. 50 %', 130, [1]), R('hipflexiso', '5 × 10 s pro Seite, kräftig', 130, [2]),
+    R('slr', '2 × 12 pro Seite', 90, [1, 2]), R('bandmarch', '3 × 10 pro Seite', 120, [2, 3]), R('kneeraise', '3 × 10', 120, [3])] },
+  quad: { t: 'Oberschenkel vorne', s: 'z. B. Zerrung im Beinstrecker', p: 'der Oberschenkel', q: 'quadrizeps beinstrecker rectus femoris', items: [
+    R('wallsit', '4 × 30 s, nicht zu tief', 160, [1]), R('legext', '3 × 12, leicht', 120, [1, 2]), R('splitsquat', '3 × 8 pro Seite', 140, [2, 3]),
+    R('legext1', '3 × 10 pro Seite', 130, [2]), R('revnordic', '2 × 6, kleiner Bewegungsweg', 100, [3]), R('bss', '3 × 8 pro Seite', 150, [3])] },
+  patella: { t: 'Patellasehne', s: 'z. B. Springerknie, unter der Kniescheibe', p: 'die Patellasehne', q: 'knie springerknie kniescheibe sehne', items: [
+    R('spanishsq', '5 × 45 s', 260, [1, 2]), R('wallsit', '5 × 30 s', 200, [1]), R('legext', '4 × 8, 3 s hoch und 3 s runter', 170, [2, 3]),
+    R('legpress', '4 × 8, langsam und schwer', 190, [2, 3]), R('splitsquat', '3 × 8 pro Seite', 140, [3])] },
+  shin: { t: 'Schienbein', s: 'z. B. Schienbeinkantensyndrom vom Laufen', p: 'das Schienbein', q: 'shin splints schienbeinkante unterschenkel vorne laufen', items: [
+    R('calfiso', '5 × 30 s, beidbeinig', 180, [1]), R('tibraise', '3 × 15', 100), R('seatedcalf', '3 × 15', 120, [1, 2]),
+    R('calf1', '3 × 12 pro Seite', 140, [2, 3]), R('balance', '3 × 30 s pro Seite', 200, [2])] },
+  foot: { t: 'Fuß und Ferse', s: 'z. B. Fersensporn, Schmerz unter der Ferse', p: 'der Fuß', q: 'ferse fußsohle plantarfasziitis fersensporn zehen', items: [
+    R('calfstretch', '3 × 30 s pro Seite', 120, [1, 2]), R('calfiso', '5 × 30 s', 180, [1]), R('rathleff', '3 × 12 pro Seite, Handtuch unter den Zehen', 200, [2, 3]),
+    R('seatedcalf', '3 × 15', 120, [1, 2]), R('balance', '3 × 30 s pro Seite', 200, [2, 3]), R('calf1', '3 × 10 pro Seite', 120, [3])] },
 };
+// areas grouped for the picker sheet (order = order in the sheet); COMMON = shown directly in the wizard
+const REHA_GRP = [['Nacken und Rücken', ['neck', 'upback', 'back']], ['Schulter und Arme', ['shoulder', 'biceps', 'triceps', 'elbowl', 'elbowm']], ['Handgelenk und Hand', ['wrist', 'hand']],
+  ['Rumpf, Hüfte und Leiste', ['chest', 'abs', 'groin', 'hipflex', 'hip']], ['Beine und Füße', ['quad', 'ham', 'knee', 'patella', 'shin', 'calf', 'ankle', 'foot']]];
+const REHA_COMMON = ['back', 'neck', 'shoulder', 'knee', 'elbowl', 'groin', 'hip', 'ankle'];
+const rehaGrpOf = k => (REHA_GRP.find(g => g[1].includes(k)) || [''])[0];
 const REHA_LVL = [[1, 'Im Alltag', 'Spürbar im Alltag: sanfter Einstieg mit Halteübungen und kleinen Bewegungen.'], [2, 'Beim Sport', 'Nur bei Belastung: Aufbau mit mehr Last und mehr Bewegung.'], [3, 'Vorbeugen', 'Kaum noch spürbar: kräftigen, damit es nicht wiederkommt.']];
 const REHA_NOTE = 'Ersetzt keine ärztliche oder physiotherapeutische Beratung. Bei starken, neuen oder nach einem Unfall entstandenen Schmerzen, Schwellung, Taubheit oder Kraftverlust bitte erst abklären lassen.';
-const PREP_IDS = new Set(['erg', 'kneewall', 'calfstretch', 'hipflexor', 'ninety', 'openbook', 'squeeze', 'warmsets', 'sideadd', 'catcamel', 'curlup', 'wallsit', 'slr', 'clamshell', 'tke', 'sidehip', 'wallslide', 'extrot', 'pullapart', 'calfiso', 'heeldrop', 'extender', 'abdiso', 'hiphike', 'balance', 'starex']);
+const PREP_IDS = new Set(['erg', 'kneewall', 'calfstretch', 'hipflexor', 'ninety', 'openbook', 'squeeze', 'warmsets', 'sideadd', 'catcamel', 'curlup', 'wallsit', 'slr', 'clamshell', 'tke', 'sidehip', 'wallslide', 'extrot', 'pullapart', 'calfiso', 'heeldrop', 'extender', 'abdiso', 'hiphike', 'balance', 'starex', 'chintuck', 'neckiso', 'pecstretch', 'biceiso', 'triceiso', 'wristextiso', 'wristflexiso', 'wristrom', 'gripsq', 'hipflexiso', 'tibraise', 'spanishsq']);
 // old reha users (Jonas): no areas stored = groin block as before
 const rehaAreas = () => Array.isArray(S.profile.rehaAreas) ? S.profile.rehaAreas.filter(a => REHA[a]) : ['groin'];
 const rehaLvl = () => [1, 2, 3].includes(+S.profile.rehaLvl) ? +S.profile.rehaLvl : 2;
@@ -1894,7 +1967,25 @@ const RLIB = [
   ['abdiso', 'Abduktion an der Wand halten', 'kneewall', 'Po & Beinbeuger', 'iso', 1, ['Seitlich an der Wand stehen, inneres Knie anheben', 'Knie gegen die Wand drücken, ca. 50 %', 'Becken gerade halten']],
   ['hiphike', 'Becken heben am Step', 'stepup', 'Po & Beinbeuger', 'bw', 1, ['Auf einer Stufe stehen, freies Bein hängt', 'Becken auf der freien Seite senken', 'Mit der Standseite wieder hochziehen']],
   ['balance', 'Einbeinstand', 'stepup', 'Beine', 'iso', 1, ['Auf einem Bein stehen, Knie leicht gebeugt', 'Fuß fest am Boden, Becken gerade', 'Schwerer: Augen zu oder auf einem Kissen']],
-  ['starex', 'Stern-Balance', 'stepup', 'Beine', 'bw', 1, ['Auf einem Bein stehen', 'Freies Bein nach vorne, zur Seite und nach hinten tippen', 'Standknie bleibt über dem Fuß']]];
+  ['starex', 'Stern-Balance', 'stepup', 'Beine', 'bw', 1, ['Auf einem Bein stehen', 'Freies Bein nach vorne, zur Seite und nach hinten tippen', 'Standknie bleibt über dem Fuß']],
+  // v2 areas (reha-recherche-v2.md)
+  ['chintuck', 'Kinn zurückziehen (Chin Tuck)', 'facepull', 'Rücken', 'iso', 0, ['Aufrecht sitzen, Blick geradeaus', 'Kinn waagerecht nach hinten schieben, nicht nicken', '10 s halten, Nacken bleibt lang']],
+  ['neckiso', 'Nacken halten gegen die Hand', 'facepull', 'Rücken', 'iso', 0, ['Hand an Stirn, Hinterkopf oder Kopfseite legen', 'Kopf sanft dagegen drücken, er bewegt sich nicht', 'Je Richtung halten, Schmerz höchstens 2/10']],
+  ['pecstretch', 'Brustdehnung im Türrahmen', 'facepull', 'Brust', 'iso', 1, ['Unterarm an den Türrahmen, Ellbogen auf Schulterhöhe', 'Mit dem Oberkörper sanft nach vorne lehnen', 'Leichter Zug, kein Schmerz']],
+  ['biceiso', 'Bizeps halten (isometrisch)', 'curl', 'Arme', 'iso', 0, ['Ellbogen am Körper, 90° gebeugt', 'Hantel ruhig halten', 'Schmerz höchstens 3/10']],
+  ['triceiso', 'Trizeps halten am Kabel', 'pushdown', 'Arme', 'iso', 0, ['Ellbogen am Körper', 'Unterarme halb gestreckt halten', 'Schmerz höchstens 3/10']],
+  ['wristextiso', 'Handgelenk strecken halten', 'curl', 'Arme', 'iso', 1, ['Unterarm auf dem Oberschenkel, Handfläche nach unten', 'Leichte Hantel halten, Handrücken leicht angehoben', 'Ruhig halten, Schmerz höchstens 3/10']],
+  ['revwrist', 'Handgelenk-Curls Obergriff', 'curl', 'Arme', 'w', 1, ['Unterarm auf dem Oberschenkel, Handfläche nach unten', 'Handrücken heben', 'In 3 s langsam senken']],
+  ['wristflexiso', 'Handgelenk beugen halten', 'curl', 'Arme', 'iso', 1, ['Unterarm auf dem Oberschenkel, Handfläche nach oben', 'Leichte Hantel halten, Handgelenk gerade', 'Ruhig halten, Schmerz höchstens 3/10']],
+  ['wristrom', 'Handgelenk heben und senken', 'curl', 'Arme', 'bw', 1, ['Unterarm auf dem Oberschenkel, Hand hängt über das Knie', 'Hand langsam heben und senken', 'Danach Finger strecken und zur Faust schließen']],
+  ['pronation', 'Unterarm drehen mit Kurzhantel', 'curl', 'Arme', 'w', 1, ['Unterarm auf dem Oberschenkel, Hantel nur an einem Ende greifen', 'Handfläche langsam von oben nach unten drehen', 'Kurzer Hebel = leichter']],
+  ['gripsq', 'Ball drücken (Griffkraft)', 'curl', 'Arme', 'iso', 1, ['Weichen Ball oder Griffring in die Hand nehmen', '5 s fest drücken, dann lösen', 'Danach Finger weit spreizen']],
+  ['hipflexiso', 'Hüftbeuger halten gegen die Hand', 'stepup', 'Beine', 'iso', 1, ['Aufrecht sitzen, ein Knie leicht anheben', 'Mit der Hand von oben dagegen drücken', 'Knie bleibt stehen, 10 s halten']],
+  ['bandmarch', 'Knieheben mit Band', 'stepup', 'Beine', 'bw', 1, ['Band um beide Füße, aufrecht stehen', 'Ein Knie bis Hüfthöhe heben', 'Langsam absetzen, Becken bleibt gerade']],
+  ['revnordic', 'Reverse Nordic', 'pushup', 'Beine', 'bw', 0, ['Kniend, Hüfte gestreckt, Arme vor der Brust', 'Als Brett langsam nach hinten lehnen', 'Nur so weit, wie du sauber zurückkommst']],
+  ['spanishsq', 'Spanish Squat', 'gobletsq', 'Beine', 'iso', 0, ['Band hinter beiden Knien, an einem festen Punkt vorne befestigt', 'Nach hinten in die Kniebeuge setzen, Schienbeine bleiben senkrecht', 'Halten, ca. 60–90° Kniebeugung']],
+  ['tibraise', 'Fußspitzen heben an der Wand', 'calf', 'Waden', 'bw', 0, ['Rücken an die Wand, Füße ca. 30 cm davor', 'Fußspitzen so weit wie möglich heben', 'Langsam absenken']],
+  ['rathleff', 'Wadenheben mit Handtuch unter den Zehen', 'calf', 'Waden', 'bw', 1, ['Einbeinig, zusammengerolltes Handtuch unter den Zehen', '3 s hoch, oben 2 s halten, 3 s runter', 'Schwerer: Rucksack mit Gewicht']]];
 RLIB.forEach(([id, n, like, g, type, side, cues]) => regEx(id, n, like, g, type, side, cues));
 /* ---------- extended exercise catalog (v30) ----------
    id, name, 3D/2D motion fallback (existing id), group, type, side, equipment, primary muscles, helper muscles, cues, own (1 = gets its own 3D motion) */
@@ -2177,7 +2268,10 @@ const PMG = [
   [['sideadd'], ['adduct'], ['oblique']], [['catcamel'], ['erector', 'abs'], []], [['curlup'], ['abs'], ['oblique']], [['birddog'], ['erector', 'glute'], ['abs', 'rdelt']],
   [['sideplank'], ['oblique'], ['abs', 'glute']], [['bridge'], ['glute'], ['ham']], [['wallsit', 'tke', 'slr'], ['quad'], ['glute']],
   [['clamshell', 'sidehip', 'bandwalk', 'abdiso', 'hiphike'], ['glute'], []], [['stepdown'], ['quad', 'glute'], ['calf']], [['wallslide', 'pullapart'], ['upback', 'rdelt'], ['delt']],
-  [['extrot'], ['rdelt'], ['upback']], [['calfiso', 'heeldrop'], ['calf'], []], [['extender', 'nordic'], ['ham'], ['glute', 'calf']], [['balance', 'starex'], ['glute', 'calf'], ['quad']]];
+  [['extrot'], ['rdelt'], ['upback']], [['calfiso', 'heeldrop'], ['calf'], []], [['extender', 'nordic'], ['ham'], ['glute', 'calf']], [['balance', 'starex'], ['glute', 'calf'], ['quad']],
+  [['chintuck', 'neckiso'], [], []], [['pecstretch'], [], ['chest']], [['biceiso'], ['bi'], ['fore']], [['triceiso'], ['tri'], []],
+  [['wristextiso', 'revwrist', 'wristflexiso', 'wristrom', 'pronation', 'gripsq'], ['fore'], []], [['hipflexiso', 'bandmarch'], ['quad'], ['abs']], [['revnordic', 'spanishsq'], ['quad'], ['glute']],
+  [['tibraise'], [], []], [['rathleff'], ['calf'], []]];
 const PM = {}; PMG.forEach(([ids, p, s2]) => ids.forEach(id => PM[id] = [p, s2]));
 const PM_ROW = {}; PMG.forEach(([ids], r) => ids.forEach(id => PM_ROW[id] = r));
 LIB_MORE.forEach(([id, , like, , , , , p, s2]) => { PM[id] = [p, s2]; if (PM_ROW[like] != null && PM[like] && PM[like][0][0] === p[0]) PM_ROW[id] = PM_ROW[like]; });
@@ -4861,6 +4955,7 @@ $('#app').addEventListener('click', e => {
   if (t.dataset.chkEdit) { S.checkEdit = t.dataset.chkEdit; S.chkPain = null; rerender(); return; }
   if (t.id === 'chkSave') { saveCheck(t.dataset.chkwk); return; }
   if (t.dataset.pwarm) { S.profile.warm = t.dataset.pwarm; persist('profile'); renderSetup(); return; }
+  if (t.dataset.rall) { openRehaSheet(t.dataset.rall); return; }
   if (t.dataset.parea) { const a = t.dataset.parea; setRehaAreas(L => L.includes(a) ? L.filter(x => x !== a) : L.concat(a)); return; }
   if (t.dataset.plvl) { S.profile.rehaLvl = +t.dataset.plvl; setRehaAreas(L => L); return; }
   if (t.dataset.copen) { S.profile.copen = +t.dataset.copen; persist('profile'); renderSetup(); return; }
@@ -5104,10 +5199,52 @@ function warmSetupHTML() {
   const rows = WARM_OPT.map(([v, t, d]) => { const ex = pic[v] || v; const th = EX[ex] ? `<span class="thumb">${figSVG(ex)}</span>` : `<span class="thumb">${tic('play', '#8E8E93')}</span>`; return `<button class="pick-r warm-o ${w === v ? 'on' : ''}" data-pwarm="${v}" role="radio" aria-checked="${w === v}">${th}<span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${t}</span><span class="cap">${esc(d)}</span></span>${w === v ? '<span class="pick-ck" aria-hidden="true">✓</span>' : '<span></span>'}</button>`; }).join('');
   return `<h2>Aufwärmen</h2><div class="card pick-l">${rows}</div><div class="card pad"><label class="tgl warm-mob">${EX.hipflexor ? `<span class="thumb">${figSVG('hipflexor')}</span>` : ''}<span><span class="row-name">Mobilisation dazu</span><span class="cap" style="display:block;margin-top:2px">Waden, Hüftbeuger, Hüfte und Brustwirbelsäule, ca. 5 Minuten.</span></span><input type="checkbox" id="mobTgl" ${S.profile.mob !== false ? 'checked' : ''}><i></i></label></div>`;
 }
+// complaint areas: the most common ones plus everything selected as chips, all areas in a bottom sheet (rehaSheet)
 function rehaPickHTML(areas, lvl, attrA, attrL) {
-  return `<div class="chips">${Object.entries(REHA).map(([k, a]) => `<button class="chip-t" data-${attrA}="${k}" aria-pressed="${areas.includes(k)}">${a.t}</button>`).join('')}</div>
+  const keys = Object.keys(REHA), show = REHA_COMMON.concat(keys.filter(k => areas.includes(k) && !REHA_COMMON.includes(k)));
+  const more = areas.filter(k => !REHA_COMMON.includes(k)).length;
+  return `<div class="chips">${show.filter(k => REHA[k]).map(k => `<button class="chip-t" data-${attrA}="${k}" aria-pressed="${areas.includes(k)}">${REHA[k].t}</button>`).join('')}<button class="chip-t reha-all" data-rall="${attrA}" aria-haspopup="dialog">Alle ${keys.length} Bereiche${CHEV_R}</button></div>${more ? '' : `<div class="cap" style="margin-top:8px;font-size:14px">Hand, Finger, Ferse, Bizeps und mehr findest du unter „Alle ${keys.length} Bereiche“.</div>`}
   <div class="row-name" style="margin-top:16px">Wann spürst du es?</div><div class="seg" style="grid-template-columns:repeat(3,1fr);margin-top:8px">${REHA_LVL.map(([v, t]) => `<button data-${attrL}="${v}" aria-pressed="${lvl === v}"><b style="font-size:14px">${t}</b></button>`).join('')}</div><div class="cap" style="margin-top:8px;font-size:14px">${lvl ? esc(REHA_LVL[lvl - 1][2]) : ''}</div>
   <div class="note" style="margin-top:12px">${REHA_NOTE}</div>`;
+}
+const RSH = { attr: '', sel: [], q: '' };
+function rehaSheetRows() {
+  const nq = normQ(RSH.q.trim());
+  const hit = k => !nq || [REHA[k].t, REHA[k].s, REHA[k].q || '', rehaGrpOf(k)].some(x => normQ(x).includes(nq));
+  const gs = REHA_GRP.map(([g, ks]) => [g, ks.filter(k => REHA[k] && hit(k))]).filter(([, ks]) => ks.length);
+  if (!gs.length) return `<div class="cap" style="padding:18px 4px">Nichts gefunden. Wähle den Bereich, der am nächsten liegt.</div>`;
+  return gs.map(([g, ks]) => `<div class="rsh-g">${esc(g)}</div><div class="card rsh-l">${ks.map(k => { const on = RSH.sel.includes(k); return `<button class="rsh-r${on ? ' on' : ''}" data-rsa="${k}" role="checkbox" aria-checked="${on}"><span class="row-txt"><span class="row-name" style="font-size:16px;display:block">${esc(REHA[k].t)}</span><span class="cap">${esc(REHA[k].s)}</span></span><span class="rsh-ck" aria-hidden="true"></span></button>`; }).join('')}</div>`).join('');
+}
+function rehaSheetHead() { const n = RSH.sel.length; return n ? `${n} ${n === 1 ? 'Bereich' : 'Bereiche'} gewählt` : 'Mehrere möglich'; }
+function openRehaSheet(attr) {
+  RSH.attr = attr; RSH.q = ''; RSH.sel = (attr === 'wza' ? WZ.areas : (rehaLegacy() ? ['groin'] : rehaAreas())).slice();
+  let el = document.getElementById('rehaSh');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'rehaSh'; el.className = 'rsh'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Beschwerde-Bereiche');
+    el.innerHTML = `<div class="rsh-bg" data-rshx="1"></div><div class="rsh-pan"><div class="rsh-top"><i class="rsh-grab"></i><div class="rsh-hd"><div><div class="rsh-t">Wo hast du Beschwerden?</div><div class="cap" id="rshN"></div></div><button class="btn pri rsh-done" data-rshx="1">Fertig</button></div><input class="inp pick-q" id="rshQ" type="search" placeholder="Suchen, z. B. Finger, Ferse" autocomplete="off"></div><div class="rsh-body" id="rshList"></div></div>`;
+    document.body.appendChild(el);
+    el.addEventListener('click', e => {
+      const t = e.target.closest('[data-rsa],[data-rshx]'); if (!t) return;
+      if (t.dataset.rshx) { closeRehaSheet(); return; }
+      const k = t.dataset.rsa; RSH.sel = RSH.sel.includes(k) ? RSH.sel.filter(x => x !== k) : RSH.sel.concat(k);
+      const on = RSH.sel.includes(k); t.classList.toggle('on', on); t.setAttribute('aria-checked', on); $('#rshN').textContent = rehaSheetHead();
+      try { navigator.vibrate && navigator.vibrate(8); } catch (err) { }
+    });
+    el.querySelector('#rshQ').addEventListener('input', e => { RSH.q = e.target.value; $('#rshList').innerHTML = rehaSheetRows(); });
+    // drag the top bar down to close
+    const top = el.querySelector('.rsh-top'), pan = el.querySelector('.rsh-pan'); let y0 = null, dy = 0;
+    top.addEventListener('touchstart', e => { if (e.target.closest('input,button')) return; y0 = e.touches[0].clientY; dy = 0; pan.style.transition = 'none'; }, { passive: true });
+    top.addEventListener('touchmove', e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); pan.style.transform = `translateY(${dy}px)`; }, { passive: true });
+    top.addEventListener('touchend', () => { if (y0 == null) return; y0 = null; pan.style.transition = ''; pan.style.transform = ''; if (dy > 90) closeRehaSheet(); });
+  }
+  el.querySelector('#rshQ').value = ''; $('#rshN').textContent = rehaSheetHead(); $('#rshList').innerHTML = rehaSheetRows(); $('#rshList').scrollTop = 0;
+  requestAnimationFrame(() => el.classList.add('show'));
+}
+function closeRehaSheet() {
+  const el = document.getElementById('rehaSh'); if (!el || !el.classList.contains('show')) return;
+  el.classList.remove('show'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const L = Object.keys(REHA).filter(k => RSH.sel.includes(k));
+  if (RSH.attr === 'wza') { WZ.areas = L; renderWizard(); } else setRehaAreas(() => L);
 }
 function rehaSetupHTML() {
   let h = `<h2>Reha & Schmerz-Check</h2><div class="card pad"><label class="tgl"><span><span class="row-name">Reha-Block und Schmerzskala</span><span class="cap" style="display:block;margin-top:2px">Passende Reha-Übungen nach dem Aufwärmen und eine Schmerz-Ampel nach jedem Training.</span></span><input type="checkbox" id="rehaTgl" ${rehaOn() ? 'checked' : ''}><i></i></label>`;
@@ -5203,6 +5340,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.wzx) { WZ.exp = t.dataset.wzx; WZ.step = 3; renderWizard(); return; }
   if (t.dataset.wzw) { WZ.warm = t.dataset.wzw; WZ.step = 4; renderWizard(); return; }
   if (t.dataset.wzr) { WZ.reha = t.dataset.wzr === 'true'; if (!WZ.reha) WZ.step = 5; renderWizard(); return; }
+  if (t.dataset.rall) { openRehaSheet(t.dataset.rall); return; }
   if (t.dataset.wza) { const a = t.dataset.wza; WZ.areas = WZ.areas.includes(a) ? WZ.areas.filter(x => x !== a) : WZ.areas.concat(a); renderWizard(); return; }
   if (t.dataset.wzl) { WZ.lvl = +t.dataset.wzl; renderWizard(); return; }
   if (t.dataset.ppadd) { addToPlan(SH.planAdd, t.dataset.ppadd); t.classList.add('on'); return; }
@@ -7604,6 +7742,10 @@ const DYN = {
     const sides = o.s ? [o.s] : [1, -1], parts = sides.map(s => { const g = grp(G); cylAt(g, MAT.chrome, [0, 0, 0], .016, .16, [0, 0, PI / 2]); for (const sx of [-1, 1]) cylAt(g, MAT.plate, [sx * .1, 0, 0], o.r || .055, .06, [0, 0, PI / 2], CYL8); return [s, g]; });
     return R => { for (const [s, g] of parts) { gripPoint(R, s, g.position); R.arm[s].hand.getWorldQuaternion(g.quaternion); if (o.rot) g.rotateY(o.rot); } };
   },
+  hball(G, o) { // small soft ball (grip trainer) in one hand: o.s = 1 | -1
+    const s = o.s || 1, b = mesh(SPH, MAT.ball, G, null, null, [.042, .042, .042]);
+    return R => { gripPoint(R, s, b.position); };
+  },
   goblet(G, o) { const g = grp(G); cylAt(g, MAT.chrome, [0, 0, 0], .018, .2); for (const sy of [-1, 1]) cylAt(g, MAT.plate, [0, sy * .12, 0], .08, .06, null, CYL8);
     return R => { gripPoint(R, 1, _g1); gripPoint(R, -1, _g2); g.position.copy(_g1).add(_g2).multiplyScalar(.5); g.position.y -= o.hang ? (o.hang === 1 ? .13 : o.hang) : .04; if (o.hang) g.quaternion.identity(); else R.chest.getWorldQuaternion(g.quaternion); }; }, // o.hang: held by the top plate, dumbbell hangs straight down
   cable(G, o) { // from fixed point o.p to grip (o.to: 1 | -1 | 0 mid) with optional handle; a rope hangs as a V from its knot to both hands
@@ -8283,6 +8425,42 @@ Object.assign(MOT, {
   legpress1: O(MOT.legpress, { A: O(MOT.legpress.A, { fL: [-.32, .06, -.08], kL: [-.3, 1, -.4], foL: 'g', fpL: 0 }), B: { fR: [.15, .72, -.05] }, pr: [['legpress', {}], ['footplate', { one: 1 }]] }),
   legext1: O(MOT.legext, { KP: MOT.legext.KP.map(([t, d]) => [t, O(d, { fL: MOT.legext.A.fL })]) }),
 });
+/* REHA2-BEGIN */
+/* ---------- reha v2: more complaint areas (neck, arms, hand, hip flexor, thigh front, patellar tendon, shin, foot) ----------
+   Sources per area: reha/reha-recherche-v2.md. Hand-only parts (fingers) are not articulated in the 3D figure, so those
+   exercises show the arm and wrist position and the cues carry the finger detail. */
+const WR = MOT.wristcurl, WRA = WR.A;
+const SEATH = (o) => SEAT({ p: [0, .56, .05], r: [-.02, 0, 0], hd: 0 }, H2(.15, .6, -.3), E2(.5, 0, .4), o); // seated upright, hands resting on the thighs
+Object.assign(MOT, {
+  chintuck: { A: SEATH({ hd: -.05 }), B: { hd: .16 }, pr: [['bench', { h: .45, len: .6, z0: -.2 }]], cam: [1.57, .05], tc: 1.2, te: 1.2, h1: 2.2, lb: ['Kinn nach hinten, halten', 'Lösen'] },
+  neckiso: { mode: 'iso', A: SEATH({ hd: 0, hR: [.03, 1.29, -.16], eR: [.6, -.3, -.4] }), B: { hd: -.02 }, pr: [['bench', { h: .45, len: .6, z0: -.2 }]], cam: [1.2, .1], lb: ['Stirn gegen die Hand drücken', ''] },
+  pecstretch: { A: ST({ hd: 0, hR: [.5, 1.72, .02], eR: [1, -.2, .1], hL: [-.22, .1, -.02, 'p'], eL: [-.6, 0, .3], fL: [-.13, .08, 0] }), B: { p: [0, .9, -.12], r: [.04, -.12, 0], fL: [-.13, .08, -.3], kL: [-.08, 0, -1] },
+    pr: [['box', { at: [.56, .06], size: [.1, 2.1, .14], mat: 'wall' }]], cam: [2.4, .25], tc: 1.6, te: 1.6, h1: 2, lb: ['Sanft nach vorne lehnen', 'Zurück'] },
+  biceiso: { mode: 'iso', A: ST(H2(...curlArc(.3, 1.17, -.05, 1.55)), E2(.15, 0, 1), GA_SUP), B: O(H2(...curlArc(.3, 1.17, -.05, 1.6)), GA_SUP), pr: [DBS], cam: [2.2, .1], lb: ['Bei 90° halten', ''] },
+  triceiso: { mode: 'iso', A: O(MOT.pushdown.A, H2(...curlArc(.2, 1.16, -.1, 1.0))), B: H2(...curlArc(.2, 1.16, -.1, .96)), pr: MOT.pushdown.pr, cam: [2.2, .1], lb: ['Halb gestreckt halten', ''] },
+  wristextiso: O(WR, { mode: 'iso', A: O(WRA, GA_PRO, { wf: -.1 }), B: { wf: -.3 }, lb: ['Handrücken oben halten', ''] }),
+  revwrist: O(WR, { A: O(WRA, GA_PRO, { wf: .55 }), B: { wf: -.55 }, tc: .9, te: 3, lb: ['Handrücken heben', 'Langsam senken, 3 s'] }),
+  wristflexiso: O(WR, { mode: 'iso', A: O(WRA, { wf: .1 }), B: { wf: .3 }, lb: ['Handfläche oben halten', ''] }),
+  wristrom: O(WR, { A: O(WRA, GA_PRO, { wf: .7 }), B: { wf: -.6 }, pr: [WR.pr[0]], tc: 1.3, te: 1.3, lb: ['Hand heben', 'Hand senken'] }),
+  pronation: O(WR, { A: O(WRA, { ga: [-1, -.25, 0], wf: 0 }), M: { ga: [0, 1, 0] }, B: { ga: [1, -.25, 0] }, pr: [WR.pr[0], ['db', { s: 0, r: .04 }]], tc: 1.4, te: 1.6, lb: ['Unterarm drehen', 'Langsam zurück'] }),
+  gripsq: O(WR, { mode: 'iso', A: O(WRA, { ga: [0, 1, 0], wf: 0 }), B: { wf: .04 }, pr: [WR.pr[0], ['hball', { s: 1 }], ['hball', { s: -1 }]], lb: ['Ball drücken, 5 s', ''] }),
+  hipflexiso: { mode: 'iso', A: SEATH({ fR: [.13, .2, -.36], kR: [.1, .5, -1], hR: [.14, .66, -.42], eR: [.6, .2, .3] }), B: { fR: [.13, .21, -.36] }, pr: [['bench', { h: .45, len: .6, z0: -.2 }]], cam: [2.2, .1], lb: ['Knie gegen die Hand drücken', ''] },
+  bandmarch: { mode: 'alt', A: STAND({ hR: [.17, .1, -.05, 'p'], hL: [-.17, .1, -.05, 'p'], eR: [.6, 0, .5], eL: [-.6, 0, .5] }), B: { fR: [.13, .52, -.36], kR: [.05, .3, -1], foR: 'free', tR: .25 }, C: { fL: [-.13, .52, -.36], kL: [-.05, .3, -1], foL: 'free', tL: .25 },
+    pr: [['band', { a: ['foot', 1], b: ['foot', -1] }]], cam: [2.3, .1], h1: .6, lb: ['Knie hoch', 'Langsam ab'] },
+  revnordic: { A: O(MOT.nordic.A, { hR: [.1, .3, -.16, 'c'], hL: [-.1, .3, -.16, 'c'], eR: [.5, -1, .2], eL: [-.5, -1, .2] }), B: { p: [0, .52, .3], r: [-.5, 0, 0], hd: .25 },
+    pr: [['mat', { l: 1.9, at: [0, -.2] }]], cam: [1.6, .1], con: 'BA', te: 2.6, lb: ['Zurück aufrichten', 'Langsam nach hinten lehnen'] },
+  spanishsq: { mode: 'iso', A: { p: [0, .64, .2], r: [.22, 0, 0], hd: -.1, fR: [.14, .08, -.08], fL: [-.14, .08, -.08], kR: [.1, 0, -1], kL: [-.1, 0, -1], hR: [.18, 1.1, -.48], hL: [-.18, 1.1, -.48], eR: [.5, -1, .3], eL: [-.5, -1, .3] },
+    B: { p: [0, .62, .21] }, pr: [['band', { a: ['knee', 1], b: [.14, .48, -.9] }], ['band', { a: ['knee', -1], b: [-.14, .48, -.9] }], ['box', { at: [0, -.95], size: [.5, .55, .12], mat: 'dark' }]], cam: [1.75, .1], lb: ['Halten', ''] },
+  tibraise: { A: { p: [0, .9, .2], r: [-.12, 0, 0], hd: .05, fR: [.13, .08, -.15], fL: [-.13, .08, -.15], kR: [.1, 0, -1], kL: [-.1, 0, -1], foR: 'free', foL: 'free', tR: 0, tL: 0, hR: [.22, .1, .02, 'p'], hL: [-.22, .1, .02, 'p'], eR: [.6, 0, .3], eL: [-.6, 0, .3] },
+    B: { tR: -.55, tL: -.55 }, pr: [['wall', { z: .32, w: 1.6 }]], cam: [1.75, .05], lb: ['Fußspitzen hoch', 'Langsam ab'] },
+  rathleff: O(MOT.calf1, { tc: 3, h1: 2, te: 3, lb: ['3 s hoch, 2 s halten', '3 s ab'] }),
+});
+actG(['chintuck', 'neckiso'], { ltrap: .25 }); actG(['pecstretch'], { chest: .3, delt: .2 });
+actG(['biceiso'], { bi: 1, fore: .5 }); actG(['triceiso'], { tri: 1, fore: .3 });
+actG(['wristextiso', 'revwrist', 'wristrom'], { fore: 1 }); actG(['wristflexiso', 'pronation', 'gripsq'], { fore: 1 });
+actG(['hipflexiso', 'bandmarch'], { quad: .8, abs: .4 }); actG(['revnordic'], { quad: 1, abs: .4 }); actG(['spanishsq'], { quad: 1, glute: .4 });
+actG(['tibraise'], { calf: .15 }); actG(['rathleff'], { calf: 1 });
+/* REHA2-END */
 /* ---------- runtime: scenes, camera, stage UI, thumbnails ---------- */
 const LIKE = {}; try { LIB.forEach(e => LIKE[e[0]] = e[2]); } catch (e) { }
 const OWN_MUS = new Set(); try { LIB_MORE.forEach(e => { if (String(e[7]) !== String((PM[e[2]] || [[]])[0])) OWN_MUS.add(e[0]); }); } catch (e) { } // new exercises whose main muscles differ from their motion template

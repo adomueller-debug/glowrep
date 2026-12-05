@@ -338,6 +338,7 @@ struct ProfileEditor: View {
     @State private var mob = true
     @State private var reha = false
     @State private var areas: Set<String> = []
+    @State private var pickAreas = false
     @State private var lvl = "2"
     @State private var days: [(Int, String, String)] = []    // Wochentag, Tag, Titel
     @State private var sports: [(String, String)] = []       // Name, Wann
@@ -581,10 +582,26 @@ struct ProfileEditor: View {
             }
             .tint(.red)
             if reha {
-                // Bereiche als Marken zum Antippen
-                FlowChips(items: (opts["reha"] ?? []).map { ($0[0], $0.count > 1 ? $0[1] : $0[0]) }, selected: areas) { k in
-                    if areas.contains(k) { areas.remove(k) } else { areas.insert(k) }
-                    saveAreas()
+                // Gewählte Bereiche als Marken, alle Bereiche im Auswahl-Sheet
+                let all = (opts["reha"] ?? []).map { ($0[0], $0.count > 1 ? $0[1] : $0[0]) }
+                if !areas.isEmpty {
+                    FlowChips(items: all.filter { areas.contains($0.0) }, selected: areas) { k in
+                        areas.remove(k)
+                        saveAreas()
+                    }
+                }
+                Button { pickAreas = true } label: {
+                    HStack {
+                        Text(areas.isEmpty ? "Bereiche auswählen" : "Bereiche ändern").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(all.count) Bereiche").font(.subheadline).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $pickAreas, onDismiss: saveAreas) {
+                    RehaAreaPicker(items: opts["reha"] ?? [], selected: $areas)
                 }
                 Divider()
                 picker("Wann spürst du es?", $lvl, "lvl")
@@ -686,7 +703,7 @@ struct ProfileEditor: View {
             sports:actList().map(function(a){return [actName(a),a.wd!=null?WD[a.wd]:a.d];}),
             email:acc,n:Object.keys(S.sessions).length,
             opts:{goal:q('goal'),span:q('span'),rate:q('rate'),exp:LVL.map(function(x){return [x[0],x[1]];}),focus:FOCUS.map(function(x){return [x[0],x[1]];}),
-              warm:WARM_OPT.map(function(x){return [x[0],x[1]];}),reha:Object.keys(REHA).map(function(k){return [k,REHA[k].t];}),
+              warm:WARM_OPT.map(function(x){return [x[0],x[1]];}),reha:Object.keys(REHA).map(function(k){return [k,REHA[k].t,(typeof rehaGrpOf==='function'?rehaGrpOf(k):''),REHA[k].s||'',REHA[k].q||''];}),
               lvl:REHA_LVL.map(function(x){return [String(x[0]),x[1]];})}};})()
         """
         loaded = false
@@ -725,6 +742,70 @@ struct ProfileEditor: View {
 }
 
 // Marken nebeneinander, die in die nächste Zeile umbrechen (z. B. Reha-Bereiche)
+// Alle Beschwerde-Bereiche, nach Körperregion gruppiert, mit Suche (Liste kommt aus REHA in app.js)
+struct RehaAreaPicker: View {
+    let items: [[String]]            // Schlüssel, Name, Gruppe, Beispiel, Suchwörter
+    @Binding var selected: Set<String>
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var groups: [(String, [[String]])] {
+        let q = query.trimmingCharacters(in: .whitespaces).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        let hit: ([String]) -> Bool = { it in
+            q.isEmpty || it.dropFirst().contains { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).contains(q) }
+        }
+        var out: [(String, [[String]])] = []
+        for it in items where hit(it) {
+            let g = it.count > 2 ? it[2] : ""
+            if let i = out.firstIndex(where: { $0.0 == g }) { out[i].1.append(it) } else { out.append((g, [it])) }
+        }
+        return out
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(groups, id: \.0) { g in
+                    Section(g.0) {
+                        ForEach(g.1, id: \.self) { it in
+                            let on = selected.contains(it[0])
+                            Button {
+                                if on { selected.remove(it[0]) } else { selected.insert(it[0]) }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(it.count > 1 ? it[1] : it[0]).foregroundStyle(.primary)
+                                        if it.count > 3, !it[3].isEmpty { Text(it[3]).font(.footnote).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(on ? Color.primary : Color.secondary.opacity(0.5))
+                                        .contentTransition(.symbolEffect(.replace))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if groups.isEmpty {
+                    Text("Nichts gefunden. Wähle den Bereich, der am nächsten liegt.").foregroundStyle(.secondary)
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Finger, Ferse")
+            .navigationTitle("Wo hast du Beschwerden?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) }
+            }
+            .sensoryFeedback(.selection, trigger: selected)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 struct FlowChips: View {
     let items: [(String, String)]   // Schlüssel, Name
     let selected: Set<String>
