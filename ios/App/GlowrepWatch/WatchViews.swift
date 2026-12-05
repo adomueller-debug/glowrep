@@ -137,6 +137,11 @@ struct SetEntryView: View {
                 }
                 HeartBadge()
             }
+            if item.g != nil {
+                Label("Supersatz", systemImage: "link")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.glowAccent)
+            }
             Text(item.n)
                 .font(.headline)
                 .lineLimit(2)

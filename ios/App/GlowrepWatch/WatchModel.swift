@@ -35,6 +35,7 @@ struct WatchItem: Codable, Equatable, Identifiable {
     var target: String
     var rest: Int
     var side: Int?
+    var g: String?      // Supersatz: gleiche Kennung = Sätze im Wechsel (fehlt bei älteren iPhone-Versionen)
     var id: String { "\(i)-\(ex)" }
 }
 
@@ -253,13 +254,28 @@ final class WatchModel: NSObject, ObservableObject {
     /// Die Übung, die gerade dran ist
     var current: WatchItem? {
         if let id = pickedID, let it = items.first(where: { $0.id == id }), done(it) < it.sets { return it }
-        return items.first { done($0) < $0.sets }
+        return choose { done($0) }
     }
 
     var next: WatchItem? {
         guard let cur = current else { return nil }
-        if done(cur) + 1 < cur.sets { return cur }
-        return items.first { $0.id != cur.id && done($0) < $0.sets }
+        let n = done(cur) + 1
+        if cur.g == nil && n < cur.sets { return cur }
+        return choose { $0.id == cur.id ? n : done($0) }
+    }
+
+    /// Erste offene Übung; im Supersatz die Übung der Gruppe mit den wenigsten Sätzen (A1, B1, A2, B2 …)
+    private func choose(_ d: (WatchItem) -> Int) -> WatchItem? {
+        guard let first = items.first(where: { d($0) < $0.sets }) else { return nil }
+        guard let g = first.g else { return first }
+        let open = items.filter { $0.g == g && d($0) < $0.sets }
+        return open.min { d($0) < d($1) } ?? first
+    }
+
+    /// Im Supersatz kommt die Pause erst, wenn alle Übungen der Runde dran waren
+    private func roundOpen(after cur: WatchItem, sets n: Int) -> Bool {
+        guard let g = cur.g else { return false }
+        return items.contains { $0.g == g && $0.id != cur.id && done($0) < n && done($0) < $0.sets }
     }
 
     /// Werte für den nächsten Satz aus dem Plan übernehmen, wenn sich Übung oder Satz geändert haben
@@ -310,10 +326,10 @@ final class WatchModel: NSObject, ObservableObject {
         if source == "manual" { suggestion = nil }
         WKInterfaceDevice.current().play(.success)
         if !workout.running { Task { await startWorkout(tellPhone: true) } }
-        if cur.rest > 0 && (n < cur.sets || next != nil) {
+        if cur.rest > 0 && (n < cur.sets || next != nil) && !roundOpen(after: cur, sets: n) {
             startRest(until: Date().addingTimeInterval(Double(cur.rest)), total: Double(cur.rest), name: cur.n)
         }
-        if n >= cur.sets { pickedID = nil }
+        if n >= cur.sets || cur.g != nil { pickedID = nil }
         refreshValues()
     }
 
