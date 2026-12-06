@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Charts
+import UniformTypeIdentifiers
 
 // SwiftUI-Ansichten der neuen iPhone-App. Jeder Baustein aus der Web-App (UINode) wird hier
 // zu einem echten iOS-Element: Listen im Stil der Einstellungen-App, große Titel, Sheets,
@@ -807,7 +808,7 @@ enum Blocks {
                     out.append(contentsOf: inner)
                 }
             case "group":
-                out.append(UINode(["t": "groupHead", "text": n.str("label") ?? ""]))
+                out.append(UINode(["t": "groupHead", "text": n.str("label") ?? "", "sub": n.str("sub") ?? "", "split": n.str("split") ?? ""]))
                 out.append(contentsOf: flatten(n.list("items")).map { $0.with(["grouped": true]) })
             case "sets":
                 out.append(UINode(["t": "setsHead", "head": n.strings("head")]))
@@ -832,6 +833,8 @@ struct NodeList: View {
     @EnvironmentObject var engine: GlowrepEngine
     // Einklappbare Abschnitte (z. B. Startwerte je Trainingstag): der erste ist offen, die anderen zu
     @State private var toggled: Set<String> = []
+    // Übungen ziehen: auf eine andere legen = Supersatz, dazwischen = umsortieren
+    @StateObject private var drag = ExerciseDrag()
 
     var body: some View {
         let blocks = Blocks.make(nodes, eyebrow: eyebrow)
@@ -851,13 +854,16 @@ struct NodeList: View {
                 let open = !folds || ((block.id == firstFold) != toggled.contains(key))
                 Section {
                     if open {
+                        let custom = Reorder.usesSupersetDrag(block.nodes)
                         ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
                             NodeRow(node: n, bare: block.bare)
                                 .modifier(BareRow(bare: block.bare))
-                                .moveDisabled(n.str("mv") == nil)
+                                .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, block: block.nodes, drag: drag))
+                                .moveDisabled(custom || n.str("mv") == nil)
                         }
-                        // Übungen gedrückt halten und ziehen: Reihenfolge im heutigen Training oder im Plan ändern
-                        .onMove(perform: Reorder.handler(block.nodes, engine: engine))
+                        // Übungen gedrückt halten und ziehen. Heutiges Training und Plan: eigenes Ziehen mit Supersatz
+                        // (ExerciseDragRow), alle anderen Listen: normales Umsortieren der Liste
+                        .onMove(perform: custom ? nil : Reorder.handler(block.nodes, engine: engine))
                     }
                 } header: {
                     if let h = block.header {
@@ -886,6 +892,7 @@ struct NodeList: View {
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
+        .sensoryFeedback(.selection, trigger: drag.feedbackKey)
     }
 }
 
@@ -915,6 +922,44 @@ struct FoldHeader: View {
 // Nach dem Ziehen schickt die App die neue Reihenfolge aller verschiebbaren Zeilen des Abschnitts an die Web-Logik,
 // z. B. „ord:t:3,0,1,2“ oder „ord:p:A:1,0,2“. Zeilen ohne „mv“ (Überschriften, „Übung hinzufügen“) bleiben, wo sie sind.
 enum Reorder {
+    // „t:3“ -> („t“, „3“), „p:A:2“ -> („p:A“, „2“)
+    static func parts(_ mv: String) -> (prefix: String, index: String) {
+        let p = mv.split(separator: ":").map(String.init)
+        return (p.dropLast().joined(separator: ":"), p.last ?? "")
+    }
+
+    // Heutiges Training („t:…“) und Plan („p:…“) können Supersätze bilden und nutzen das eigene Ziehen
+    static func usesSupersetDrag(_ nodes: [UINode]) -> Bool {
+        let keys = nodes.compactMap { $0.str("mv") }
+        return keys.count > 1 && keys.allSatisfy { $0.hasPrefix("t:") || $0.hasPrefix("p:") }
+    }
+
+    // Übung src auf Übung dst gelegt: „ss:t:4:2“ bzw. „ss:p:A:4:2“
+    static func linkAction(_ src: String, onto dst: String) -> String? {
+        let a = parts(src), b = parts(dst)
+        guard a.prefix == b.prefix, a.index != b.index, !a.index.isEmpty, !b.index.isEmpty else { return nil }
+        return "ss:\(a.prefix):\(a.index):\(b.index)"
+    }
+
+    // Übung src vor oder hinter dst abgelegt: neue Reihenfolge wie bei onMove („ord:t:3,0,1,2“)
+    static func moveAction(_ nodes: [UINode], _ src: String, to dst: String, after: Bool) -> String? {
+        let prefix = parts(src).prefix
+        let keys = nodes.compactMap { $0.str("mv") }.filter { parts($0).prefix == prefix }
+        var list = keys.filter { $0 != src }
+        guard keys.contains(src), let k = list.firstIndex(of: dst) else { return nil }
+        list.insert(src, at: after ? k + 1 : k)
+        guard list != keys else { return nil }
+        return "ord:\(prefix):\(list.map { parts($0).index }.joined(separator: ","))"
+    }
+
+    // nächste verschiebbare Übung im selben Abschnitt (für VoiceOver „Supersatz mit nächster Übung“)
+    static func next(after mv: String, in nodes: [UINode]) -> String? {
+        let prefix = parts(mv).prefix
+        let keys = nodes.compactMap { $0.str("mv") }.filter { parts($0).prefix == prefix }
+        guard let k = keys.firstIndex(of: mv), k + 1 < keys.count else { return nil }
+        return keys[k + 1]
+    }
+
     // nil, wenn der Abschnitt weniger als zwei verschiebbare Zeilen hat: dann bietet die Liste kein Ziehen an
     static func handler(_ nodes: [UINode], engine: GlowrepEngine) -> ((IndexSet, Int) -> Void)? {
         guard nodes.filter({ $0.str("mv") != nil }).count > 1 else { return nil }
@@ -938,6 +983,123 @@ enum Reorder {
         // onMove ruft auf dem Main Thread auf, ist im SDK aber nicht als Main Actor markiert
         let act = "ord:\(prefix):\(order.joined(separator: ","))"
         MainActor.assumeIsolated { engine.tap(act) }
+    }
+}
+
+// MARK: - Supersatz per Ziehen (Jonas 2026-12-04)
+// Übung gedrückt halten und ziehen. Mitte einer anderen Übung = Supersatz (Zeile hebt sich ab, „Supersatz“-Marke),
+// oberes oder unteres Drittel = davor bzw. dahinter einsortieren (Linie). Die Web-Logik bekommt „ss:…“ oder „ord:…“.
+enum DropZone: Equatable { case before, onto, after }
+
+final class ExerciseDrag: ObservableObject {
+    @Published var source: String?     // „mv“ der gezogenen Übung
+    @Published var target: String?     // Zeile unter dem Finger
+    @Published var zone: DropZone = .onto
+    var feedbackKey: String { "\(target ?? "")|\(zone)" }
+    func reset() { source = nil; target = nil; zone = .onto }
+}
+
+struct ExerciseDragRow: ViewModifier {
+    let mv: String?
+    let block: [UINode]
+    @ObservedObject var drag: ExerciseDrag
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
+    @State private var height: CGFloat = 56
+
+    func body(content: Content) -> some View {
+        if let mv {
+            let hovering = drag.target == mv && drag.source != nil && drag.source != mv
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .background {
+                    if hovering && drag.zone == .onto {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(theme.day.opacity(0.14))
+                            .padding(-5)
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if hovering && drag.zone == .onto {
+                        Label("Supersatz", systemImage: "link")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(.regularMaterial, in: Capsule())
+                            .transition(.scale(scale: 0.8).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(alignment: drag.zone == .before ? .top : .bottom) {
+                    if hovering && drag.zone != .onto {
+                        Capsule().fill(theme.day)
+                            .frame(height: 3)
+                            .offset(y: drag.zone == .before ? -7 : 7)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(.snappy(duration: 0.18), value: hovering ? drag.zone : nil)
+                .onDrag {
+                    drag.source = mv
+                    drag.target = nil
+                    return NSItemProvider(object: mv as NSString)
+                }
+                .onDrop(of: [.text, .plainText], delegate: ExerciseDropDelegate(mv: mv, block: block, drag: drag, height: height, engine: engine))
+                .accessibilityAction(named: "Supersatz mit nächster Übung") {
+                    if let nx = Reorder.next(after: mv, in: block), let act = Reorder.linkAction(nx, onto: mv) { engine.tap(act) }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+struct ExerciseDropDelegate: DropDelegate {
+    let mv: String
+    let block: [UINode]
+    let drag: ExerciseDrag
+    let height: CGFloat
+    let engine: GlowrepEngine
+
+    private func zone(_ info: DropInfo) -> DropZone {
+        let h = max(height, 1), y = info.location.y
+        return y < h * 0.3 ? .before : y > h * 0.7 ? .after : .onto
+    }
+
+    private func sameList() -> Bool {
+        guard let s = drag.source else { return false }
+        return Reorder.parts(s).prefix == Reorder.parts(mv).prefix
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { sameList() }
+
+    func dropEntered(info: DropInfo) { update(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard sameList() else { return DropProposal(operation: .forbidden) }
+        update(info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if drag.target == mv { drag.target = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let src = drag.source, sameList() else { drag.reset(); return false }
+        let z = zone(info)
+        drag.reset()
+        guard src != mv else { return false }
+        let act = z == .onto ? Reorder.linkAction(src, onto: mv) : Reorder.moveAction(block, src, to: mv, after: z == .after)
+        guard let act else { return false }
+        // Drop-Aufrufe kommen auf dem Main Thread, sind im SDK aber nicht überall als Main Actor markiert
+        MainActor.assumeIsolated { engine.tap(act) }
+        return true
+    }
+
+    private func update(_ info: DropInfo) {
+        let z = zone(info)
+        if drag.target != mv || drag.zone != z { drag.target = mv; drag.zone = z }
     }
 }
 
@@ -1085,13 +1247,33 @@ struct NodeRow: View {
         case "setupRow": SetupRow(node: node)
         case "times": TimesRow(node: node)
         case "peRow": PlanRow(node: node)
-        case "groupHead":
-            Label(node.str("text") ?? "", systemImage: "arrow.triangle.2.circlepath")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.orange)
-                .textCase(.uppercase)
+        case "groupHead": SupersetHead(node: node)
         default:
             if let t = node.str("text") ?? node.str("label") ?? node.str("title") { Text(t) }
+        }
+    }
+}
+
+// Kopf einer Supersatz-Gruppe im Fitness-Tab: „Supersatz · im Wechsel“ und rechts „Trennen“
+struct SupersetHead: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "link").font(.caption.weight(.bold)).foregroundStyle(GlowTheme.shared.day)
+            Text(node.str("text") ?? "Supersatz").font(.subheadline.weight(.semibold))
+            if let s = node.str("sub") { Text("· \(s)").font(.subheadline).foregroundStyle(.secondary) }
+            Spacer(minLength: 8)
+            if let split = node.str("split") {
+                Button { engine.tap(split) } label: {
+                    Text("Trennen").font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(Color.secondary)
+                .accessibilityLabel("Supersatz trennen")
+            }
         }
     }
 }
@@ -1139,7 +1321,7 @@ struct RowView: View {
         let swipe = node.list("swipe")
         HStack(spacing: 12) {
             if node.bool("grouped") {
-                Capsule().fill(Color.orange.opacity(0.8)).frame(width: 3, height: 34)
+                Capsule().fill(GlowTheme.shared.day.opacity(0.85)).frame(width: 3, height: 34)
             }
             if let ring = node.node("ring") {
                 // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
@@ -2966,7 +3148,7 @@ struct PlanRow: View {
         Button { editing = true } label: {
             HStack(spacing: 12) {
                 if let g = node.str("group") {
-                    Capsule().fill(Color.orange).frame(width: 3, height: 36).accessibilityLabel(g)
+                    Capsule().fill(GlowTheme.shared.day.opacity(0.85)).frame(width: 3, height: 36).accessibilityLabel(g)
                 }
                 if let img = node.node("img") {
                     ImageNode(node: img, maxSide: 40).frame(width: 40, height: 40)

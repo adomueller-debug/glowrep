@@ -26,6 +26,8 @@ struct LWItem: Identifiable {
     let sets: Int
     let doneSets: Int
     let done: Bool
+    var group: String? = nil       // Supersatz: gleiche Kennung = im Wechsel
+    var groupName: String? = nil   // „Supersatz“, „Dreisatz“, „Zirkel“
 }
 
 struct LWBlock: Identifiable {
@@ -88,7 +90,8 @@ final class LiveWorkoutData: ObservableObject {
                 let doneSets = kind == "warm" ? ((x["done"] as? Bool ?? false) ? 1 : 0) : Int(num(x["done"]))
                 return LWItem(id: "\(kind):\(i)", kind: kind, index: i, ex: x["ex"] as? String ?? "", name: x["name"] as? String ?? "",
                               sub: x["sub"] as? String ?? "", fields: x["fields"] as? [String] ?? [], rows: rows,
-                              sets: sets, doneSets: doneSets, done: doneSets >= sets)
+                              sets: sets, doneSets: doneSets, done: doneSets >= sets,
+                              group: x["g"] as? String, groupName: x["gt"] as? String)
             }
             return LWBlock(id: b["g"] as? String ?? "", title: b["t"] as? String ?? "", items: items,
                            ended: b["ended"] as? Bool ?? false, from: date(b["a"]), to: date(b["b"]))
@@ -160,7 +163,13 @@ struct LiveWorkout: View {
                 blockTime(b, m, color)
             }
             .padding(.horizontal, 4)
-            ForEach(b.items) { it in card(it, m, color) }
+            ForEach(Self.chunks(b.items), id: \.first!.id) { part in
+                if part.count > 1 {
+                    superset(part, m, color)
+                } else {
+                    card(part[0], m, color)
+                }
+            }
             if b.id == "w", m.phase == "w", !b.ended {
                 Button { act("GW.endWarm()") } label: {
                     Label("Aufwärmen erledigt", systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
@@ -168,6 +177,40 @@ struct LiveWorkout: View {
                 .glowStyle(prominent: false)
                 .buttonBorderShape(.capsule)
             }
+        }
+    }
+
+    // benachbarte Übungen mit gleicher Supersatz-Kennung zusammenfassen
+    static func chunks(_ items: [LWItem]) -> [[LWItem]] {
+        var out: [[LWItem]] = []
+        for it in items {
+            if let g = it.group, let last = out.last?.last, last.group == g { out[out.count - 1].append(it) } else { out.append([it]) }
+        }
+        return out
+    }
+
+    // Supersatz: Karten in einer gemeinsamen Klammer, oben „Supersatz · im Wechsel“ und welche Runde läuft
+    @ViewBuilder private func superset(_ part: [LWItem], _ m: LWModel, _ color: Color) -> some View {
+        let round = min(part.map(\.doneSets).min() ?? 0, part.map(\.sets).max() ?? 1) + 1
+        let total = part.map(\.sets).max() ?? 1
+        let allDone = part.allSatisfy(\.done)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "link").font(.caption.weight(.bold)).foregroundStyle(color)
+                Text(part[0].groupName ?? "Supersatz").font(.subheadline.weight(.semibold))
+                Text("· im Wechsel").font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                if !allDone {
+                    Text("Runde \(min(round, total)) von \(total)").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 6)
+            ForEach(part) { it in card(it, m, color) }
+        }
+        .padding(6)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(alignment: .leading) {
+            Capsule().fill(color.opacity(0.85)).frame(width: 3).padding(.vertical, 40).offset(x: -1)
         }
     }
 
