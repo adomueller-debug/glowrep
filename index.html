@@ -4345,7 +4345,7 @@ const GW = window.GW = {
     const dd = dayDur(key), lf = dayLeft(key, s);
     return { sid: L.sid, key, title: `Tag ${key} · ${DAYS[key].title}`, start: s.started, phase: st ? st.g : null, cur,
       left: lf == null ? dd.total : lf, total: dd.total, dur: [dd.warm, dd.train, rehaOn() ? dd.reha : 0],
-      blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length) };
+      blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length), skipped: skipCount(s) };
   },
   touch(L) { L.s.updated = Date.now(); persist('session', L.sid); try { hcClear(); renderToday(); } catch (e) { } liveSig = ''; try { liveTick(); } catch (e) { } },
   // Aufwärm-/Reha-Übung abhaken (ein Tipp)
@@ -4416,6 +4416,23 @@ const GW = window.GW = {
   open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); },
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
   thumbs(ids) { const o = {}; (ids || []).forEach(id => { try { const u = thumb(id); if (u) o[id] = u; } catch (e) { } }); return o; },
+  // Übungen im laufenden Training hinzufügen, tauschen und entfernen (Jonas 2026-12-05).
+  // Die Funktionen dahinter arbeiten mit dem gewählten Tag, darum zuerst auf den Tag des Trainings stellen.
+  day(L) { if (S.selDate !== L.d) S.selDate = L.d; },
+  addEx() { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); openAdd(); },
+  swap(i) { const L = GW.live() || GW.sel(); if (!L || !itemFor(L.key, i, L.d)) return; GW.day(L); openEx(L.key, i); SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); },
+  rm(kind, i) {
+    const L = GW.live() || GW.sel(); if (!L) return; GW.day(L);
+    const done = () => { liveSig = ''; try { liveTick(); } catch (e) { } };
+    if (kind === 'warm') {
+      const w = WARM[i]; if (!w) return; const nm = warmName(w, warmEx(L.s, w));
+      skipWarm(i, true); done(); toast(`${nm} für heute entfernt`, 'Rückgängig', () => { GW.day(L); skipWarm(i, false); done(); });
+      return;
+    }
+    const it = itemFor(L.key, i, L.d); if (!it || !EX[it.ex]) return;
+    skipEx(i, true); done(); toast(`${EX[it.ex].n} für heute entfernt`, 'Rückgängig', () => { GW.day(L); skipEx(i, false); done(); });
+  },
+  unskip() { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); L.s.skip = {}; L.s.wskip = {}; GW.touch(L); },
 };
 function liveOpen() {
   const L = liveInfo(); if (!L) return;

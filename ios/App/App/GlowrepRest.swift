@@ -15,6 +15,7 @@ final class GlowrepRest {
     private var end: Date?
     private var name = ""
     private static let noteID = "glowrep.rest.end"
+    private var retired: Set<String> = []
 
     private init() {
         let nc = NotificationCenter.default
@@ -27,6 +28,7 @@ final class GlowrepRest {
         // Reste einer früheren Sitzung (App wurde beendet) aufräumen. Die Liste jetzt festhalten:
         // sonst beendet der Task auch die Activity, die gleich danach für die erste Meldung startet.
         let old = Activity<GlowrepRestAttributes>.activities
+        retired = Set(old.map(\.id)) // nicht wieder übernehmen, sie werden gerade beendet
         Task { for a in old { await a.end(nil, dismissalPolicy: .immediate) } }
     }
 
@@ -84,12 +86,19 @@ final class GlowrepRest {
             let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick, tone: tone.rawValue)
             content = ActivityContent(state: state, staleDate: nil)
         } else {
-            guard let a = activity else { return }
+            // Training vorbei: wirklich ALLE Activities von celado beenden, auch verwaiste
             activity = nil
-            Task { await a.end(nil, dismissalPolicy: .immediate) }
+            endAll(except: nil)
             return
         }
-        if let a = activity, a.activityState == .active {
+        // Immer nur EINE Activity (Jonas 2026-12-05: am Ende lagen 6–7 im Sperrbildschirm).
+        // Früher wurde nur eine "aktive" weiterverwendet. Nach dem Pausenende wird die Activity aber "stale"
+        // (staleDate = Pausenende), und die nächste Meldung hat eine neue gestartet, die alte blieb liegen.
+        // Jetzt: die vorhandene weiterverwenden, solange sie nicht beendet ist, sonst eine noch offene übernehmen.
+        if let a = activity, !isAlive(a) { activity = nil }
+        if activity == nil { activity = Activity<GlowrepRestAttributes>.activities.first(where: isAlive) }
+        if let a = activity {
+            endAll(except: a.id)
             Task { await a.update(content) }
             return
         }
@@ -101,11 +110,23 @@ final class GlowrepRest {
             return
         }
         do {
+            endAll(except: nil)
             activity = try Activity.request(attributes: GlowrepRestAttributes(day: day), content: content, pushType: nil)
         } catch {
             print("celado Live Activity:", error)
             report?("Live-Aktivität konnte nicht starten: \(error.localizedDescription)")
         }
+    }
+
+    private func isAlive(_ a: Activity<GlowrepRestAttributes>) -> Bool {
+        !retired.contains(a.id) && (a.activityState == .active || a.activityState == .stale)
+    }
+
+    // Alle Activities von celado beenden, nur die mit der Kennung keep bleibt
+    private func endAll(except keep: String?) {
+        let others = Activity<GlowrepRestAttributes>.activities.filter { $0.id != keep }
+        guard !others.isEmpty else { return }
+        Task { for a in others { await a.end(nil, dismissalPolicy: .immediate) } }
     }
 
     // Zeigt einen Hinweis in der App (setzt GlowrepTabs.swift), damit ein Fehler nicht unsichtbar bleibt

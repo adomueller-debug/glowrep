@@ -49,6 +49,7 @@ struct LWModel {
     var dur: [Double] = [0, 0, 0]
     var blocks: [LWBlock] = []
     var any = false
+    var skipped = 0   // für heute entfernte Übungen (lassen sich wiederherstellen)
 }
 
 @MainActor
@@ -78,6 +79,7 @@ final class LiveWorkoutData: ObservableObject {
         m.left = num(o["left"]); m.total = num(o["total"])
         m.dur = (o["dur"] as? [Any] ?? []).map { num($0) }
         m.any = o["any"] as? Bool ?? false
+        m.skipped = Int(num(o["skipped"]))
         m.blocks = (o["blocks"] as? [[String: Any]] ?? []).map { b in
             let items: [LWItem] = (b["items"] as? [[String: Any]] ?? []).map { x in
                 let kind = x["kind"] as? String ?? "ex"
@@ -177,6 +179,24 @@ struct LiveWorkout: View {
                 .glowStyle(prominent: false)
                 .buttonBorderShape(.capsule)
             }
+            if b.id == "t" { trainingTools(m) }
+        }
+    }
+
+    // Auch während des Trainings: Übung hinzufügen und entfernte zurückholen (Jonas 2026-12-05)
+    @ViewBuilder private func trainingTools(_ m: LWModel) -> some View {
+        Button { act("GW.addEx()") } label: {
+            Label("Übung hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .glowStyle(prominent: false)
+        .buttonBorderShape(.capsule)
+        if m.skipped > 0 {
+            Button { act("GW.unskip()") } label: {
+                Text(m.skipped == 1 ? "1 entfernte Übung wiederherstellen" : "\(m.skipped) entfernte Übungen wiederherstellen")
+                    .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -294,6 +314,12 @@ struct LiveWorkout: View {
                     if !it.done { ticks += 1 }
                 }
             }
+            .contextMenu {
+                if it.kind == "ex" {
+                    Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+                }
+                Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
+            }
             if open { sets(it) }
         }
         .padding(12)
@@ -360,11 +386,24 @@ struct LiveWorkout: View {
                     Label("Details", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .glowStyle(prominent: false)
+                Menu {
+                    Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+                    Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).frame(width: 28)
+                }
+                .glowStyle(prominent: false)
+                .accessibilityLabel("Weitere Aktionen")
             }
             .buttonBorderShape(.capsule)
             .controlSize(.small)
             .padding(.top, 2)
         }
+    }
+
+    private func remove(_ it: LWItem) {
+        withAnimation(.snappy) { opened.remove(it.id); closed.remove(it.id) }
+        act("GW.rm('\(it.kind)',\(it.index))")
     }
 
     private func act(_ js: String) {
