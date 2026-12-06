@@ -475,8 +475,15 @@ struct SheetScreen: View {
         // Nur ein Haupt-Button (z. B. „Eintragen“): wie bei Apple oben rechts, verdeckt dann nichts
         let confirm = allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
         let bottom = confirm == nil ? allBottom : []
+        // Plan-Assistent: „Neue Vorlage“ / „Willkommen“ stand lose über der Frage; jetzt klein im Kopf neben „Schritt x von 6“
+        let raw = sheet?.list("nodes") ?? []
+        let step = sheet?.str("sub")?.hasPrefix("Schritt") == true
+        let ebIdx = step ? raw.prefix(3).firstIndex(where: { $0.t == "text" && ["Neue Vorlage", "Willkommen"].contains($0.str("text") ?? "") }) : nil
+        let eyebrow = ebIdx.map { raw[$0].str("text") ?? "" }
+        let bodyNodes = ebIdx.map { i in raw.enumerated().filter { $0.offset != i }.map(\.element) } ?? raw
+        let subtitle = [eyebrow, sheet?.str("sub")].compactMap { $0 }.joined(separator: " · ")
         NavigationStack {
-            sheetBody(sheet?.list("nodes") ?? [])
+            sheetBody(bodyNodes)
                 .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -491,8 +498,8 @@ struct SheetScreen: View {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
                             if nat == nil { Text(sheet?.str("title") ?? "").font(.headline).lineLimit(1) }
-                            if let sub = sheet?.str("sub") {
-                                Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            if !subtitle.isEmpty {
+                                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
                     }
@@ -674,6 +681,20 @@ enum Blocks {
                 add([UINode(["t": "stepper", "value": mid.str("text") ?? "", "dec": n.str("act") ?? "", "inc": nodes[i + 2].str("act") ?? "",
                              "label": header?.str("text") ?? ""])], bare: false)
                 i += 3; continue
+            }
+            // Reha „Wann spürst du es?“: Auswahl + Erklärung in einer Karte, Hinweis zur Beratung als Fußzeile
+            if n.t == "text", n.str("style") == "head", let seg = next, seg.t == "seg", seg.list("items").count == 3,
+               i + 2 < nodes.count, nodes[i + 2].t == "text", nodes[i + 2].str("style") == "cap",
+               (n.str("text") ?? "").hasPrefix("Wann spürst") {
+                var b = Block(id: out.count, header: UINode(["t": "header", "text": n.str("text") ?? ""]),
+                              nodes: [seg.with(["t": "painLevel", "hint": nodes[i + 2].str("text") ?? ""])], bare: false)
+                var used = 3
+                if i + 3 < nodes.count, nodes[i + 3].t == "text", nodes[i + 3].str("style") == "note" {
+                    b.footer = nodes[i + 3].str("text"); used = 4
+                }
+                header = nil
+                out.append(b)
+                i += used; continue
             }
             switch n.t {
             case "header":
@@ -1023,6 +1044,7 @@ struct NodeRow: View {
         case "bars": BarsView(node: node)
         case "tiles": TilesView(node: node)
         case "seg": SegView(node: node)
+        case "painLevel": PainLevelCard(node: node)
         case "chips": ChipsView(node: node)
         case "toggle":
             Toggle(isOn: Binding(get: { node.bool("on") }, set: { engine.set(node.str("act"), $0) })) {
@@ -1039,6 +1061,7 @@ struct NodeRow: View {
                     }
                 }
             }
+            .tint(.green)
         case "select": SelectView(node: node)
         case "field": FieldView(node: node)
         case "stepper": StepperRow(node: node)
@@ -1222,7 +1245,8 @@ struct RowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(node.str("act") == nil)
+            // Ohne Aktion nur nicht antippbar, aber nicht ausgegraut (z. B. Tageskachel „Tag D · Oberkörper“)
+            .allowsHitTesting(node.str("act") != nil)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             ForEach(Array(swipe.filter { $0.str("edge") != "lead" }.enumerated()), id: \.offset) { _, s in
@@ -2189,6 +2213,70 @@ struct SegView: View {
     }
 }
 
+// Reha-Stufe („Im Alltag“, „Beim Sport“, „Vorbeugen“) als drei Kacheln mit Symbol, darunter die Erklärung zur Auswahl
+struct PainLevelCard: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var picked: Int? = nil
+
+    private static func symbol(_ label: String) -> String {
+        switch label {
+        case let l where l.contains("Alltag"): return "figure.walk"
+        case let l where l.contains("Sport"): return "figure.strengthtraining.traditional"
+        default: return "checkmark.shield.fill"
+        }
+    }
+
+    var body: some View {
+        let items = node.list("items")
+        let current = items.firstIndex(where: { $0.bool("on") }) ?? -1
+        let sel = picked ?? current
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.offset) { i, it in
+                    let on = i == sel
+                    Button {
+                        guard i != current else { return }
+                        withAnimation(.snappy) { picked = i }
+                        engine.tap(it.str("act"))
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: Self.symbol(it.str("label") ?? ""))
+                                .font(.system(size: 20, weight: .semibold))
+                                .frame(height: 24)
+                            Text(it.str("label") ?? "")
+                                .font(.footnote.weight(.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .foregroundStyle(on ? Glow.onInk : Color.primary)
+                        .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            if let hint = node.str("hint"), !hint.isEmpty, picked == nil {
+                Text(hint)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.vertical, 4)
+        .onChange(of: current) { _, _ in picked = nil }
+        .task(id: picked) {
+            guard picked != nil else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            picked = nil
+        }
+    }
+}
+
 struct ChipsView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
@@ -2927,7 +3015,7 @@ struct PlanEditSheet: View {
                     }
                     if let v = node.node("variant") { SelectView(node: v.with(["label": v.str("label") ?? "Gerät"])) }
                     if let link = node.node("link") {
-                        Toggle("Supersatz mit nächster Übung", isOn: Binding(get: { link.bool("on") }, set: { _ in engine.tap(link.str("act")) }))
+                        Toggle("Supersatz mit nächster Übung", isOn: Binding(get: { link.bool("on") }, set: { _ in engine.tap(link.str("act")) })).tint(.green)
                     }
                 }
                 Section {
