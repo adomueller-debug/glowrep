@@ -114,12 +114,14 @@ final class MuscleRecoveryData: ObservableObject {
 struct MuscleRecoveryCard: View {
     @EnvironmentObject var engine: GlowrepEngine
     @StateObject private var data = MuscleRecoveryData()
+    @Environment(\.openTrend) private var openTrend
 
     var body: some View {
         HomeCard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Muskel-Erholung").font(.headline)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     Spacer(minLength: 4)
                     if data.anyTrained {
                         HStack(spacing: 8) {
@@ -154,6 +156,9 @@ struct MuscleRecoveryCard: View {
                 }
             }
         }
+        // Tipp auf die Kachel: alle Muskelgruppen im Detail (GlowrepTrendsDetail.swift)
+        .contentShape(Rectangle())
+        .onTapGesture { openTrend(.muscles) }
         .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
         .onAppear { if engine.ready { Task { await data.load(engine) } } }
         .onChange(of: engine.live == nil) { if engine.ready { Task { await data.load(engine) } } }
