@@ -2783,6 +2783,8 @@ function weekDayData(off) {
 }
 window.GW_WEEK = function (off) { try { return { off: S.weekOff, weeks: [off - 1, off, off + 1].map(o => ({ off: o, days: weekDayData(o) })) }; } catch (e) { return null; } };
 function weekStrip() {
+  // die Leiste zeigt immer die Woche des gewählten Tags (sonst konnte nach Tagen im Hintergrund eine alte Woche stehen bleiben)
+  { const m = x => { const d = parseISO(x); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }; S.weekOff = Math.round((m(curDate()) - m(today())) / 6048e5); }
   const days = weekDates(S.weekOff);
   const sel = curDate(), td = today();
   const a = parseISO(days[0]), b = parseISO(days[6]);
