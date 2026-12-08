@@ -117,6 +117,15 @@ final class WatchModel: NSObject, ObservableObject {
     }
     /// Erkannter Satz, der auf Bestätigung wartet
     @Published private(set) var suggestion: DetectedSet?
+    /// Erkannte Sätze direkt eintragen wie bei Motra (Jonas 2026-12-08), sonst erst fragen
+    @Published var autoLog: Bool = UserDefaults.standard.object(forKey: "glowrep.watch.autolog") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoLog, forKey: "glowrep.watch.autolog") }
+    }
+    /// Zuletzt automatisch eingetragener Satz (für „Rückgängig“ und wenn der Satz doch weiterging)
+    struct AutoSet: Equatable { let id: String; let sid: String; let ex: String; let name: String; var reps: Int; let at: Date }
+    @Published private(set) var lastAuto: AutoSet?
+    /// Pause abgelaufen: Zeit läuft rot ins Minus, bis der nächste Satz beginnt
+    @Published private(set) var restOvertime = false
     /// Gerade Bewegung am Handgelenk (Anzeige „Bewegung erkannt“)
     @Published private(set) var moving = false
     private var lastLogAt: Double = 0
@@ -164,6 +173,14 @@ final class WatchModel: NSObject, ObservableObject {
         guard autoDetect, workout.running, detectable else { return }
         // Satz war nur kurz unterbrochen: offenen Vorschlag verlängern, sonst nichts Neues melden
         if set.merged {
+            // schon automatisch eingetragen: Wiederholungen nachziehen
+            if var a = lastAuto, Date().timeIntervalSince(a.at) < 180, set.reps > a.reps {
+                a.reps = set.reps
+                lastAuto = a
+                send(["id": UUID().uuidString, "action": "upd", "sid": a.sid, "ex": a.ex, "ref": a.id, "reps": set.reps,
+                      "ts": Date().timeIntervalSince1970 * 1000])
+                return
+            }
             guard suggestion != nil else { return }
             suggestion = set
             scheduleSuggestionTimeout(set)
@@ -171,6 +188,7 @@ final class WatchModel: NSObject, ObservableObject {
         }
         // Schon von Hand abgehakt (während oder kurz nach dem Satz)? Dann nichts vorschlagen.
         if lastLogAt > set.start - 5 { return }
+        if autoLog { autoLogSet(set); return }
         suggestion = set
         WKInterfaceDevice.current().play(.notification)
         scheduleSuggestionTimeout(set)
@@ -183,6 +201,27 @@ final class WatchModel: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 120_000_000_000)
             if WatchModel.shared.suggestion?.end == id { WatchModel.shared.dismissSuggestion(silent: true) }
         }
+    }
+
+    /// Satz erkannt: sofort eintragen, Pause startet automatisch. Gewicht lässt sich in der Pause anpassen.
+    private func autoLogSet(_ set: DetectedSet) {
+        guard let cur = current else { return }
+        if (cur.t == "w" || cur.t == "bw"), set.reps > 0 { values["reps"] = Double(set.reps) }
+        guard let id = logSet(source: "auto") else { return }
+        lastAuto = AutoSet(id: id, sid: plan?.sid ?? "", ex: cur.ex, name: cur.n, reps: set.reps, at: Date())
+    }
+
+    /// Automatisch eingetragenen Satz zurücknehmen (war kein Satz)
+    func undoAuto() {
+        guard let a = lastAuto else { return }
+        send(["id": UUID().uuidString, "action": "unset", "sid": a.sid, "ex": a.ex, "ref": a.id, "ts": Date().timeIntervalSince1970 * 1000])
+        if let n = localDone[a.ex], n > 0 { localDone[a.ex] = n - 1; saveLocal() }
+        motion.label(["kind": "undone", "ex": a.ex, "ts": Date().timeIntervalSince1970])
+        lastAuto = nil
+        restOver(haptic: false)
+        pickedID = items.first { $0.ex == a.ex }?.id
+        valuesFor = ""
+        refreshValues()
     }
 
     func confirmSuggestion() {
@@ -300,13 +339,17 @@ final class WatchModel: NSObject, ObservableObject {
 
     // MARK: Satz abhaken
 
-    func logSet(source: String = "manual") {
-        guard let cur = current else { return }
+    @discardableResult
+    func logSet(source: String = "manual") -> String? {
+        guard let cur = current else { return nil }
         let sid = plan?.sid ?? ""
+        let id = UUID().uuidString
         var msg: [String: Any] = [
-            "id": UUID().uuidString, "action": "set", "sid": sid, "ex": cur.ex,
+            "id": id, "action": "set", "sid": sid, "ex": cur.ex,
             "ts": Date().timeIntervalSince1970 * 1000
         ]
+        if source == "auto" { msg["auto"] = 1 } else { lastAuto = nil }
+        restOver(haptic: false)
         for f in cur.fields { if let x = values[f.key] { msg[f.key] = x } }
         send(msg)
         let n = done(cur) + 1
@@ -331,25 +374,40 @@ final class WatchModel: NSObject, ObservableObject {
         }
         if n >= cur.sets || cur.g != nil { pickedID = nil }
         refreshValues()
+        return id
     }
 
     // MARK: Pause
 
-    var resting: Bool { if let e = restEnd { return e > Date() } else { return false } }
+    // Pause läuft oder ist abgelaufen und zählt ins Minus (bis zum nächsten Satz, höchstens 15 Minuten)
+    var resting: Bool { restEnd != nil }
 
     func startRest(until end: Date, total: Double, name: String) {
         restEnd = end
         restTotal = max(total, 1)
         restName = name
+        restOvertime = false
         restTimer?.invalidate()
         restTimer = Timer.scheduledTimer(withTimeInterval: max(0.1, end.timeIntervalSinceNow), repeats: false) { _ in
-            Task { @MainActor in WatchModel.shared.restOver(haptic: true) }
+            Task { @MainActor in WatchModel.shared.restElapsed() }
+        }
+    }
+
+    /// Pause vorbei: kräftig antippen, Zeit läuft rot ins Minus weiter
+    private func restElapsed() {
+        guard restEnd != nil else { return }
+        restOvertime = true
+        WKInterfaceDevice.current().play(.notification)
+        restTimer?.invalidate()
+        restTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: false) { _ in
+            Task { @MainActor in WatchModel.shared.restOver(haptic: false) }
         }
     }
 
     func addRest(_ seconds: Double) {
         guard let e = restEnd else { return }
-        startRest(until: e.addingTimeInterval(seconds), total: restTotal + seconds, name: restName)
+        let base = max(e, Date())
+        startRest(until: base.addingTimeInterval(seconds), total: restOvertime ? seconds : restTotal + seconds, name: restName)
     }
 
     func restOver(haptic: Bool) {
@@ -357,6 +415,7 @@ final class WatchModel: NSObject, ObservableObject {
         restTimer = nil
         guard restEnd != nil else { return }
         restEnd = nil
+        restOvertime = false
         if haptic { WKInterfaceDevice.current().play(.notification) }
     }
 
