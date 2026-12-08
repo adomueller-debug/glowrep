@@ -6051,6 +6051,52 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.mvkey) { const d = MV.d, k = t.dataset.mvkey; hideSheet(); setDayKey(d, k); return; }
 });
 
+/* ---------- Wochenplanung für die iPhone-Seite „Trainingsplan“ (v42, Jonas 2026-12-08) ---------- */
+// profile.ovt[date] = 'HH:MM': Uhrzeit nur für diesen Tag. Sonst gilt die Uhrzeit des Trainingstags (cal.t['k:A']) bzw. Werktag/Wochenende.
+function dayTime(dt, k) { const o = (S.profile.ovt || {})[dt]; if (o && /^\d\d:\d\d$/.test(o)) return o; const T = calTimes(), wd = parseISO(dt).getDay(); return calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk); }
+const dayMin = k => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k).total / 60 / 5) * 5);
+window.GW_PLAN = {
+  // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
+  week(off) {
+    const L = weekDates(off), td = today();
+    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt);
+      return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? (k === 'Y' ? 'Yoga' : (DAYS[k] && DAYS[k].title) || '') : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0,
+        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actName) }; });
+  },
+  // fester Wochenplan (jede Woche)
+  base() {
+    const T = calTimes();
+    return WD_ORDER.map(wd => { const k = WD_MAP[wd], tr = k && isTrainKey(k);
+      return { wd, key: tr ? k : null, title: tr ? (k === 'Y' ? 'Yoga' : (DAYS[k] && DAYS[k].title) || '') : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr ? dayMin(k) : 0, time: tr ? (calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk)) : null }; });
+  },
+  // nur diese Woche: a -> b. mode 'swap' (Ziel-Training rückt auf a) oder 'replace' (Ziel-Training fällt aus)
+  move(a, b, mode) {
+    const ka = dayKeyFor(a), kb = dayKeyFor(b);
+    if (mode === 'replace' && isTrainKey(kb)) {
+      const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+      [a, b].forEach(x => { if (m[x]) { delete m[m[x]]; delete m[x]; } });
+      ovPut(o, b, ka); ovPut(o, a, 'R'); if (o[a] || o[b]) { m[a] = b; m[b] = a; }
+      const t = (S.profile.ovt || {})[a]; if (t) { S.profile.ovt = Object.assign({}, S.profile.ovt); delete S.profile.ovt[a]; }
+      ovTidy(); persist('profile'); hcClear(); rerender(); return true;
+    }
+    const ot = S.profile.ovt ? Object.assign({}, S.profile.ovt) : null;
+    if (ot) { const ta = ot[a], tb = ot[b]; delete ot[a]; delete ot[b]; if (ta) ot[b] = ta; if (tb) ot[a] = tb; S.profile.ovt = ot; if (!Object.keys(ot).length) delete S.profile.ovt; }
+    moveDay(a, b, `${ka === 'Y' ? 'Yoga' : 'Tag ' + ka} ${isTrainKey(kb) ? 'getauscht' : 'verschoben'}`); return true;
+  },
+  undo(dt) { undoMove(dt); return true; },
+  // Uhrzeit nur für diesen Tag
+  time(dt, hm) { const o = S.profile.ovt = Object.assign({}, S.profile.ovt); if (hm) o[dt] = hm; else delete o[dt]; Object.keys(o).forEach(k => { if (k < addDays(today(), -30)) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovt; persist('profile'); hcClear(); rerender(); return true; },
+  // jede Woche: Trainingstag von Wochentag a auf b, steht dort einer, tauschen die beiden
+  moveBase(a, b) {
+    const P = ensureMyPlan(), ka = WD_MAP[a], kb = WD_MAP[b]; if (!ka) return false;
+    const setWd = (k, wd) => { if (k === 'Y') { P.extra = Object.assign({}, P.extra); Object.keys(P.extra).forEach(w => { if (P.extra[w] === 'Y') delete P.extra[w]; }); P.extra[wd] = 'Y'; } else if (P.days[k]) P.days[k].wd = wd; };
+    if (ka === 'Y' || kb === 'Y') { P.extra = Object.assign({}, P.extra); delete P.extra[a]; delete P.extra[b]; }
+    setWd(ka, b); if (kb && isTrainKey(kb)) setWd(kb, a);
+    savePlan(); hcClear(); return true;
+  },
+  baseTime(k, hm) { const c = S.profile.cal = Object.assign({}, S.profile.cal), t = c.t = Object.assign({}, c.t); if (hm) t['k:' + k] = hm; else delete t['k:' + k]; persist('profile'); rerender(); return true; }
+};
+
 /* weekly activities in the plan editor */
 function actPlanHTML() {
   const L = actList().filter(a => actWeekly(a) && (!a.to || a.to >= today())).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd));

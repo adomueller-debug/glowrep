@@ -62,6 +62,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor. Die Termine werden nur auf dem iPhone gelesen und nirgends gespeichert.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>celado liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte sowie Alter und Geschlecht aus Apple Health. Daraus berechnet celado direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
 	<key>NSHealthUpdateUsageDescription</key>
