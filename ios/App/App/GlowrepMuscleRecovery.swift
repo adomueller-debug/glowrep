@@ -1,10 +1,26 @@
 import SwiftUI
+import HealthKit
 
 // MARK: - Trends: Muskel-Erholung pro Muskelgruppe
 // Rechnet nichts selbst: die Web-App schätzt aus den Sätzen der letzten 14 Tage, wie belastet jeder Muskel noch ist
 // (recovery() in app.js: große Muskeln ~72 h, kleine ~48 h, Hilfsmuskeln zählen halb). Hier wird daraus
 // pro Gruppe eine Prozentzahl (100 % = voll erholt) mit Ampelfarbe: Orange frisch trainiert, Gelb erholt sich, Grün bereit.
-// Bilder: 3D-Figur aus den Übungs-Animationen, je Gruppe in drei Farben (Assets.xcassets/MuscleRecovery).
+// Bilder: natürliche 3D-Figur, Mann oder Frau passend zum Nutzer, je Gruppe in drei Farben (Assets.xcassets/MuscleRecovery,
+// mr_<m|w>_…). Körper aus den freien CC0-Modellen von MakeHuman, gerendert mit gymbuch/muskel-erholung-v2/ in den Projektdateien.
+
+// Welche Figur gezeigt wird: automatisch aus Apple Health (biologisches Geschlecht), sonst wie im Profil gewählt
+enum MuscleFigure {
+    static let key = "glowrep.muscleFigure"   // "auto", "m", "w"
+    static func resolve(_ setting: String) -> String {
+        if setting == "m" || setting == "w" { return setting }
+        return healthFemale ? "w" : "m"
+    }
+    static var healthFemale: Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return false }
+        return (try? store.biologicalSex().biologicalSex) == .female
+    }
+    private static let store = HKHealthStore()
+}
 
 struct MuscleGroupRecovery: Identifiable, Equatable {
     let id: String          // chest, delt, bi, tri, back, erector, abs, glute, quad, ham, calf
@@ -18,8 +34,8 @@ struct MuscleGroupRecovery: Identifiable, Equatable {
     var color: Color { MuscleGroupRecovery.color(level) }
     static func color(_ l: Level) -> Color { l == .fresh ? .orange : l == .recovering ? .yellow : .green }
 
-    var icon: String { "mr_\(id)_\(level.rawValue)" }
-    var overlay: String { "mr_body_\(id)_\(level.rawValue)" }
+    func icon(_ sex: String) -> String { "mr_\(sex)_\(id)_\(level.rawValue)" }
+    func overlay(_ sex: String) -> String { "mr_\(sex)_body_\(id)_\(level.rawValue)" }
 
     var when: String {
         if level == .ready { return trained ? "bereit" : "länger frei" }
@@ -114,6 +130,8 @@ final class MuscleRecoveryData: ObservableObject {
 struct MuscleRecoveryCard: View {
     @EnvironmentObject var engine: GlowrepEngine
     @StateObject private var data = MuscleRecoveryData()
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+    private var sex: String { MuscleFigure.resolve(figure) }
 
     var body: some View {
         HomeCard {
@@ -135,7 +153,7 @@ struct MuscleRecoveryCard: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 } else if !data.anyTrained {
                     HStack(spacing: 14) {
-                        MuscleBodyMap(groups: []).frame(width: 120, height: 124)
+                        MuscleBodyMap(groups: [], sex: sex).frame(width: 110, height: 140)
                         Text("Nach deinem ersten Training siehst du hier, wie erholt jeder Muskel ist.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -161,10 +179,17 @@ struct MuscleRecoveryCard: View {
 
     private var hero: some View {
         HStack(alignment: .center, spacing: 12) {
-            MuscleBodyMap(groups: data.groups)
-                .frame(width: 150, height: 156)
-                .background(RadialGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .tertiarySystemFill)], center: .center, startRadius: 20, endRadius: 120),
+            MuscleBodyMap(groups: data.groups, sex: sex)
+                .frame(width: 150, height: 184)
+                .background(RadialGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .tertiarySystemFill)], center: .center, startRadius: 20, endRadius: 130),
                             in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contextMenu {
+                    Picker("Figur", selection: $figure) {
+                        Text("Automatisch (Apple Health)").tag("auto")
+                        Text("Mann").tag("m")
+                        Text("Frau").tag("w")
+                    }
+                }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Heute bereit").font(.subheadline.weight(.bold))
                 Text(data.readyText).font(.subheadline)
@@ -184,7 +209,7 @@ struct MuscleRecoveryCard: View {
     private var rings: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
-                ForEach(data.sorted) { g in MuscleRing(group: g) }
+                ForEach(data.sorted) { g in MuscleRing(group: g, sex: sex) }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 2)
@@ -196,6 +221,7 @@ struct MuscleRecoveryCard: View {
 
 struct MuscleRing: View {
     let group: MuscleGroupRecovery
+    let sex: String
     var body: some View {
         VStack(spacing: 3) {
             ZStack {
@@ -203,8 +229,8 @@ struct MuscleRing: View {
                 Circle().trim(from: 0, to: max(0.02, Double(group.pct) / 100))
                     .stroke(group.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Image(group.icon).resizable().scaledToFill()
-                    .scaleEffect(1.12)
+                Image(group.icon(sex)).resizable().scaledToFill()
+                    .scaleEffect(1.08)
                     .frame(width: 68, height: 68)
                     .background(Color(uiColor: .systemBackground))
                     .clipShape(Circle())
@@ -221,16 +247,18 @@ struct MuscleRing: View {
     }
 }
 
-// Ganzer Körper vorne und hinten: graue Figur, darüber je Gruppe die Farbe ihres Zustands
+// Ganzer Körper vorne und hinten: graue Figur, darüber je Gruppe nur die gefärbte Fläche (transparente Ebenen)
 struct MuscleBodyMap: View {
     let groups: [MuscleGroupRecovery]
+    let sex: String
     var body: some View {
         ZStack {
-            Image("mr_body_base").resizable().scaledToFit()
+            Image("mr_\(sex)_body_base").resizable().scaledToFit()
             ForEach(groups.filter { $0.trained }) { g in
-                Image(g.overlay).resizable().scaledToFit()
+                Image(g.overlay(sex)).resizable().scaledToFit()
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: sex)
         .padding(6)
         .accessibilityHidden(true)
     }
