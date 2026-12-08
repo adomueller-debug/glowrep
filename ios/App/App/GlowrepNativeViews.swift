@@ -232,6 +232,7 @@ struct TabScreen: View {
     @ObservedObject private var planFocus = PlanFocus.shared
     // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
     @State private var pinWeek = false
+    @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
 
     var body: some View {
         if tabID == "home" {
@@ -378,6 +379,11 @@ struct TabScreen: View {
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind).environmentObject(engine)
+                    }
+                    // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
+                    .environment(\.openTrend) { r in trendRoute = r }
+                    .navigationDestination(item: $trendRoute) { r in
+                        TrendRouteView(route: r).environmentObject(engine)
                     }
             } else {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
