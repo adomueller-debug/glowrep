@@ -851,6 +851,12 @@ html.g3lock .sheet{top:0;border-radius:0}
 .btn.danger{background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 55%),var(--bad-soft)}
 .btn{text-align:center;line-height:1.2}
 .dd-opts .btn{height:54px}
+.mv-p{font-size:15px;margin:0 0 14px}
+.mv-l .row{grid-template-columns:1fr auto;min-height:62px;padding:10px 16px}
+.mv-l .row + .row::before{left:16px}
+.mv-l .row:disabled{opacity:.4}
+.card.rest .btn{margin-top:12px}
+.mv-h{margin:0 0 10px}
 
 /* ===== v38 Fehlerbehebungen (Jonas 2026-12-01) ===== */
 /* iPhone-App: WebView läuft unter die Statusleiste, Inhalt erst darunter beginnen lassen (im Browser ist der Wert 0) */
@@ -2754,7 +2760,7 @@ function stopAnim() { if (anim) cancelAnimationFrame(anim); anim = null; try { i
 function rerender() { if (S.tab === 'today') renderToday(); else if (S.tab === 'progress') renderProgress(); else if (!document.activeElement || !document.activeElement.classList.contains('inp')) renderSetup(); }
 function curDate() { return S.selDate || today(); }
 function dayKeyFor(dt) {
-  const ov = (S.profile.ovr || {})[dt]; if (ov && (ov in DAYS || ov === 'R')) return ov;
+  const ov = (S.profile.ovr || {})[dt]; if (ov && (ov in DAYS || ov === 'R' || ov === 'Y')) return ov;
   const ex = Object.values(S.sessions).find(x => x && x.date === dt && x.day in DAYS && Object.keys(x.ex || {}).length);
   if (ex) return ex.day;
   return WD_MAP[parseISO(dt).getDay()] || 'R';
@@ -2856,20 +2862,27 @@ function renderToday() {
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
     h += actSection(d);
-    if ((S.profile.ovr || {})[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
-    h += dayDelBtn(key);
+    h += moveCard(d);
+    if (movedWith(d)) h += `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>`;
+    else if ((S.profile.ovr || {})[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
+    h += moveBtn(d) + dayDelBtn(key);
   } else if (key === 'Y') {
     const sid = sidFor(d, 'Y'), s = S.sessions[sid];
     h += `<div class="card rest"><div class="row-name" style="font-size:19px">Yogakurs, 60 min</div><p>Mobilität, Hüftbeuger, Brustwirbelsäule. Weite Grätschen und tiefe Ausfallschritte gerade nur bis Schmerz 2/10.</p><button class="btn ${s && s.yoga ? 'sec' : 'pri'}" id="yogaDone">${s && s.yoga ? 'Erledigt ✓' : 'Als erledigt markieren'}</button></div>`;
-    h += actSection(d) + dayDelBtn('Y');
+    h += moveCard(d) + actSection(d) + (movedWith(d) ? `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>` : '') + moveBtn(d) + dayDelBtn('Y');
+  } else if (movedWith(d)) {
+    const p = movedWith(d), kp = dayKeyFor(p);
+    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${isTrainKey(kp) ? 'Training verschoben' : 'Frei'}</div><p>${isTrainKey(kp) ? `${esc(dayLabel(kp))} ist jetzt ${esc(relWhen(p))}.` : ''} Der Tag ist frei.</p>${pullBtn(d)}</div>`;
+    h += actSection(d) + `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>`;
   } else if (isRemoved(d)) {
     const ac = actsFor(d);
-    if (!ac.length) h += `<div class="card rest"><div class="row-name" style="font-size:19px">Training entfernt</div><p>Der Tag ist jetzt frei. Trag eine andere Sportart ein oder hol das Training zurück.</p></div>`;
+    if (!ac.length) h += `<div class="card rest"><div class="row-name" style="font-size:19px">Training entfernt</div><p>Der Tag ist jetzt frei. Trag eine andere Sportart ein oder hol das Training zurück.</p>${pullBtn(d)}</div>`;
+    else h += pullBtn(d);
     h += actSection(d) + `<button class="btn ghost" data-ovr="">Training wiederherstellen</button>`;
   } else if (actsFor(d).length) {
-    h += actSection(d);
+    h += pullBtn(d) + actSection(d);
   } else {
-    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p></div>`;
+    h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p>${pullBtn(d)}</div>`;
     h += actSection(d);
   }
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
@@ -2877,7 +2890,7 @@ function renderToday() {
 }
 function nextTraining() {
   const n = new Date();
-  for (let i = 1; i <= 7; i++) { const d = new Date(n); d.setDate(n.getDate() + i); const k = WD_MAP[d.getDay()]; if (k && k !== 'Y') return `${WD[d.getDay()]} · Tag ${k}`; }
+  for (let i = 1; i <= 7; i++) { const d = new Date(n); d.setDate(n.getDate() + i); const k = dayKeyFor(iso(d)); if (k in DAYS) return `${WD[d.getDay()]} · Tag ${k}`; }
   return '';
 }
 
@@ -5073,7 +5086,7 @@ $('#app').addEventListener('click', e => {
   if (t.dataset.date) { S.selDate = t.dataset.date === today() ? null : t.dataset.date; renderToday(); return; }
   if (t.dataset.wk && (t.dataset.wk === '1' || t.dataset.wk === '-1')) { S.weekOff += +t.dataset.wk; const n = parseISO(curDate()); n.setDate(n.getDate() + 7 * +t.dataset.wk); S.selDate = iso(n) === today() ? null : iso(n); renderToday(); return; }
   if (t.dataset.toggle) { S.open[t.dataset.toggle] = !S.open[t.dataset.toggle]; renderToday(); return; }
-  if (t.dataset.ovr != null) { const o = S.profile.ovr = Object.assign({}, S.profile.ovr), cut = addDays(today(), -30); if (t.dataset.ovr) o[curDate()] = t.dataset.ovr; else delete o[curDate()]; Object.keys(o).forEach(k => { if (k < cut && (o[k] !== 'R' || k < addDays(today(), -365))) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovr; persist('profile'); renderToday(); return; }
+  if (t.dataset.ovr != null) { if (!t.dataset.ovr && movedWith(curDate())) { undoMove(curDate()); return; } const o = S.profile.ovr = Object.assign({}, S.profile.ovr), cut = addDays(today(), -30); if (t.dataset.ovr) o[curDate()] = t.dataset.ovr; else delete o[curDate()]; Object.keys(o).forEach(k => { if (k < cut && (o[k] !== 'R' || k < addDays(today(), -365))) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovr; persist('profile'); renderToday(); return; }
   if (t.dataset.warm != null) { openWarm(+t.dataset.warm); return; }
   if (t.dataset.wcheck) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; s.warm[t.dataset.wcheck] = s.warm[t.dataset.wcheck] ? 0 : 1; persist('session', sid); renderToday(); return; }
   if (t.dataset.ex != null) { openEx(curDayKey(), +t.dataset.ex); return; }
@@ -5738,6 +5751,102 @@ function dayDel(d) {
     persist('profile'); hcClear(); renderToday();
   });
 }
+
+/* ---------- move a training to another day (v41, Jonas 2026-12-08) ---------- */
+// Swaps what is planned on two days via profile.ovr. profile.ovm = { date: partnerDate } on both sides,
+// so the move can be shown ("verschoben auf …") and undone as one.
+const isTrainKey = k => k in DAYS || k === 'Y';
+const defKey = dt => WD_MAP[parseISO(dt).getDay()] || 'R';
+const dayLabel = k => k === 'Y' ? 'Yoga' : `Tag ${k}${DAYS[k] && DAYS[k].title ? ' · ' + DAYS[k].title : ''}`;
+const dayLogged = dt => Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
+const movedWith = dt => { const p = (S.profile.ovm || {})[dt]; return p && (S.profile.ovr || {})[dt] ? p : null; };
+function relDay(dt) {
+  const n = Math.round((parseISO(dt) - parseISO(today())) / 864e5);
+  return n === 0 ? 'Heute' : n === 1 ? 'Morgen' : n === 2 ? 'Übermorgen' : n === -1 ? 'Gestern' : WD[parseISO(dt).getDay()];
+}
+const relWhen = dt => { const r = relDay(dt); return r === WD[parseISO(dt).getDay()] ? 'am ' + shortDate(dt) : r.toLowerCase(); };
+const dayWhat = dt => { const k = dayKeyFor(dt), ac = actsFor(dt); return isTrainKey(k) ? dayLabel(k) : ac.length ? ac.map(actName).join(' + ') : 'Frei'; };
+function moveBtn(d) { return d >= today() && !dayLogged(d) ? `<button class="btn sec" id="dayMove">Training verschieben</button>` : ''; }
+function pullBtn(d) { return d >= today() ? `<button class="btn sec" id="dayPull">Training auf ${d === today() ? 'heute' : 'diesen Tag'} holen</button>` : ''; }
+function ovPut(o, dt, k) {
+  const other = Object.values(S.sessions).some(x => x && x.date === dt && x.day !== k && Object.keys(x.ex || {}).length);
+  if (k === defKey(dt) && !other) delete o[dt]; else o[dt] = k;
+}
+function ovTidy() {
+  const o = S.profile.ovr || {}, m = S.profile.ovm || {};
+  Object.keys(m).forEach(k => { if (!(k in o) && !(m[k] in o)) delete m[k]; if (k < addDays(today(), -30)) delete m[k]; });
+  if (!Object.keys(o).length) delete S.profile.ovr;
+  if (!Object.keys(m).length) delete S.profile.ovm;
+}
+// a <-> b: what was planned on a goes to b and the other way round
+function moveDay(a, b, msg) {
+  const ka = dayKeyFor(a), kb = dayKeyFor(b);
+  const back = { o: S.profile.ovr ? Object.assign({}, S.profile.ovr) : null, m: S.profile.ovm ? Object.assign({}, S.profile.ovm) : null };
+  const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+  [a, b].forEach(x => { if (m[x]) { delete m[m[x]]; delete m[x]; } });
+  ovPut(o, a, kb); ovPut(o, b, ka);
+  if (o[a] || o[b]) { m[a] = b; m[b] = a; }
+  ovTidy(); persist('profile'); hcClear(); renderToday();
+  toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); renderToday(); });
+}
+// only this day gets plan day k (extra training, nothing else changes)
+function setDayKey(d, k) {
+  const back = S.profile.ovr ? Object.assign({}, S.profile.ovr) : null;
+  const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+  if (m[d]) { delete m[m[d]]; delete m[d]; }
+  ovPut(o, d, k); ovTidy(); persist('profile'); hcClear(); renderToday();
+  toast(`${dayLabel(k)} ${d === today() ? 'heute' : 'am ' + WD[parseISO(d).getDay()]}`, 'Rückgängig', () => { if (back) S.profile.ovr = back; else delete S.profile.ovr; persist('profile'); hcClear(); renderToday(); });
+}
+function undoMove(d) {
+  const p = (S.profile.ovm || {})[d], o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+  delete o[d]; if (p) { delete o[p]; delete m[p]; } delete m[d];
+  ovTidy(); persist('profile'); hcClear(); renderToday();
+}
+function moveCard(d) {
+  const p = movedWith(d); if (!p) return '';
+  const k = dayKeyFor(d), kp = dayKeyFor(p);
+  const t = isTrainKey(kp) && !isTrainKey(k) ? `${kp === 'Y' ? 'Yoga' : 'Training'} verschoben, jetzt ${relWhen(p)}` : isTrainKey(k) ? `Verschoben von ${shortDate(p)}` : '';
+  return t ? `<div class="hint mv-h"><div><b>${esc(t)}</b>${isTrainKey(k) && isTrainKey(kp) ? ` · getauscht mit ${esc(dayLabel(kp))}` : ''}</div></div>` : '';
+}
+const MV = {};
+function openMove(mode) {
+  const d = curDate(), key = curDayKey(); MV.mode = mode; MV.d = d;
+  SH.warm = null; SH.idx = null; SH.pick = false; stopAnim();
+  const row = (attr, val, t, meta, dis) => `<button class="row mv-r" ${attr}="${esc(val)}" ${dis ? 'disabled' : ''}><span class="row-txt"><div class="row-name">${esc(t)}</div><div class="row-meta">${esc(meta)}</div></span>${CHEV_R}</button>`;
+  const from = d > today() ? today() : addDays(d, 1);
+  const days = []; for (let x = from; days.length < 10; x = addDays(x, 1)) if (x !== d) days.push(x);
+  let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">${esc(longDate(d))}</span><span style="width:44px"></span></div>`;
+  if (mode === 'out') {
+    h += `<h1 class="ex-name">${key === 'Y' ? 'Yoga' : 'Training'} verschieben</h1><p class="cap mv-p">${esc(dayLabel(key))} wandert auf den Tag, den du wählst. Steht dort schon ein Training, tauschen die beiden.</p>`;
+    h += `<div class="card list mv-l">${days.map(x => { const k = dayKeyFor(x), lg = dayLogged(x); return row('data-mvto', x, `${relDay(x)} · ${shortDate(x).slice(4)}`, lg ? 'Schon trainiert' : isTrainKey(k) ? `${dayWhat(x)} · wird getauscht` : dayWhat(x), lg); }).join('')}</div>`;
+  } else {
+    const up = []; for (let x = from, i = 0; i < 14; x = addDays(x, 1), i++) if (x !== d && isTrainKey(dayKeyFor(x)) && !dayLogged(x)) up.push(x);
+    h += `<h1 class="ex-name">Welches Training?</h1><p class="cap mv-p">Hol ein geplantes Training ${d === today() ? 'auf heute' : 'auf diesen Tag'}. An seinem alten Tag ist dann frei.</p>`;
+    if (up.length) h += `<h2>Als Nächstes geplant</h2><div class="card list mv-l">${up.slice(0, 6).map(x => row('data-mvto', x, dayLabel(dayKeyFor(x)), `geplant ${relWhen(x)} · ${dayKeyFor(x) === 'Y' ? '60 min' : 'ca. ' + fmtMin(dayDur(dayKeyFor(x)).total)}`)).join('')}</div>`;
+    const keys = Object.keys(DAYS).filter(k => (dayItems(k, d) || []).length);
+    if (keys.length) h += `<h2>Zusätzlich trainieren</h2><p class="cap mv-p">Nur ${d === today() ? 'heute' : 'an diesem Tag'}, der Rest der Woche bleibt, wie er ist.</p><div class="card list mv-l">${keys.map(k => row('data-mvkey', k, dayLabel(k), 'ca. ' + fmtMin(dayDur(k).total))).join('')}</div>`;
+    if (!up.length && !keys.length) h += `<div class="card pad cap">In deinem Plan ist noch kein Trainingstag. Leg ihn im Tab „Plan“ an.</div>`;
+  }
+  $('#sheetIn').innerHTML = h;
+  $('#shBotIn').innerHTML = `<span></span><button class="btn sec" id="shClose2">Abbrechen</button>`; $('#shBotIn').style.gridTemplateColumns = '0 1fr';
+  showSheet();
+}
+$('#app').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'dayMove') { openMove('out'); return; }
+  if (t.id === 'dayPull') { openMove('in'); return; }
+  if (t.id === 'mvUndo') { undoMove(curDate()); return; }
+});
+$('#sheet').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || t.disabled) return;
+  if (t.dataset.mvto) {
+    const d = MV.d, x = t.dataset.mvto, k = dayKeyFor(d), kx = dayKeyFor(x); hideSheet();
+    if (MV.mode === 'out') moveDay(d, x, `${k === 'Y' ? 'Yoga' : 'Tag ' + k} ${isTrainKey(kx) ? 'getauscht mit ' + (kx === 'Y' ? 'Yoga' : 'Tag ' + kx) : 'jetzt ' + relWhen(x)}`);
+    else moveDay(d, x, `${kx === 'Y' ? 'Yoga' : 'Tag ' + kx} ${d === today() ? 'heute' : 'am ' + WD[parseISO(d).getDay()]}`);
+    return;
+  }
+  if (t.dataset.mvkey) { const d = MV.d, k = t.dataset.mvkey; hideSheet(); setDayKey(d, k); return; }
+});
 
 /* weekly activities in the plan editor */
 function actPlanHTML() {
