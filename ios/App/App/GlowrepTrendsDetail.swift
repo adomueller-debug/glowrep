@@ -1048,6 +1048,7 @@ struct ExerciseProgressDetail: View {
 struct MuscleRecoveryDetail: View {
     @EnvironmentObject var engine: GlowrepEngine
     @StateObject private var data = MuscleRecoveryData()
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
 
     var body: some View {
         ScrollView {
@@ -1055,7 +1056,7 @@ struct MuscleRecoveryDetail: View {
                 TrendHeader(title: "Muskel-Erholung", sub: "Geschätzt aus deinen Sätzen der letzten 14 Tage")
                 HomeCard {
                     VStack(spacing: 12) {
-                        MuscleBodyMap(groups: data.groups)
+                        MuscleBodyMap(groups: data.groups, sex: MuscleFigure.resolve(figure))
                             .frame(height: 260)
                             .frame(maxWidth: .infinity)
                         HStack(spacing: 14) {

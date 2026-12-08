@@ -203,9 +203,16 @@ struct MainTabs: View {
                 LiveBar(node: live, timer: engine.timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 92)
             }
         }
-        .sheet(isPresented: Binding(get: { !engine.settingsOpen && engine.sheetShown.wrappedValue },
+        .sheet(isPresented: Binding(get: { !engine.settingsOpen && !engine.liveOpen && engine.sheetShown.wrappedValue },
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
             SheetScreen().environmentObject(engine).environment(\.glowZoom, zoom)
+        }
+        .background {
+            // Trainings-Dialog (Jonas 2026-12-08): öffnet beim Start und über die Live-Leiste, lässt sich wegwischen
+            Color.clear.sheet(isPresented: Binding(get: { engine.liveOpen && engine.live != nil && !engine.settingsOpen },
+                                                   set: { if !$0 { engine.liveOpen = false } })) {
+                LiveWorkout().environmentObject(engine).environment(\.glowZoom, zoom)
+            }
         }
         .background {
             // Einstellungen (Initialen-Button), eigenes Sheet: GlowrepHome.swift
@@ -244,7 +251,8 @@ struct TabScreen: View {
             // Begrüßung („Hallo Ado“) entfällt, der Trainingstag wird eine Zeile mit Bild wie der Yoga-Tag
             // Supplements wohnen jetzt auf Home („Heute einnehmen“)
             // „Sportart eintragen“ und „Training entfernen“ werden zwei kleine Glas-Buttons nebeneinander ganz unten
-            var addAct: String?, delAct: String?, delLabel = "Training entfernen"
+            // „Training verschieben“ (auf einen anderen Tag, Jonas 2026-12-08) kommt als dritter Glas-Button dazu
+            var addAct: String?, delAct: String?, moveAct: String?, delLabel = "Training entfernen"
             let pruned = NodePrune.prune(all) { n in
                 if n.t == "ring" || n.t == "recovery" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
                 // Die Wochenleiste steht jetzt ganz oben direkt unter dem Titel (webTab)
@@ -253,17 +261,25 @@ struct TabScreen: View {
                 if n.t == "card" && NodePrune.mentions(n, ["Sonntags-Check", "Wochenrückblick"]) { return true }
                 if n.t == "section" && n.list("items").contains(where: { $0.t == "row" && $0.str("title") == "Supplements" }) { return true }
                 if n.t == "row", n.str("title") == "Sportart eintragen" { addAct = n.str("act"); return true }
+                if n.t == "button", n.str("label") == "Training verschieben" { moveAct = n.str("act"); return true }
                 if n.t == "button", let l = n.str("label"), l.hasSuffix("von diesem Tag entfernen") {
                     delAct = n.str("act"); delLabel = l.hasPrefix("Yoga") ? "Yoga entfernen" : "Training entfernen"; return true
                 }
                 return n.t == "header" && n.str("text") == "Andere Sportart"
             }
             var pills: [[String: Any]] = []
-            if let a = addAct { pills.append(["label": "Sportart eintragen", "sf": "plus", "act": a]) }
-            if let d = delAct { pills.append(["label": delLabel, "sf": "trash", "act": d, "bad": true]) }
+            // drei Buttons in einer Reihe: kurze Beschriftung, damit nichts abgeschnitten wird
+            let three = addAct != nil && delAct != nil && moveAct != nil
+            if let a = addAct { pills.append(["label": three ? "Sportart" : "Sportart eintragen", "sf": "plus", "act": a]) }
+            if let m = moveAct { pills.append(["label": three ? "Verschieben" : "Training verschieben", "sf": "calendar", "act": m]) }
+            if let d = delAct { pills.append(["label": three ? "Entfernen" : delLabel, "sf": "trash", "act": d, "bad": true]) }
             let tail: [UINode] = pills.isEmpty ? [] : [UINode(["t": "pills", "items": pills])]
             return pruned.compactMap { n -> UINode? in
                 guard n.t == "greet" else { return n }
+                if n.str("tag") == "Freies Training" {
+                    let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
+                    return UINode(["t": "row", "title": "Freies Training", "sub": sub, "ic": "figure.mixed.cardio", "icTint": "green", "info": true])
+                }
                 guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
                 let key = String(tag.dropFirst(4))
                 let f = planFocus.look(key)
@@ -316,12 +332,7 @@ struct TabScreen: View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
         NavigationStack {
-            if back == nil, tabID == "today", engine.live != nil {
-                // Laufendes Training: Übersicht aller Übungen (GlowrepWorkout.swift)
-                LiveWorkout()
-                    .toolbar(.hidden, for: .navigationBar)
-                    .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
-            } else if back == nil {
+            if back == nil {
                 // Hauptseite eines Tabs: oben immer die kleine Kopfleiste (Datum, Ringe, Profil), darunter der Tab-Titel groß
                 // Beschreibung direkt unter dem Titel statt als eigener Abschnitt (weniger Luft oben)
                 // Kopfleiste fest ÜBER der Liste statt als Safe-Area-Einschub: sonst springt die Liste nach dem
@@ -861,10 +872,11 @@ struct NodeList: View {
                 Section {
                     if open {
                         let custom = Reorder.usesSupersetDrag(block.nodes)
+                        let keys = block.nodes.compactMap { $0.str("mv") }
                         ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
                             NodeRow(node: n, bare: block.bare)
                                 .modifier(BareRow(bare: block.bare))
-                                .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, block: block.nodes, drag: drag))
+                                .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, keys: keys, label: n.str("title") ?? "Übung", drag: drag))
                                 .moveDisabled(custom || n.str("mv") == nil)
                         }
                         // Übungen gedrückt halten und ziehen. Heutiges Training und Plan: eigenes Ziehen mit Supersatz
@@ -898,6 +910,8 @@ struct NodeList: View {
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
+        .scrollDisabled(drag.active)
+        .overlay { DragGhost(drag: drag) }
         .sensoryFeedback(.selection, trigger: drag.feedbackKey)
     }
 }
@@ -948,9 +962,9 @@ enum Reorder {
     }
 
     // Übung src vor oder hinter dst abgelegt: neue Reihenfolge wie bei onMove („ord:t:3,0,1,2“)
-    static func moveAction(_ nodes: [UINode], _ src: String, to dst: String, after: Bool) -> String? {
+    static func moveAction(keys all: [String], _ src: String, to dst: String, after: Bool) -> String? {
         let prefix = parts(src).prefix
-        let keys = nodes.compactMap { $0.str("mv") }.filter { parts($0).prefix == prefix }
+        let keys = all.filter { parts($0).prefix == prefix }
         var list = keys.filter { $0 != src }
         guard keys.contains(src), let k = list.firstIndex(of: dst) else { return nil }
         list.insert(src, at: after ? k + 1 : k)
@@ -959,9 +973,9 @@ enum Reorder {
     }
 
     // nächste verschiebbare Übung im selben Abschnitt (für VoiceOver „Supersatz mit nächster Übung“)
-    static func next(after mv: String, in nodes: [UINode]) -> String? {
+    static func next(after mv: String, keys all: [String]) -> String? {
         let prefix = parts(mv).prefix
-        let keys = nodes.compactMap { $0.str("mv") }.filter { parts($0).prefix == prefix }
+        let keys = all.filter { parts($0).prefix == prefix }
         guard let k = keys.firstIndex(of: mv), k + 1 < keys.count else { return nil }
         return keys[k + 1]
     }
@@ -992,32 +1006,86 @@ enum Reorder {
     }
 }
 
-// MARK: - Supersatz per Ziehen (Jonas 2026-12-04)
+// MARK: - Supersatz per Ziehen (Jonas 2026-12-04, neu 2026-12-08)
 // Übung gedrückt halten und ziehen. Mitte einer anderen Übung = Supersatz (Zeile hebt sich ab, „Supersatz“-Marke),
 // oberes oder unteres Drittel = davor bzw. dahinter einsortieren (Linie). Die Web-Logik bekommt „ss:…“ oder „ord:…“.
+// Eigene Geste (lange drücken, dann ziehen) statt Drag & Drop des Systems: In iPhone-Listen kommt das Ablegen
+// auf einer Zeile (onDrop) nicht an, darum ließ sich auf dem Gerät weder sortieren noch ein Supersatz bilden.
 enum DropZone: Equatable { case before, onto, after }
 
+// Fingerposition getrennt, damit beim Ziehen nur die schwebende Vorschau neu zeichnet, nicht die ganze Liste
+final class DragPointer: ObservableObject {
+    @Published var point: CGPoint = .zero
+}
+
+@MainActor
 final class ExerciseDrag: ObservableObject {
     @Published var source: String?     // „mv“ der gezogenen Übung
     @Published var target: String?     // Zeile unter dem Finger
     @Published var zone: DropZone = .onto
+    @Published var label = ""          // Name der gezogenen Übung (schwebende Vorschau)
+    let pointer = DragPointer()
+    var frames: [String: CGRect] = [:] // Zeilen in globalen Koordinaten
     var feedbackKey: String { "\(target ?? "")|\(zone)" }
-    func reset() { source = nil; target = nil; zone = .onto }
+    var active: Bool { source != nil }
+
+    func reset() { source = nil; target = nil; zone = .onto; label = "" }
+
+    func begin(_ mv: String, label: String) {
+        source = mv; target = nil; zone = .onto; self.label = label
+        if let f = frames[mv] { pointer.point = CGPoint(x: f.midX, y: f.midY) }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    func move(to p: CGPoint, keys: [String]) {
+        pointer.point = p
+        guard let src = source else { return }
+        let prefix = Reorder.parts(src).prefix
+        let rows = keys.filter { Reorder.parts($0).prefix == prefix }.compactMap { k -> (String, CGRect)? in
+            guard let f = frames[k], f.height > 0 else { return nil }
+            return (k, f)
+        }
+        var hit: String? = nil
+        var z: DropZone = .onto
+        if let row = rows.first(where: { p.y >= $0.1.minY && p.y <= $0.1.maxY }) {
+            if row.0 != src {
+                let r = (p.y - row.1.minY) / row.1.height
+                hit = row.0
+                z = r < 0.3 ? .before : r > 0.7 ? .after : .onto
+            }
+        } else if let first = rows.min(by: { $0.1.minY < $1.1.minY }), p.y < first.1.minY, first.0 != src {
+            hit = first.0; z = .before      // über der ersten Übung: ganz nach oben
+        } else if let last = rows.max(by: { $0.1.maxY < $1.1.maxY }), p.y > last.1.maxY, last.0 != src {
+            hit = last.0; z = .after        // unter der letzten Übung: ganz nach unten
+        }
+        if target != hit || zone != z { target = hit; zone = z }
+    }
+
+    // Ergebnis beim Loslassen: „ss:…“ (Supersatz) oder „ord:…“ (neue Reihenfolge), nil = nichts ändern
+    func finish(keys: [String]) -> String? {
+        defer { reset() }
+        guard let src = source, let dst = target, src != dst else { return nil }
+        return zone == .onto ? Reorder.linkAction(src, onto: dst) : Reorder.moveAction(keys: keys, src, to: dst, after: zone == .after)
+    }
 }
 
 struct ExerciseDragRow: ViewModifier {
     let mv: String?
-    let block: [UINode]
+    let keys: [String]                 // alle verschiebbaren Übungen der Liste in Anzeige-Reihenfolge
+    var label: String = ""
     @ObservedObject var drag: ExerciseDrag
+    var perform: ((String) -> Void)? = nil   // Standard: an die Web-Logik (engine.tap)
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
-    @State private var height: CGFloat = 56
+    @GestureState private var pressing = false
 
     func body(content: Content) -> some View {
         if let mv {
             let hovering = drag.target == mv && drag.source != nil && drag.source != mv
+            let lifted = drag.source == mv
             content
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drag.frames[mv] = $0 }
+                .opacity(lifted ? 0.35 : 1)
                 .background {
                     if hovering && drag.zone == .onto {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1045,14 +1113,38 @@ struct ExerciseDragRow: ViewModifier {
                     }
                 }
                 .animation(.snappy(duration: 0.18), value: hovering ? drag.zone : nil)
-                .onDrag {
-                    drag.source = mv
-                    drag.target = nil
-                    return NSItemProvider(object: mv as NSString)
+                .animation(.snappy(duration: 0.18), value: lifted)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.35)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                        .updating($pressing) { value, state, _ in
+                            if case .second(true, _) = value { state = true }
+                        }
+                        .onChanged { value in
+                            guard case .second(true, let d) = value else { return }
+                            if drag.source == nil { drag.begin(mv, label: label) }
+                            guard drag.source == mv else { return }
+                            if let d { drag.move(to: d.location, keys: keys) }
+                        }
+                        .onEnded { _ in
+                            guard drag.source == mv else { return }
+                            if let act = drag.finish(keys: keys) {
+                                if let perform { perform(act) } else { engine.tap(act) }
+                            }
+                        }
+                )
+                .onChange(of: pressing) { _, now in
+                    // Geste abgebrochen (z. B. Anruf, Finger verlässt den Bildschirm): Ziehen beenden ohne Änderung
+                    guard !now else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        if drag.source == mv { drag.reset() }
+                    }
                 }
-                .onDrop(of: [.text, .plainText], delegate: ExerciseDropDelegate(mv: mv, block: block, drag: drag, height: height, engine: engine))
                 .accessibilityAction(named: "Supersatz mit nächster Übung") {
-                    if let nx = Reorder.next(after: mv, in: block), let act = Reorder.linkAction(nx, onto: mv) { engine.tap(act) }
+                    if let nx = Reorder.next(after: mv, keys: keys), let act = Reorder.linkAction(nx, onto: mv) {
+                        if let perform { perform(act) } else { engine.tap(act) }
+                    }
                 }
         } else {
             content
@@ -1060,52 +1152,35 @@ struct ExerciseDragRow: ViewModifier {
     }
 }
 
-struct ExerciseDropDelegate: DropDelegate {
-    let mv: String
-    let block: [UINode]
-    let drag: ExerciseDrag
-    let height: CGFloat
-    let engine: GlowrepEngine
-
-    private func zone(_ info: DropInfo) -> DropZone {
-        let h = max(height, 1), y = info.location.y
-        return y < h * 0.3 ? .before : y > h * 0.7 ? .after : .onto
+// Schwebende Vorschau der gezogenen Übung unter dem Finger (liegt über der Liste)
+struct DragGhost: View {
+    @ObservedObject var drag: ExerciseDrag
+    var body: some View {
+        GeometryReader { g in
+            if drag.source != nil {
+                DragGhostLabel(pointer: drag.pointer, label: drag.label, origin: g.frame(in: .global).origin, onto: drag.target != nil && drag.zone == .onto)
+            }
+        }
+        .allowsHitTesting(false)
     }
+}
 
-    private func sameList() -> Bool {
-        guard let s = drag.source else { return false }
-        return Reorder.parts(s).prefix == Reorder.parts(mv).prefix
-    }
-
-    func validateDrop(info: DropInfo) -> Bool { sameList() }
-
-    func dropEntered(info: DropInfo) { update(info) }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard sameList() else { return DropProposal(operation: .forbidden) }
-        update(info)
-        return DropProposal(operation: .move)
-    }
-
-    func dropExited(info: DropInfo) {
-        if drag.target == mv { drag.target = nil }
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard let src = drag.source, sameList() else { drag.reset(); return false }
-        let z = zone(info)
-        drag.reset()
-        guard src != mv else { return false }
-        let act = z == .onto ? Reorder.linkAction(src, onto: mv) : Reorder.moveAction(block, src, to: mv, after: z == .after)
-        guard let act else { return false }
-        // Drop-Aufrufe kommen auf dem Main Thread, sind im SDK aber nicht überall als Main Actor markiert
-        MainActor.assumeIsolated { engine.tap(act) }
-        return true
-    }
-
-    private func update(_ info: DropInfo) {
-        let z = zone(info)
-        if drag.target != mv || drag.zone != z { drag.target = mv; drag.zone = z }
+private struct DragGhostLabel: View {
+    @ObservedObject var pointer: DragPointer
+    let label: String
+    let origin: CGPoint
+    let onto: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: onto ? "link" : "line.3.horizontal").font(.caption.weight(.bold))
+            Text(label).font(.subheadline.weight(.semibold)).lineLimit(1)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        .frame(maxWidth: 280)
+        .position(x: pointer.point.x - origin.x, y: pointer.point.y - origin.y - 36)
     }
 }
 
@@ -1203,6 +1278,7 @@ struct NodeRow: View {
             }
             .padding(.vertical, 6)
         case "dur": DurView(node: node)
+        case "liveCard": LiveCard(node: node)
         case "stats": StatsView(node: node)
         case "trend": TrendCard(node: node)
         case "woHead": WoHead(node: node)
@@ -2111,6 +2187,56 @@ struct RingView: View {
         }
         .frame(width: size, height: size)
         .padding(line / 2)
+    }
+}
+
+// Fitness-Tab während des Trainings: eine Karte statt Dauer-Kachel + Übersicht (Jonas 2026-12-08).
+// Laufende Zeit, was jetzt dran ist, Restzeit. Antippen öffnet den Trainings-Dialog.
+struct LiveCard: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var theme = GlowTheme.shared
+    @State private var ask = false
+    @State private var pulse = false
+    var body: some View {
+        let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
+        VStack(alignment: .leading, spacing: 12) {
+            Button { engine.tap(node.str("open")) } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    Circle().fill(Color.green).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.green.opacity(0.35), lineWidth: pulse ? 7 : 0))
+                        .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Training läuft").font(.headline)
+                        Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer(minLength: 6)
+                    Text(start, style: .timer).font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(theme.day)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                Button { engine.tap(node.str("open")) } label: {
+                    Label("Training öffnen", systemImage: "rectangle.portrait.and.arrow.forward").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                }
+                .glowStyle(prominent: true)
+                Button { ask = true } label: {
+                    Image(systemName: "stop.fill").font(.subheadline.weight(.bold)).foregroundStyle(.red).frame(width: 30)
+                }
+                .glowStyle(prominent: false)
+                .accessibilityLabel("Training beenden")
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+        }
+        .padding(.vertical, 4)
+        .confirmationDialog("Training beenden?", isPresented: $ask, titleVisibility: .visible) {
+            Button("Training beenden", role: .destructive) { engine.tap(node.str("end")) }
+            Button("Weiter trainieren", role: .cancel) { }
+        } message: {
+            Text("Hast du schon Sätze gemacht, werden sie gespeichert.")
+        }
     }
 }
 

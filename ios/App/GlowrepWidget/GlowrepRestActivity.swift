@@ -34,7 +34,7 @@ struct RestActivityWidget: Widget {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.exercise).font(.headline).lineLimit(1)
                             if let n = s.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                            if s.canTick == true { TickButton(tone: tone).padding(.top, 6) }
+                            if s.canTick == true { TickButton(tone: tone, label: s.tickLabel).padding(.top, 6) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -182,7 +182,7 @@ private struct WorkoutLockView: View {
                 Text(state.exercise).font(.title3.weight(.bold)).lineLimit(1)
                 if let n = state.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             }
-            if state.canTick == true { TickButton(tone: tone) }
+            if state.canTick == true { TickButton(tone: tone, label: state.tickLabel) }
         }
         .padding(16)
     }
@@ -217,9 +217,10 @@ private struct RestActions: View {
 // Hakt den angezeigten Satz mit den vorgeschlagenen Werten ab und startet die Pause
 private struct TickButton: View {
     let tone: GlowTone
+    var label: String? = nil
     var body: some View {
         Button(intent: TickSetIntent()) {
-            Label("Satz fertig", systemImage: "checkmark")
+            Label(label ?? "Satz fertig", systemImage: "checkmark")
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)

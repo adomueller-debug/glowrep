@@ -77,6 +77,7 @@ final class GlowrepEngine: ObservableObject {
     @Published var sheet: UINode?
     @Published var timer: UINode?
     @Published var live: UINode?           // laufendes Training (Mini-Leiste über der Tab-Leiste)
+    @Published var liveOpen = false        // Trainings-Dialog offen (GlowrepWorkout.swift, Jonas 2026-12-08)
     @Published var tab = "today"            // Tab, den die Web-App gerade zeigt
     @Published var shown = "home"           // Tab, den man im iPhone sieht (Home gibt es nur nativ, GlowrepHome.swift)
     @Published var settingsOpen = false     // Einstellungen (Initialen-Button oben rechts)
@@ -114,6 +115,7 @@ final class GlowrepEngine: ObservableObject {
             sheet = sheetDismissed ? nil : s
             timer = n.node("timer")
             live = n.node("live")
+            if live == nil, liveOpen { liveOpen = false }
             showWeb = n.bool("overlay") || (s?.bool("web") ?? false)
             healthAsk = n.bool("hk")
             if !ready { ready = true }
@@ -123,8 +125,11 @@ final class GlowrepEngine: ObservableObject {
                 if !settingsOpen, Date().timeIntervalSince(launched) > 4 { shown = t }
             }
         case "overview":
-            // Training gestartet oder Live-Leiste angetippt: Fitness-Tab mit der Übersicht aller Übungen
-            if !settingsOpen { show("today") }
+            // Training gestartet oder Live-Leiste angetippt: Fitness-Tab und darüber der Trainings-Dialog
+            if !settingsOpen {
+                show("today")
+                liveOpen = true
+            }
         case "img":
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image
@@ -213,6 +218,18 @@ final class GlowrepEngine: ObservableObject {
     func refresh() { run("window.glowrepNative && glowrepNative.ui && (glowrepNative.ui.resendImages(), glowrepNative.ui.now())") }
 
     // Sheet: offen, solange die Web-App eines zeigt. Wischt man es weg, schließt es auch die Web-App.
+    // Trainings-Dialog schließen und danach etwas in der Web-App auslösen, das ein eigenes Sheet zeigt
+    // (Training abschließen, beenden): so erscheint es über dem Fitness-Tab und nicht im schon geschlossenen Dialog
+    func closeLive(then js: String? = nil, tap act: String? = nil) {
+        liveOpen = false
+        guard js != nil || act != nil else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            if let js { self?.run(js) }
+            if let act { self?.tap(act) }
+        }
+    }
+
     var sheetShown: Binding<Bool> {
         Binding(get: { [weak self] in
             guard let self = self else { return false }
