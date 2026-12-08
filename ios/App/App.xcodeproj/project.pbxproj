@@ -33,6 +33,7 @@
 		B5E5700000000000000000A2 /* GlowrepRestAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */; };
 		B5E5700000000000000000A3 /* GlowrepRestAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */; };
 		B5E5700000000000000000A5 /* GlowrepRest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A4 /* GlowrepRest.swift */; };
+		C1A0E1A000000000000000F2 /* GlowrepImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0E1A000000000000000F1 /* GlowrepImport.swift */; };
 		B5E5700000000000000000A7 /* GlowrepRestActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E5700000000000000000A6 /* GlowrepRestActivity.swift */; };
 		A7E1C0DE000000000000000C /* GlowrepWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A7E1C0DE0000000000000007 /* GlowrepWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C0A7C400000000000000000B /* GlowrepWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000001 /* GlowrepWatchApp.swift */; };
@@ -124,6 +125,7 @@
 		A7E1C0DE0000000000000004 /* GlowrepWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepWidget.swift; sourceTree = "<group>"; };
 		B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepRestAttributes.swift; sourceTree = "<group>"; };
 		B5E5700000000000000000A4 /* GlowrepRest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepRest.swift; sourceTree = "<group>"; };
+		C1A0E1A000000000000000F1 /* GlowrepImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepImport.swift; sourceTree = "<group>"; };
 		B5E5700000000000000000A6 /* GlowrepRestActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepRestActivity.swift; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GlowrepWidget.entitlements; sourceTree = "<group>"; };
@@ -210,6 +212,7 @@
 				9D1E2F30415263748596A7B3 /* GlowrepNativeViews.swift */,
 				B5E5700000000000000000A1 /* GlowrepRestAttributes.swift */,
 				B5E5700000000000000000A4 /* GlowrepRest.swift */,
+				C1A0E1A000000000000000F1 /* GlowrepImport.swift */,
 				A7E1C0DE0000000000000001 /* GlowrepShared.swift */,
 				A7E1C0DE0000000000000002 /* GlowrepExtras.swift */,
 				C0A7C400000000000000001A /* GlowrepWatch.swift */,
@@ -446,6 +449,7 @@
 				9D1E2F30415263748596A7B4 /* GlowrepNativeViews.swift in Sources */,
 				B5E5700000000000000000A2 /* GlowrepRestAttributes.swift in Sources */,
 				B5E5700000000000000000A5 /* GlowrepRest.swift in Sources */,
+				C1A0E1A000000000000000F2 /* GlowrepImport.swift in Sources */,
 				A7E1C0DE0000000000000008 /* GlowrepShared.swift in Sources */,
 				A7E1C0DE0000000000000009 /* GlowrepExtras.swift in Sources */,
 				C0A7C400000000000000001B /* GlowrepWatch.swift in Sources */,
