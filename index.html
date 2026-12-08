@@ -2820,6 +2820,15 @@ function weekDayData(off) {
     return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
   });
 }
+// Durchgehendes Tage-Band (iPhone, wie ein Picker mit Einrasten): Tage ab Datum from, n Stück
+window.GW_DAYS = function (from, n) { try { const sel = curDate(), td = today(); return Array.from({ length: n }, (_, i) => addDays(from, i)).map(dt => {
+  const d = parseISO(dt), k = dayKeyFor(dt), ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
+  const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+  const tag = k === 'F' ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+  return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
+}); } catch (e) { return null; } };
+// Tag wählen (Band ist eingerastet): Woche folgt dem Tag
+window.GW_SELECT = function (dt) { try { if (curDate() === dt) return true; S.selDate = dt === today() ? null : dt; renderToday(); return true; } catch (e) { return false; } };
 window.GW_WEEK = function (off) { try { return { off: S.weekOff, weeks: [off - 1, off, off + 1].map(o => ({ off: o, days: weekDayData(o) })) }; } catch (e) { return null; } };
 function weekStrip() {
   // die Leiste zeigt immer die Woche des gewählten Tags (sonst konnte nach Tagen im Hintergrund eine alte Woche stehen bleiben)

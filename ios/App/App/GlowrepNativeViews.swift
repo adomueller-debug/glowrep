@@ -1976,20 +1976,44 @@ final class PlanFocus: ObservableObject {
     }
 }
 
-// Wochenleiste im Fitness-Tab (neu 2026-12-08, Jonas: „springt hin und her“).
-// Keine Pfeile und kein Blättern ganzer Wochen mehr: ein Wisch über die Leiste wählt genau den Tag davor oder
-// danach. Die Leiste zeigt immer die Woche des gewählten Tags; geht der Wisch über Montag/Sonntag hinaus,
-// gleitet die Nachbarwoche weich herein. „Heute“ oben rechts erscheint nur, wenn ein anderer Tag gewählt ist.
-// compact: nur die Tage, für die fixierte Leiste oben beim Scrollen (Jonas 2026-12-04).
+// Wochenleiste im Fitness-Tab als durchgehendes Tage-Band (Jonas 2026-12-08, Vorbild-Video Bevel, eigener Stil):
+// frei mit Schwung wischen, losgelassen rastet das Band so ein, dass genau ein Tag unter der Markierung in der
+// Mitte steht. Dieser Tag ist dann gewählt. Zu den Rändern blenden die Tage aus. Ist heute nicht in der Mitte,
+// zeigt ein Pfeil an der Seite Richtung heute; antippen gleitet zurück. Tippen auf einen Tag gleitet dorthin.
+// Die Tage kommen aus der Web-App (GW_DAYS), das Band lädt nach, wenn man sich dem Rand nähert.
+// compact: nur das Band, für die fixierte Leiste oben beim Scrollen (Jonas 2026-12-04).
+// Schwung bleibt erhalten, nur das Ziel wird auf den nächsten ganzen Tag gerundet
+private struct DaySnap: ScrollTargetBehavior {
+    let step: CGFloat
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let x = (target.rect.origin.x / step).rounded() * step
+        target.rect.origin.x = min(max(0, x), max(0, context.contentSize.width - context.containerSize.width))
+    }
+}
+
+private struct BandDay: Identifiable, Equatable {
+    let id: String
+    let node: UINode
+    static func == (a: BandDay, b: BandDay) -> Bool {
+        a.id == b.id && a.node.str("tag") == b.node.str("tag") && a.node.bool("logged") == b.node.bool("logged")
+    }
+}
+
 struct WeekView: View {
     let node: UINode
     var compact = false
     var onPillsY: ((CGFloat) -> Void)? = nil
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
-    @State private var drag: CGFloat = 0
-    @State private var dir: Edge = .trailing
-    @Namespace private var selNS
+    @State private var band: [BandDay] = []
+    @State private var center: String?
+    @State private var width: CGFloat = 360
+    @State private var settle: Task<Void, Never>?
+    @State private var loading = false
+
+    private let pillW: CGFloat = 46
+    private let gap: CGFloat = 6
+    private static let span = 70   // Tage vor und nach dem gewählten Tag
 
     init(node: UINode, compact: Bool = false, onPillsY: ((CGFloat) -> Void)? = nil) {
         self.node = node
@@ -1997,102 +2021,145 @@ struct WeekView: View {
         self.onPillsY = onPillsY
     }
 
-    private var off: Int { Int(node.num("off") ?? 0) }
     private var days: [UINode] { node.list("days") }
-    private var selDay: String? { days.first(where: { $0.bool("sel") })?.str("date") ?? days.first(where: { $0.bool("sel") })?.str("d") }
-    private var onToday: Bool { off == 0 && days.contains { $0.bool("sel") && $0.bool("today") } }
+    private var selDay: String? { days.first(where: { $0.bool("sel") })?.str("date") }
+    private var todayDay: String { Self.iso(Date()) }
+    // Ändert sich etwas an den Tagen (Training eingetragen, verschoben), lädt das Band neu
+    private var signature: String { (selDay ?? "") + "|" + days.map { ($0.str("tag") ?? "") + ($0.bool("logged") ? "+" : "") }.joined(separator: ",") }
+
+    static func iso(_ d: Date) -> String {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+    private static func shift(_ s: String, _ n: Int) -> String {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: s), let x = Calendar(identifier: .gregorian).date(byAdding: .day, value: n, to: d) else { return s }
+        return f.string(from: x)
+    }
 
     var body: some View {
-        VStack(spacing: compact ? 0 : 8) {
+        VStack(spacing: compact ? 0 : 6) {
             if !compact { header }
-            // Wechselt die Woche, gleitet die neue Woche aus der Wischrichtung herein
-            ZStack { strip }
-                .animation(.snappy(duration: 0.3), value: off)
-                .clipped()
+            strip
         }
         .padding(.vertical, compact ? 0 : 4)
         .task { await planFocus.load(engine) }
-        .sensoryFeedback(.selection, trigger: selDay)
+        .task(id: signature) { await load(around: center ?? selDay ?? todayDay) }
+        .onChange(of: selDay) { _, s in
+            // anderer Tag von außen gewählt (Tippen, Heute, Training verschoben): dorthin gleiten
+            guard let s, s != center else { return }
+            if band.contains(where: { $0.id == s }) { withAnimation(.snappy(duration: 0.35)) { center = s } }
+        }
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.str("title") ?? "").font(.headline)
                     .contentTransition(.numericText())
                 if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
             }
             Spacer()
-            if !onToday {
-                Button { goToday() } label: {
-                    Label("Heute", systemImage: "arrow.uturn.backward").font(.subheadline.weight(.semibold))
-                }
-                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                .accessibilityLabel("Zu heute springen")
-            }
         }
-        .animation(.snappy(duration: 0.22), value: onToday)
         .padding(.horizontal, 6)
     }
 
     private var strip: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(days.enumerated()), id: \.offset) { _, d in pill(d) }
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: gap) {
+                ForEach(band) { b in
+                    pill(b)
+                        .frame(width: pillW)
+                        // Tage am Rand werden kleiner und blasser, die Mitte bleibt ruhig
+                        .scrollTransition(.interactive, axis: .horizontal) { v, phase in
+                            v.scaleEffect(1 - abs(phase.value) * 0.08).opacity(1 - abs(phase.value) * 0.35)
+                        }
+                }
+            }
+            .scrollTargetLayout()
+            // Rand links und rechts je eine halbe Breite: so kann jeder Tag genau in die Mitte rücken
+            .padding(.horizontal, max(0, (width - pillW) / 2))
+            .padding(.top, compact ? 10 : 14)
+            .padding(.bottom, compact ? 6 : 8)
         }
-        .animation(.snappy(duration: 0.25), value: selDay)
-        .id(off)
-        .transition(.asymmetric(insertion: .move(edge: dir).combined(with: .opacity),
-                                removal: .move(edge: dir == .trailing ? .leading : .trailing).combined(with: .opacity)))
-        .padding(.horizontal, 3)
-        .padding(.top, compact ? 8 : 10)
-        .padding(.bottom, compact ? 6 : 8)
-        // Der Finger zieht die Leiste etwas mit (gedämpft), losgelassen rastet sie wieder ein
-        .offset(x: drag)
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { v in
-                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                    drag = v.translation.width * 0.25
-                }
-                .onEnded { v in
-                    let w = v.translation.width, horizontal = abs(w) > abs(v.translation.height)
-                    withAnimation(.snappy(duration: 0.25)) { drag = 0 }
-                    guard horizontal, abs(w) > 40 || abs(v.predictedEndTranslation.width) > 120 else { return }
-                    step(w < 0 ? 1 : -1)
-                }
-        )
+        // frei mit Schwung, am Ende rastet genau ein Tag in der Mitte ein
+        .scrollTargetBehavior(DaySnap(step: pillW + gap))
+        .scrollPosition(id: $center, anchor: .center)
+        .mask {
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
+                                   .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+        // Markierung in der Mitte: hier rastet der gewählte Tag ein
+        .overlay(alignment: .top) {
+            Image(systemName: "arrowtriangle.down.fill")
+                .font(.system(size: 7, weight: .bold)).foregroundStyle(Color.orange)
+                .padding(.top, compact ? 0 : 2)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: todayIsLeft ? .leading : .trailing) { todayArrow }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("fitList")).minY } action: { y in onPillsY?(y) }
+        .sensoryFeedback(.selection, trigger: center)
+        .onChange(of: center) { _, c in
+            guard let c else { return }
+            // erst wenn das Band ruht, wird der Tag gewählt
+            settle?.cancel()
+            settle = Task {
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                guard !Task.isCancelled, center == c else { return }
+                if c != selDay { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
+                // Rand in Sicht: Band um die Mitte neu aufbauen (die Position bleibt, die Tage sind dieselben)
+                if let i = band.firstIndex(where: { $0.id == c }), i < 21 || i > band.count - 22 { await load(around: c) }
+            }
+        }
     }
 
-    // Einen Tag vor oder zurück; die Woche folgt dem Tag (S.weekOff passend zum neuen Datum)
-    private func step(_ n: Int) {
-        dir = n > 0 ? .trailing : .leading
-        withAnimation(.snappy(duration: 0.3)) {
-            engine.js("""
-            (function(n){try{var s=addDays(curDate(),n),m=function(x){var d=parseISO(x);d.setDate(d.getDate()-(d.getDay()+6)%7);return d;};
-              S.weekOff=Math.round((m(s)-m(today()))/6048e5);S.selDate=s===today()?null:s;renderToday();}catch(e){}})(\(n))
-            """)
+    private var todayIsLeft: Bool { (center ?? todayDay) > todayDay }
+
+    @ViewBuilder private var todayArrow: some View {
+        if let c = center, c != todayDay {
+            Button { goToday() } label: {
+                Image(systemName: todayIsLeft ? "arrow.left" : "arrow.right").font(.footnote.weight(.bold)).frame(width: 18, height: 18)
+            }
+            .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+            .padding(.top, compact ? 4 : 8)
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            .accessibilityLabel("Zu heute")
         }
     }
 
     private func goToday() {
-        let back = off != 0 ? off > 0 : (selDay ?? "") > (days.first(where: { $0.bool("today") })?.str("date") ?? "")
-        dir = back ? .leading : .trailing
-        withAnimation(.snappy(duration: 0.3)) {
-            engine.js("(function(){try{S.weekOff=0;S.selDate=null;renderToday();}catch(e){}})()")
+        let t = todayDay
+        if band.contains(where: { $0.id == t }) { withAnimation(.snappy(duration: 0.45)) { center = t } }
+        else { Task { await load(around: t); withAnimation(.snappy(duration: 0.45)) { center = t } } }
+    }
+
+    private func load(around mid: String) async {
+        guard !loading else { return }
+        loading = true; defer { loading = false }
+        let from = Self.shift(mid, -Self.span)
+        guard let a = await engine.json("window.GW_DAYS?GW_DAYS(\(jsString(from)),\(Self.span * 2 + 1)):null") as? [[String: Any]] else { return }
+        let list = a.compactMap { o -> BandDay? in
+            guard let d = o["date"] as? String else { return nil }
+            return BandDay(id: d, node: UINode(o))
         }
+        guard !list.isEmpty else { return }
+        let keep = center
+        band = list
+        if let k = keep, list.contains(where: { $0.id == k }) { center = k }
+        else { center = selDay ?? mid }
     }
 
-    private func select(_ d: UINode) {
-        if let a = d.str("act") { withAnimation(.snappy) { engine.tap(a) } }
+    private func select(_ id: String) {
+        withAnimation(.snappy(duration: 0.35)) { center = id }
     }
 
-    private func pill(_ d: UINode) -> some View {
+    private func pill(_ b: BandDay) -> some View {
+        let d = b.node
         let f = planFocus.focus(tag: d.str("tag"), rest: d.bool("rest")).0
-        let sel = d.bool("sel"), today = d.bool("today")
-        return Button { select(d) } label: {
+        let sel = b.id == center, today = b.id == todayDay
+        return Button { select(b.id) } label: {
             VStack(spacing: 5) {
                 Text(String((d.str("wd") ?? "").prefix(2)))
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
@@ -2128,7 +2195,6 @@ struct WeekView: View {
                         .fill(Color(uiColor: .secondarySystemGroupedBackground))
                         .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
                         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 1.5))
-                        .matchedGeometryEffect(id: "sel", in: selNS)
                 }
             }
             .overlay(alignment: .top) {
