@@ -2773,6 +2773,7 @@ struct DotsView: View {
 struct TimerBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var held = false
     @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         // Die Web-App schickt nur Start, +15 s und Ende (timer.end in ms); runtergezählt wird hier.
@@ -2799,7 +2800,19 @@ struct TimerBar: View {
                     if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
-                Button("+15 s") { engine.tap(node.str("plus")) }.glowStyle(prominent: false).controlSize(.small)
+                Button("+15 s") {
+                    if held { held = false; return }
+                    engine.tap(node.str("plus"))
+                }
+                .glowStyle(prominent: false).controlSize(.small)
+                // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                    held = true
+                    Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    engine.js("GW.restSave()")
+                })
+                .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
                 Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
             }
             .padding(.horizontal, 14)
@@ -3538,16 +3551,27 @@ struct RestButtons: View {
     let node: UINode
     var compact = false
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var held = false
     var body: some View {
         HStack(spacing: 6) {
-            Button { engine.tap(node.str("plus")) } label: {
+            Button {
+                if held { held = false; return }
+                engine.tap(node.str("plus"))
+            } label: {
                 Text("+15").font((compact ? Font.caption : Font.subheadline).weight(.semibold)).monospacedDigit()
                     .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                held = true
+                Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                engine.js("GW.restSave()")
+            })
             .accessibilityLabel("15 Sekunden mehr Pause")
+            .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
             Button { engine.tap(node.str("skip")) } label: {
                 Text("Weiter").font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                     .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
@@ -3741,6 +3765,9 @@ struct ExerciseLog: View {
     @EnvironmentObject var engine: GlowrepEngine
     @State private var picked: Int?
     @State private var checked = 0
+    @State private var showVariants = false
+    @State private var showInfo = false
+    @State private var kindAsk: Int?
     @AppStorage("glowrep.hint.swipe") private var hintSeen = 0   // Hinweis „Wischen …“ nur bei den ersten Sätzen
 
     static func isExercise(_ nodes: [UINode]) -> Bool {
@@ -3778,18 +3805,35 @@ struct ExerciseLog: View {
             .task(id: engine.sheet?.str("sub")) { picked = nil }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    // „…“ (Jonas 2026-12-08): ohne „Satz hinzufügen“ (steht bei den Sätzen), dafür Verlauf und Entfernen
                     Menu {
                         Button { engine.js("SH.pick=true;SH.pickQ='';SH.pickCat='sim';renderSheet();") } label: {
                             Label("Übung tauschen", systemImage: "arrow.left.arrow.right")
                         }
-                        if let a = addSet {
-                            Button { engine.tap(a.str("act")) } label: { Label("Satz hinzufügen", systemImage: "plus") }
+                        if let v = variant, v.list("options").count > 1 {
+                            Button { showVariants = true } label: { Label("Gerät oder Variante wählen", systemImage: "square.grid.2x2") }
+                        }
+                        Button { engine.js("GW.hist()") } label: { Label("Verlauf und Bestwerte", systemImage: "chart.line.uptrend.xyaxis") }
+                        Divider()
+                        Button(role: .destructive) { engine.js("(function(){var i=SH.idx;hideSheet();GW.rm('ex',i);})()") } label: {
+                            Label("Für heute entfernen", systemImage: "trash")
                         }
                     } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("Mehr")
                 }
             }
             .sensoryFeedback(.success, trigger: checked)
+            .sheet(isPresented: $showVariants) {
+                if let v = variant { VariantPicker(node: v).environmentObject(engine) }
+            }
+            .confirmationDialog("Satz-Art", isPresented: Binding(get: { kindAsk != nil }, set: { if !$0 { kindAsk = nil } }), titleVisibility: .visible) {
+                ForEach(SetKind.all, id: \.code) { k in
+                    Button(k.title) { if let j = kindAsk { engine.js("GW.setKind(\(j),'\(k.code)')") } }
+                }
+                Button("Abbrechen", role: .cancel) { }
+            } message: {
+                Text(SetKind.all.dropFirst().map { "\($0.short): \($0.info)" }.joined(separator: "\n"))
+            }
     }
 
     private var logger: some View {
@@ -3800,11 +3844,20 @@ struct ExerciseLog: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 6) {
-                if let t = target {
-                    Text(t.list("items").compactMap { $0.str("label") }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                // Kurz: „3 × 8–10 Wdh“; Dauer, Reserve (RIR) und Pause hinter ⓘ (Jonas 2026-12-08)
+                HStack(spacing: 8) {
+                    if let t = target {
+                        Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Button { showInfo = true } label: { Image(systemName: "info.circle").font(.subheadline) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
+                            .popover(isPresented: $showInfo) {
+                                InfoLine(node: t).presentationCompactAdaptation(.popover)
+                            }
+                    }
+                    Spacer(minLength: 0)
+                    if let v = variant { variantMenu(v) }
                 }
-                if let v = variant { variantMenu(v) }
             }
             .padding(.horizontal, 4)
             focusCard
@@ -3813,24 +3866,23 @@ struct ExerciseLog: View {
         .padding(.top, 4)
     }
 
+    // Gerät/Variante: Knopf öffnet eine Auswahl mit Bildern (Jonas 2026-12-08). Vorher ein Menü in der Listenzeile,
+    // das nach dem Wechsel manchmal verschwand.
     private func variantMenu(_ v: UINode) -> some View {
         let opts = v.list("options")
         let cur = opts.first { $0.str("v") == v.str("value") }?.str("label") ?? "Variante"
-        return Menu {
-            ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
-                Button { engine.set(v.str("act"), o.str("v") ?? "") } label: {
-                    if o.str("v") == v.str("value") { Label(o.str("label") ?? "", systemImage: "checkmark") } else { Text(o.str("label") ?? "") }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
+        return Button { showVariants = true } label: {
+            HStack(spacing: 6) {
+                Text(v.str("label") ?? "Variante").foregroundStyle(.secondary)
                 Text(cur).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
             .font(.subheadline.weight(.semibold))
         }
         .glowStyle(prominent: false)
         .controlSize(.small)
+        .id(v.str("value") ?? "")
+        .accessibilityLabel("\(v.str("label") ?? "Variante"): \(cur). Ändern")
     }
 
     // Ein-Tap-Satz: der aktuelle Satz groß, Werte sind schon vorausgefüllt (letztes Mal + Steigerung).
@@ -3843,6 +3895,15 @@ struct ExerciseLog: View {
             VStack(spacing: 18) {
                 HStack {
                     Text(Int(r.str("i") ?? "") != nil ? "\(setTitle(r, i)) von \(rows.count)" : setTitle(r, i)).font(.caption.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
+                    // nach „Weiter“ in der Pause läuft die Zeit für diesen Satz
+                    if !done, engine.timer == nil, let go = sets?.num("go"), go > 0 {
+                        HStack(spacing: 3) {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Text(Date(timeIntervalSince1970: go / 1000), style: .timer).monospacedDigit()
+                        }
+                        .font(.caption.weight(.bold)).foregroundStyle(.green)
+                        .accessibilityLabel("Satz läuft")
+                    }
                     Spacer()
                     SetDots(rows: rows, focus: i)
                 }
@@ -3853,6 +3914,29 @@ struct ExerciseLog: View {
                         }
                         BigValue(node: f, unit: k < head.count ? head[k] : "")
                     }
+                }
+                // Gewichtsschritt direkt an den KG-Knöpfen: man sieht, was − und + bewirken (Jonas 2026-12-08)
+                if let inc = sets?.num("inc"), inc > 0, !done {
+                    Menu {
+                        Section("Schritt für − und +") {
+                            ForEach([1, 1.25, 2, 2.5, 5], id: \.self) { v in
+                                Button { engine.js("GW.inc(\(v))") } label: {
+                                    if abs(v - inc) < 0.001 { Label("\(InfoLine.kg(v)) kg", systemImage: "checkmark") } else { Text("\(InfoLine.kg(v)) kg") }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plusminus").font(.caption2.weight(.bold))
+                            Text("\(InfoLine.kg(inc)) kg pro Tipp")
+                            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity, alignment: (fields.count > 1 ? .leading : .center))
+                    .accessibilityLabel("Gewichtsschritt \(InfoLine.kg(inc)) Kilo, ändern")
                 }
                 if hintSeen < 4 {
                     Text("Zum Ändern wischen oder antippen").font(.caption).foregroundStyle(.tertiary)
@@ -3921,15 +4005,14 @@ struct ExerciseLog: View {
                 let done = r.bool("done")
                 let sel = i == focus
                 HStack(spacing: 12) {
-                    Button { engine.tap(r.str("wact")) } label: {
-                        Text(r.str("i") ?? "").font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(width: 30, height: 30)
-                            .foregroundStyle(r.bool("warm") ? Color.orange : done ? Color.green : Color.secondary)
-                            .background((r.bool("warm") ? Color.orange : done ? Color.green : Color.gray).opacity(0.14), in: Circle())
+                    // Satz-Art als Auswahl mit Erklärung, im Feld steht das Kürzel (AW, D, V)
+                    if r.str("wact") != nil {
+                        SetKindMenu(label: r.str("i") ?? "") { k in engine.js("GW.setKind(\(i),'\(k)')") } tile: {
+                            SetKindTile(label: r.str("i") ?? "", done: done, side: 30)
+                        }
+                    } else {
+                        SetKindTile(label: r.str("i") ?? "", done: done, side: 30)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(r.str("wact") == nil)
-                    .accessibilityLabel("Satz-Art ändern")
                     Text(summary(r)).font(.body.weight(sel ? .semibold : .regular)).monospacedDigit()
                         .foregroundStyle(done ? Color.primary : Color.secondary)
                     Spacer()
@@ -3946,16 +4029,11 @@ struct ExerciseLog: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(sel ? Color.primary.opacity(0.05) : Color.clear)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.snappy) { picked = i } }
-                .contextMenu {
-                    if let w = r.str("wact") {
-                        Button { engine.tap(w) } label: { Label("Satz-Art ändern (Aufwärm-, Drop-, Versagenssatz)", systemImage: "flame") }
-                    }
-                    if let d = r.str("del") {
-                        Button(role: .destructive) { engine.tap(d); picked = nil } label: { Label("Satz löschen", systemImage: "trash") }
-                    }
-                }
+                // Statt des großen Menüs beim Gedrückthalten: nach links wischen (Jonas 2026-12-08)
+                .swipeReveal(setSwipes(r, i), cornerRadius: 0)
             }
             if let a = addSet {
                 Divider().padding(.leading, 52)
@@ -3969,6 +4047,17 @@ struct ExerciseLog: View {
         }
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func setSwipes(_ r: UINode, _ i: Int) -> [SwipeAction] {
+        var a: [SwipeAction] = []
+        if r.str("wact") != nil {
+            a.append(SwipeAction(label: "Satz-Art", symbol: "slider.horizontal.3", tint: Color(uiColor: .systemGray)) { kindAsk = i })
+        }
+        if let d = r.str("del") {
+            a.append(SwipeAction(label: "Löschen", symbol: "trash", tint: .red) { engine.tap(d); picked = nil })
+        }
+        return a
     }
 
     private func summary(_ r: UINode) -> String {
