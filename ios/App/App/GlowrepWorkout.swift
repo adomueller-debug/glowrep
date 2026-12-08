@@ -454,8 +454,8 @@ struct LiveWorkout: View {
                         Button { withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } } } label: {
                             Label(expanded ? "Sätze ausblenden" : "Sätze vorab eintragen", systemImage: "list.number")
                         }
-                        Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
                     }
+                    Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
                     Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
@@ -468,7 +468,16 @@ struct LiveWorkout: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        // Wischen: Tauschen und Entfernen, bei Aufwärmen, Training und Reha (Jonas 2026-12-08)
+        .swipeReveal([
+            SwipeAction(label: "Tauschen", symbol: "arrow.triangle.2.circlepath", tint: Color(uiColor: .systemGray)) { swap(it) },
+            SwipeAction(label: "Entfernen", symbol: "trash", tint: .red) { remove(it) },
+        ])
         .modifier(ExerciseDragRow(mv: it.mv, keys: keys, label: it.name, drag: drag, perform: dropped))
+    }
+
+    private func swap(_ it: LWItem) {
+        act(it.kind == "ex" ? "GW.swap(\(it.index))" : "GW.wswap(\(it.index))")
     }
 
     private func subLine(_ it: LWItem) -> String {
@@ -609,15 +618,9 @@ struct LiveWorkout: View {
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(Array(it.rows.enumerated()), id: \.offset) { j, r in
                 HStack(spacing: 8) {
-                    Button { act("GW.kind(\(it.index),\(j))") } label: {
-                        Text(r.lab).font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(width: 38, height: 38)
-                            .foregroundStyle(r.warm ? Color.orange : r.done ? Color.green : Color.secondary)
-                            .background((r.warm ? Color.orange : r.done ? Color.green : Color.gray).opacity(0.14),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    SetKindMenu(label: r.lab) { k in act("GW.setKind(\(j),'\(k)',\(it.index))") } tile: {
+                        SetKindTile(label: r.lab, done: r.done, side: 38)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Satz-Art ändern")
                     ForEach(Array(r.values.enumerated()), id: \.offset) { k, v in
                         SetCell(value: v, done: r.done) { text in
                             engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))")
@@ -636,10 +639,10 @@ struct LiveWorkout: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(r.done ? "Haken entfernen" : "Satz abhaken")
                 }
-                .contextMenu {
-                    Button { act("GW.kind(\(it.index),\(j))") } label: { Label("Satz-Art ändern", systemImage: "flame") }
-                    Button(role: .destructive) { act("GW.del(\(it.index),\(j))") } label: { Label("Satz löschen", systemImage: "trash") }
-                }
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .swipeReveal([
+                    SwipeAction(label: "Löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
+                ], cornerRadius: 10)
             }
             HStack(spacing: 10) {
                 Button { act("GW.add(\(it.index))") } label: {
@@ -944,5 +947,229 @@ struct SummaryHead: View {
 
     static func kg(_ v: Double) -> String {
         v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v)) kg"
+    }
+}
+
+// MARK: - Wischaktionen außerhalb einer List (Jonas 2026-12-08)
+// Nach links wischen zeigt Knöpfe (z. B. Tauschen, Entfernen), weit wischen löst den letzten (roten) direkt aus.
+// Funktioniert in ScrollView und in einer einzelnen List-Zeile; senkrechtes Scrollen bleibt frei.
+struct SwipeAction {
+    let label: String
+    let symbol: String
+    let tint: Color
+    let run: () -> Void
+}
+
+struct SwipeReveal: ViewModifier {
+    let actions: [SwipeAction]
+    var cornerRadius: CGFloat = 18
+    @State private var offset: CGFloat = 0
+    @State private var open = false
+    @State private var tracking: Bool?
+    private let width: CGFloat = 76
+
+    func body(content: Content) -> some View {
+        let total = CGFloat(actions.count) * width
+        content
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                HStack(spacing: 0) {
+                    ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
+                        Button {
+                            close()
+                            a.run()
+                        } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: a.symbol).font(.body.weight(.semibold))
+                                Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .frame(width: width)
+                            .frame(maxHeight: .infinity)
+                            .background(a.tint)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(a.label)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .opacity(offset < -4 ? 1 : 0)
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14)
+                    .onChanged { v in
+                        if tracking == nil { tracking = abs(v.translation.width) > abs(v.translation.height) * 1.2 }
+                        guard tracking == true else { return }
+                        let base: CGFloat = open ? -total : 0
+                        offset = min(0, max(-total - 60, base + v.translation.width))
+                    }
+                    .onEnded { v in
+                        defer { tracking = nil }
+                        guard tracking == true else { return }
+                        let base: CGFloat = open ? -total : 0
+                        let end = base + v.predictedEndTranslation.width
+                        if end < -total - 120, let last = actions.last {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            close()
+                            last.run()
+                            return
+                        }
+                        withAnimation(.snappy) {
+                            open = end < -total / 2
+                            offset = open ? -total : 0
+                        }
+                    }
+            )
+            .simultaneousGesture(TapGesture().onEnded { if open { close() } })
+            .accessibilityActions {
+                ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
+                    Button(a.label) { a.run() }
+                }
+            }
+    }
+
+    private func close() {
+        withAnimation(.snappy) { open = false; offset = 0 }
+    }
+}
+
+extension View {
+    func swipeReveal(_ actions: [SwipeAction], cornerRadius: CGFloat = 18) -> some View {
+        modifier(SwipeReveal(actions: actions, cornerRadius: cornerRadius))
+    }
+}
+
+// MARK: - Satz-Art (Jonas 2026-12-08): Auswahl mit Erklärung, im Feld steht das Kürzel
+struct SetKind {
+    let code: String, short: String, title: String, info: String, symbol: String
+    static let all: [SetKind] = [
+        SetKind(code: "", short: "1, 2, 3 …", title: "Normaler Satz", info: "Zählt voll für deinen Fortschritt", symbol: "number"),
+        SetKind(code: "w", short: "AW", title: "Aufwärmsatz (AW)", info: "Leichter Satz vorab, zählt nicht ins Volumen", symbol: "flame"),
+        SetKind(code: "d", short: "D", title: "Drop-Satz (D)", info: "Ohne Pause mit weniger Gewicht weitermachen", symbol: "arrow.down.right"),
+        SetKind(code: "f", short: "V", title: "Bis zum Versagen (V)", info: "Bis keine saubere Wiederholung mehr geht", symbol: "bolt.fill"),
+    ]
+    static func code(for label: String) -> String {
+        switch label { case "AW": return "w"; case "D": return "d"; case "V": return "f"; default: return "" }
+    }
+    static func color(_ label: String, done: Bool) -> Color {
+        switch label {
+        case "AW": return .orange
+        case "D": return .purple
+        case "V": return .red
+        default: return done ? .green : .secondary
+        }
+    }
+}
+
+struct SetKindTile: View {
+    let label: String
+    let done: Bool
+    var side: CGFloat = 30
+    var body: some View {
+        let c = SetKind.color(label, done: done)
+        Text(label).font(.subheadline.weight(.bold)).monospacedDigit().minimumScaleFactor(0.7)
+            .frame(width: side, height: side)
+            .foregroundStyle(c)
+            .background((c == .secondary ? Color.gray : c).opacity(0.14), in: RoundedRectangle(cornerRadius: side * 0.28, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
+struct SetKindMenu<Tile: View>: View {
+    let label: String
+    let pick: (String) -> Void
+    @ViewBuilder let tile: () -> Tile
+    var body: some View {
+        let cur = SetKind.code(for: label)
+        Menu {
+            Section("Satz-Art") {
+                ForEach(SetKind.all, id: \.code) { k in
+                    Button { pick(k.code) } label: {
+                        Label {
+                            Text(k.title)
+                            Text(k.info)
+                        } icon: {
+                            Image(systemName: k.code == cur ? "checkmark" : k.symbol)
+                        }
+                    }
+                }
+            }
+        } label: { tile() }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Satz-Art wählen, jetzt \(SetKind.all.first { $0.code == cur }?.title ?? "Normaler Satz")")
+    }
+}
+
+// MARK: - Gerät/Variante mit Beispielbild wählen (Jonas 2026-12-08)
+struct VariantPicker: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var thumbs: [String: UIImage] = [:]
+
+    var body: some View {
+        let opts = node.list("options")
+        let cur = node.str("value")
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
+                        let v = o.str("v") ?? ""
+                        let on = v == cur
+                        Button {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            if !on { engine.set(node.str("act"), v) }
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ZStack {
+                                    Color(uiColor: .tertiarySystemFill)
+                                    if let img = thumbs[v] {
+                                        Image(uiImage: img).resizable().scaledToFill()
+                                    } else {
+                                        Image(systemName: "figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .frame(height: 112)
+                                .frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                HStack(alignment: .top, spacing: 6) {
+                                    Text(o.str("label") ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading).lineLimit(2)
+                                    Spacer(minLength: 0)
+                                    if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                                }
+                            }
+                            .padding(8)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(on ? Color.green.opacity(0.7) : Color.clear, lineWidth: 2)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .padding(16)
+                Text("Der Wechsel gilt für heute. Danach kannst du ihn für den Plan übernehmen.")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 24)
+            }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle(node.str("label") ?? "Variante")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .task {
+            let ids = opts.compactMap { $0.str("v") }.map { "\"\($0)\"" }.joined(separator: ",")
+            guard let o = await engine.json("GW.thumbs([\(ids)])") as? [String: Any] else { return }
+            var t: [String: UIImage] = [:]
+            for (k, v) in o { if let s = v as? String, let img = GlowrepEngine.image(fromDataURL: s) { t[k] = img } }
+            thumbs = t
+        }
     }
 }
