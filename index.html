@@ -2996,15 +2996,18 @@ function renderSheet() {
     const on = s && s.warm && s.warm[w.ex];
     h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${GRP[wg(w)].t} ${grp.indexOf(w) + 1}/${grp.length}</span><span style="width:44px"></span></div>`;
     h += `<div class="stage" id="stage">${ex.view === 'front' || ex.noGround ? `<span class="view-tag">${ex.view === 'front' && !ex.noGround ? 'Vorderansicht' : 'Ansicht von oben'}</span>` : ''}${figSVG(wx, 0)}${musStripHTML(wx)}<span class="ztag" id="ztag"></span></div>`;
-    h += `<h1 class="ex-name">${esc(warmName(w, wx))}</h1>${musLegendHTML(wx)}<div class="chips"><span class="chip acc">${esc(w.dose)}</span><span class="chip num">ca. ${fmtMin(w.sec)}</span></div>`;
+    h += `<h1 class="ex-name">${esc(warmName(w, wx))}</h1>${musLegendHTML(wx)}<div class="chips"><span class="chip acc">${esc(/min/.test(w.dose) ? w.dose : w.dose + ' · ca. ' + fmtMin(w.sec))}</span></div>`; // eine Angabe statt „5–10 min“ + „ca. 7 min“ (Jonas 2026-12-08)
+    // Weiter ohne Scrollen (Jonas 2026-12-08): ist das die letzte offene Übung des Teils, sagt „Erledigt“ schon „weiter“;
+    // sonst steht „Rest überspringen“ direkt unter dem Titel statt ganz unten
+    const live = liveSid() === sid, openG = live ? prepOpenIdx(s, wg(w)).filter(j => j !== SH.warm).length : 0;
+    if (live && openG) h += `<button class="btn ghost" id="phaseEnd" data-g="${wg(w)}" style="margin:2px 0 6px">${wg(w) === 'w' ? 'Restliches Aufwärmen überspringen' : 'Restliche Reha überspringen'}</button>`;
     h += `<ul class="cues">${ex.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
     if (wx === 'kneewall') {
       const kw = (s && s.kw) || {};
       h += `<div class="card pad"><div class="row-name">Knie-zur-Wand-Test</div><div class="cap">Abstand Zehen zur Wand, bei dem das Knie die Wand gerade noch berührt. Ziel: mindestens 10 cm pro Seite.</div><div class="setup-grid two"><div class="field"><label for="kwL">Links (cm)</label><input class="inp" id="kwL" inputmode="decimal" value="${kw.l != null ? esc(fmt(kw.l)) : ''}" placeholder="–"></div><div class="field"><label for="kwR">Rechts (cm)</label><input class="inp" id="kwR" inputmode="decimal" value="${kw.r != null ? esc(fmt(kw.r)) : ''}" placeholder="–"></div></div></div>`;
     }
-    if (liveSid() === sid) h += `<button class="btn ghost" id="phaseEnd" data-g="${wg(w)}">${wg(w) === 'w' ? 'Aufwärmen beenden, weiter zum Training' : 'Reha beenden'}</button>`;
     if (wx === 'squeeze') h += `<div class="note">Gleichzeitig dein Schmerz-Check. Morgen-Check: Rückenlage, Faust zwischen die Knie, 5 s maximal drücken, Schmerz 0–10 notieren.</div>`;
-    bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige" ${SH.warm === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${on ? 'sec' : 'pri'}" id="warmDone">${on ? 'Erledigt ✓  Weiter' : 'Erledigt'}</button>`;
+    bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige" ${SH.warm === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${on ? 'sec' : 'pri'}" id="warmDone">${on ? 'Erledigt ✓  Weiter' : live && !openG ? (wg(w) === 'w' ? 'Erledigt · weiter zum Training' : 'Erledigt · Reha fertig') : 'Erledigt'}</button>`;
   } else {
     const it = itemFor(key, SH.idx, curDate()), ex = EX[it.ex], sid = sidFor(d, key), s = S.sessions[sid];
     const t = it.type, fl = fieldsFor(t);
@@ -4316,7 +4319,7 @@ function liveInfo() {
   if (!st) return { sid, key, idx: null, ex: null, phase: null, name: 'Alle Übungen erledigt', next: 'Tippen und Training abschließen', start: s.started };
   if (st.warm != null) {
     const P = PW(s), w = P[st.warm], cur = warmEx(s, w), grp = P.filter(x => wg(x) === st.g && !warmSkipped(s, x));
-    return { sid, key, idx: null, warm: st.warm, phase: st.g, ex: cur, name: warmName(w, cur), next: `${GRP[st.g].t} ${grp.indexOf(w) + 1}/${grp.length} · ${w.dose}`, start: s.started, canTick: false };
+    return { sid, key, idx: null, warm: st.warm, phase: st.g, ex: cur, name: warmName(w, cur), next: `${GRP[st.g].t} ${grp.indexOf(w) + 1}/${grp.length} · ${w.dose}`, start: s.started, canTick: true };
   }
   const idx = st.idx, it = itemFor(key, idx, s.date), n = doneSets(s, it.ex).length, v = prefill(it, sid, n) || {}, t = it.type;
   const load = (t === 'w' || t === 'carry') && v.kg != null ? `${fmt(v.kg)} kg${t === 'w' ? ' × ' + (v.reps != null ? fmt(v.reps, 0) : it.reps) : ''}` : `${it.reps} ${unitOf(t)}`;
@@ -4349,7 +4352,10 @@ function lockNext(L) {
 }
 window.glowrepLockTick = function (id) {
   if (id) { let seen = []; try { seen = JSON.parse(localStorage.getItem('glowrep.locktick') || '[]'); } catch (e) { } if (seen.includes(id)) return true; try { localStorage.setItem('glowrep.locktick', JSON.stringify(seen.concat(id).slice(-20))); } catch (e) { } }
-  const L = liveInfo(), n = lockNext(L); if (!n) return true;
+  const L0 = liveInfo();
+  // Aufwärmen/Reha im Sperrbildschirm abhaken (Jonas 2026-12-08: man kam dort nicht weiter)
+  if (L0 && L0.warm != null) { const s0 = S.sessions[L0.sid], w0 = PW(s0)[L0.warm]; if (w0 && !(s0.warm && s0.warm[w0.ex])) { GW.warm(L0.warm); if ($('#sheet').classList.contains('show') && SH.warm === L0.warm) hideSheet(); else rerender(); } liveSig = ''; liveTick(); return true; }
+  const L = L0, n = lockNext(L); if (!n) return true;
   const { it, i, v } = n, s = S.sessions[L.sid]; s.ex = s.ex || {};
   const arr = s.ex[it.ex] = s.ex[it.ex] || [];
   for (let j = arr.length; j < i; j++) arr[j] = null;
@@ -4379,7 +4385,7 @@ function liveTick() {
   el.classList.toggle('show', !sheetOpen && !timerOn);
 }
 function liveNative(L) {
-  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: dayTag(L.key), canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: dayTag(L.key), tick: L.warm != null ? 'Erledigt' : 'Satz fertig', canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
 }
 /* ---------- iPhone-App: native Trainings-Übersicht (Jonas 2026-12-03, Vorschlag 1–6) ----------
    Liefert alle Übungen des laufenden Trainings als Daten und nimmt Eingaben direkt entgegen.
@@ -4494,7 +4500,8 @@ const GW = window.GW = {
   kind(i, j) { const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return; s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || []; for (let k = arr.length; k <= j; k++) arr[k] = arr[k] || null; if (!arr[j]) { const p = Object.assign({}, prefill(it, sid, j), { d: 0 }); delete p.pre; arr[j] = p; } cycleKind(arr[j]); GW.touch(L); },
   open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); },
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
-  thumbs(ids) { const o = {}; (ids || []).forEach(id => { try { const u = thumb(id); if (u) o[id] = u; } catch (e) { } }); return o; },
+  // Vorschaubilder kommen aus dem 3D-Modul (type=module, eigener Gültigkeitsbereich): nur über window erreichbar
+  thumbs(ids) { const o = {}, T = window.glowThumb; if (!T) return o; (ids || []).forEach(id => { try { const u = T(id); if (u) o[id] = u; } catch (e) { } }); return o; },
   // Übungen im laufenden Training hinzufügen, tauschen und entfernen (Jonas 2026-12-05).
   // Die Funktionen dahinter arbeiten mit dem gewählten Tag, darum zuerst auf den Tag des Trainings stellen.
   day(L) { if (S.selDate !== L.d) S.selDate = L.d; },
@@ -8971,6 +8978,7 @@ function thumb(id) {
   TR.render(TW.scene, TCAM);
   const url = TR.domElement.toDataURL('image/jpeg', .86); TCACHE.set(id, url); return url;
 }
+window.glowThumb = thumb; // für GW.thumbs (Trainings-Dialog im iPhone)
 let thumbQ = false;
 function fillThumbs() {
   if (thumbQ) return; thumbQ = true;
