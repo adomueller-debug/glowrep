@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0A7C4000000000000000035 /* ExerciseClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000034 /* ExerciseClassifier.swift */; };
+		C0A7C4000000000000000037 /* ExerciseModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000036 /* ExerciseModel.swift */; };
 		C0A7C4000000000000000033 /* WatchMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000032 /* WatchMotion.swift */; };
 		C0A7C4000000000000000031 /* SetDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000030 /* SetDetector.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
@@ -93,6 +95,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		C0A7C4000000000000000034 /* ExerciseClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseClassifier.swift; sourceTree = "<group>"; };
+		C0A7C4000000000000000036 /* ExerciseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseModel.swift; sourceTree = "<group>"; };
 		C0A7C4000000000000000032 /* WatchMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchMotion.swift; sourceTree = "<group>"; };
 		C0A7C4000000000000000030 /* SetDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetDetector.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -252,6 +256,8 @@
 				C0A7C4000000000000000002 /* WatchModel.swift */,
 				C0A7C4000000000000000003 /* WatchWorkout.swift */,
 				C0A7C4000000000000000004 /* WatchViews.swift */,
+				C0A7C4000000000000000034 /* ExerciseClassifier.swift */,
+				C0A7C4000000000000000036 /* ExerciseModel.swift */,
 				C0A7C4000000000000000032 /* WatchMotion.swift */,
 				C0A7C4000000000000000030 /* SetDetector.swift */,
 				C0A7C4000000000000000007 /* Assets.xcassets */,
@@ -473,6 +479,8 @@
 				C0A7C400000000000000000C /* WatchModel.swift in Sources */,
 				C0A7C400000000000000000D /* WatchWorkout.swift in Sources */,
 				C0A7C400000000000000000E /* WatchViews.swift in Sources */,
+				C0A7C4000000000000000035 /* ExerciseClassifier.swift in Sources */,
+				C0A7C4000000000000000037 /* ExerciseModel.swift in Sources */,
 				C0A7C4000000000000000033 /* WatchMotion.swift in Sources */,
 				C0A7C4000000000000000031 /* SetDetector.swift in Sources */,
 			);

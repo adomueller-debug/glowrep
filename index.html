@@ -7480,10 +7480,21 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   const ready = () => typeof DB === 'undefined' || !DB.db || DB.ready; // Daten aus der Cloud geladen
   const nr = v => { const n = num(v); return n == null ? undefined : n; };
   const nextIdx = (s, ex) => { const a = (s && s.ex && s.ex[ex]) || []; let i = 0; while (a[i] && a[i].d) i++; return i; };
+  // Übungserkennung der Uhr (Phase 4): Bewegungsarten und welche celado-Übungen dazugehören (wie ExerciseClassifier.swift)
+  const WFAM = { curl: ['curl', 'hammer', 'bbcurl', 'ezcurl', 'cablecurl', 'preacher', 'inclinecurl', 'conccurl', 'spidercurl', 'ropehammer', 'revcurl', 'zottman', 'dbpreacher', 'bayesian', 'curlmach'], ohpress: ['dbohp', 'seatdbohp', 'bbohp', 'smithohp', 'shouldermach', 'arnold', 'pushpress', 'landmine'], chestpress: ['dbbench', 'incline', 'bbbench', 'bbincline', 'smithincline', 'smithbench', 'chestpress', 'inclinemach', 'declinebench', 'dbdecline', 'floorpress', 'squeezepress', 'closebench', 'cablepress'], pushup: ['pushup', 'kneepush', 'inclinepush', 'declinepush', 'diamondpush', 'pikepush'], latraise: ['latraise', 'seatlatraise', 'cablelat', 'latraisemach', 'frontraise', 'cablefront', 'platefront'], rearfly: ['reardelt', 'reversefly', 'cablerear', 'facepull', 'ytw', 'dbfly', 'pecdeck', 'cablefly'], tricext: ['dbohext', 'ohext'], skull: ['dbskull', 'skull'], kickback: ['trikick', 'cablekick', 'pushdown', 'ropepush', 'onearmpush', 'trimach'], row: ['dbrow', 'csrow', 'bbrow', 'sealrow', 'ugbbrow', 'pendlay', 'meadows', 'tbarrow', 'rowmach', 'seatedrow', 'wideseatedrow', 'cablerow1', 'highrow', 'invrow', 'ringrow'], pulldown: ['latpull', 'latclose', 'latpullmach', 'latpullug', 'latpullmid', 'singlelatpull', 'pullup', 'chinup', 'assistpull', 'neutralpull', 'straightarm'], squat: ['gobletsq', 'lbsquat', 'sumosq', 'frontsquat', 'smithsquat', 'airsquat', 'boxsquat', 'bss', 'splitsquat', 'cossack', 'pistol'], wallball: ['thruster'], jumpsquat: ['jumpsq', 'boxjump'], lunge: ['fwdlunge', 'lunge', 'walklunge', 'bblunge', 'curtsy', 'latlunge', 'stepup'], deadlift: ['rdl', 'deadlift', 'trapdl', 'sumodl', 'stiffdl', 'kbdl', 'rackpull', 'slrdl', 'goodmorning', 'dbrdl'], kbswing: ['kbswing'], situp: ['situp', 'abmach', 'cablecrunch'], crunch: ['crunch', 'revcrunch', 'bicycle'], vup: ['vup', 'legraise', 'toestobar'], russian: ['russian', 'landminerot', 'woodchop'], dip: ['dips', 'assistdip', 'benchdip', 'dipmach'] };
+  // Je Bewegungsart die Übung, die man in den letzten 90 Tagen am häufigsten gemacht hat: [ex, Name, Art]
+  function famPref() {
+    const cnt = {}, cut = Date.now() - 90 * 864e5;
+    Object.values(S.sessions || {}).forEach(s => { if (!s || !s.ex || !s.date || Date.parse(s.date) < cut) return; for (const ex in s.ex) cnt[ex] = (cnt[ex] || 0) + (s.ex[ex] || []).filter(x => x && x.d).length; });
+    const out = {};
+    for (const f in WFAM) { let best = null; WFAM[f].forEach(ex => { if (EX[ex] && TRACK[ex] && cnt[ex] && (!best || cnt[ex] > cnt[best])) best = ex; }); if (best) out[f] = [best, EX[best].n, TRACK[best].type || 'w']; }
+    return out;
+  }
 
   // Plan für die Uhr: laufendes Training oder (falls noch nicht gestartet) der Trainingstag von heute
   function plan() {
     const td = today(), key = dayKeyFor(td), base = { v: 1, date: td, live: 0, items: [] };
+    try { base.fam = famPref(); } catch (e) { }
     if (!(key in DAYS)) return base;
     const sid = sidFor(td, key), s = S.sessions[sid], items = [], G = ssGroups(key, td, s);
     dayOrder(key, td, s).forEach(i => {
@@ -7517,7 +7528,14 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   N.watchPush = () => { last = ''; push(); };
 
   // Satz von der Uhr eintragen. m: {id, sid, ex, ts, kg?, reps?, sec?, min?}
+  // Training von heute (ohne Plan an diesem Tag: freies Training anlegen). Für Nachrichten der Uhr ohne sid.
+  function todaySid(create) {
+    const td = today(); let key = dayKeyFor(td);
+    if (!(key in DAYS)) { if (!create) return ''; S.profile.ovr = Object.assign({}, S.profile.ovr, { [td]: 'F' }); persist('profile'); key = 'F'; }
+    return sidFor(td, key);
+  }
   function applySet(m) {
+    if (!m.sid) m = Object.assign({}, m, { sid: todaySid(true) });
     const p = /^s-(\d{4}-\d{2}-\d{2})-(.+)$/.exec(m.sid || ''); if (!p) return true; // unbrauchbar: verwerfen
     const date = p[1], key = p[2]; if (!(key in DAYS)) return true;
     const s = sess(m.sid, key, date, true);
@@ -7561,10 +7579,30 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     if (TM.end && $('#timer').classList.contains('on')) stopTimer();
     f.s.updated = Date.now(); persist('session', m.sid); toast('Satz von der Uhr zurückgenommen'); return true;
   }
-  // Training auf der Uhr gestartet
+  // Uhr hat eine Übung erkannt, die nicht im Training ist: zur Einheit hinzufügen (wie „Übung hinzufügen“)
+  function applyAdd(m) {
+    if (!m.ex || !EX[m.ex]) return true;
+    const sid = m.sid || todaySid(true), p = /^s-(\d{4}-\d{2}-\d{2})-(.+)$/.exec(sid); if (!p) return true;
+    const date = p[1], key = p[2]; if (!(key in DAYS)) return true;
+    const s = sess(sid, key, date, true);
+    if (dayItems(key, date).some((_, i) => { const it = itemFor(key, i, date); return it && it.ex === m.ex; })) return true;
+    s.add = (s.add || []).concat(m.ex);
+    if (!s.started && date === today()) s.started = +m.ts || Date.now();
+    s.updated = Date.now(); persist('session', sid);
+    if (date === today()) toast('Von der Uhr erkannt: ' + EX[m.ex].n);
+    return true;
+  }
+  // „Falsch erkannt“ auf der Uhr: wieder entfernen, solange kein Satz eingetragen ist
+  function applyRem(m) {
+    const sid = m.sid || todaySid(false), s = S.sessions[sid]; if (!s || !s.add) return true;
+    if (s.ex && (s.ex[m.ex] || []).some(x => x && x.d)) return true;
+    const j = s.add.lastIndexOf(m.ex); if (j < 0) return true;
+    s.add = s.add.filter((_, i) => i !== j); s.updated = Date.now(); persist('session', sid); return true;
+  }
+  // Training auf der Uhr gestartet (ohne Plan heute: freies Training)
   function applyStart(m) {
-    const td = today(), key = dayKeyFor(td); if (!(key in DAYS)) return true;
-    const sid = sidFor(td, key), s = sess(sid, key, td, true);
+    const td = today(), sid = todaySid(true), key = sid.replace(/^s-\d{4}-\d{2}-\d{2}-/, ''); if (!(key in DAYS)) return true;
+    const s = sess(sid, key, td, true);
     if (!s.started && !s.finished) { s.started = +m.ts || Date.now(); s.updated = Date.now(); persist('session', sid); }
     return true;
   }
@@ -7578,7 +7616,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
         const seen = JSON.parse(localStorage.getItem('glowrep.watch.seen') || '[]'), ids = [];
         list.sort((a, b) => (+a.ts || 0) - (+b.ts || 0)).forEach(m => {
           let ok = true;
-          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : m.action === 'upd' ? applyUpd(m) : m.action === 'unset' ? applyUnset(m) : true;
+          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : m.action === 'upd' ? applyUpd(m) : m.action === 'unset' ? applyUnset(m) : m.action === 'add' ? applyAdd(m) : m.action === 'rem' ? applyRem(m) : true;
           if (ok) { ids.push(m.id); seen.push(m.id); }
         });
         try { localStorage.setItem('glowrep.watch.seen', JSON.stringify(seen.slice(-200))); } catch (e) { }

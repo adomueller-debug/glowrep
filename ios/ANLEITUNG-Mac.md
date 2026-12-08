@@ -182,7 +182,21 @@ aufzeichnen**. Die Aufzeichnung (Sensordaten plus welcher Satz wann war und ob d
 getippt hast) geht nach dem Training ans iPhone. Du findest sie in der **Dateien-App →
 Auf meinem iPhone → celado → Bewegungsdaten**. Diese Dateien brauchen wir, um die Erkennung
 und später das Zählen der Wiederholungen an echten Sätzen einzustellen: Einfach ab und zu in
-den Projekt-Chat schicken (eine Stunde Training sind etwa 10 MB).
+den Projekt-Chat schicken (eine Stunde Training sind etwa 10 MB). Liegen noch Aufzeichnungen auf der
+Uhr, steht auf dem Startbildschirm und links auf der Steuerungsseite „X Aufzeichnungen warten aufs
+iPhone“ mit **Jetzt senden**. Dafür muss celado auf dem iPhone kurz offen sein.
+
+**Phase 3: Wiederholungen zählen.** Sobald die Uhr einen Satz erkennt, zeigt sie eine große Zahl und
+tippt bei jeder Wiederholung kurz ans Handgelenk. Am Ende wird die Zahl in den Satz eingetragen. In der
+Pause kannst du sie mit **− / +** korrigieren, das iPhone übernimmt die Korrektur.
+
+**Phase 4: Übung erkennen.** Die Uhr erkennt 25 Bewegungsarten (z. B. Curl, Drücken über Kopf,
+Bankdrücken, Rudern, Latzug, Kniebeuge, Ausfallschritt, Kreuzheben, Dips, Sit-ups). Machst du eine
+andere Übung aus deinem Plan als die angezeigte, wechselt sie dorthin („Erkannt: …“). Ist die Übung
+nicht im Training, fügt sie sie hinzu („Neu: …“), auch im leeren Training: einfach auf der Uhr
+**Training starten** und loslegen. „Falsch“ nimmt das zurück. Jeder gespeicherte Satz bringt der Uhr
+deine Ausführung bei; nach zwei, drei Sätzen erkennt sie so auch Übungen, die sie vorher nicht kannte
+(z. B. Maschinen). Schalter **Übung erkennen** links auf der Steuerungsseite.
 
 **Einmalig einrichten**
 
