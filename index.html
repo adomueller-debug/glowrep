@@ -8330,7 +8330,10 @@ const MOT = {
   incline: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.42, 1.06, .3), E2(.6, -1, -.2), GA_PRO, PRESSF), B: H2(.16, 1.41, .11),
     pr: [['incline', { h: .47, ang: 35, back: .85, seat: .4 }], DBS], cam: [1.75, .3], lb: ['Hochdrücken', 'Langsam ablassen'] },
   bbincline: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.4, 1.07, .3), E2(.6, -1, -.2), PRESSF), B: H2(.4, 1.42, .12), pr: [['incline', { h: .47, ang: 35, back: .85 }], BAR], cam: [1.75, .3], lb: ['Hochdrücken', 'Langsam ablassen'] },
-  inclinemach: { A: SEAT({ p: [0, .56, .1], r: [-.45, 0, 0] }, H2(.3, 1.05, .18), E2(.8, -1, .4), GA_PRO, PRESS), B: H2(.2, 1.45, -.15), pr: [['seat', { at: [0, .1], back: 25 }], ['mach', { piv: [.42, 1.8, .66], stack: [0, .85], ch: 1.8 }]], cam: [2.0, .2], lb: ['Drücken', 'Langsam zurück'] },
+  // incline machine press: lying back on an incline backrest (like the incline bench, not sitting upright), handles beside the upper chest,
+  // pressed up and slightly forward over the upper chest; levers hang from a pivot above and behind the head, the handle arcs around it
+  inclinemach: { A: O({ p: [0, .68, .02], r: [-.96, 0, 0], hd: 0 }, F2(.25, .08, -.5), K2(.3, .5, -1), H2(.36, 1.08, .3), E2(.7, -1, -.15), GA_PRO, PRESS), B: H2(.27, 1.43, .1),
+    pr: [['incline', { h: .47, ang: 35, back: .85, seat: .4 }], ['mach', { piv: [.47, 1.68, .98], stack: [0, 1.15], ch: 1.75 }]], cam: [1.75, .3], lb: ['Hochdrücken', 'Langsam zurück'] },
   /* ---------- shoulders ---------- */
   // DB press: bottom = dumbbells at ear level beside the head, forearms vertical, elbows slightly in front (scapular plane); press up and slightly in, dumbbells meet above the head
   dbohp: { A: ST(H2(.43, 1.62, -.08), E2(1, -.35, -.35), GA_PRO, PRESSF), M: H2(.33, 1.84, -.06), B: H2(.17, 2.02, -.04), pr: [DBS], cam: [2.5, .1], lb: ['Hochdrücken', 'Langsam ablassen'] },
@@ -8450,7 +8453,7 @@ const MOT = {
     M: { hR: [-.52, 1.08, 0], sp: [0, -.4, 0] }, B: { hR: [-.52, .25, .45], sp: [0, -.8, 0], eR: [1, .2, -.1] }, pr: [['mat', { w: 1.6, l: 1.0, at: [0, 0] }]], cam: [4.55, .45], te: 1.6, lb: ['Arm öffnen', 'Zurück'] },
   /* ---------- cardio / loops ---------- */
   erg: { mode: 'loop', per: .9, fn: f => { const ph = 2 * PI * f, C = [0, .33, -.26], P = { p: [0, 1.0, .12], r: [.35, 0, 0], hR: [.22, 1.07, -.43], hL: [-.22, 1.07, -.43], eR: [.4, -1, .4], eL: [-.4, -1, .4] };
-    for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', PI]]) { P['f' + k] = [s * .13, C[1] + .17 * Math.sin(ph + o) + .07, C[2] - .17 * Math.cos(ph + o)]; P['k' + k] = [s * .06, .3, -1]; P['fo' + k] = 'g'; P['fp' + k] = -.15; }
+    for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', PI]]) { P['f' + k] = [s * .13, C[1] - .17 * Math.sin(ph + o) + .07, C[2] - .17 * Math.cos(ph + o)]; /* forward pedalling: top -> front -> bottom -> back */ P['k' + k] = [s * .06, .3, -1]; P['fo' + k] = 'g'; P['fp' + k] = -.15; }
     return { pose: P, c: .55 + .45 * Math.sin(ph) ** 2 }; }, pr: [['bike', { c: [0, .33, -.26], s: [0, .95, .14], b: [0, 1.06, -.45] }], ['pedals', {}]], cam: [2.0, .1], lb: ['Treten', ''] },
   crosstrainer: { mode: 'loop', per: 1.1, fn: f => { const ph = 2 * PI * f, P = { p: [0, 1.12 + .025 * Math.sin(2 * ph), 0], r: [.08, 0, 0] };
     for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', PI]]) { P['f' + k] = [s * .12, .3 + .08 * Math.sin(ph + o), -.05 + .24 * Math.cos(ph + o)]; P['k' + k] = [s * .05, 0, -1]; P['fo' + k] = 'g'; P['h' + k] = [s * .25, 1.2, -.32 - .14 * Math.cos(ph + o)]; P['e' + k] = [s * .3, -.5, 1]; }
