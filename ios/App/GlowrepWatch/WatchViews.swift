@@ -62,9 +62,16 @@ struct StartView: View {
                 if let problem = workout.problem {
                     Text(problem).font(.footnote).foregroundStyle(.glowOrange).multilineTextAlignment(.center)
                 }
+                // Bewegungsdaten, die noch nicht auf dem iPhone sind
+                if model.waitingRecordings > 0 {
+                    Text(model.waitingRecordings == 1 ? "1 Aufzeichnung wartet aufs iPhone" : "\(model.waitingRecordings) Aufzeichnungen warten aufs iPhone")
+                        .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Jetzt senden") { model.sendRecordings() }.font(.footnote)
+                }
             }
             .padding(.horizontal, 4)
         }
+        .onAppear { model.refreshWaiting() }
         .navigationTitle("celado")
     }
 }
@@ -128,7 +135,7 @@ struct SetEntryView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.glowAccent)
                 Spacer()
-                if model.moving && model.autoDetect && model.detectable {
+                if model.moving && model.autoDetect && model.detectable && model.liveReps == 0 {
                     Image(systemName: "waveform")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Color.glowAccent)
@@ -137,6 +144,7 @@ struct SetEntryView: View {
                 }
                 HeartBadge()
             }
+            RecognizedBanner()
             if item.g != nil {
                 Label("Supersatz", systemImage: "link")
                     .font(.caption2.weight(.semibold))
@@ -152,6 +160,9 @@ struct SetEntryView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            if model.moving && model.autoDetect && model.liveReps > 0 {
+                LiveRepsView(reps: model.liveReps)
+            } else {
             HStack(spacing: 6) {
                 ForEach(item.fields) { f in
                     ValuePill(field: f, value: binding(f), selected: focused == f.key)
@@ -161,6 +172,7 @@ struct SetEntryView: View {
                                               sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
                         .onTapGesture { focused = f.key }
                 }
+            }
             }
             Spacer(minLength: 0)
             Button {
@@ -223,6 +235,45 @@ struct ValuePill: View {
     }
 }
 
+// MARK: Live zählen und erkannte Übung (Phase 3/4)
+
+/// Große Zahl während des Satzes; jede Wiederholung tippt kurz ans Handgelenk
+struct LiveRepsView: View {
+    let reps: Int
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("\(reps)")
+                .font(.system(size: 44, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.snappy, value: reps)
+            Text("Wdh").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("\(reps) Wiederholungen")
+    }
+}
+
+/// „Erkannt: Bizeps-Curl“ / „Neu: Goblet Squat“ für 15 Sekunden, mit „Falsch“
+struct RecognizedBanner: View {
+    @EnvironmentObject var model: WatchModel
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            if let r = model.recognized, ctx.date.timeIntervalSince(r.at) < 15 {
+                HStack(spacing: 4) {
+                    Image(systemName: r.addedID == nil ? "sparkles" : "plus.circle.fill").foregroundStyle(Color.glowAccent)
+                    Text(r.text).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 2)
+                    Button("Falsch") { model.undoRecognized() }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.glowAccent)
+                }
+            }
+        }
+    }
+}
+
 // MARK: Erkannter Satz (Phase 2)
 
 struct SuggestionView: View {
@@ -281,16 +332,24 @@ struct RestView: View {
             ScrollView {
                 VStack(spacing: 6) {
                     // Satz wurde automatisch eingetragen: kurz zeigen, mit Rückgängig
-                    if let a = model.lastAuto, ctx.date.timeIntervalSince(a.at) < 60 {
+                    if let a = model.lastAuto, ctx.date.timeIntervalSince(a.at) < 90 {
                         HStack(spacing: 4) {
                             Image(systemName: "waveform.badge.checkmark").foregroundStyle(Color.glowGreen)
-                            Text("\(a.reps) Wdh erkannt").font(.caption2.weight(.semibold)).lineLimit(1)
+                            Text(a.name).font(.caption2.weight(.semibold)).lineLimit(1)
                             Spacer(minLength: 2)
                             Button("Rückgängig") { model.undoAuto() }
                                 .font(.caption2.weight(.semibold))
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.glowAccent)
                         }
+                        // Gezählte Wiederholungen korrigieren
+                        HStack(spacing: 6) {
+                            Button { model.adjustAuto(by: -1) } label: { Image(systemName: "minus") }.frame(width: 34)
+                            Text("\(a.reps) Wdh").font(.headline.monospacedDigit()).frame(maxWidth: .infinity)
+                            Button { model.adjustAuto(by: 1) } label: { Image(systemName: "plus") }.frame(width: 34)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Erkannte Wiederholungen korrigieren")
                     }
                     ZStack {
                         Circle().stroke(Color.white.opacity(0.12), lineWidth: 7)
@@ -359,8 +418,20 @@ struct AllDoneView: View {
 
 struct NoPlanView: View {
     @EnvironmentObject var workout: WatchWorkout
+    @EnvironmentObject var model: WatchModel
     var body: some View {
         VStack(spacing: 8) {
+            if workout.running && model.recognizeExercise && model.autoDetect {
+                if model.moving && model.liveReps > 0 {
+                    LiveRepsView(reps: model.liveReps)
+                    Text("Übung wird erkannt …").font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "figure.strengthtraining.traditional").font(.system(size: 34)).foregroundStyle(Color.glowAccent)
+                    Text("Leg einfach los. Die Uhr erkennt die Übung und fügt sie hinzu.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                HeartBadge()
+            } else {
             HStack(spacing: 4) {
                 Image(systemName: "heart.fill").foregroundStyle(Color.glowHeart)
                 Text(workout.heartRate > 0 ? "\(Int(workout.heartRate))" : "–")
@@ -368,6 +439,7 @@ struct NoPlanView: View {
             }
             Text("Öffne celado auf dem iPhone, dann erscheint hier dein Plan.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
         }
     }
 }
@@ -400,15 +472,23 @@ struct ControlsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                Toggle("Sätze erkennen", isOn: $model.autoDetect)
-                if model.autoDetect {
-                    Toggle("Direkt eintragen", isOn: $model.autoLog)
+                Group {
+                    Toggle("Sätze erkennen", isOn: $model.autoDetect)
+                    if model.autoDetect {
+                        Toggle("Direkt eintragen", isOn: $model.autoLog)
+                        Toggle("Übung erkennen", isOn: $model.recognizeExercise)
+                    }
+                    Toggle("Bewegung aufzeichnen", isOn: $model.recordMotion)
                 }
-                    .font(.footnote)
-                    .tint(.glowAccent)
-                Toggle("Bewegung aufzeichnen", isOn: $model.recordMotion)
-                    .font(.footnote)
-                    .tint(.glowAccent)
+                .font(.footnote)
+                .tint(.glowAccent)
+                if model.waitingRecordings > 0 {
+                    Text(model.waitingRecordings == 1 ? "1 Aufzeichnung wartet aufs iPhone" : "\(model.waitingRecordings) Aufzeichnungen warten aufs iPhone")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("Jetzt senden") { model.sendRecordings() }
+                        .font(.footnote)
+                }
                 if workout.running {
                     HStack(spacing: 6) {
                         Button {

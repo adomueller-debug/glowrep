@@ -36,3 +36,32 @@ Bewegungen). In der App fragt die Uhr nur nach, wenn gerade eine Kraftübung dra
 Wiederholungen sind noch grob (Abweichung im Schnitt ca. 4); das ist Phase 3. Ein Teil davon
 liegt am Datensatz: Bei einarmigen Übungen sind beide Arme als ein Satz beschriftet, bei
 Russian Twists zählt jede Seite.
+
+## Wiederholungen zählen (Phase 3, 8. Dezember 2026)
+
+`countReps` in `set-detector.js` / `SetDetector.swift`: Hauptrichtung der Bewegung per
+Hauptkomponente, Takt per Autokorrelation, jede volle Schwingung zählen (mit Hysterese).
+
+| | genau | ±1 |
+|---|---|---|
+| Satz exakt abgegrenzt (Beschriftung) | 63 % | 86 % |
+| Im echten Ablauf (Satz-Erkennung grenzt ab) | – | 64 % (vorher 52 %) |
+
+Ohne Übungen mit unbrauchbarer Beschriftung (einarmig, aber beide Arme als ein Satz; Russian
+Twist und Ausfallschritte zählen jede Seite). Der Rest der Lücke kommt von Satzgrenzen; deshalb
+lässt sich die Zahl in der Pause mit − / + korrigieren.
+
+## Übung erkennen (Phase 4)
+
+`python3 train.py`: 26 Merkmale je Satz (Lage des Unterarms, Drehung, Beschleunigung, Takt;
+unabhängig davon, wie die Uhr ums Handgelenk gedreht ist), logistische Regression über
+25 Bewegungsarten. Schreibt `../exercise-model.json` und `../../ExerciseModel.swift`.
+Kreuzvalidierung mit Personen, die nicht im Training waren:
+
+- richtige Bewegungsart: 82 %
+- unter den ersten drei: 96 %
+- Auswahl aus 6 Übungen eines Plans: 93 %
+
+`node eval-exercise.js` prüft den JS-Spiegel (gleiche Merkmale wie Python, Abweichung < 1e-14).
+Auf der Uhr kommen eigene Beispiele dazu (jeder gespeicherte Satz), damit lernt sie die eigene
+Ausführung und Übungen, die im Datensatz fehlen.

@@ -1,5 +1,5 @@
 // JS-Spiegel von SetDetector.swift (gleiche Logik und Konstanten). Bei Änderungen beide anpassen.
-// Eingestellt mit dem öffentlichen Microsoft-Datensatz (RecoFit, 94 Personen, 126 Trainings), siehe eval.md.
+// Eingestellt mit dem öffentlichen Microsoft-Datensatz (RecoFit, 94 Personen, 126 Trainings), siehe tests/recofit/README.md.
 const C = {
   rate: 50, ds: 5,              // 50 Hz rein, 10 Hz für die Auswertung
   win: 10, hop: 1,              // alle 1 s die letzten 10 s prüfen
@@ -61,9 +61,9 @@ class SetDetector {
   // Ganzer Abschnitt ein Satz? Sonst vorne/hinten in 2-s-Schritten abschneiden
   bestSet(seg) {
     const good = a => rhythmic(a) && a.dur >= C.minDur && a.reps >= C.minReps;
-    const ev = (p, a) => ({ start: p[0].t, end: p[p.length - 1].t, reps: a.reps, period: a.period, r: a.r, walk: a.walk, merged: false });
+    const ev = (p, a) => ({ start: p[0].t, end: p[p.length - 1].t, reps: countReps(p).reps || a.reps, period: a.period, r: a.r, walk: a.walk, merged: false });
     let a = analyse(seg); if (good(a)) return ev(seg, a);
-    const step = C.rate * 2, min = C.rate * C.minDur;
+      const step = C.rate * 2, min = C.rate * C.minDur;
     for (let n = seg.length - step; n >= min; n -= step) { const p = seg.slice(0, n); a = analyse(p); if (good(a)) return ev(p, a); }
     for (let k = step; seg.length - k >= min; k += step) { const p = seg.slice(k); a = analyse(p); if (good(a)) return ev(p, a); }
     return null;
@@ -105,3 +105,41 @@ class SetDetector {
   }
 }
 module.exports = { SetDetector, analyse, C };
+
+// ---------- Phase 3: Wiederholungen zählen ----------
+// Hauptrichtung der Bewegung (Lage der Uhr, bei wenig Drehung zusätzlich Beschleunigung) per
+// Hauptkomponente, Takt per Autokorrelation, dann jede volle Schwingung zählen (mit Hysterese).
+const RC = { gMin: 0.05, pMin: 1.0, pMax: 8.0, smooth: 0.4, highpass: 1.3, hyst: 0.3 };
+function smoothArr(x, w) { if (w < 2) return x.slice(); const h = Math.floor(w / 2), out = new Array(x.length); for (let i = 0; i < x.length; i++) { let s = 0; for (let k = i - h; k < i - h + w; k++) s += x[Math.min(x.length - 1, Math.max(0, k))]; out[i] = s / w; } return out; }
+function mainAxis(cols) { // erste Hauptkomponente per Potenzmethode
+  const d = cols.length, n = cols[0].length, m = cols.map(mean), C = Array.from({ length: d }, () => new Array(d).fill(0));
+  for (let i = 0; i < n; i++) for (let a = 0; a < d; a++) for (let b = a; b < d; b++) C[a][b] += (cols[a][i] - m[a]) * (cols[b][i] - m[b]);
+  for (let a = 0; a < d; a++) for (let b = 0; b < a; b++) C[a][b] = C[b][a];
+  let v = new Array(d).fill(1 / Math.sqrt(d));
+  for (let it = 0; it < 50; it++) { const w = C.map(r => r.reduce((s, c, j) => s + c * v[j], 0)); const l = Math.hypot(...w) || 1; v = w.map(x => x / l); }
+  return Array.from({ length: n }, (_, i) => cols.reduce((s, c, a) => s + (c[i] - m[a]) * v[a], 0));
+}
+function repSignal(S) { // 10-Hz-Signal entlang der Hauptrichtung
+  const ds = C.ds, cols = Array.from({ length: 6 }, () => []);
+  for (let i = 0; i + ds <= S.length; i += ds) {
+    const b = S.slice(i, i + ds);
+    ['gx', 'gy', 'gz', 'ax', 'ay', 'az'].forEach((k, j) => cols[j].push(mean(b.map(s => s[k]))));
+  }
+  if (cols[0].length < 20) return null;
+  const g = cols.slice(0, 3), tilt = Math.hypot(...g.map(std));
+  const use = tilt >= RC.gMin ? g : g.concat(cols.slice(3).map(c => smoothArr(c, 3)));
+  return smoothArr(mainAxis(use), 3);
+}
+function countReps(S) {
+  const x = repSignal(S); if (!x) return { reps: 0, period: 0 };
+  const hz = C.rate / C.ds, lo = Math.round(RC.pMin * hz), hi = Math.min(Math.round(RC.pMax * hz), Math.floor(x.length / 2));
+  let L = 0, best = -2; for (let lag = lo; lag <= hi; lag++) { const v = autocorr(x, lag); if (v > best) { best = v; L = lag; } }
+  if (!L) return { reps: 0, period: 0 };
+  let y = smoothArr(x, Math.max(1, Math.floor(L * RC.smooth)));
+  if (y.length > L * 2) { const base = smoothArr(y, Math.max(3, Math.floor(L * RC.highpass))); y = y.map((v, i) => v - base[i]); }
+  else { const m = mean(y); y = y.map(v => v - m); }
+  const th = RC.hyst * std(y); let state = 0, c = 0;
+  for (const v of y) { if (state <= 0 && v > th) { state = 1; c++; } else if (state >= 0 && v < -th) state = -1; }
+  return { reps: c, period: L / hz };
+}
+module.exports.countReps = countReps; module.exports.RC = RC;

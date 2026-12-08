@@ -19,6 +19,8 @@ struct WatchPlan: Codable, Equatable {
     var start: Double?
     var items: [WatchItem] = []
     var rest: WatchRest?
+    /// Welche Übung man je Bewegungsart sonst macht: Familie -> [ex, Name, Art] (Phase 4, vom iPhone)
+    var fam: [String: [String]]?
 }
 
 struct WatchItem: Codable, Equatable, Identifiable {
@@ -122,13 +124,29 @@ final class WatchModel: NSObject, ObservableObject {
         didSet { UserDefaults.standard.set(autoLog, forKey: "glowrep.watch.autolog") }
     }
     /// Zuletzt automatisch eingetragener Satz (für „Rückgängig“ und wenn der Satz doch weiterging)
-    struct AutoSet: Equatable { let id: String; let sid: String; let ex: String; let name: String; var reps: Int; let at: Date }
+    struct AutoSet: Equatable { let id: String; let sid: String; let ex: String; let name: String; var reps: Int; let at: Date; var learned = false }
     @Published private(set) var lastAuto: AutoSet?
     /// Pause abgelaufen: Zeit läuft rot ins Minus, bis der nächste Satz beginnt
     @Published private(set) var restOvertime = false
     /// Gerade Bewegung am Handgelenk (Anzeige „Bewegung erkannt“)
     @Published private(set) var moving = false
+
+    // Phase 3/4: Wiederholungen live zählen, Übung erkennen
+    /// Wiederholungen im laufenden Satz
+    @Published private(set) var liveReps = 0
+    /// Übung automatisch erkennen (aus dem Plan wählen oder neu hinzufügen)
+    @Published var recognizeExercise: Bool = UserDefaults.standard.object(forKey: "glowrep.watch.exrec") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(recognizeExercise, forKey: "glowrep.watch.exrec") }
+    }
+    /// Hinweis „Erkannt: …“ oder „Neu: …“ (mit Rückgängig, wenn neu hinzugefügt)
+    struct Recognized: Equatable { let text: String; let addedID: String?; let prevID: String?; let at: Date }
+    @Published private(set) var recognized: Recognized?
+    /// Auf der Uhr hinzugefügte Übungen, die der Plan vom iPhone noch nicht enthält
+    @Published private var extra: [WatchItem] = []
+    /// Aufzeichnungen, die noch auf der Uhr liegen
+    @Published private(set) var waitingRecordings = 0
     private var lastLogAt: Double = 0
+    private var lastLearned = false
     private var lastDetected: DetectedSet?
     private var restTimer: Timer?
 
@@ -147,16 +165,127 @@ final class WatchModel: NSObject, ObservableObject {
             Task { @MainActor in WatchModel.shared.workoutRunning(running) }
         }.store(in: &bag)
         motion.onSet = { set in Task { @MainActor in WatchModel.shared.detected(set) } }
-        motion.onMoving = { m in Task { @MainActor in WatchModel.shared.moving = m } }
+        motion.onMoving = { m in Task { @MainActor in WatchModel.shared.movingChanged(m) } }
+        motion.onLiveReps = { n in Task { @MainActor in WatchModel.shared.liveRepsChanged(n) } }
+        motion.onEarlyFeatures = { f in Task { @MainActor in WatchModel.shared.recognize(f, final: false) } }
+        if let data = UserDefaults.standard.data(forKey: Self.extraKey), let e = try? JSONDecoder().decode([WatchItem].self, from: data),
+           UserDefaults.standard.string(forKey: Self.extraKey + ".date") == Self.todayString() {
+            extra = e
+        }
+        refreshWaiting()
+    }
+
+    private static let extraKey = "glowrep.watch.extra"
+
+    private func saveExtra() {
+        if let data = try? JSONEncoder().encode(extra) { UserDefaults.standard.set(data, forKey: Self.extraKey) }
+        UserDefaults.standard.set(Self.todayString(), forKey: Self.extraKey + ".date")
+    }
+
+    /// Richtung der x-Achse: zeigt sie zur Hand? (linkes Handgelenk + Krone rechts oder rechtes + Krone links)
+    private var xSign: Double {
+        let d = WKInterfaceDevice.current()
+        let left = d.wristLocation == .left, crownRight = d.crownOrientation == .right
+        return left == crownRight ? 1 : -1
+    }
+
+    private func movingChanged(_ m: Bool) {
+        moving = m
+        if m { liveReps = 0 }
+    }
+
+    /// Jede neue Wiederholung kurz am Handgelenk antippen
+    private func liveRepsChanged(_ n: Int) {
+        guard autoDetect, moving else { return }
+        if n > liveReps && n > 0 { WKInterfaceDevice.current().play(.click) }
+        liveReps = n
+    }
+
+    // MARK: Übung erkennen (Phase 4)
+
+    /// Übungen, die gerade erkannt werden können (mit Wiederholungen)
+    private func repItems() -> [WatchItem] { items.filter { $0.t == "w" || $0.t == "bw" || $0.t == "carry" } }
+
+    fileprivate func recognize(_ f: [Double], final: Bool) {
+        guard recognizeExercise, autoDetect, workout.running else { return }
+        // Von Hand gewählte Übung nicht überstimmen, solange man sie gerade erst gewählt hat
+        if let at = pickedAt, Date().timeIntervalSince(at) < 120 { return }
+        let cands = repItems().map { ExerciseClassifier.Candidate(id: $0.id, ex: $0.ex, open: done($0) < $0.sets) }
+        var pref: [String: (ex: String, name: String, type: String)] = [:]
+        for (k, v) in plan?.fam ?? [:] where v.count == 3 { pref[k] = (v[0], v[1], v[2]) }
+        switch ExerciseClassifier.decide(f, candidates: cands, current: current?.id, pref: pref) {
+        case .keep:
+            break
+        case .switchTo(let id):
+            guard let it = items.first(where: { $0.id == id }) else { return }
+            let prev = current?.id
+            pickedID = id
+            valuesFor = ""
+            refreshValues()
+            recognized = Recognized(text: "Erkannt: \(it.n)", addedID: nil, prevID: prev, at: Date())
+            motion.label(["kind": "recognized", "ex": it.ex, "final": final, "ts": Date().timeIntervalSince1970])
+            WKInterfaceDevice.current().play(.directionUp)
+        case .add(let ex, let name, let type):
+            addExercise(ex: ex, name: name, type: type, final: final)
+        }
+    }
+
+    /// Neue Übung ins Training (auf der Uhr sofort, das iPhone übernimmt sie in die Einheit)
+    private func addExercise(ex: String, name: String, type: String, final: Bool) {
+        let item = WatchItem(i: 1000 + extra.count, ex: ex, n: name, t: type, sets: 3, done: 0, kg: nil, reps: nil, sec: nil, min: nil,
+                             target: "", rest: 90, side: 0, g: nil)
+        let prev = current?.id
+        extra.append(item)
+        saveExtra()
+        pickedID = item.id
+        valuesFor = ""
+        refreshValues()
+        send(["id": UUID().uuidString, "action": "add", "sid": plan?.sid ?? "", "ex": ex, "n": name,
+              "ts": Date().timeIntervalSince1970 * 1000])
+        recognized = Recognized(text: "Neu: \(name)", addedID: item.id, prevID: prev, at: Date())
+        motion.label(["kind": "added", "ex": ex, "final": final, "ts": Date().timeIntervalSince1970])
+        WKInterfaceDevice.current().play(.directionUp)
+    }
+
+    /// „Falsch“: hinzugefügte Übung wieder entfernen (nur solange noch kein Satz darin ist)
+    func undoRecognized() {
+        guard let r = recognized else { return }
+        recognized = nil
+        pickedID = r.prevID
+        pickedAt = Date()
+        valuesFor = ""
+        refreshValues()
+        guard let id = r.addedID, let it = extra.first(where: { $0.id == id }) else { return }
+        if done(it) > 0 { return }
+        extra.removeAll { $0.id == id }
+        saveExtra()
+        if pickedID == id { pickedID = nil }
+        send(["id": UUID().uuidString, "action": "rem", "sid": plan?.sid ?? "", "ex": it.ex, "ts": Date().timeIntervalSince1970 * 1000])
+        valuesFor = ""
+        refreshValues()
+    }
+
+    func refreshWaiting() { waitingRecordings = workout.running ? 0 : WatchMotion.waitingRecordings() }
+
+    /// Aufzeichnungen jetzt ans iPhone schicken
+    func sendRecordings() {
+        WatchMotion.sendAll()
+        refreshWaiting()
     }
 
     private func workoutRunning(_ running: Bool) {
         if running {
-            motion.start(record: recordMotion)
+            motion.start(record: recordMotion, xSign: xSign)
+            waitingRecordings = 0
         } else {
             motion.stop()
             suggestion = nil
             moving = false
+            liveReps = 0
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                WatchModel.shared.refreshWaiting()
+            }
         }
     }
 
@@ -170,6 +299,8 @@ final class WatchModel: NSObject, ObservableObject {
         moving = false
         motion.label(["kind": "detected", "start": set.start, "end": set.end, "reps": set.reps,
                       "period": set.period, "rhythm": set.rhythm, "merged": set.merged, "ex": current?.ex ?? ""])
+        liveReps = 0
+        if !set.merged, let f = set.features { recognize(f, final: true) }
         guard autoDetect, workout.running, detectable else { return }
         // Satz war nur kurz unterbrochen: offenen Vorschlag verlängern, sonst nichts Neues melden
         if set.merged {
@@ -208,7 +339,17 @@ final class WatchModel: NSObject, ObservableObject {
         guard let cur = current else { return }
         if (cur.t == "w" || cur.t == "bw"), set.reps > 0 { values["reps"] = Double(set.reps) }
         guard let id = logSet(source: "auto") else { return }
-        lastAuto = AutoSet(id: id, sid: plan?.sid ?? "", ex: cur.ex, name: cur.n, reps: set.reps, at: Date())
+        lastAuto = AutoSet(id: id, sid: plan?.sid ?? "", ex: cur.ex, name: cur.n, reps: set.reps, at: Date(), learned: lastLearned)
+    }
+
+    /// Wiederholungen des automatisch eingetragenen Satzes korrigieren (Pausen-Ansicht, ±)
+    func adjustAuto(by d: Int) {
+        guard var a = lastAuto else { return }
+        a.reps = max(0, a.reps + d)
+        lastAuto = a
+        send(["id": UUID().uuidString, "action": "upd", "sid": a.sid, "ex": a.ex, "ref": a.id, "reps": a.reps,
+              "ts": Date().timeIntervalSince1970 * 1000])
+        motion.label(["kind": "corrected", "ex": a.ex, "reps": a.reps, "ts": Date().timeIntervalSince1970])
     }
 
     /// Automatisch eingetragenen Satz zurücknehmen (war kein Satz)
@@ -217,6 +358,7 @@ final class WatchModel: NSObject, ObservableObject {
         send(["id": UUID().uuidString, "action": "unset", "sid": a.sid, "ex": a.ex, "ref": a.id, "ts": Date().timeIntervalSince1970 * 1000])
         if let n = localDone[a.ex], n > 0 { localDone[a.ex] = n - 1; saveLocal() }
         motion.label(["kind": "undone", "ex": a.ex, "ts": Date().timeIntervalSince1970])
+        if a.learned { ExerciseClassifier.forgetLast(ex: a.ex) }
         lastAuto = nil
         restOver(haptic: false)
         pickedID = items.first { $0.ex == a.ex }?.id
@@ -254,6 +396,8 @@ final class WatchModel: NSObject, ObservableObject {
     func dropOldPlan() {
         if let p = plan, p.date != Self.todayString() {
             plan = nil
+            extra = []
+            saveExtra()
             localDone = [:]
             saveLocal()
         }
@@ -285,15 +429,24 @@ final class WatchModel: NSObject, ObservableObject {
 
     func done(_ item: WatchItem) -> Int { max(item.done, localDone[item.ex] ?? 0) }
 
-    var items: [WatchItem] { plan?.items ?? [] }
+    var items: [WatchItem] {
+        let p = plan?.items ?? []
+        return p + extra.filter { e in !p.contains { $0.ex == e.ex } }
+    }
     var hasPlan: Bool { !items.isEmpty }
     var totalSets: Int { items.reduce(0) { $0 + $1.sets } }
     var doneSets: Int { items.reduce(0) { $0 + min(done($1), $1.sets) } }
 
     /// Die Übung, die gerade dran ist
     var current: WatchItem? {
-        if let id = pickedID, let it = items.first(where: { $0.id == id }), done(it) < it.sets { return it }
+        if let id = pickedID, let it = items.first(where: { $0.id == id }) ?? itemFor(pickedID: id), done(it) < it.sets { return it }
         return choose { done($0) }
+    }
+
+    /// Auf der Uhr hinzugefügte Übung steht inzwischen im Plan vom iPhone (andere id): über die Übung finden
+    private func itemFor(pickedID id: String) -> WatchItem? {
+        guard let ex = id.split(separator: "-", maxSplits: 1).last.map(String.init) else { return nil }
+        return items.first { $0.ex == ex }
     }
 
     var next: WatchItem? {
@@ -331,8 +484,11 @@ final class WatchModel: NSObject, ObservableObject {
         values = v
     }
 
+    private var pickedAt: Date?
+
     func pick(_ item: WatchItem) {
         pickedID = item.id
+        pickedAt = Date()
         valuesFor = ""
         refreshValues()
     }
@@ -362,8 +518,20 @@ final class WatchModel: NSObject, ObservableObject {
         var label: [String: Any] = ["kind": "set", "src": source, "ex": cur.ex, "name": cur.n, "type": cur.t,
                                     "set": n, "ts": now]
         for f in cur.fields { if let x = values[f.key] { label[f.key] = x } }
+        lastLearned = false
         if let d = lastDetected, now - d.end < 180 {
             label["det"] = ["start": d.start, "end": d.end, "reps": d.reps, "period": d.period, "rhythm": d.rhythm]
+            // Übung lernen: dieser Satz gehört zu dieser Übung
+            if let f = d.features, cur.t == "w" || cur.t == "bw" || cur.t == "carry" {
+                ExerciseClassifier.learn(f, ex: cur.ex, name: cur.n, type: cur.t)
+                lastLearned = true
+            }
+            lastDetected = nil
+        }
+        // Auf der Uhr hinzugefügte Übung bleibt offen, bis eine andere erkannt oder gewählt wird
+        if let k = extra.firstIndex(where: { $0.id == cur.id }), n >= extra[k].sets {
+            extra[k].sets = n + 1
+            saveExtra()
         }
         motion.label(label)
         if source == "manual" { suggestion = nil }
@@ -463,6 +631,7 @@ extension WatchModel: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         guard error == nil else { return }
         try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+        Task { @MainActor in WatchModel.shared.refreshWaiting() }
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
@@ -474,6 +643,7 @@ extension WatchModel: WCSessionDelegate {
             WatchModel.shared.askPhone()
             // Aufzeichnungen, die noch auf der Uhr liegen, ans iPhone schicken
             if !WatchModel.shared.workout.running { WatchMotion.sendAll() }
+            WatchModel.shared.refreshWaiting()
         }
     }
 

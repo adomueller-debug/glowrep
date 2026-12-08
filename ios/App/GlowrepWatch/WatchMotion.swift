@@ -31,14 +31,24 @@ final class WatchMotion {
     var onSet: ((DetectedSet) -> Void)?
     /// Bewegung beginnt / endet (für „Satz läuft…“)
     var onMoving: ((Bool) -> Void)?
+    /// Wiederholungen im laufenden Satz (Phase 3), nur bei Änderung
+    var onLiveReps: ((Int) -> Void)?
+    /// Merkmale der ersten ~12 s eines Satzes, um die Übung schon während des Satzes zu erkennen (Phase 4)
+    var onEarlyFeatures: (([Double]) -> Void)?
+    private var lastLive = 0
+    private var earlySent = false
 
     var available: Bool { manager.isDeviceMotionAvailable }
 
-    func start(record: Bool) {
+    /// xSign: +1, wenn die x-Achse zur Hand zeigt (linkes Handgelenk mit Krone rechts oder rechtes mit Krone links)
+    func start(record: Bool, xSign: Double = 1) {
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
         queue.addOperation { [weak self] in
             guard let self = self else { return }
             self.detector.reset()
+            self.detector.xSign = xSign
+            self.lastLive = 0
+            self.earlySent = false
             self.clockOffset = nil
             if record { self.openFiles() }
         }
@@ -56,7 +66,21 @@ final class WatchMotion {
             let moving = self.detector.isMoving
             if moving != wasMoving {
                 wasMoving = moving
+                if !moving { self.lastLive = 0; self.earlySent = false }
                 DispatchQueue.main.async { self.onMoving?(moving) }
+            }
+            let live = self.detector.liveReps
+            if moving, live != self.lastLive {
+                self.lastLive = live
+                DispatchQueue.main.async { self.onLiveReps?(live) }
+            }
+            // Nach etwa 12 s Satz: Übung schon jetzt erkennen
+            if moving, !self.earlySent, let st = self.detector.setStart, s.t - st >= 12 {
+                self.earlySent = true
+                let seg = self.detector.currentSegment
+                if let f = ExerciseClassifier.features(seg[...], xSign: xSign) {
+                    DispatchQueue.main.async { self.onEarlyFeatures?(f) }
+                }
             }
             if let set = found { DispatchQueue.main.async { self.onSet?(set) } }
         }
@@ -128,6 +152,12 @@ final class WatchMotion {
         _ = try? h.seekToEnd()
         try? h.write(contentsOf: Data(text.utf8))
         try? h.close()
+    }
+
+    /// Aufzeichnungen, die noch auf der Uhr liegen (Paare aus .csv und .labels.jsonl zählen einmal)
+    static func waitingRecordings() -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "csv" }.count
     }
 
     /// Alle noch nicht übertragenen Aufzeichnungen ans iPhone schicken (WatchConnectivity übernimmt
