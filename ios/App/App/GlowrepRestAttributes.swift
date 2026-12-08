@@ -16,6 +16,7 @@ struct GlowrepRestAttributes: ActivityAttributes {
         var resting: Bool? = nil      // false: keine Pause, nur das laufende Training zeigen
         var canTick: Bool? = nil      // true: nächster Satz kann im Sperrbildschirm abgehakt werden
         var tone: Int? = nil          // Tagesfarbe (GlowTone.rawValue), damit der Sperrbildschirm zur App passt
+        var tickLabel: String? = nil  // Text des Knopfs: „Satz fertig“ oder beim Aufwärmen „Erledigt“
     }
     var day: String          // z. B. "Tag B"
 }
