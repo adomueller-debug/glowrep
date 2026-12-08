@@ -1248,7 +1248,7 @@ struct NodeRow: View {
         switch node.t {
         case "pills": PillButtons(items: node.list("items"))
         case "planBoard": PlanBoard(tiles: node.list("items"), assistant: node)
-        case "planWeek": PlanWeekHeader()
+        case "planWeek": PlanWeekBoard()
         case "warmRow": WarmRow(node: node)
         case "rotateRow": RotateRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
