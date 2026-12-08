@@ -1768,6 +1768,10 @@ const firstEx = () => { const d = DAYS[curDayKey()] || DAYS[Object.keys(DAYS)[0]
 function warmEx(s, w) { return w.ex === 'warmsets' ? firstEx() : (s && s.wsw && s.wsw[w.ex]) || w.ex; }
 const warmName = (w, cur) => w.ex === 'warmsets' ? 'Aufwärmsätze: ' + EX[cur].n : EX[cur].n;
 function warmSkipped(s, w) { return !!(s && s.wskip && s.wskip[w.ex]); }
+// Aufwärmen und Reha dieses Trainings: Liste aus dem Profil (WARM) plus spontan hinzugefügte Übungen (s.wadd, Jonas 2026-12-08).
+// Freies Training (Tag F) hat nur die hinzugefügten. Positionen ab WARM.length zeigen in s.wadd.
+function PW(s) { const base = s && s.day === 'F' ? [] : WARM, x = s && Array.isArray(s.wadd) ? s.wadd.filter(w => w && EX[w.ex]) : []; return x.length ? base.concat(x) : base; }
+const PWs = () => PW(S.sessions[sidFor(curDate(), SH.day || curDayKey())]);
 const GRP = { w: { t: 'Aufwärmen', get sub() { const o = WARM_OPT.find(x => x[0] === (S.profile.warm || 'erg')); return S.profile.warm ? (o ? o[1] : '') + (S.profile.mob !== false && !rehaLegacy() ? ' und Mobilisation' : '') : 'Rad oder Ergometer'; } },
   r: { t: 'Reha', get sub() { return rehaLegacy() ? 'Dehnen, Mobilität, Adduktoren' : rehaAreas().map(a => REHA[a].t).join(', '); } } };
 const I = (ex, sets, reps, rir, o = {}) => Object.assign({ ex, sets, reps, rir, type: 'w', rest: 90, inc: 2.5 }, o);
@@ -1783,16 +1787,16 @@ function setSec(it) { return it.sets ? (exSec(it) - 75) / it.sets : 0; }
 const mins = sec => Math.max(1, Math.round(sec / 60));
 const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + ' min' : ''}`.trim() : m + ' min'; };
 function dayDur(key) {
-  const its = dayItems(key);
-  const warm = WARM.filter(w => wg(w) === 'w').reduce((a, w) => a + w.sec, 0);
-  const reha = rehaOn() ? WARM.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
+  const its = dayItems(key), P = PW(S.sessions[sidFor(curDate(), key)]);
+  const warm = P.filter(w => wg(w) === 'w').reduce((a, w) => a + w.sec, 0);
+  const reha = rehaOn() ? P.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
   const train = its.filter(it => it.ex !== 'copen').reduce((a, it) => a + exSec(it), 0);
   return { warm, reha, train, total: warm + reha + train };
 }
 function dayLeft(key, s) {
   if (!s) return null;
   let left = 0, any = false;
-  WARM.forEach(w => { if (wg(w) === 'r' && !rehaOn()) return; if (warmSkipped(s, w) || phaseEnded(s, wg(w))) return; if (s.warm && s.warm[w.ex]) any = true; else left += w.sec; });
+  PW(s).forEach(w => { if (wg(w) === 'r' && !rehaOn()) return; if (warmSkipped(s, w) || phaseEnded(s, wg(w))) return; if (s.warm && s.warm[w.ex]) any = true; else left += w.sec; });
   dayItems(key, s.date).forEach((it, i) => { if (it.ex === 'copen' && (!rehaOn() || phaseEnded(s, 'r'))) return; const ns = slotVal(s.nset, key, i); if (ns > 0) it = Object.assign({}, it, { sets: ns }); const n = doneSets(s, it.ex).length; if (n) any = true; left += n >= it.sets ? 0 : exSec(it) - n * setSec(it); });
   return any ? left : null;
 }
@@ -1844,6 +1848,9 @@ const JDAYS = { // Jonas' original plan (default for existing data)
 const JWD_MAP = { 1: 'A', 3: 'B', 5: 'C', 0: 'D', 4: 'Y' };
 // active plan (rebuilt by applyPlan from profile.myPlan; falls back to JDAYS)
 const DAYS = Object.assign({}, JDAYS), WD_MAP = Object.assign({}, JWD_MAP);
+// Freies Training (Jonas 2026-12-08): ohne Plan starten und Übungen, Aufwärmen und Reha spontan hinzufügen.
+// Tag „F“ ist nicht aufzählbar: Plan, Wochenplan und Export sehen ihn nicht, „'F' in DAYS“ gilt aber.
+Object.defineProperty(DAYS, 'F', { value: { wd: -1, short: 'Frei', title: 'Freies Training', dur: '', items: [] }, enumerable: false, configurable: true, writable: true });
 const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const PLAN_START = '2026-11-30';
@@ -2187,7 +2194,29 @@ function simScore(base, id) {
   if (ma[0][0] && ma[0][0] === mb[0][0]) return 2;
   return 0;
 }
+// Aufwärmen oder Reha spontan hinzufügen (Jonas 2026-12-08): Cardio + Mobilisation bzw. Reha-Übungen nach Bereich
+function prepCands(g) {
+  if (g === 'w') {
+    const cardio = [...new Set(WARM_OPT.map(o => o[0]).concat(WARM_ALT.cardio))].filter(id => EX[id]).map(id => ({ ex: id, dose: '5–10 min locker', sec: 420 }));
+    const mob = [...new Set(MOBI.map(m => m.ex).concat(WARM_ALT.mob))].filter(id => EX[id]).map(id => { const m = MOBI.find(x => x.ex === id); return { ex: id, dose: m ? m.dose : '1–2 Runden locker', sec: m ? m.sec : 60 }; });
+    return [['Cardio', cardio], ['Mobilisation', mob]];
+  }
+  const lv = rehaLvl(), out = [];
+  REHA_GRP.forEach(([, keys]) => keys.forEach(k => { const A = REHA[k], seen = new Set(); const L = A.items.filter(it => EX[it.ex] && it.st.includes(lv) && !seen.has(it.ex) && seen.add(it.ex)).map(it => ({ ex: it.ex, dose: it.dose, sec: it.sec })); if (L.length) out.push([A.t, L]); }));
+  return out;
+}
+function prepPickList(q) {
+  const s = S.sessions[sidFor(curDate(), SH.day)], have = new Set(PW(s).filter(w => !warmSkipped(s, w)).map(w => w.ex)), nq = normQ(q);
+  let h = '';
+  prepCands(SH.prepAdd).forEach(([t, L]) => {
+    const rows = L.filter(x => !nq || normQ(EX[x.ex].n).includes(nq) || normQ(t).includes(nq));
+    if (rows.length) h += `<div class="pick-g">${esc(t)}</div>` + rows.map(x => `<button class="pick-r" ${have.has(x.ex) ? 'disabled aria-disabled="true"' : `data-addprep="${x.ex}" data-dose="${esc(x.dose)}" data-sec="${x.sec}"`}><span class="thumb">${figSVG(x.ex)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[x.ex].n)}</span><span class="cap">${esc(x.dose)}${have.has(x.ex) ? ' · schon dabei' : ''}</span></span></button>`).join('');
+  });
+  return h || '<div class="cap" style="padding:16px">Keine Treffer</div>';
+}
+function openAddPrep(g) { SH.pick = true; SH.addMode = true; SH.prepAdd = g; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
 function pickList(q) {
+  if (SH.prepAdd && SH.addMode) return prepPickList(q);
   const add = !!SH.addMode || !!SH.lib, base = add ? null : dayItems(SH.day)[SH.idx].ex, cur = add ? null : itemFor(SH.day, SH.idx, curDate()).ex;
   const inDay = SH.lib ? new Set() : add ? new Set(dayItems(SH.day).map((it, i) => itemFor(SH.day, i, curDate()).ex)) : new Set();
   const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id));
@@ -2221,6 +2250,7 @@ function pickList(q) {
   return h || '<div class="cap" style="padding:16px">Keine Treffer</div>';
 }
 function pickChips() {
+  if (SH.prepAdd && SH.addMode) return '';
   const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id));
   const have = new Set(all.flatMap(catsOf)), cat = SH.pickCat || ((SH.addMode || SH.lib) ? 'all' : 'sim');
   const c = [...((SH.addMode || SH.lib) ? [] : [['sim', 'Ähnlich']]), ['all', 'Alle'], ...PICK_CATS.filter(x => have.has(x)).map(x => [x, x])];
@@ -2228,9 +2258,9 @@ function pickChips() {
 }
 function pickHTML() {
   if (SH.lib) return `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Alle Übungen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Übungsbibliothek</h1><input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}"><div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div><div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
-  const add = !!SH.addMode, base = add ? null : dayItems(SH.day)[SH.idx].ex;
-  return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? 'Tag ' + esc(SH.day) + ' · nur heute' : 'Übung tauschen'}</span><span style="width:44px"></span></div>
-  <h1 class="ex-name" style="margin-top:4px">${add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>
+  const add = !!SH.addMode, base = add ? null : dayItems(SH.day)[SH.idx].ex, pa = add && SH.prepAdd;
+  return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayLabel(SH.day) + ' · nur heute' : 'Übung tauschen'}</span><span style="width:44px"></span></div>
+  <h1 class="ex-name" style="margin-top:4px">${pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>
   <input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}">
   <div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div>
   <div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
@@ -2714,6 +2744,7 @@ function weekInfo(dISO) {
   return { w, ph };
 }
 const sidFor = (date, day) => `s-${date}-${day}`;
+const dayLabel = k => k === 'F' ? 'Freies Training' : 'Tag ' + k;
 function sess(sid, day, date, create) {
   if (!S.sessions[sid] && create) S.sessions[sid] = { type: 'session', date, day, ex: {}, warm: {}, created: Date.now() };
   return S.sessions[sid];
@@ -2771,7 +2802,7 @@ function weekDayData(off) {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
     const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
-    const tag = k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+    const tag = k === 'F' ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
   });
 }
@@ -2787,7 +2818,7 @@ function weekStrip() {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
     const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
-    const tag = k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+    const tag = k === 'F' ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     h += `<button data-date="${dt}" aria-pressed="${dt === sel}" class="${dt === td ? 'is-today' : ''} ${k === 'R' && !ac.length ? 'rest' : ''}"><small>${WD[d.getDay()].slice(0, 2)}</small><b class="num">${d.getDate()}</b><span class="tag">${tag}</span>${logged ? '<i class="ld"></i>' : ''}</button>`;
   });
   return h + '</div>';
@@ -2810,7 +2841,7 @@ function lastLine(ex, sid) {
   return '';
 }
 function prepCard(g, s, extra) {
-  const items = WARM.map((w, i) => Object.assign({ i, cur: warmEx(s, w) }, w)).filter(w => wg(w) === g && !warmSkipped(s, w));
+  const items = PW(s).map((w, i) => Object.assign({ i, cur: warmEx(s, w) }, w)).filter(w => wg(w) === g && !warmSkipped(s, w));
   const done = items.filter(w => s && s.warm && s.warm[w.ex]).length + extra.filter(x => x.done).length;
   const total = items.length + extra.length, open = S.open[g];
   if (!total) return '';
@@ -2822,8 +2853,10 @@ function prepCard(g, s, extra) {
   }
   return h + '</div>';
 }
+const FREE_GO = `<button class="btn sec live-go" id="freeStart">Freies Training starten</button>`;
+const PREP_ADD = `<div class="live-acts"><button class="btn sec" id="addWarm">+ Aufwärmen</button><button class="btn sec" id="addReha">+ Reha</button></div>`;
 const ADD_ROW = `<button class="add-row" id="addEx"><span class="add-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Übung hinzufügen</button>`;
-function openAdd() { SH.pick = true; SH.addMode = true; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
+function openAdd() { SH.pick = true; SH.addMode = true; SH.prepAdd = null; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
 function exRow(it, i, s, sid) {
   const done = s ? doneSets(s, it.ex).length : 0;
   return `<button class="row" data-ex="${i}" data-sets="${done}/${it.sets}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div>${(() => { const l = lastLine(it.ex, sid); return l ? `<div class="row-last">${l}</div>` : ''; })()}</span>${done >= it.sets ? `<span class="val num sc-done" aria-label="Alle ${it.sets} Sätze erledigt">✓ ${done}/${it.sets}</span>` : done ? `<span class="val num sc-part" aria-label="${done} von ${it.sets} Sätzen">${done}/${it.sets}</span>` : ''}</button>`;
@@ -2847,12 +2880,12 @@ function renderToday() {
     h += painBanner(d, key);
     const rehaEx = items.map((it, i) => ({ it, i })).filter(x => x.it.ex === 'copen' && !isSkipped(s, x.i));
     const extra = rehaEx.map(({ it, i }) => { const n = s ? doneSets(s, it.ex).length : 0; return { done: n >= it.sets, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(it, i, s, sid)}</div>` }; });
-    const dd = dayDur(key), lf = dayLeft(key, s);
-    if (lf != null) h += `<div class="card dur"><div class="dur-top"><div><div class="cap">${lf != null ? 'Noch ca.' : 'Dauer gesamt'}</div><div class="dur-big num">${fmtMin(lf != null ? lf : dd.total)}</div></div>${lf != null ? `<div class="cap" style="text-align:right">von ca. ${fmtMin(dd.total)}</div>` : ''}</div><div class="dur-bar"><i style="flex:${dd.warm};background:var(--warn)"></i><i style="flex:${dd.train};background:var(--accent)"></i><i style="flex:${dd.reha};background:var(--good)"></i></div><div class="dur-leg"><span><b style="background:var(--warn)"></b>Aufwärmen ${fmtMin(dd.warm)}</span><span><b style="background:var(--accent)"></b>Training ${fmtMin(dd.train)}</span>${dd.reha ? `<span><b style="background:var(--good)"></b>Reha ${fmtMin(dd.reha)}</span>` : ''}</div></div>`;
     h += prepCard('w', s, []);
     const firstTime = items.some(it => it.ex !== 'copen' && it.type !== 'cardio' && !baselineOf(it.ex) && !exHistory(it.ex, sid).length);
-    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}${ssHint(key, d, s)}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:</div><div class="card list">${ADD_ROW}</div>`;
-    if (rehaOn()) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
+    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}${ssHint(key, d, s)}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${key === 'F' ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
+    // Aufwärmen und Reha spontan dazunehmen: im freien Training und während eines Trainings
+    if (key === 'F' || (s && s.started && !s.finished && d === today())) h += PREP_ADD;
+    if (rehaIn(s)) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
     h += actSection(d);
@@ -2864,11 +2897,14 @@ function renderToday() {
     h += actSection(d) + dayDelBtn('Y');
   } else if (isRemoved(d)) {
     const ac = actsFor(d);
+    if (isToday && !needsSetup()) h += FREE_GO;
     if (!ac.length) h += `<div class="card rest"><div class="row-name" style="font-size:19px">Training entfernt</div><p>Der Tag ist jetzt frei. Trag eine andere Sportart ein oder hol das Training zurück.</p></div>`;
     h += actSection(d) + `<button class="btn ghost" data-ovr="">Training wiederherstellen</button>`;
   } else if (actsFor(d).length) {
+    if (isToday && !needsSetup()) h += FREE_GO;
     h += actSection(d);
   } else {
+    if (isToday && !needsSetup()) h += FREE_GO;
     h += `<div class="card rest"><div class="row-name" style="font-size:19px">${wd === 2 && legacy() ? 'Rad oder Crosstrainer locker' : 'Frei oder locker aktiv'}</div><p>${wd === 2 && legacy() ? '30–40 min bei Puls ca. 120–140, dazu 8.000–10.000 Schritte.' : legacy() ? 'Spaziergang, Rad oder Schwimmen, 0–40 min. Laufen nur mit Physio-Freigabe.' : 'Spaziergang, Rad oder Schwimmen, ganz nach Lust.'}</p></div>`;
     h += actSection(d);
   }
@@ -2883,7 +2919,7 @@ function nextTraining() {
 
 /* ---------- exercise sheet ---------- */
 const SH = { day: null, idx: null, warm: null, draft: {} };
-function openEx(day, idx) { SH.pick = false; SH.addMode = false; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
+function openEx(day, idx) { SH.pick = false; SH.addMode = false; SH.prepAdd = null; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
 // nächste Übung im selben Teil (Training oder Reha/Copenhagen), übersprungene ausgelassen
 function nextExIdx(key, i, s) { const L = dayItems(key), co = L[i] && L[i].ex === 'copen', O = dayOrder(key, curDate(), s); let p = O.indexOf(i) + 1; while (p < O.length && (isSkipped(s, O[p]) || (L[O[p]].ex === 'copen') !== co)) p++; return p < O.length ? O[p] : null; }
 function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
@@ -2897,6 +2933,17 @@ function prefill(it, sid, i) {
   if (cur) { const o = {}; Object.keys(cur).forEach(k => { if (cur[k] != null) o[k] = cur[k]; }); return Object.assign({}, prefill0(it, sid, i), o); }
   return prefill0(it, sid, i);
 }
+// Gewicht eines Satzes geändert: in alle späteren, noch offenen Sätze übernehmen (auch nachträglich in der Pause)
+function carryKg(s, sid, it, j, kg) {
+  if (kg == null || !s || !s.ex || !s.ex[it.ex] || (s.ex[it.ex][j] && s.ex[it.ex][j].w)) return;
+  const arr = s.ex[it.ex], n = Math.max(it.sets, arr.length);
+  for (let k = j + 1; k < n; k++) {
+    const x = arr[k]; if (x && x.d) continue; if (x && x.w) continue;
+    if (x) x.kg = kg;
+    const dk = it.ex + ':' + k; SH.draft[dk] = Object.assign({}, prefill(it, sid, k), SH.draft[dk], { kg, pre: 0 });
+    const el = document.querySelector(`#sheet .set[data-set="${k}"] input[data-f="kg"]`); if (el && document.activeElement !== el && SH.idx != null && itemFor(SH.day, SH.idx, curDate()).ex === it.ex) el.value = fmt(kg, 2);
+  }
+}
 function prefill0(it, sid, i) {
   const s = S.sessions[sid];
   const k = it.ex + ':' + i; if (SH.draft[k]) return SH.draft[k];
@@ -2906,6 +2953,9 @@ function prefill0(it, sid, i) {
   if (last) { const a = last.all.filter(x => x && x.d); const src = a[i] || prevToday || a[a.length - 1]; v = Object.assign({}, src); v.d = 0; delete v.rir; if (!prevToday && it.type === 'w' && v.kg != null && painState(sid) === 'red') v.kg = Math.max(0, roundTo(v.kg * .8, incOf(it.ex, it.inc))); }
   else if (prevToday) v = Object.assign({}, prevToday);
   else { const b = baselineOf(it.ex); if (b) v = { kg: b.kg, reps: b.reps, sec: b.sec }; }
+  // Gewicht von heute zählt mehr als das vom letzten Mal: wer im ersten Satz mehr oder weniger nimmt, bekommt das auch in den nächsten (Jonas 2026-12-08)
+  const kgToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d && !x.w && x.kg != null).pop() : null;
+  if (kgToday && v.kg != null) v.kg = kgToday.kg;
   if (it.type === 'cardio' && v.min == null) v.min = num(it.reps);
   v.d = 0; v.pre = 1;
   SH.draft[k] = v; return v;
@@ -2942,7 +2992,7 @@ function renderSheet() {
   $('#shBotIn').style.gridTemplateColumns = '';
   let h = '', bot = '';
   if (SH.warm != null) {
-    const w = WARM[SH.warm], sid = sidFor(d, key), s = S.sessions[sid], wx = warmEx(s, w), ex = EX[wx], grp = WARM.filter(x => wg(x) === wg(w));
+    const sid = sidFor(d, key), s = S.sessions[sid], P = PW(s), w = P[SH.warm], wx = warmEx(s, w), ex = EX[wx], grp = P.filter(x => wg(x) === wg(w));
     const on = s && s.warm && s.warm[w.ex];
     h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${GRP[wg(w)].t} ${grp.indexOf(w) + 1}/${grp.length}</span><span style="width:44px"></span></div>`;
     h += `<div class="stage" id="stage">${ex.view === 'front' || ex.noGround ? `<span class="view-tag">${ex.view === 'front' && !ex.noGround ? 'Vorderansicht' : 'Ansicht von oben'}</span>` : ''}${figSVG(wx, 0)}${musStripHTML(wx)}<span class="ztag" id="ztag"></span></div>`;
@@ -2960,7 +3010,7 @@ function renderSheet() {
     const t = it.type, fl = fieldsFor(t);
     const sets = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0;
     const n = Math.max(it.sets, sets);
-    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Tag ${key} · ${dayOrder(key, curDate(), S.sessions[sidFor(curDate(), key)]).indexOf(SH.idx) + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
+    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${dayLabel(key)} · ${dayOrder(key, curDate(), S.sessions[sidFor(curDate(), key)]).indexOf(SH.idx) + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
     // Trainingsmodus: Figur kompakt, gleich darunter Titel, Ziel und Sätze; Variante, Muskeln, Notiz und Anleitung folgen unter den Sätzen
     h += `<div class="stage stage-ex" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
     h += `${it.ss ? '<div class="ss" style="margin-bottom:-10px">Supersatz</div>' : ''}<h1 class="ex-name">${esc(ex.n)}</h1>`;
@@ -2988,7 +3038,7 @@ function renderSheet() {
     bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="shNext">${nx != null ? 'Nächste Übung' : rehaLeft ? 'Weiter zur Reha' : 'Fertig'}</button>`;
   }
   $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = bot;
-  const ex = SH.warm != null ? warmEx(S.sessions[sidFor(curDate(), key)], WARM[SH.warm]) : itemFor(key, SH.idx, curDate()).ex;
+  const ex = SH.warm != null ? warmEx(S.sessions[sidFor(curDate(), key)], PW(S.sessions[sidFor(curDate(), key)])[SH.warm]) : itemFor(key, SH.idx, curDate()).ex;
   startAnim($('#stage'), ex);
 }
 const CHEV_DOWN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -3185,7 +3235,7 @@ function startTimer(sec, name) {
 // iPhone-App: Pause als Live Activity (Sperrbildschirm, Dynamic Island) und Ende-Zeitpunkt für die native Timer-Leiste
 function restNative(on) {
   $('#timer').dataset.end = on ? TM.end : 0;
-  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? 'Tag ' + SH.day : '' } : { type: 'rest', end: 0 }); } catch (e) { }
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? dayLabel(SH.day) : '' } : { type: 'rest', end: 0 }); } catch (e) { }
 }
 // Nach Ablauf zählt die Pause rot ins Minus weiter (auch im Sperrbildschirm), bis der nächste Satz
 // abgehakt, die Pause übersprungen oder das Training beendet wird; nach 15 Minuten verschwindet sie.
@@ -3238,7 +3288,7 @@ function openFinish() {
   const key = curDayKey(), sid = sidFor(curDate(), key), s = S.sessions[sid];
   if (!rehaOn()) { const ss = sess(sid, key, curDate(), true); ss.finished = Date.now(); persist('session', sid); openSummary(sid); showSheet(); return; }
   const p = s && s.pain != null ? s.pain : 1;
-  $('#sheetIn').innerHTML = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Tag ${key}</span><span style="width:44px"></span></div>
+  $('#sheetIn').innerHTML = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">${dayLabel(key)}</span><span style="width:44px"></span></div>
   <h1 class="ex-name">Wie hat sich ${rehaLegacy() ? 'die Leiste' : rehaPlace()} angefühlt?</h1><p class="cap" style="font-size:15px;margin:0">Höchster Schmerz während oder direkt nach dem Training, 0 bis 10.</p>
   <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="pain-n num" id="painN">${p}</div><div class="pain-l" id="painL"></div><input type="range" min="0" max="10" step="1" value="${p}" id="painR" aria-label="Schmerz 0 bis 10"><div class="cap" id="painT" style="font-size:15px;color:var(--ink2)"></div></div>`;
   $('#shBotIn').innerHTML = `<span></span><button class="btn pri" id="painSave">Speichern</button>`;
@@ -3795,8 +3845,8 @@ function headHTML(d, key, ov) {
   const when = isToday ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : d === addDays(today(), -1) ? 'Gestern' : 'Am ' + WD[wd];
   const s = S.sessions[sidFor(d, key)];
   const ac = actsFor(d), acN = ac.map(actName).join(' + ');
-  const line = key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
-  const tag = key in DAYS ? `Tag ${key}` : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
+  const line = key === 'F' ? (s && s.finished ? pick(MOT.done) : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
+  const tag = key in DAYS ? dayLabel(key) : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
   const meta = (key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : ac.length ? fmtMin(ac.reduce((x, a) => x + (+a.min || 0), 0) * 60) + ' · ' + INT[Math.max(...ac.map(a => +a.int || 1))][0] : '8.000+ Schritte') + ((key in DAYS || key === 'Y') && ac.length ? ' · + ' + acN : '');
   return `<div class="hdr-top"><div class="hdr-txt"><div class="eyebrow">${esc(longDate(d))}</div><h1 class="hdr-date">${esc(when)}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 44, 4.5, 'ring-mini', !ov.pct ? '<span class="num" style="font-size:10px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><div class="hdr2"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS || ac.length ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
 }
@@ -3862,14 +3912,14 @@ function setupPage(h) {
 }
 
 
-function skipWarm(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), w = WARM[i]; s.wskip = Object.assign({}, s.wskip, { [w.ex]: on ? 1 : 0 }); persist('session', sid); renderToday(); }
+function skipWarm(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), w = PW(s)[i]; if (!w) return; s.wskip = Object.assign({}, s.wskip, { [w.ex]: on ? 1 : 0 }); persist('session', sid); renderToday(); }
 function warmSwipe(s0, i) {
-  if (s0.dx < -88) { if (navigator.vibrate) navigator.vibrate(10); s0.row.style.transition = 'transform .22s ease-in'; s0.row.style.transform = 'translateX(-110%)'; setTimeout(() => { skipWarm(i, true); toast(`${warmName(WARM[i], warmEx(S.sessions[sidFor(curDate(), curDayKey())], WARM[i]))} für heute entfernt`, 'Rückgängig', () => skipWarm(i, false)); }, 200); return; }
+  if (s0.dx < -88) { if (navigator.vibrate) navigator.vibrate(10); s0.row.style.transition = 'transform .22s ease-in'; s0.row.style.transform = 'translateX(-110%)'; setTimeout(() => { skipWarm(i, true); toast(`${(() => { const s1 = S.sessions[sidFor(curDate(), curDayKey())], w1 = PW(s1)[i]; return w1 ? warmName(w1, warmEx(s1, w1)) : 'Übung'; })()} für heute entfernt`, 'Rückgängig', () => skipWarm(i, false)); }, 200); return; }
   s0.row.style.transition = 'transform .3s cubic-bezier(.2,.9,.25,1)'; s0.row.style.transform = ''; setTimeout(() => s0.w.classList.remove('l', 'r', 'go'), 300);
-  if (s0.dx > 88) { if (navigator.vibrate) navigator.vibrate(10); openWarm(i); SH.wpick = WARM[i].ex !== 'warmsets'; renderSheet(); }
+  if (s0.dx > 88) { if (navigator.vibrate) navigator.vibrate(10); openWarm(i); SH.wpick = (PWs()[i] || {}).ex !== 'warmsets'; renderSheet(); }
 }
 function warmPickHTML() {
-  const w = WARM[SH.warm], s = S.sessions[sidFor(curDate(), SH.day)], cur = warmEx(s, w), list = (w.area ? [...new Set(REHA[w.area].items.map(x => x.ex))] : WARM_ALT[w.ex === 'erg' || WARM_ALT.cardio.includes(w.ex) ? 'cardio' : 'mob']).filter(id => EX[id] && (id === w.ex || !WARM.some(x => x.ex === id && x !== w) || WARM_ALT.cardio.includes(id)));
+  const s = S.sessions[sidFor(curDate(), SH.day)], w = PW(s)[SH.warm], cur = warmEx(s, w), list = (w.area ? [...new Set(REHA[w.area].items.map(x => x.ex))] : WARM_ALT[w.ex === 'erg' || WARM_ALT.cardio.includes(w.ex) ? 'cardio' : 'mob']).filter(id => EX[id] && (id === w.ex || !WARM.some(x => x.ex === id && x !== w) || WARM_ALT.cardio.includes(id)));
   return `<div class="sh-top"><button class="icon-btn" id="wpickClose" aria-label="Zurück">${CHEV_L}</button><span class="cap">Übung tauschen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Statt ${esc(EX[w.ex].n)}</h1><div class="card pick-l" style="margin-top:14px">${list.map(id => `<button class="pick-r ${id === cur ? 'on' : ''}" data-wswap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}${id === w.ex ? ' <span class="cap">(Plan)</span>' : ''}</span></span></button>`).join('')}</div>`;
 }
 
@@ -4217,7 +4267,8 @@ const fmtEl = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.flo
 /* Ablauf beim Live-Training (Jonas, 2026-12-02): erst Aufwärmen (abhaken oder beenden),
    dann das Training Übung für Übung, am Ende die Reha-Übungen. s.pend = { w: 1, r: 1 } heißt: Teil vorzeitig beendet. */
 function phaseEnded(s, g) { return !!(s && s.pend && s.pend[g]); }
-function prepOpenIdx(s, g) { const r = []; if (g === 'r' && !rehaOn()) return r; WARM.forEach((w, i) => { if (wg(w) === g && !warmSkipped(s, w) && !(s && s.warm && s.warm[w.ex])) r.push(i); }); return r; }
+const rehaIn = s => rehaOn() || !!(s && Array.isArray(s.wadd) && s.wadd.some(w => w && w.g === 'r'));
+function prepOpenIdx(s, g) { const r = []; if (g === 'r' && !rehaIn(s)) return r; PW(s).forEach((w, i) => { if (wg(w) === g && !warmSkipped(s, w) && !(s && s.warm && s.warm[w.ex])) r.push(i); }); return r; }
 function trainOpenIdx(s, key, d, copen) {
   const r = [], items = dayItems(key, d);
   if (copen && !rehaOn()) return r;
@@ -4235,18 +4286,36 @@ function trainOpenIdx(s, key, d, copen) {
 }
 function liveStep(s, key, d) {
   const items = dayItems(key, d), trained = items.some(it => it.ex !== 'copen' && doneSets(s, it.ex).length);
+  // selbst gewählte Übung („Jetzt machen“ im Trainings-Dialog), solange sie noch offen ist
+  const fo = liveFocus(s, key, d); if (fo) return fo;
   if (!trained && !phaseEnded(s, 'w')) { const w = prepOpenIdx(s, 'w'); if (w.length) return { g: 'w', warm: w[0] }; }
   const t = trainOpenIdx(s, key, d, false); if (t.length) return { g: 't', idx: t[0] };
-  if (rehaOn() && !phaseEnded(s, 'r')) { const r = prepOpenIdx(s, 'r'); if (r.length) return { g: 'r', warm: r[0] }; const c = trainOpenIdx(s, key, d, true); if (c.length) return { g: 'r', idx: c[0] }; }
+  if (rehaIn(s) && !phaseEnded(s, 'r')) { const r = prepOpenIdx(s, 'r'); if (r.length) return { g: 'r', warm: r[0] }; const c = trainOpenIdx(s, key, d, true); if (c.length) return { g: 'r', idx: c[0] }; }
   return null;
+}
+// s.focus = 'w:<Position>' (Aufwärmen/Reha) oder 'x:<Position>' (Übung): diese Übung ist jetzt dran
+function liveFocus(s, key, d) {
+  const f = s && s.focus; if (!f) return null;
+  const k = f.slice(0, 1), i = +f.slice(2);
+  if (k === 'w') { const w = PW(s)[i]; if (w && !warmSkipped(s, w) && !(s.warm && s.warm[w.ex])) return { g: wg(w), warm: i }; return null; }
+  const it = itemFor(key, i, d); if (!it || !EX[it.ex] || isSkipped(s, i) || doneSets(s, it.ex).length >= it.sets) return null;
+  return { g: it.ex === 'copen' ? 'r' : 't', idx: i };
+}
+// Zeitpunkt, ab dem eine Übung dran war (Zeit pro Übung im Trainings-Dialog). s.at = { 'w:erg': ms, 'x:bench': ms }
+function liveMark(s, st) {
+  if (!s || !st || !s.started) return;
+  const k = st.warm != null ? 'w:' + (PW(s)[st.warm] || {}).ex : 'x:' + (itemFor(s.day, st.idx, s.date) || {}).ex;
+  if (s.at && s.at[k]) return;
+  s.at = Object.assign({}, s.at, { [k]: Date.now() }); s.updated = Date.now(); persist('session', liveSid());
 }
 function liveInfo() {
   const sid = liveSid(); if (!sid) return null;
   const s = S.sessions[sid], key = s.day; if (!(key in DAYS)) return null;
   const st = liveStep(s, key, s.date);
+  try { liveMark(s, st); } catch (e) { }
   if (!st) return { sid, key, idx: null, ex: null, phase: null, name: 'Alle Übungen erledigt', next: 'Tippen und Training abschließen', start: s.started };
   if (st.warm != null) {
-    const w = WARM[st.warm], cur = warmEx(s, w), grp = WARM.filter(x => wg(x) === st.g && !warmSkipped(s, x));
+    const P = PW(s), w = P[st.warm], cur = warmEx(s, w), grp = P.filter(x => wg(x) === st.g && !warmSkipped(s, x));
     return { sid, key, idx: null, warm: st.warm, phase: st.g, ex: cur, name: warmName(w, cur), next: `${GRP[st.g].t} ${grp.indexOf(w) + 1}/${grp.length} · ${w.dose}`, start: s.started, canTick: false };
   }
   const idx = st.idx, it = itemFor(key, idx, s.date), n = doneSets(s, it.ex).length, v = prefill(it, sid, n) || {}, t = it.type;
@@ -4310,7 +4379,7 @@ function liveTick() {
   el.classList.toggle('show', !sheetOpen && !timerOn);
 }
 function liveNative(L) {
-  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: 'Tag ' + L.key, canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: dayLabel(L.key), canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
 }
 /* ---------- iPhone-App: native Trainings-Übersicht (Jonas 2026-12-03, Vorschlag 1–6) ----------
    Liefert alle Übungen des laufenden Trainings als Daten und nimmt Eingaben direkt entgegen.
@@ -4325,35 +4394,43 @@ const GW = window.GW = {
     const rows = Array.from({ length: n }, (_, j) => { const x = arr[j], v = prefill(it, sid, j) || {}; return { lab: lab[j], d: !!(x && x.d), w: !!(x && x.w), v: fl.map(([f]) => v[f] == null ? '' : fmt(v[f], 2)) }; });
     return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: it.type === 'cardio' ? String(it.reps) : `${it.sets} × ${it.reps} ${unitOf(it.type)}${it.side ? ' pro Seite' : ''}`, fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null };
   },
-  warmItem(L, w, i) { const cur = warmEx(L.s, w); return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, done: !!(L.s.warm && L.s.warm[w.ex]), sets: 1 }; },
+  warmItem(L, w, i) {
+    const cur = warmEx(L.s, w), dn = L.s.warm && L.s.warm[w.ex];
+    return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (L.s.day === 'F' ? 0 : WARM.length) ? 1 : 0 };
+  },
+  // Zeiten einer Übung: dran seit (s.at) und fertig um (letzter Satz)
+  times(L, x) {
+    const arr = ((L.s.ex || {})[x.ex] || []).filter(y => y && y.d && y.ts), first = arr.length ? Math.min(...arr.map(y => y.ts)) : null;
+    x.at = (L.s.at || {})['x:' + x.ex] || first; x.end = x.done >= x.sets && arr.length ? Math.max(...arr.map(y => y.ts)) : null;
+    const it = itemFor(L.key, x.i, L.d); x.sec = it ? exSec(it) : 0; x.mv = 't:' + x.i; return x;
+  },
   model() {
     const L = GW.live(); if (!L) return null;
-    const { s, key, d } = L, ph = s.ph || {}, st = liveStep(s, key, d), blk = [], items = dayItems(key, d);
+    const { s, key, d } = L, ph = s.ph || {}, st = liveStep(s, key, d), blk = [], items = dayItems(key, d), P = PW(s);
+    try { liveMark(s, st); } catch (e) { }
     const cur = st ? (st.warm != null ? 'warm:' + st.warm : 'ex:' + st.idx) : null;
-    const W = WARM.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'w' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i));
-    const wEnd = ph.w || (W.length && W.every(x => x.done) ? Date.now() : null);
-    if (W.length) blk.push({ g: 'w', t: 'Aufwärmen', items: W, ended: !!(phaseEnded(s, 'w') || ph.w || W.every(x => x.done)), a: s.started, b: ph.w || null });
-    const T = dayOrder(key, d, s).map(i => items[i].ex === 'copen' || isSkipped(s, i) ? null : GW.item(L, i)).filter(Boolean);
+    const W = P.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'w' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i));
+    blk.push({ g: 'w', t: 'Aufwärmen', items: W, ended: !!(W.length && (phaseEnded(s, 'w') || ph.w || W.every(x => x.done))), a: s.started, b: ph.w || null });
+    const T = dayOrder(key, d, s).map(i => items[i].ex === 'copen' || isSkipped(s, i) ? null : GW.times(L, GW.item(L, i))).filter(Boolean);
     ssGroups(key, d, s).forEach((g, n) => T.forEach(x => { if (g.includes(x.i)) { x.g = 'g' + n; x.gt = SS_NAME(g.length); } }));
-    blk.push({ g: 't', t: 'Training', items: T, ended: T.every(x => x.done >= x.sets), a: ph.w || (W.length ? null : s.started), b: ph.t || null });
-    if (rehaOn() && !phaseEnded(s, 'r')) {
-      const R = WARM.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'r' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i))
-        .concat(items.map((it, i) => it.ex === 'copen' && !isSkipped(s, i) ? GW.item(L, i) : null).filter(Boolean));
-      if (R.length) blk.push({ g: 'r', t: 'Reha', items: R, ended: R.every(x => x.done >= x.sets), a: ph.t || null, b: null });
-    }
-    void wEnd;
-    const dd = dayDur(key), lf = dayLeft(key, s);
-    return { sid: L.sid, key, title: `Tag ${key} · ${DAYS[key].title}`, start: s.started, phase: st ? st.g : null, cur,
-      left: lf == null ? dd.total : lf, total: dd.total, dur: [dd.warm, dd.train, rehaOn() ? dd.reha : 0],
-      blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length), skipped: skipCount(s) };
+    blk.push({ g: 't', t: 'Training', items: T, ended: !!(T.length && T.every(x => x.done >= x.sets)), a: ph.w || (W.length ? null : s.started), b: ph.t || null });
+    const R = rehaIn(s) && !phaseEnded(s, 'r') ? P.map((w, i) => [w, i]).filter(([w]) => wg(w) === 'r' && !warmSkipped(s, w)).map(([w, i]) => GW.warmItem(L, w, i))
+      .concat(items.map((it, i) => it.ex === 'copen' && !isSkipped(s, i) ? GW.times(L, GW.item(L, i)) : null).filter(Boolean)) : [];
+    blk.push({ g: 'r', t: 'Reha', items: R, ended: !!(R.length && R.every(x => x.done >= x.sets)), a: ph.t || null, b: null });
+    const dd = dayDur(key), lf = dayLeft(key, s), on = $('#timer').classList.contains('on');
+    return { sid: L.sid, key, title: key === 'F' ? 'Freies Training' : `Tag ${key} · ${DAYS[key].title}`, free: key === 'F', start: s.started, phase: st ? st.g : null, cur,
+      left: lf == null ? dd.total : lf, total: dd.total, dur: [dd.warm, dd.train, rehaIn(s) ? dd.reha : 0],
+      rest: on && TM.end ? { end: TM.end, total: TM.total, name: TM.name || '' } : null, focus: s.focus || null,
+      blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length), skipped: skipCount(s) + Object.values(s.wskip || {}).filter(Boolean).length };
   },
   touch(L) { L.s.updated = Date.now(); persist('session', L.sid); try { hcClear(); renderToday(); } catch (e) { } liveSig = ''; try { liveTick(); } catch (e) { } },
   // Aufwärm-/Reha-Übung abhaken (ein Tipp)
   warm(i) {
-    const L = GW.live() || GW.sel(); if (!L) return; const s = L.s, w = WARM[i]; if (!w) return;
-    s.warm = Object.assign({}, s.warm); if (s.warm[w.ex]) delete s.warm[w.ex]; else s.warm[w.ex] = 1;
+    const L = GW.live() || GW.sel(); if (!L) return; const s = L.s, P = PW(s), w = P[i]; if (!w) return;
+    s.warm = Object.assign({}, s.warm); if (s.warm[w.ex]) delete s.warm[w.ex]; else s.warm[w.ex] = Date.now();
+    if (s.focus === 'w:' + i) delete s.focus;
     s.ph = Object.assign({}, s.ph);
-    if (wg(w) === 'w' && !s.ph.w && WARM.filter(x => wg(x) === 'w' && !warmSkipped(s, x)).every(x => s.warm[x.ex])) s.ph.w = Date.now();
+    if (wg(w) === 'w' && !s.ph.w && P.filter(x => wg(x) === 'w' && !warmSkipped(s, x)).every(x => s.warm[x.ex])) s.ph.w = Date.now();
     if (wg(w) === 'r' && !s.ph.t && s.warm[w.ex]) s.ph.t = Date.now();
     GW.touch(L);
   },
@@ -4368,6 +4445,7 @@ const GW = window.GW = {
     const base = arr[j] ? {} : Object.assign({}, prefill(it, sid, j)); delete base.pre;
     arr[j] = Object.assign({ d: 0 }, base, arr[j], { [f]: num(v) });
     SH.draft[it.ex + ':' + j] = Object.assign({}, SH.draft[it.ex + ':' + j], { [f]: num(v), pre: 0 });
+    if (f === 'kg') { carryKg(s, sid, it, j, num(v)); clearTimeout(GW.carryT); GW.carryT = setTimeout(() => { liveSig = ''; try { liveTick(); } catch (e) { } }, 400); }
     s.updated = Date.now(); clearTimeout(GW.saveT); GW.saveT = setTimeout(() => { persist('session', sid); try { hcClear(); renderToday(); } catch (e) { } }, 500);
   },
   // Satz abhaken oder zurücknehmen; true = erledigt, false = Wert fehlt
@@ -4384,6 +4462,7 @@ const GW = window.GW = {
     for (let k = 0; k < j; k++) if (!arr[k]) { const p = Object.assign({}, prefill(it, sid, k), { d: 0 }); delete p.pre; arr[k] = p; }
     arr[j] = Object.assign({}, o, { d: 1, ts: Date.now() }, x && x.w ? { w: 1 } : {}, x && x.k ? { k: x.k } : {});
     delete SH.draft[it.ex + ':' + j];
+    if (o.kg != null && !arr[j].w) carryKg(s, sid, it, j, o.kg);
     s.ph = Object.assign({}, s.ph);
     if (s.started && !s.ph.w) s.ph.w = Date.now();
     if (it.ex === 'copen' && s.started && !s.ph.t) s.ph.t = Date.now();
@@ -4425,7 +4504,7 @@ const GW = window.GW = {
     const L = GW.live() || GW.sel(); if (!L) return; GW.day(L);
     const done = () => { liveSig = ''; try { liveTick(); } catch (e) { } };
     if (kind === 'warm') {
-      const w = WARM[i]; if (!w) return; const nm = warmName(w, warmEx(L.s, w));
+      const w = PW(L.s)[i]; if (!w) return; const nm = warmName(w, warmEx(L.s, w));
       skipWarm(i, true); done(); toast(`${nm} für heute entfernt`, 'Rückgängig', () => { GW.day(L); skipWarm(i, false); done(); });
       return;
     }
@@ -4433,6 +4512,19 @@ const GW = window.GW = {
     skipEx(i, true); done(); toast(`${EX[it.ex].n} für heute entfernt`, 'Rückgängig', () => { GW.day(L); skipEx(i, false); done(); });
   },
   unskip() { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); L.s.skip = {}; L.s.wskip = {}; GW.touch(L); },
+  // Trainings-Dialog (Jonas 2026-12-08): Übung selbst wählen („Jetzt machen“), Aufwärmen/Reha spontan hinzufügen,
+  // umsortieren und Supersätze auch während des Trainings, Pause verlängern oder überspringen
+  focus(kind, i) {
+    const L = GW.live(); if (!L) return; const k = (kind === 'warm' ? 'w:' : 'x:') + i;
+    if (L.s.focus === k) delete L.s.focus; else L.s.focus = k;
+    GW.touch(L);
+  },
+  addPrep(g) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); openAddPrep(g === 'r' ? 'r' : 'w'); },
+  ord(list) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); reorderToday(list); liveSig = ''; liveTick(); },
+  link(a, b) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssLinkToday(a, b); liveSig = ''; liveTick(); },
+  unlink(list) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssSplitToday(list); liveSig = ''; liveTick(); },
+  restPlus() { if (!TM.end) return; if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); },
+  restSkip() { stopTimer(); },
 };
 function liveOpen() {
   const L = liveInfo(); if (!L) return;
@@ -4440,6 +4532,12 @@ function liveOpen() {
   if (S.tab !== 'today') setTab('today'); else renderToday();
   if (window.GLOWREP_SWIFTUI) { GW.post('overview'); return; } // iPhone-App: die Übersicht zeigt alle Übungen
   if (!openStep(L)) { const f = $('#finish'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+}
+// Freies Training: heute ohne Plan-Tag starten (Ruhetag, anderer Sport, Training entfernt)
+function freeStart() {
+  const d = today(); S.selDate = d;
+  S.profile.ovr = Object.assign({}, S.profile.ovr, { [d]: 'F' }); persist('profile');
+  liveStart();
 }
 function liveStart() {
   const d = curDate(), key = curDayKey(); if (d !== today() || !(key in DAYS)) return;
@@ -4454,7 +4552,11 @@ function liveStart() {
 function liveCardHTML(d, key, s) {
   if (d !== today()) return '';
   if (s && s.finished) return '';
-  if (s && s.started) { const st = new Date(s.started); return `<div class="card pad live-card"><div class="lc-dot"></div><div><div class="row-name">Training läuft</div><div class="cap">Seit ${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')} Uhr${(() => { const L = liveInfo(), P = { w: 'Aufwärmen', t: 'Training', r: 'Reha' }; return L && L.phase ? ' · Jetzt: ' + P[L.phase] : ''; })()}</div></div></div><div class="live-acts"><button class="btn sec" id="liveResume">Weiter</button><button class="btn danger" id="liveEnd">Beenden</button></div>`; }
+  if (s && s.started) {
+    const st = new Date(s.started), L = liveInfo(), lf = dayLeft(key, s);
+    const now = L && L.ex ? 'Jetzt: ' + L.name : L && !L.phase ? 'Alles erledigt' : 'Noch keine Übung';
+    return `<div class="card pad live-card"><div class="lc-dot"></div><div><div class="row-name">Training läuft seit ${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')} Uhr</div><div class="cap">${esc(now)}${lf ? ' · noch ca. ' + fmtMin(lf) : ''}</div></div></div><div class="live-acts"><button class="btn pri" id="liveResume">Training öffnen</button><button class="btn danger" id="liveEnd">Beenden</button></div>`;
+  }
   return `<button class="btn pri live-go" id="liveStart">Training starten</button>`;
 }
 // Laufendes Training beenden: mit Sätzen wie „Training abschließen“, ohne Sätze einfach verwerfen (mit Rückgängig)
@@ -4466,14 +4568,16 @@ function liveEnd() {
   if (S.tab !== 'today') setTab('today');
   if (any) { hideSheetIfOpen(); openFinish(); liveSig = ''; liveTick(); return; }
   const was = s.started; delete s.started; s.updated = Date.now(); persist('session', L.sid);
+  const ovr = S.profile.ovr || {}, freeDay = ovr[s.date] === 'F' && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
+  if (freeDay) { S.profile.ovr = Object.assign({}, ovr); delete S.profile.ovr[s.date]; persist('profile'); }
   hideSheetIfOpen(); renderToday(); liveSig = ''; liveTick();
-  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
+  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; if (freeDay) { S.profile.ovr = Object.assign({}, S.profile.ovr, { [x.date]: 'F' }); persist('profile'); } x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
 }
 function hideSheetIfOpen() { try { if ($('#sheet').classList.contains('show')) hideSheet(); } catch (e) { } }
 setInterval(liveTick, 1000);
 $('#app').addEventListener('click', e => {
-  const b = e.target.closest('#liveStart,#liveResume,#liveEnd'); if (!b) return;
-  if (b.id === 'liveStart') liveStart(); else if (b.id === 'liveEnd') liveEnd(); else liveOpen();
+  const b = e.target.closest('#liveStart,#liveResume,#liveEnd,#freeStart,#addWarm,#addReha'); if (!b) return;
+  if (b.id === 'freeStart') freeStart(); else if (b.id === 'addWarm') openAddPrep('w'); else if (b.id === 'addReha') openAddPrep('r'); else if (b.id === 'liveStart') liveStart(); else if (b.id === 'liveEnd') liveEnd(); else liveOpen();
 });
 
 /* ---------- events ---------- */
@@ -5140,10 +5244,23 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.ok != null) { toggleSet(+t.dataset.ok); return; }
   if (t.dataset.pcat) { SH.pickCat = t.dataset.pcat; $('#pickCats').innerHTML = pickChips(); $('#pickList').innerHTML = pickList(SH.pickQ || ''); const c = $('#pickCats [aria-pressed=true]'); if (c && c.scrollIntoView) c.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); if (t.classList.contains('pick-all')) $('#pickCats').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   if (t.id === 'pickOpen') { SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); $('#sheet').scrollTop = 0; return; }
-  if (t.id === 'pickClose') { if (SH.addMode) { SH.pick = false; SH.addMode = false; hideSheet(); return; } SH.pick = false; renderSheet(); return; }
-  if (t.dataset.addex) { const id = t.dataset.addex, key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday(); openEx(key, dayItems(key, d).length - 1); toast(`${EX[id].n} hinzugefügt`); return; }
+  if (t.id === 'pickClose') { if (SH.addMode) { SH.pick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); return; } SH.pick = false; renderSheet(); return; }
+  if (t.dataset.addex) { const id = t.dataset.addex, key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday();
+    // Im Trainings-Dialog (iPhone) erscheint die neue Übung direkt dort, sonst öffnet sie sich wie bisher
+    if (window.GLOWREP_SWIFTUI && liveSid() === sid) { SH.pick = false; SH.addMode = false; hideSheet(); liveSig = ''; liveTick(); } else openEx(key, dayItems(key, d).length - 1);
+    toast(`${EX[id].n} hinzugefügt`); return; }
+  if (t.dataset.addprep) {
+    const ex = t.dataset.addprep, g = SH.prepAdd === 'r' ? 'r' : 'w', key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), P = PW(s), j = P.findIndex(w => w.ex === ex);
+    if (j >= 0) s.wskip = Object.assign({}, s.wskip, { [ex]: 0 });
+    else s.wadd = (Array.isArray(s.wadd) ? s.wadd : []).concat({ ex, g, dose: t.dataset.dose || '', sec: +t.dataset.sec || 60 });
+    if (s.pend && s.pend[g]) { s.pend = Object.assign({}, s.pend); delete s.pend[g]; }
+    // läuft gerade nichts anderes, ist die neue Übung sofort dran
+    if (liveSid() === sid && !liveStep(s, key, d)) s.focus = 'w:' + PW(s).findIndex(w => w.ex === ex);
+    s.updated = Date.now(); persist('session', sid); hcClear(); S.open[g] = true;
+    SH.pick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); renderToday(); liveSig = ''; liveTick();
+    toast(`${EX[ex].n} hinzugefügt`); return; }
   if (t.id === 'wpickClose') { SH.wpick = false; renderSheet(); return; }
-  if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = WARM[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; renderSheet(); renderToday(); return; }
+  if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = PW(ss)[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; renderSheet(); renderToday(); return; }
   if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim(); if (!n) return; const fb = (SH.pickCat && SH.pickCat !== 'all' && SH.pickCat !== 'sim' && Object.keys(EX).find(x => TRACK[x] && !PREP_IDS.has(x) && catsOf(x).includes(SH.pickCat))) || 'gobletsq'; const base = SH.addMode ? fb : dayItems(SH.day)[SH.idx].ex, bt = TRACK[base] || {}; const id = 'c_' + normQ(n).replace(/[^a-z0-9]+/g, '').slice(0, 24) + '_' + Date.now().toString(36).slice(-3); S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, like: base, g: groupOf(base), type: bt.type === 'cardio' ? 'cardio' : bt.type === 'iso' ? 'iso' : 'w', side: bt.side ? 1 : 0 } }); persist('profile'); regCustoms(); const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (SH.addMode) { s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday(); openEx(key, dayItems(key, d).length - 1); toast('Eigene Übung angelegt und hinzugefügt'); return; } s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: id }); persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0; renderSheet(); toast('Eigene Übung angelegt'); return; }
   if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; renderSheet(); return; }
   if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()), key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); const n = Math.max(it.sets, s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, SH.idx)]: n }); persist('session', sid); renderSheet(); return; }
@@ -5157,6 +5274,7 @@ $('#sheet').addEventListener('input', e => {
   const ss = sess(sid, SH.day, curDate(), true); ss.ex = ss.ex || {}; const arr = ss.ex[it.ex] = ss.ex[it.ex] || [];
   for (let j = arr.length; j < i; j++) arr[j] = null;
   arr[i] = Object.assign({ d: 0 }, arr[i], { [el.dataset.f]: num(el.value) }); ss.updated = Date.now();
+  if (el.dataset.f === 'kg') carryKg(ss, sid, it, i, num(el.value));
   clearTimeout(SH.saveT); SH.saveSid = sid; SH.saveT = setTimeout(() => { SH.saveT = null; persist('session', sid); }, 500);
 });
 $('#sheet').addEventListener('change', e => {
@@ -5183,13 +5301,13 @@ $('#shBot').addEventListener('click', e => {
   }
   if (t.id === 'tSkip') { stopTimer(); return; }
   if (t.id === 'tPlus') { if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; $('#tl').textContent = 'Pause · ' + (TM.name || ''); clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); return; }
-  if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.warm - 1; while (n > 0 && warmSkipped(sk, WARM[n])) n--; openWarm(n); } else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
+  if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.warm - 1; while (n > 0 && warmSkipped(sk, PW(sk)[n])) n--; openWarm(n); } else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
   if (t.id === 'shNext') { const sk = S.sessions[sidFor(curDate(), SH.day)]; const n = nextExIdx(SH.day, SH.idx, sk); if (n != null) { SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else flowNext(SH.day, (dayItems(SH.day)[SH.idx] || {}).ex === 'copen' ? 'r' : 't'); return; }
   if (t.id === 'warmDone') {
-    const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; const w = WARM[SH.warm];
-    if (!s.warm[w.ex]) { s.warm[w.ex] = 1; persist('session', sid); }
-    let nx = SH.warm + 1; while (nx < WARM.length && (warmSkipped(s, WARM[nx]) || wg(WARM[nx]) !== wg(w))) nx++;
-    if (nx < WARM.length) { openWarm(nx); $('#sheet').scrollTop = 0; } else flowNext(key, wg(w));
+    const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; const P = PW(s), w = P[SH.warm];
+    if (!s.warm[w.ex]) { s.warm[w.ex] = Date.now(); persist('session', sid); }
+    let nx = SH.warm + 1; while (nx < P.length && (warmSkipped(s, P[nx]) || wg(P[nx]) !== wg(w))) nx++;
+    if (nx < P.length) { openWarm(nx); $('#sheet').scrollTop = 0; } else flowNext(key, wg(w));
     renderToday(); liveTick();
     return;
   }
@@ -5718,7 +5836,7 @@ function delAct(scope) {
 function openDayDel() {
   const d = curDate(), key = curDayKey(), s = Object.values(S.sessions).filter(x => x && x.date === d && (x.day in DAYS || x.day === 'Y'));
   const logged = s.some(x => Object.keys(x.ex || {}).some(q => doneSets(x, q).length) || x.yoga);
-  const what = key === 'Y' ? 'Yoga' : `Tag ${key}${DAYS[key] && DAYS[key].title ? ' · ' + DAYS[key].title : ''}`;
+  const what = key === 'Y' ? 'Yoga' : key === 'F' ? 'Freies Training' : `Tag ${key}${DAYS[key] && DAYS[key].title ? ' · ' + DAYS[key].title : ''}`;
   SH.warm = null; SH.idx = null; SH.pick = false; stopAnim();
   $('#sheetIn').innerHTML = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">${esc(longDate(d))}</span><span style="width:44px"></span></div><div class="dd-ic" aria-hidden="true">${SWP_DEL}</div><h1 class="ex-name" style="text-align:center">${key === 'Y' ? 'Yoga' : 'Training'} entfernen?</h1><p class="cap" style="font-size:15px;margin:0 0 16px;text-align:center">${esc(what)} fällt nur an diesem Tag weg. Dein Wochenplan bleibt, wie er ist.${logged ? ' Die schon eingetragenen Sätze dieses Tages werden mit gelöscht.' : ''}</p><div class="opts dd-opts"><button class="btn danger" id="ddYes">${key === 'Y' ? 'Yoga' : 'Training'} entfernen</button><button class="btn sec" id="ddAct">Stattdessen Sportart eintragen</button></div>`;
   $('#shBotIn').innerHTML = `<span></span><button class="btn sec" id="shClose2">Abbrechen</button>`; $('#shBotIn').style.gridTemplateColumns = '0 1fr';
@@ -7140,7 +7258,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     items.sort((a, b) => (a.ex === 'copen') - (b.ex === 'copen'));
     const live = !!(s && s.started && !s.finished && Date.now() - s.started < 8 * 3600e3);
     return Object.assign(base, {
-      sid, day: 'Tag ' + key, title: (DAYS[key] && DAYS[key].title) || '', live: live ? 1 : 0, fin: s && s.finished ? 1 : 0,
+      sid, day: dayLabel(key), title: key === 'F' ? '' : (DAYS[key] && DAYS[key].title) || '', live: live ? 1 : 0, fin: s && s.finished ? 1 : 0,
       start: live ? s.started : undefined, items,
       rest: TM.end > Date.now() ? { end: TM.end, total: TM.total, name: TM.name || '' } : undefined
     });
@@ -7172,17 +7290,37 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     const v = Object.assign({}, prefill(it, m.sid, i));
     fieldsFor(t).forEach(([f]) => { if (m[f] != null) v[f] = +m[f]; });
     delete v.pre;
-    arr[i] = Object.assign(v, { d: 1, ts: +m.ts || Date.now() }, wu ? { w: 1 } : {});
+    arr[i] = Object.assign(v, { d: 1, ts: +m.ts || Date.now() }, wu ? { w: 1 } : {}, m.id ? { wid: m.id } : {}, m.auto ? { auto: 1 } : {});
     if (!s.started) s.started = +m.ts || Date.now();
+    if (v.kg != null && !wu) carryKg(s, m.sid, it, i, v.kg);
     s.updated = Date.now();
     persist('session', m.sid);
-    // Pause auch auf dem iPhone, wenn sie noch läuft
-    const left = it.rest ? Math.round(it.rest - (Date.now() - arr[i].ts) / 1000) : 0;
-    if (left > 3) startTimer(left, EX[it.ex].n);
+    // Pause startet automatisch, auch auf dem iPhone (im Supersatz erst nach der Runde); zählt ab dem Satzende
+    if (date === today() && Date.now() - arr[i].ts < 10 * 60e3) {
+      restGo(key, date, s, idx, it);
+      if (TM.end && $('#timer').classList.contains('on')) { TM.end -= Math.max(0, Date.now() - arr[i].ts); tick(true); restNative(true); }
+    }
     if (SH.day === key && SH.idx === idx && SH.warm == null && curDate() === date && $('#sheet').classList.contains('show')) { SH.draft = {}; renderSheet(); }
     return true;
   }
 
+  // Von der Uhr erkannter Satz geändert (Satz lief weiter: mehr Wiederholungen) oder zurückgenommen
+  function findWid(m) {
+    const p = /^s-(\d{4}-\d{2}-\d{2})-(.+)$/.exec(m.sid || ''); if (!p) return null;
+    const s = S.sessions[m.sid], arr = s && s.ex && s.ex[m.ex]; if (!arr) return null;
+    const j = arr.findIndex(x => x && x.wid === m.ref); return j < 0 ? null : { s, arr, j };
+  }
+  function applyUpd(m) {
+    const f = findWid(m); if (!f) return true;
+    ['kg', 'reps', 'sec', 'min'].forEach(k => { if (m[k] != null) f.arr[f.j][k] = +m[k]; });
+    f.s.updated = Date.now(); persist('session', m.sid); return true;
+  }
+  function applyUnset(m) {
+    const f = findWid(m); if (!f) return true;
+    f.arr[f.j] = Object.assign({}, f.arr[f.j], { d: 0 }); delete f.arr[f.j].wid; delete f.arr[f.j].ts;
+    if (TM.end && $('#timer').classList.contains('on')) stopTimer();
+    f.s.updated = Date.now(); persist('session', m.sid); toast('Satz von der Uhr zurückgenommen'); return true;
+  }
   // Training auf der Uhr gestartet
   function applyStart(m) {
     const td = today(), key = dayKeyFor(td); if (!(key in DAYS)) return true;
@@ -7200,7 +7338,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
         const seen = JSON.parse(localStorage.getItem('glowrep.watch.seen') || '[]'), ids = [];
         list.sort((a, b) => (+a.ts || 0) - (+b.ts || 0)).forEach(m => {
           let ok = true;
-          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : true;
+          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : m.action === 'upd' ? applyUpd(m) : m.action === 'unset' ? applyUnset(m) : true;
           if (ok) { ids.push(m.id); seen.push(m.id); }
         });
         try { localStorage.setItem('glowrep.watch.seen', JSON.stringify(seen.slice(-200))); } catch (e) { }
