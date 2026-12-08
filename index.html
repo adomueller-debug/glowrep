@@ -6097,6 +6097,141 @@ window.GW_PLAN = {
   baseTime(k, hm) { const c = S.profile.cal = Object.assign({}, S.profile.cal), t = c.t = Object.assign({}, c.t); if (hm) t['k:' + k] = hm; else delete t['k:' + k]; persist('profile'); rerender(); return true; }
 };
 
+/* ---------- Plan importieren (v43, Jonas 2026-12-08): Text aus Foto/Screenshot/Datei, Strong- oder Hevy-Export ---------- */
+// Alles läuft auf dem Gerät. Die iPhone-App liefert den Text (Apple-Texterkennung), hier werden Tage und Übungen erkannt
+// und dem Katalog zugeordnet. conf: 1 sicher, < .72 bitte prüfen, ex null = nicht erkannt.
+const IMP_EN = [[/\bromanian deadlifts?\b|\brdl\b/g, 'rumänisches kreuzheben'], [/\bstiff[- ]leg(ged)? deadlifts?\b/g, 'rumänisches kreuzheben'], [/\bsumo deadlifts?\b/g, 'sumo kreuzheben'], [/\btrap ?bar deadlifts?\b/g, 'trap bar kreuzheben'], [/\bdeadlifts?\b/g, 'kreuzheben'],
+  [/\bfront squats?\b/g, 'frontkniebeuge'], [/\bhack squats?\b/g, 'hackenschmidt kniebeuge'], [/\bgoblet squats?\b/g, 'goblet kniebeuge'], [/\b(bulgarian )?split squats?\b/g, 'bulgarische split kniebeuge'], [/\bsquats?\b/g, 'kniebeuge'],
+  [/\bincline (dumbbell |db )?(bench )?press\b/g, 'schrägbankdrücken $1'], [/\bdumbbell (bench )?press\b|\bdb (bench )?press\b/g, 'kurzhantel bankdrücken'], [/\bincline bench( press)?\b/g, 'schrägbankdrücken'], [/\bdecline bench( press)?\b/g, 'negativ bankdrücken'], [/\bbench press(es)?\b|\bbench\b/g, 'bankdrücken'], [/\bchest press\b/g, 'brustpresse'], [/\bincline\b/g, 'schrägbank'], [/\bdecline\b/g, 'negativ'],
+  [/\b(overhead|shoulder|military) press(es)?\b|\bohp\b/g, 'schulterdrücken'], [/\blat pull ?-?downs?\b|\bpull ?-?downs?\b/g, 'latzug'], [/\bpull ?-?ups?\b|\bchin ?-?ups?\b/g, 'klimmzüge'],
+  [/\browing machine\b|\brower\b|\bergometer row\b/g, 'rudergerät'], [/\bt[- ]?bar rows?\b/g, 't bar rudern'], [/\bupright rows?\b/g, 'aufrechtes rudern'], [/\b(bent[- ]over )?rows?\b|\browing\b/g, 'rudern'],
+  [/\bhammer curls?\b/g, 'hammer curl'], [/\bpreacher curls?\b/g, 'scottcurls'], [/\bbiceps? curls?\b/g, 'bizeps curl'], [/\bleg curls?\b|\bhamstring curls?\b/g, 'beinbeuger'], [/\bwrist curls?\b/g, 'handgelenk curls'],
+  [/\boverhead (triceps? )?extensions?\b/g, 'trizeps über kopf'], [/\btriceps? (push ?-?downs?|extensions?)\b|\bpush ?-?downs?\b/g, 'trizepsdrücken'], [/\bskull ?crushers?\b/g, 'french press'],
+  [/\b(lateral|side) raises?\b/g, 'seitheben'], [/\brear delts? (fl(y|ies)|raises?)\b|\breverse (pec deck|fl(y|ies|yes))\b/g, 'reverse butterfly'], [/\bfront raises?\b/g, 'frontheben'], [/\bpec ?deck\b|\b(chest )?fl(y|ies|yes)\b/g, 'butterfly'],
+  [/\bleg press\b/g, 'beinpresse'], [/\bleg extensions?\b/g, 'beinstrecker'], [/\bcalf raises?\b/g, 'wadenheben'], [/\bwalking lunges?\b/g, 'ausfallschritte gehend'], [/\breverse lunges?\b/g, 'rückwärts ausfallschritt'], [/\blunges?\b/g, 'ausfallschritt'],
+  [/\bhip thrusts?\b/g, 'hip thrust'], [/\bglute bridges?\b/g, 'glute bridge'], [/\bside planks?\b/g, 'seitstütz'], [/\bplanks?\b/g, 'unterarmstütz'], [/\bpush ?-?ups?\b/g, 'liegestütze'], [/\bface ?pulls?\b/g, 'face pull'],
+  [/\bhanging (leg|knee) raises?\b/g, 'knieheben hängend'], [/\bcrunch(es)?\b/g, 'crunch'], [/\bkettlebell swings?\b|\bkb swings?\b/g, 'kettlebell swing'], [/\btreadmill\b/g, 'laufband'], [/\b(stationary |exercise )?bike\b|\bcycling\b/g, 'rad'],
+  [/\bpress\b/g, 'drücken'], [/\bdumbbells?\b|\bdb\b/g, 'kurzhantel'], [/\bbarbell\b|\bbb\b/g, 'langhantel'], [/\bcables?\b/g, 'kabel'], [/\bmachine\b/g, 'maschine'], [/\bsmith( machine)?\b/g, 'multipresse'], [/\bseated\b/g, 'sitzend'], [/\bstanding\b/g, 'stehend'], [/\blying\b/g, 'liegend'],
+  [/\bclose[- ]grip\b/g, 'enger griff'], [/\bwide[- ]grip\b/g, 'weiter griff'], [/\b(single|one)[- ]arm(ed)?\b/g, 'einarmig'], [/\b(single|one)[- ]leg(ged)?\b/g, 'einbeinig'], [/\bassisted\b/g, 'assistiert']];
+const impNorm = x => normQ(x).replace(/\bkh\b/g, 'kurzhantel').replace(/\blh\b/g, 'langhantel').replace(/[^a-z0-9]+/g, ' ').trim();
+const impEn = x => { let s = ' ' + String(x).toLowerCase() + ' '; IMP_EN.forEach(([re, de]) => { s = s.replace(re, ' ' + de + ' '); }); return s; };
+const impGrams = s => { const t = ' ' + s.replace(/ /g, '') + ' ', g = new Map(); for (let i = 0; i < t.length - 2; i++) { const k = t.slice(i, i + 3); g.set(k, (g.get(k) || 0) + 1); } return g; };
+function impSim(a, b) {
+  const A = impGrams(a), B = impGrams(b); let n = 0, na = 0, nb = 0; A.forEach((v, k) => { na += v; if (B.has(k)) n += Math.min(v, B.get(k)); }); B.forEach(v => nb += v);
+  const dice = na + nb ? 2 * n / (na + nb) : 0;
+  const ta = a.split(' ').filter(x => x.length > 2), tb = b.split(' ').filter(x => x.length > 2);
+  const hit = ta.filter(x => tb.some(y => y.includes(x) || x.includes(y))).length, miss = tb.filter(y => !ta.some(x => y.includes(x) || x.includes(y))).length;
+  const tok = ta.length ? hit / ta.length : 0;
+  return 0.55 * dice + 0.45 * tok - 0.06 * miss;
+}
+let IMP_CAT = null;
+function impCat() { if (!IMP_CAT) IMP_CAT = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id)).map(id => ({ id, n: impNorm(EX[id].n) })); return IMP_CAT; }
+// allgemeine Namen ohne Zusatz: die übliche Variante (z. B. „Squat“ = Langhantel-Kniebeuge)
+const IMP_PREF = { kniebeuge: 'lbsquat', bankdrucken: 'bbbench', 'bankdrucken langhantel': 'bbbench', butterfly: 'pecdeck', wadenheben: 'calf', kreuzheben: 'deadlift', 'kreuzheben langhantel': 'deadlift', latzug: 'latpull', 'latzug kabel': 'latpull', rudern: 'seatedrow', 'rudern kabel': 'seatedrow', 'rudern langhantel': 'bbrow', 'langhantel rudern': 'bbrow', schulterdrucken: 'dbohp', 'schulterdrucken kurzhantel': 'dbohp', 'kurzhantel schulterdrucken': 'dbohp', 'schulterdrucken maschine': 'shouldermach', 'bizeps curl': 'curl', curl: 'curl', curls: 'curl', 'bizeps curls': 'curl', trizepsdrucken: 'pushdown', 'trizepsdrucken kabel': 'pushdown', beinbeuger: 'legcurl', klimmzuge: 'pullup', klimmzug: 'pullup', ausfallschritt: 'lunge', ausfallschritte: 'lunge', 'kniebeuge langhantel': 'lbsquat', 'langhantel kniebeuge': 'lbsquat', 'beinpresse maschine': 'legpress', 'beinstrecker maschine': 'legext', 'seitheben kurzhantel': 'latraise', 'schragbankdrucken kurzhantel': 'incline', 'schragbankdrucken': 'incline', 'kurzhantel bankdrucken': 'dbbench', 'hip thrust langhantel': 'hipthrust' };
+function impPref(q) {
+  const tries = [q, q.replace(/\b(\w{5,})(en|n|s)\b/g, '$1'), q.replace(/\b(\w{5,})(e)\b/g, '$1')];
+  for (const t of tries) { const id = IMP_PREF[t]; if (id && EX[id] && TRACK[id]) return id; }
+  return null;
+}
+function impMatch(raw) {
+  const q = impNorm(impEn(raw)); if (!q || q.length < 3) return { ex: null, conf: 0 };
+  const pf = impPref(q); if (pf) return { ex: pf, conf: 0.95 };
+  let best = null, bs = -1, second = -1;
+  impCat().forEach(c => { const s = c.n === q ? 2 : impSim(q, c.n); if (s > bs) { second = bs; bs = s; best = c.id; } else if (s > second) second = s; });
+  const conf = bs >= 2 ? 1 : Math.max(0, Math.min(1, bs));
+  return conf < 0.42 ? { ex: null, conf } : { ex: best, conf: conf >= 0.72 && bs - second < 0.03 ? 0.7 : conf };
+}
+const IMP_WD = [[/^(montag|monday|mon|mo)\b/, 1], [/^(dienstag|tuesday|tue|tues|di)\b/, 2], [/^(mittwoch|wednesday|wed|mi)\b/, 3], [/^(donnerstag|thursday|thu|thur|thurs|do)\b/, 4], [/^(freitag|friday|fri|fr)\b/, 5], [/^(samstag|saturday|sat|sa)\b/, 6], [/^(sonntag|sunday|sun|so)\b/, 0]];
+const IMP_WD_ANY = [['montag', 1], ['dienstag', 2], ['mittwoch', 3], ['donnerstag', 4], ['freitag', 5], ['samstag', 6], ['sonntag', 0], ['monday', 1], ['tuesday', 2], ['wednesday', 3], ['thursday', 4], ['friday', 5], ['saturday', 6], ['sunday', 0]].map(([w, d]) => [new RegExp('\\b' + w + '\\b'), d, w]);
+const IMP_HEAD = /^(tag|day|workout|training|einheit|session|plan)\s*[a-z0-9]{0,3}\b|\b(push|pull|legs?|beine|upper|lower|oberkorper|unterkorper|ganzkorper|full ?body|brust|rucken|chest|back|arms?|arme|schultern|shoulders|core|bauch)\b/;
+function impLine(l) {
+  // 4x8, 4 x 8-10, 3×12, 3 Sätze à 10, 3 sets of 10, Sets: 3 Reps: 10, 3/10
+  let m = l.match(/(\d{1,2})\s*(?:x|×|\*)\s*(\d{1,3}(?:\s*[-–]\s*\d{1,3})?|max|amrap)\s*(s|sek|sec|min)?\b/i);
+  let sets, reps, unit;
+  if (m) { sets = +m[1]; reps = /max|amrap/i.test(m[2]) ? '8–15' : m[2].replace(/\s/g, '').replace('-', '–'); unit = m[3]; }
+  else if ((m = l.match(/(\d{1,2})\s*(?:sätze|saetze|satz|sets?)\b[^\d]{0,14}(\d{1,3}(?:\s*[-–]\s*\d{1,3})?)/i))) { sets = +m[1]; reps = m[2].replace(/\s/g, '').replace('-', '–'); }
+  else if ((m = l.match(/\s(10|[1-9])\s+(\d{1,3}(?:\s*[-–]\s*\d{1,3})?)\s*(?:wdh\.?|reps?)?\s*$/i))) { sets = +m[1]; reps = m[2].replace(/\s/g, '').replace('-', '–'); } // Tabelle: Übung | Sätze | Wdh
+  else if ((m = l.match(/sets?\s*:?\s*(\d{1,2}).{0,12}?reps?\s*:?\s*(\d{1,3}(?:\s*[-–]\s*\d{1,3})?)/i))) { sets = +m[1]; reps = m[2].replace(/\s/g, '').replace('-', '–'); }
+  const name = l.replace(m ? m[0] : '', ' ').replace(/\d+(?:[.,]\d+)?\s*(kg|lbs?|%)/gi, ' ').replace(/\b(rir|rpe)\s*[\d–-]+/gi, ' ').replace(/\b(pause|rest)\b.*$/i, ' ')
+    .replace(/^\s*(\d{1,2}[.)]|[-•*–·▪●]|[a-z][.)])\s*/i, '').replace(/\b(sätze|saetze|satz|sets?|reps?|wdh\.?|wiederholungen|je seite|pro seite)\b/gi, ' ').replace(/[|:;,()[\]@]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return { sets, reps, unit, name };
+}
+function impText(text) {
+  const lines = String(text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const days = []; let cur = null;
+  const head = (title, wd) => { cur = { title: title.slice(0, 40), wd, items: [] }; days.push(cur); };
+  lines.forEach(l => {
+    const p = impLine(l), n = normQ(l).replace(/[^a-z0-9 ]+/g, ' ').trim();
+    const wdAny = IMP_WD_ANY.find(([re]) => re.test(n)), wdHit = IMP_WD.find(([re]) => re.test(n)) || wdAny;
+    const looksHead = !p.sets && l.length <= 42 && (wdHit || IMP_HEAD.test(n) || /:\s*$/.test(l));
+    if (looksHead) {
+      const ex = impMatch(p.name);
+      if (!(ex.ex && ex.conf >= 0.85 && !wdHit && !/^(tag|day|workout|training)\b/.test(n))) {
+        let t = l.replace(/:\s*$/, '').trim(), wd = wdHit ? wdHit[1] : null;
+        if (wdHit && !wdAny) t = t.replace(/^\S+[\s:–-]*/, '').trim() || t;
+        if (wdAny) t = t.replace(new RegExp('[\\s(–-]*\\b' + wdAny[2] + '\\b[)\\s]*', 'i'), ' ').replace(/\s+/g, ' ').trim() || t;
+        if (cur && !cur.items.length && cur.wd == null && wd != null) { cur.wd = wd; if (t && cur.title === '') cur.title = t; } else head(t, wd);
+        return;
+      }
+    }
+    if (!p.name || p.name.length < 3 || /^\d+$/.test(p.name)) return;
+    const mt = impMatch(p.name);
+    if (!p.sets && (!mt.ex || mt.conf < 0.7)) return; // Rauschen (Uhrzeit, Überschrift, Notiz)
+    if (!cur) head('', null);
+    cur.items.push({ raw: p.name, ex: mt.ex, conf: Math.round(mt.conf * 100) / 100, sets: p.sets || 3, reps: p.reps ? p.reps + (p.unit && /s|sek|sec/i.test(p.unit) ? ' s' : p.unit ? ' min' : '') : '8–12' });
+  });
+  return days.filter(d => d.items.length);
+}
+function impCSV(text) {
+  const rows = [], s = String(text); let row = [], f = '', q = false;
+  const sep = (s.split('\n')[0].match(/;/g) || []).length > (s.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  for (let i = 0; i < s.length; i++) { const c = s[i]; if (q) { if (c === '"' && s[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; } else if (c === '"') q = true; else if (c === sep) { row.push(f); f = ''; } else if (c === '\n') { row.push(f.replace(/\r$/, '')); rows.push(row); row = []; f = ''; } else f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const H = (rows.shift() || []).map(h => h.trim().toLowerCase()), col = (...n) => H.findIndex(h => n.includes(h));
+  const cW = col('workout name', 'title', 'workout'), cE = col('exercise name', 'exercise_title', 'exercise'), cD = col('date', 'start_time', 'start time'), cS = col('set order', 'set_index'), cR = col('reps'), cT = col('set_type', 'set type');
+  if (cE < 0 || cW < 0) return null;
+  const by = new Map(); // workout -> latest session date -> exercises
+  rows.forEach(r => { if (!r[cE]) return; if (cT >= 0 && /warm/i.test(r[cT] || '')) return; const w = r[cW].trim(), d = (r[cD] || '').slice(0, 25); if (!by.has(w)) by.set(w, new Map()); const m = by.get(w); if (!m.has(d)) m.set(d, []); m.get(d).push(r); });
+  const days = [];
+  by.forEach((sess, w) => {
+    const d = [...sess.keys()].sort().pop(), L = sess.get(d), ex = new Map();
+    L.forEach(r => { const e = r[cE].trim(); if (!ex.has(e)) ex.set(e, []); ex.get(e).push(+r[cR] || 0); });
+    const dt = new Date(d.replace(/(\d{1,2}) (\w{3}) (\d{4}),?/, '$2 $1 $3')), wd = isNaN(dt) ? null : dt.getDay();
+    days.push({ title: w.slice(0, 40), wd, n: sess.size, items: [...ex].map(([e, reps]) => { const mt = impMatch(e), r = reps.filter(Boolean).sort((a, b) => a - b); return { raw: e, ex: mt.ex, conf: Math.round(mt.conf * 100) / 100, sets: reps.length, reps: r.length ? (r[0] === r[r.length - 1] ? String(r[0]) : `${r[0]}–${r[r.length - 1]}`) : '8–12' }; }) });
+  });
+  return days.sort((a, b) => b.n - a.n).slice(0, 7);
+}
+const IMP_SPREAD = { 1: [1], 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6], 7: [1, 2, 3, 4, 5, 6, 0] };
+window.GW_IMPORT = {
+  parse(text) {
+    const t = String(text || ''), first = t.split('\n')[0].toLowerCase();
+    let days = /exercise[ _]name|exercise_title/.test(first) ? impCSV(t) : null; const src = days ? (/exercise_title/.test(first) ? 'hevy' : 'strong') : 'text';
+    if (!days) days = impText(t);
+    days = days.slice(0, 7);
+    // Wochentage: erkannte behalten, sonst gleichmäßig verteilen, keine doppelt
+    const used = new Set(), spread = IMP_SPREAD[days.length] || [];
+    days.forEach(d => { if (d.wd != null && !used.has(d.wd)) used.add(d.wd); else d.wd = null; });
+    days.forEach((d, i) => { if (d.wd == null) { d.wd = spread.find(w => !used.has(w)) ?? WD_ORDER.find(w => !used.has(w)); used.add(d.wd); } d.title = d.title || `Tag ${i + 1}`; });
+    days.forEach(d => d.items.forEach(it => { it.n = it.ex ? EX[it.ex].n : null; }));
+    return { src, days };
+  },
+  search(q) { const nq = normQ(q); return impCat().filter(c => !nq || pickHit(c.id, nq) || c.n.includes(impNorm(impEn(q)))).slice(0, 40).map(c => ({ id: c.id, n: EX[c.id].n, g: groupOf(c.id) })); },
+  // mode 'replace': die erkannten Tage werden dein Plan; 'add': kommen auf freie Wochentage dazu
+  apply(days, mode) {
+    const P = ensureMyPlan(); P.days = Object.assign({}, P.days); P.extra = Object.assign({}, P.extra);
+    if (mode === 'replace') { P.days = {}; }
+    const taken = new Set(Object.values(P.days).map(d => d.wd));
+    (days || []).forEach(d => {
+      const items = (d.items || []).filter(it => it.ex && EX[it.ex]).map(it => ({ ex: it.ex, sets: clamp(Math.round(+it.sets || 3), 1, 10), reps: String(it.reps || '8–12').replace(/\s*s$/, ''), rir: '1–2' }));
+      if (!items.length) return;
+      let wd = d.wd; if (taken.has(wd)) wd = WD_ORDER.find(w => !taken.has(w)); if (wd == null) return;
+      taken.add(wd); delete P.extra[wd];
+      P.days[newDayKey(P)] = { wd, title: String(d.title || '').slice(0, 40), items };
+    });
+    savePlan(); hcClear(); return Object.keys(P.days).length;
+  }
+};
+
 /* weekly activities in the plan editor */
 function actPlanHTML() {
   const L = actList().filter(a => actWeekly(a) && (!a.to || a.to >= today())).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd));

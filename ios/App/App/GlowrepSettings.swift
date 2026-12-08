@@ -2166,11 +2166,17 @@ struct PlanWeekBoard: View {
     @State private var timeFor: PlanDay?
     @State private var clash: PlanDay?
     @State private var stats = ""
+    @State private var importing = false
 
     private var base: Bool { mode == 2 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Spacer()
+                Button { importing = true } label: { Label("Plan importieren", systemImage: "square.and.arrow.down") .font(.subheadline.weight(.semibold)) }
+                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+            }
             Picker("Woche", selection: $mode) {
                 Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
             }
@@ -2201,6 +2207,9 @@ struct PlanWeekBoard: View {
                 .presentationDetents([.medium, .large])
         }
         .sensoryFeedback(.selection, trigger: target)
+        .sheet(isPresented: $importing, onDismiss: { Task { await load() } }) {
+            PlanImportSheet().environmentObject(engine)
+        }
     }
 
     private var askTitle: String {
