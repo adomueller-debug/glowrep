@@ -639,7 +639,7 @@ struct SummaryHead: View {
                 stat("scalemass", Self.kg(node.num("vol") ?? 0), "Volumen")
                 if kcal >= 20 { stat("flame", "\(kcal)", node.bool("est") ? "kcal (ca.)" : "kcal") }
             }
-            if let line = compare {
+            if !node.has("cmp"), let line = compare {
                 Label(line.text, systemImage: line.up ? "arrow.up.right" : "arrow.down.right")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(line.up ? Color.green : Color.secondary)
@@ -648,6 +648,8 @@ struct SummaryHead: View {
                 let c: Color = p <= 2 ? .green : p <= 4 ? .orange : .red
                 Label("Schmerz \(Int(p))/10", systemImage: "cross.case.fill").font(.subheadline.weight(.semibold)).foregroundStyle(c)
             }
+            SummaryMuscles(node: node)
+            SummaryCompare(node: node)
         }
         .padding(.top, 6)
     }
@@ -679,5 +681,146 @@ struct SummaryHead: View {
 
     static func kg(_ v: Double) -> String {
         v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v)) kg"
+    }
+}
+
+
+// MARK: - Zusammenfassung: trainierte Muskeln auf der Figur aus der Muskel-Erholung (Mann/Frau)
+// Hauptmuskeln kräftig orange, mitarbeitende Muskeln hell orange, der Rest grau (Jonas 2026-12-08)
+
+struct SummaryMuscles: View {
+    let node: UINode
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+
+    static let map: [String: String] = [
+        "chest": "chest", "delt": "delt", "rdelt": "delt", "bi": "bi", "tri": "tri", "abs": "abs", "oblique": "abs",
+        "lat": "back", "upback": "back", "ltrap": "back", "erector": "erector", "glute": "glute",
+        "quad": "quad", "adduct": "quad", "ham": "ham", "calf": "calf",
+    ]
+    static let names: [String: String] = [
+        "chest": "Brust", "delt": "Schultern", "bi": "Bizeps", "tri": "Trizeps", "back": "Rücken", "erector": "Unterer Rücken",
+        "abs": "Bauch", "glute": "Po", "quad": "Oberschenkel", "ham": "Beinbeuger", "calf": "Waden",
+    ]
+    static let order = ["chest", "delt", "back", "bi", "tri", "abs", "erector", "glute", "quad", "ham", "calf"]
+    static let light = Color(red: 1, green: 0.72, blue: 0.52)
+
+    var body: some View {
+        let main = Set(node.strings("main").compactMap { Self.map[$0] })
+        let help = Set(node.strings("help").compactMap { Self.map[$0] }).subtracting(main)
+        let sex = MuscleFigure.resolve(figure)
+        if !main.isEmpty || !help.isEmpty {
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    Image("mr_\(sex)_body_base").resizable().scaledToFit()
+                    ForEach(Self.order.filter { help.contains($0) }, id: \.self) { g in
+                        Image("mr_\(sex)_body_\(g)_l").resizable().scaledToFit()
+                    }
+                    ForEach(Self.order.filter { main.contains($0) }, id: \.self) { g in
+                        Image("mr_\(sex)_body_\(g)_o").resizable().scaledToFit()
+                    }
+                }
+                .padding(6)
+                .frame(width: 150, height: 196)
+                .background(RadialGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .tertiarySystemFill)], center: .center, startRadius: 20, endRadius: 140),
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Trainierte Muskeln").font(.headline)
+                    group("Hauptarbeit", .orange, main)
+                    group("Haben mitgeholfen", Self.light, help)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(12)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ color: Color, _ ids: Set<String>) -> some View {
+        if !ids.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle().fill(color).frame(width: 8, height: 8)
+                    Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                Text(Self.order.filter { ids.contains($0) }.compactMap { Self.names[$0] }.joined(separator: ", "))
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+// MARK: - Zusammenfassung: Vergleich zum letzten gleichen Trainingstag als Balken (heute gegen damals)
+
+struct SummaryCompare: View {
+    let node: UINode
+
+    var body: some View {
+        if let c = node.node("cmp") {
+            let vol = node.num("vol") ?? 0, sets = node.num("sets") ?? 0, min = node.num("min") ?? 0
+            let pVol = c.num("vol") ?? 0, pSets = c.num("sets") ?? 0, pMin = c.num("min") ?? 0
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Im Vergleich").font(.headline)
+                    Spacer()
+                    Text("zum \(c.str("date") ?? "letzten Mal")").font(.subheadline).foregroundStyle(.secondary)
+                }
+                row("Volumen", now: vol, then: pVol, text: SummaryHead.kg(vol), thenText: SummaryHead.kg(pVol),
+                    delta: vol == pVol ? "gleich" : "\(vol > pVol ? "+" : "−")\(SummaryHead.kg(abs(vol - pVol)))", good: vol >= pVol)
+                row("Sätze", now: sets, then: pSets, text: "\(Int(sets))", thenText: "\(Int(pSets))",
+                    delta: sets == pSets ? "gleich" : "\(sets > pSets ? "+" : "−")\(Int(abs(sets - pSets)))", good: sets >= pSets)
+                if abs(min - pMin) >= 2 {
+                    // kürzer ist weder gut noch schlecht: neutral
+                    row("Dauer", now: min, then: pMin, text: SummaryHead.hm(min), thenText: SummaryHead.hm(pMin),
+                        delta: "\(Int(abs(min - pMin).rounded())) min \(min < pMin ? "kürzer" : "länger")", good: nil)
+                }
+                let ups = c.list("ups")
+                if !ups.isEmpty {
+                    Divider()
+                    Label("Gesteigert", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                    ForEach(Array(ups.prefix(4).enumerated()), id: \.offset) { _, u in
+                        HStack {
+                            Text(u.str("n") ?? "").font(.subheadline)
+                            Spacer()
+                            Text(u.str("v") ?? "").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(.green)
+                        }
+                    }
+                    if ups.count > 4 { Text("und \(ups.count - 4) weitere").font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    private func row(_ title: String, now: Double, then: Double, text: String, thenText: String, delta: String, good: Bool?) -> some View {
+        let top = max(now, then, 0.0001)
+        let tint: Color = good == nil ? .secondary : (good! ? .green : .orange)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(delta).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(tint)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(tint.opacity(0.12), in: Capsule())
+            }
+            bar("Heute", text, now / top, Glow.ink)
+            bar(nil, thenText, then / top, Color(uiColor: .systemGray3))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): heute \(text), damals \(thenText), \(delta)")
+    }
+
+    private func bar(_ label: String?, _ value: String, _ f: Double, _ color: Color) -> some View {
+        HStack(spacing: 8) {
+            GeometryReader { g in
+                Capsule().fill(color).frame(width: max(6, g.size.width * f), height: 8)
+                    .frame(maxHeight: .infinity, alignment: .center)
+            }
+            .frame(height: 10)
+            Text(value).font(.caption.weight(label == nil ? .regular : .semibold)).monospacedDigit()
+                .foregroundStyle(label == nil ? Color.secondary : Color.primary)
+                .frame(width: 64, alignment: .trailing)
+        }
     }
 }

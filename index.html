@@ -4079,6 +4079,14 @@ function openWorkout(sid, fresh) {
     const nat = { fresh: !!fresh, day: DAYS[s.day] ? 'Tag ' + s.day : 'Training', focus: DAYS[s.day] ? DAYS[s.day].title : '', when: when2,
       min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s),
       recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
+    // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)
+    const lvN = woLevels(s); nat.main = Object.keys(lvN).filter(k => lvN[k][1] < .5); nat.help = Object.keys(lvN).filter(k => lvN[k][1] >= .5);
+    const pv = woPrev(sid, s);
+    if (pv) {
+      const p = trSess(pv[1]);
+      const ups = woOrder(s).map(ex => { const t = (TRACK[ex] || {}).type, a = metricOf(bestOf(doneSets(s, ex), t), t), b = metricOf(bestOf(doneSets(pv[1], ex), t), t); return a != null && b != null && a > b ? { n: EX[ex].n, v: `+${fmt(a - b)} ${t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg'}` } : null; }).filter(Boolean);
+      nat.cmp = { date: trDate(pv[1].date), vol: Math.round(p.vol), sets: p.sets, min: p.min, ups };
+    }
     h += `<div data-nat="summary" data-json="${esc(JSON.stringify(nat))}"></div>`;
   } else {
   if (fresh) h += `<div class="eyebrow" style="color:var(--good)">Training fertig${rec.length ? ' · neuer Rekord' : ''}</div>`;
@@ -4088,10 +4096,10 @@ function openWorkout(sid, fresh) {
   }
   // Muskeln dieser Einheit auf der Figur
   const lvS = woLevels(s);
-  if (Object.keys(lvS).length) h += bmapHTML(lvS, 'wo-bm');
+  if (Object.keys(lvS).length && !window.GLOWREP_SWIFTUI) h += bmapHTML(lvS, 'wo-bm');
   // Vergleich mit dem letzten Mal (gleicher Trainingstag)
   const prev = woPrev(sid, s);
-  if (prev) {
+  if (prev && !window.GLOWREP_SWIFTUI) {
     const p = trSess(prev[1]), dv = r.vol - p.vol, ds = r.sets - p.sets, dm = r.min - p.min, pct = p.vol ? Math.round(dv / p.vol * 100) : 0;
     const L = [];
     if (r.vol || p.vol) L.push([dv >= 0 ? 'good' : 'warn', `Volumen ${fmt(Math.round(r.vol), 0)} kg, ${dv === 0 ? 'genauso viel' : `${fmt(Math.abs(Math.round(dv)), 0)} kg ${dv > 0 ? 'mehr' : 'weniger'}${pct ? ` (${pct > 0 ? '+' : ''}${pct} %)` : ''}`}`]);
