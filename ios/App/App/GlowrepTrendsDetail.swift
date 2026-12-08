@@ -63,6 +63,24 @@ enum TrendFmt {
     static func weekdayShort(_ day: String) -> String { date(day, "EE, d. MMM") }
     static func range(_ from: String, _ to: String) -> String { "\(date(from, "d. MMM")) – \(date(to, "d. MMM"))" }
     static func num(_ v: Double) -> String { ProfileEditor.fmt((v * 10).rounded() / 10) }
+    // Kleine Helfer mit festen Typen, damit der Compiler lange Ausdrücke nicht durchprobieren muss
+    static func sign(_ d: Double) -> String {
+        if d > 0 { return "+" }
+        if d < 0 { return "−" }
+        return "±"
+    }
+    static func signed(_ d: Double, _ text: String) -> String {
+        let sg: String = sign(d)
+        return sg + text
+    }
+    static func trend(_ d: Double, _ eps: Double) -> Bool? {
+        if abs(d) < eps { return nil }
+        return d > 0
+    }
+    static func intText(_ v: Int?) -> String {
+        guard let v = v else { return "–" }
+        return String(v)
+    }
 }
 
 // Großer Titel oben auf jeder Detailseite (kein großer Navigationstitel: der rutscht beim Zurückwischen)
@@ -153,16 +171,17 @@ struct HealthTrendDetail: View {
         let _ = coach.today   // neu zeichnen, wenn Health-Daten kommen
         let all = CoachHistory.shared.scores(kind)
         let from = since(days)
-        let pts = all.filter { $0.key >= from && $0.key <= today }
+        let pts: [P] = all.filter { $0.key >= from && $0.key <= today }
             .map { P(day: $0.key, date: HealthDay.date($0.key), v: $0.value) }
             .sorted { $0.day < $1.day }
-        let prev = all.filter { $0.key >= since(days * 2) && $0.key < from }.map(\.value)
-        let avg: Double? = pts.isEmpty ? nil : Double(pts.map(\.v).reduce(0, +)) / Double(pts.count)
-        let pavg: Double? = prev.count < 2 ? nil : Double(prev.reduce(0, +)) / Double(prev.count)
+        let prevFrom: String = since(days * 2)
+        let prev: [Int] = all.filter { $0.key >= prevFrom && $0.key < from }.map(\.value)
+        let avg: Double? = Self.mean(pts.map(\.v), min: 1)
+        let pavg: Double? = Self.mean(prev, min: 2)
         let best = pts.max { $0.v < $1.v }
         let low = pts.min { $0.v < $1.v }
         let colors = CoachColors.colors(kind, nil)
-        let selP = sel.flatMap { s in pts.first { Calendar.current.isDate($0.date, inSameDayAs: s) } }
+        let selP: P? = sel.flatMap { s in pts.first { Calendar.current.isDate($0.date, inSameDayAs: s) } }
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -181,7 +200,7 @@ struct HealthTrendDetail: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? "Durchschnitt").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                    Text(selP.map { "\($0.v)" } ?? avg.map { "\(Int($0.rounded()))" } ?? "–")
+                                    Text(Self.headline(selP?.v, avg))
                                         .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                                         .contentTransition(.numericText())
                                     Text(kind == .strain ? "%" : "/ 100").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -190,7 +209,9 @@ struct HealthTrendDetail: View {
                             Spacer()
                             if let a = avg, let p = pavg {
                                 let d = Int((a - p).rounded())
-                                TrendDelta(text: "\(d > 0 ? "+" : d < 0 ? "−" : "±")\(abs(d)) ggü. davor", up: kind == .strain || abs(d) < 3 ? nil : d > 0)
+                                let dt: String = TrendFmt.signed(Double(d), "\(abs(d)) ggü. davor")
+                                let dir: Bool? = kind == .strain ? nil : TrendFmt.trend(Double(d), 3)
+                                TrendDelta(text: dt, up: dir)
                             }
                         }
                         if pts.isEmpty {
@@ -224,8 +245,8 @@ struct HealthTrendDetail: View {
                             .frame(height: 150)
                             Divider()
                             HStack(spacing: 0) {
-                                TrendStat(value: best.map { "\($0.v)" } ?? "–", label: "Bester · " + (best.map { ScoreDetail.weekday($0.day) } ?? ""))
-                                TrendStat(value: low.map { "\($0.v)" } ?? "–", label: "Tiefster · " + (low.map { ScoreDetail.weekday($0.day) } ?? ""))
+                                TrendStat(value: TrendFmt.intText(best?.v), label: "Bester · \(best.map { ScoreDetail.weekday($0.day) } ?? "")")
+                                TrendStat(value: TrendFmt.intText(low?.v), label: "Tiefster · \(low.map { ScoreDetail.weekday($0.day) } ?? "")")
                                 TrendStat(value: companionAvg(from) ?? "–", label: "Ø " + companion.title)
                             }
                         }
@@ -273,6 +294,18 @@ struct HealthTrendDetail: View {
         }
         .onChange(of: days) { sel = nil }
         .trendPage(kind.title)
+    }
+
+    private static func mean(_ v: [Int], min n: Int) -> Double? {
+        guard v.count >= n, !v.isEmpty else { return nil }
+        let sum: Int = v.reduce(0, +)
+        return Double(sum) / Double(v.count)
+    }
+
+    private static func headline(_ sel: Int?, _ avg: Double?) -> String {
+        if let v = sel { return String(v) }
+        if let a = avg { return String(Int(a.rounded())) }
+        return "–"
     }
 
     private func companionAvg(_ from: String) -> String? {
@@ -440,14 +473,15 @@ struct TrainingTrendDetail: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(selI.map { bucketLabel($0) } ?? "Gesamt").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                                Text(TrendsBoard.fmt(metric, selI.map { vals[$0] } ?? data.total[metric] ?? 0))
+                                Text(TrendsBoard.fmt(metric, headValue(selI, vals)))
                                     .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                                     .contentTransition(.numericText())
                             }
                             Spacer()
                             if let p = data.prev, let cur = data.total[metric], let pv = p[metric], pv > 0 || cur > 0 {
                                 let d = cur - pv
-                                TrendDelta(text: (d >= 0 ? "+" : "−") + TrendsBoard.fmt(metric, abs(d)), up: abs(d) < 0.5 ? nil : d > 0)
+                                let dt: String = TrendFmt.signed(d, TrendsBoard.fmt(metric, abs(d)))
+                                TrendDelta(text: dt, up: TrendFmt.trend(d, 0.5))
                             }
                         }
                         if vals.contains(where: { $0 > 0 }) {
@@ -508,6 +542,11 @@ struct TrainingTrendDetail: View {
         .trendPage("Training")
     }
 
+    private func headValue(_ i: Int?, _ vals: [Double]) -> Double {
+        if let i = i, i < vals.count { return vals[i] }
+        return data.total[metric] ?? 0
+    }
+
     private func bucketLabel(_ i: Int) -> String {
         guard i < data.buckets.count else { return "" }
         let d = data.buckets[i]
@@ -531,7 +570,11 @@ struct TrainingTrendDetail: View {
             let v = data.total["vol"] ?? 0, pv = p["vol"] ?? 0
             if pv > 0, v > 0 {
                 let pct = Int(((v - pv) / pv * 100).rounded())
-                if abs(pct) >= 5 { s.append("Dein Volumen ist um **\(pct > 0 ? "+" : "−")\(abs(pct)) %** \(pct > 0 ? "gestiegen" : "gesunken").") }
+                if abs(pct) >= 5 {
+                    let sg: String = TrendFmt.sign(Double(pct))
+                    let verb: String = pct > 0 ? "gestiegen" : "gesunken"
+                    s.append("Dein Volumen ist um **\(sg)\(abs(pct)) %** \(verb).")
+                }
             }
         }
         if let longest = data.list.max(by: { $0.min < $1.min }), data.list.count > 1 {
@@ -559,7 +602,10 @@ struct ExerciseProgress: Identifiable {
         let inR = from.map { f in points.filter { $0.0 >= f } } ?? points
         guard !inR.isEmpty else { return nil }
         let before = from.map { f in points.filter { $0.0 < f } } ?? []
-        let start = before.last?.1 ?? (from == nil ? (baseline ?? points.first?.1 ?? 0) : (baseline ?? inR.first?.1 ?? 0))
+        let firstAll: Double = points.first?.1 ?? 0
+        let firstIn: Double = inR.first?.1 ?? 0
+        let fallback: Double = baseline ?? (from == nil ? firstAll : firstIn)
+        let start: Double = before.last?.1 ?? fallback
         let now = inR.map(\.1).max() ?? start
         return (start, now, Array(before.suffix(1)) + inR)
     }
@@ -735,6 +781,12 @@ struct ProgressOverview: View {
         .trendPage("Fortschritt")
     }
 
+    private static func pctText(_ pct: Double, _ changed: Bool) -> String {
+        guard changed else { return "±0" }
+        let n: Int = Int((abs(pct) * 100).rounded())
+        return TrendFmt.signed(pct, "\(n) %")
+    }
+
     private func row(_ r: Row) -> some View {
         let up = r.delta > 0.0001
         let down = r.delta < -0.0001
@@ -750,11 +802,11 @@ struct ProgressOverview: View {
                 MiniLine(values: r.line, up: up).frame(width: 64, height: 28)
             }
             VStack(alignment: .trailing, spacing: 1) {
-                Text(up ? "+\(Int((r.pct * 100).rounded())) %" : down ? "−\(Int((abs(r.pct) * 100).rounded())) %" : "±0")
+                Text(Self.pctText(r.pct, up || down))
                     .font(.subheadline.weight(.bold)).monospacedDigit()
                     .foregroundStyle(up ? Color.green : Color.secondary)
                 if up || down {
-                    Text("\(up ? "+" : "−")\(TrendFmt.num(abs(r.delta))) \(r.ex.unit)").font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                    Text(TrendFmt.signed(r.delta, TrendFmt.num(abs(r.delta)) + " " + r.ex.unit)).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
             .frame(minWidth: 52, alignment: .trailing)
@@ -826,8 +878,11 @@ struct ExerciseProgressDetail: View {
         case "bw": return s.sets.compactMap(\.reps).max()
         default:
             switch mode {
-            case "e1": return s.sets.compactMap { x in x.kg.map { Self.e1($0, data.type == "carry" ? 1 : (x.reps ?? 0)) } }.max()
-            case "vol": return s.sets.reduce(0) { $0 + ($1.kg ?? 0) * ($1.reps ?? 0) }
+            case "e1": return s.sets.compactMap { e1Of($0) }.max()
+            case "vol":
+                var v: Double = 0
+                for x in s.sets { v += (x.kg ?? 0) * (x.reps ?? 0) }
+                return v
             default: return s.sets.compactMap(\.kg).max()
             }
         }
@@ -846,7 +901,7 @@ struct ExerciseProgressDetail: View {
     var body: some View {
         let pts: [Pt] = data.sessions.compactMap { s in value(s).map { Pt(id: s.id, date: HealthDay.date(s.day), v: $0, day: s.day) } }
         let best = pts.max { $0.v < $1.v }
-        let selP = sel.flatMap { s in pts.min { abs($0.date.timeIntervalSince(s)) < abs($1.date.timeIntervalSince(s)) } }
+        let selP: Pt? = Self.nearest(pts, sel)
         let start = pts.first?.v
         let recordIDs = recordSessions()
         ScrollView {
@@ -878,7 +933,7 @@ struct ExerciseProgressDetail: View {
                                 Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? (mode == "vol" ? "Bestes Volumen" : mode == "e1" ? "Bestes 1RM (geschätzt)" : "Bester Wert"))
                                     .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                    Text((selP ?? best).map { TrendFmt.num($0.v) } ?? "–")
+                                    Text(Self.numText((selP ?? best)?.v))
                                         .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                                         .contentTransition(.numericText())
                                     Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -887,7 +942,8 @@ struct ExerciseProgressDetail: View {
                             Spacer()
                             if let s = start, let b = best, pts.count >= 2 {
                                 let d = b.v - s
-                                TrendDelta(text: (d >= 0 ? "+" : "−") + "\(TrendFmt.num(abs(d))) \(unit) seit Start", up: abs(d) < 0.01 ? nil : d > 0)
+                                let dt: String = TrendFmt.signed(d, TrendFmt.num(abs(d)) + " " + unit + " seit Start")
+                                TrendDelta(text: dt, up: TrendFmt.trend(d, 0.01))
                             }
                         }
                         if pts.count >= 2 {
@@ -992,8 +1048,30 @@ struct ExerciseProgressDetail: View {
         .trendPage(data.name.isEmpty ? name : data.name)
     }
 
+    private static func nearest(_ pts: [Pt], _ sel: Date?) -> Pt? {
+        guard let s = sel else { return nil }
+        var out: Pt?
+        var gap: TimeInterval = .infinity
+        for p in pts {
+            let g: TimeInterval = abs(p.date.timeIntervalSince(s))
+            if g < gap { gap = g; out = p }
+        }
+        return out
+    }
+
+    private func e1Of(_ x: (kg: Double?, reps: Double?, sec: Double?)) -> Double? {
+        guard let kg = x.kg else { return nil }
+        let r: Double = data.type == "carry" ? 1 : (x.reps ?? 0)
+        return Self.e1(kg, r)
+    }
+
+    private static func numText(_ v: Double?) -> String {
+        guard let v = v else { return "–" }
+        return TrendFmt.num(v)
+    }
+
     private var bestE1: Double? {
-        data.sessions.flatMap { s in s.sets.compactMap { x in x.kg.map { Self.e1($0, data.type == "carry" ? 1 : (x.reps ?? 0)) } } }.max()
+        data.sessions.flatMap { s in s.sets.compactMap { e1Of($0) } }.max()
     }
 
     // Einheiten, in denen der Hauptwert (Gewicht, Wdh. oder Sekunden) einen neuen Bestwert gesetzt hat (ab der 2. Einheit)
@@ -1004,7 +1082,7 @@ struct ExerciseProgressDetail: View {
             switch data.type {
             case "iso": v = s.sets.compactMap(\.sec).max()
             case "bw": v = s.sets.compactMap(\.reps).max()
-            default: v = s.sets.compactMap { x in x.kg.map { Self.e1($0, data.type == "carry" ? 1 : (x.reps ?? 0)) } }.max()
+            default: v = s.sets.compactMap { e1Of($0) }.max()
             }
             guard let v else { continue }
             if let t = top, v > t + 0.001 { out.insert(s.id) }
@@ -1020,14 +1098,20 @@ struct ExerciseProgressDetail: View {
             for x in s.sets {
                 switch data.type {
                 case "iso":
-                    if let sec = x.sec, sec > (heavy?.0 ?? -1) { heavy = (sec, 0, s.day) }
+                    let top: Double = heavy?.0 ?? -1
+                    if let sec = x.sec, sec > top { heavy = (sec, 0, s.day) }
                 case "bw":
-                    if let r = x.reps, r > (heavy?.0 ?? -1) { heavy = (r, 0, s.day) }
+                    let top: Double = heavy?.0 ?? -1
+                    if let r = x.reps, r > top { heavy = (r, 0, s.day) }
                 default:
                     if let kg = x.kg {
                         let r = x.reps ?? 0
-                        if kg > (heavy?.0 ?? -1) || (kg == heavy?.0 && r > (heavy?.1 ?? 0)) { heavy = (kg, r, s.day) }
-                        if r > (reps?.1 ?? -1) || (r == reps?.1 && kg > (reps?.0 ?? 0)) { reps = (kg, r, s.day) }
+                        let hKg: Double = heavy?.0 ?? -1
+                        let hR: Double = heavy?.1 ?? 0
+                        if kg > hKg || (kg == hKg && r > hR) { heavy = (kg, r, s.day) }
+                        let rKg: Double = reps?.0 ?? 0
+                        let rR: Double = reps?.1 ?? -1
+                        if r > rR || (r == rR && kg > rKg) { reps = (kg, r, s.day) }
                     }
                 }
             }
@@ -1138,7 +1222,7 @@ struct MuscleBalanceDetail: View {
 
     var body: some View {
         let perWeek = data.groups.map { ($0.0, $0.1 / weeks) }
-        let mx = max(22, perWeek.map(\.1).max() ?? 0)
+        let mx: Double = max(22, perWeek.map(\.1).max() ?? 0)
         let low = perWeek.filter { $0.1 < 10 }.map(\.0)
         let high = perWeek.filter { $0.1 > 20 }.map(\.0)
         ScrollView {
@@ -1165,10 +1249,10 @@ struct MuscleBalanceDetail: View {
                                         Capsule().fill(Color(uiColor: .tertiarySystemFill))
                                         // Richtwert 10–20 Sätze pro Woche als heller Bereich
                                         Rectangle().fill(Color.green.opacity(0.16))
-                                            .frame(width: g.size.width * 10 / mx)
-                                            .offset(x: g.size.width * 10 / mx)
+                                            .frame(width: g.size.width * CGFloat(10 / mx))
+                                            .offset(x: g.size.width * CGFloat(10 / mx))
                                         Capsule().fill(m.1 < 10 ? Color.orange : Glow.ink)
-                                            .frame(width: max(6, g.size.width * min(m.1, mx) / mx))
+                                            .frame(width: max(CGFloat(6), g.size.width * CGFloat(min(m.1, mx) / mx)))
                                     }
                                     .clipShape(Capsule())
                                 }
@@ -1182,9 +1266,7 @@ struct MuscleBalanceDetail: View {
                     }
                 }
                 if data.loaded, !perWeek.isEmpty {
-                    TrendTip(text: low.isEmpty && high.isEmpty ? "Alle Muskelgruppen liegen im Richtwert. Gut ausgeglichen."
-                             : [low.isEmpty ? nil : "Etwas mehr vertragen: **\(low.joined(separator: ", "))**.",
-                                high.isEmpty ? nil : "Viel Volumen bei \(high.joined(separator: ", ")). Achte hier auf genug Erholung."].compactMap { $0 }.joined(separator: " "))
+                    TrendTip(text: Self.balanceTip(low, high))
                 }
                 Text("Sätze werden der Muskelgruppe zugerechnet, die sie trainieren, Hilfsmuskeln anteilig. Richtwert nach Schoenfeld et al. 2017: etwa 10 bis 20 harte Sätze pro Woche bringen das meiste Muskelwachstum.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
@@ -1194,6 +1276,14 @@ struct MuscleBalanceDetail: View {
         }
         .task(id: "\(period)-\(engine.ready)") { if engine.ready { await data.load(engine, period: period) } }
         .trendPage("Muskelbalance")
+    }
+
+    private static func balanceTip(_ low: [String], _ high: [String]) -> String {
+        if low.isEmpty && high.isEmpty { return "Alle Muskelgruppen liegen im Richtwert. Gut ausgeglichen." }
+        var parts: [String] = []
+        if !low.isEmpty { parts.append("Etwas mehr vertragen: **" + low.joined(separator: ", ") + "**.") }
+        if !high.isEmpty { parts.append("Viel Volumen bei " + high.joined(separator: ", ") + ". Achte hier auf genug Erholung.") }
+        return parts.joined(separator: " ")
     }
 }
 
@@ -1268,7 +1358,7 @@ struct GoalWeightDetail: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Gewicht").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                    Text(last.map { ProfileEditor.fmt($0.1) } ?? data.weights.last.map { ProfileEditor.fmt($0.1) } ?? "–")
+                                    Text(Self.kgText(last?.1 ?? data.weights.last?.1))
                                         .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                                     Text("kg").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                 }
@@ -1277,7 +1367,9 @@ struct GoalWeightDetail: View {
                             if let f = first, let l = last, pts.count >= 2 {
                                 let d = l.1 - f.1
                                 let wantDown = (data.bwGoal ?? f.1) < f.1
-                                TrendDelta(text: "\(d >= 0 ? "+" : "−")\(TrendFmt.num(abs(d))) kg", up: abs(d) < 0.1 ? nil : (d < 0) == wantDown)
+                                let dt: String = TrendFmt.signed(d, TrendFmt.num(abs(d)) + " kg")
+                                let good: Bool? = abs(d) < 0.1 ? nil : ((d < 0) == wantDown)
+                                TrendDelta(text: dt, up: good)
                             }
                         }
                         if pts.count >= 2 {
@@ -1344,6 +1436,11 @@ struct GoalWeightDetail: View {
         guard pts.count >= 2, let f = pts.first, let l = pts.last else { return "–" }
         let w = max(1.0, l.0.timeIntervalSince(f.0) / (7 * 86400))
         let d = (l.1 - f.1) / w
-        return (d >= 0 ? "+" : "−") + TrendFmt.num(abs(d)) + " kg"
+        return TrendFmt.signed(d, TrendFmt.num(abs(d)) + " kg")
+    }
+
+    private static func kgText(_ v: Double?) -> String {
+        guard let v = v else { return "–" }
+        return ProfileEditor.fmt(v)
     }
 }
