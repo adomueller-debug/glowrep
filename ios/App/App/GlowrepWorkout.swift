@@ -28,6 +28,11 @@ struct LWItem: Identifiable {
     let done: Bool
     var group: String? = nil       // Supersatz: gleiche Kennung = im Wechsel
     var groupName: String? = nil   // „Supersatz“, „Dreisatz“, „Zirkel“
+    var at: Date? = nil            // seit wann die Übung dran ist (Zeit pro Übung)
+    var end: Date? = nil           // fertig um
+    var sec: Double = 0            // geschätzte Dauer
+    var mv: String? = nil          // „t:<Position>“: lässt sich ziehen (umsortieren, Supersatz)
+    var phase = "t"                // w, t, r
 }
 
 struct LWBlock: Identifiable {
@@ -41,6 +46,7 @@ struct LWBlock: Identifiable {
 
 struct LWModel {
     var title = ""
+    var free = false
     var start: Date?
     var phase: String?
     var cur: String?
@@ -50,6 +56,12 @@ struct LWModel {
     var blocks: [LWBlock] = []
     var any = false
     var skipped = 0   // für heute entfernte Übungen (lassen sich wiederherstellen)
+
+    var all: [LWItem] { blocks.flatMap(\.items) }
+    var current: LWItem? { all.first { $0.id == cur } }
+    var upcoming: [LWItem] { all.filter { !$0.done && $0.id != cur } }
+    var finished: [LWItem] { all.filter(\.done).sorted { ($0.end ?? .distantPast) < ($1.end ?? .distantPast) } }
+    var empty: Bool { all.isEmpty }
 }
 
 @MainActor
@@ -73,6 +85,7 @@ final class LiveWorkoutData: ObservableObject {
         func date(_ v: Any?) -> Date? { let n = num(v); return n > 0 ? Date(timeIntervalSince1970: n / 1000) : nil }
         var m = LWModel()
         m.title = o["title"] as? String ?? ""
+        m.free = o["free"] as? Bool ?? false
         m.start = date(o["start"])
         m.phase = o["phase"] as? String
         m.cur = o["cur"] as? String
@@ -81,6 +94,7 @@ final class LiveWorkoutData: ObservableObject {
         m.any = o["any"] as? Bool ?? false
         m.skipped = Int(num(o["skipped"]))
         m.blocks = (o["blocks"] as? [[String: Any]] ?? []).map { b in
+            let g = b["g"] as? String ?? ""
             let items: [LWItem] = (b["items"] as? [[String: Any]] ?? []).map { x in
                 let kind = x["kind"] as? String ?? "ex"
                 let i = Int(num(x["i"]))
@@ -93,9 +107,11 @@ final class LiveWorkoutData: ObservableObject {
                 return LWItem(id: "\(kind):\(i)", kind: kind, index: i, ex: x["ex"] as? String ?? "", name: x["name"] as? String ?? "",
                               sub: x["sub"] as? String ?? "", fields: x["fields"] as? [String] ?? [], rows: rows,
                               sets: sets, doneSets: doneSets, done: doneSets >= sets,
-                              group: x["g"] as? String, groupName: x["gt"] as? String)
+                              group: x["g"] as? String, groupName: x["gt"] as? String,
+                              at: date(x["at"]), end: date(x["end"]), sec: num(x["sec"]),
+                              mv: g == "t" ? x["mv"] as? String : nil, phase: g)
             }
-            return LWBlock(id: b["g"] as? String ?? "", title: b["t"] as? String ?? "", items: items,
+            return LWBlock(id: g, title: b["t"] as? String ?? "", items: items,
                            ended: b["ended"] as? Bool ?? false, from: date(b["a"]), to: date(b["b"]))
         }
         model = m
@@ -113,222 +129,473 @@ final class LiveWorkoutData: ObservableObject {
     }
 }
 
+// MARK: - Trainings-Dialog (Jonas 2026-12-08)
+// Nach „Training starten“ öffnet sich dieser Dialog. Hier läuft das Training: oben die Gesamtzeit, darunter die Pause
+// (läuft nach Ablauf rot ins Minus), dann die Übung, die JETZT dran ist, mit eigener Zeit und den Sätzen zum Eintragen,
+// danach „Als Nächstes“ (antippen = jetzt machen, halten und ziehen = umsortieren oder Supersatz) und was erledigt ist.
+// Übungen, Aufwärmen und Reha lassen sich jederzeit hinzufügen, tauschen und entfernen, auch bei leerem Plan.
+// Wegwischen schließt nur den Dialog, das Training läuft weiter (Live-Leiste und Karte im Fitness-Tab öffnen ihn wieder).
 struct LiveWorkout: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
     @Environment(\.glowZoom) private var zoom
     @StateObject private var data = LiveWorkoutData()
+    @StateObject private var drag = ExerciseDrag()
     @State private var opened: Set<String> = []
-    @State private var closed: Set<String> = []
+    @State private var showDone = false
+    @State private var askEnd = false
     @State private var ticks = 0
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let m = data.model {
-                    LiveClockCard(model: m)
-                    ForEach(m.blocks) { b in block(b, m) }
-                    if m.any {
-                        Button { engine.js("openFinish()") } label: {
-                            Label("Training abschließen", systemImage: "flag.checkered").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let m = data.model {
+                        LiveClockCard(model: m)
+                        if let t = engine.timer { restPanel(t) }
+                        if m.empty {
+                            emptyState
+                        } else if let cur = m.current {
+                            nowCard(cur, m)
+                        } else {
+                            allDone(m)
                         }
-                        .glowStyle(prominent: true)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .padding(.top, 4)
+                        upNext(m)
+                        if !m.empty { addButtons }
+                        doneList(m)
+                        if m.skipped > 0 {
+                            Button { act("GW.unskip()") } label: {
+                                Text(m.skipped == 1 ? "1 entfernte Übung wiederherstellen" : "\(m.skipped) entfernte Übungen wiederherstellen")
+                                    .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                        }
+                        if m.any, m.current != nil {
+                            Button { engine.closeLive(then: "openFinish()") } label: {
+                                Label("Training abschließen", systemImage: "flag.checkered").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                            }
+                            .glowStyle(prominent: false)
+                            .buttonBorderShape(.capsule)
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 240)
                     }
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 40)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDisabled(drag.active)
+            .scrollDismissesKeyboard(.interactively)
+            .overlay { DragGhost(drag: drag) }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle(data.model?.title ?? "Training")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { engine.liveOpen = false } label: { Image(systemName: "chevron.down").fontWeight(.semibold) }
+                        .accessibilityLabel("Dialog schließen, Training läuft weiter")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { act("GW.addEx()") } label: { Label("Übung hinzufügen", systemImage: "plus") }
+                        Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen hinzufügen", systemImage: "flame") }
+                        Button { act("GW.addPrep('r')") } label: { Label("Reha hinzufügen", systemImage: "cross.case") }
+                        Divider()
+                        Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
+                    } label: {
+                        Image(systemName: "ellipsis").fontWeight(.semibold)
+                    }
+                    .accessibilityLabel("Weitere Aktionen")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 140)
+            .confirmationDialog("Training beenden?", isPresented: $askEnd, titleVisibility: .visible) {
+                Button((data.model?.any ?? false) ? "Beenden und speichern" : "Training beenden", role: (data.model?.any ?? false) ? ButtonRole?.none : ButtonRole.destructive) {
+                    engine.closeLive(tap: "live:end")
+                }
+                Button("Weiter trainieren", role: .cancel) { }
+            } message: {
+                Text((data.model?.any ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
+            }
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .scrollDismissesKeyboard(.interactively)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(drag.active)
+        // Übungsseite, Auswahl beim Hinzufügen/Tauschen: als Sheet über dem Dialog
+        .sheet(isPresented: Binding(get: { engine.liveOpen && engine.sheetShown.wrappedValue },
+                                    set: { engine.sheetShown.wrappedValue = $0 })) {
+            SheetScreen().environmentObject(engine).environment(\.glowZoom, zoom)
+        }
         .task { await data.load(engine) }
         .onReceive(engine.$app) { _ in data.schedule(engine) }
+        .onReceive(engine.$timer) { _ in data.schedule(engine) }
         .sensoryFeedback(.success, trigger: ticks)
+        .sensoryFeedback(.selection, trigger: drag.feedbackKey)
     }
 
-    // Ein Teil: Kopf mit Zeit, darunter die Übungen als Karten
-    @ViewBuilder private func block(_ b: LWBlock, _ m: LWModel) -> some View {
-        // Alle Teile in der Tagesfarbe (Graphit + Tagesfarbe), erledigt bleibt grün
-        let color: Color = theme.day
-        let doneCount = b.items.filter(\.done).count
-        VStack(alignment: .leading, spacing: 10) {
+    // MARK: Pause
+
+    @ViewBuilder private func restPanel(_ t: UINode) -> some View {
+        HStack(spacing: 14) {
+            RestRing(node: t, side: 54)
+            VStack(alignment: .leading, spacing: 2) {
+                RestLeft(node: t).font(.system(size: 30, weight: .bold, design: .rounded))
+                Text(t.str("label") ?? "Pause").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                Text("Gewicht für den nächsten Satz jetzt eintragen").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            RestButtons(node: t)
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // MARK: Jetzt
+
+    @ViewBuilder private func nowCard(_ it: LWItem, _ m: LWModel) -> some View {
+        let color = theme.day
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(b.title).font(.title3.weight(.bold))
-                Text("\(doneCount)/\(b.items.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                Text("JETZT · \(Self.phaseName(it.phase).uppercased())").font(.caption.weight(.bold)).foregroundStyle(color)
                 Spacer()
-                blockTime(b, m, color)
-            }
-            .padding(.horizontal, 4)
-            ForEach(Self.chunks(b.items), id: \.first!.id) { part in
-                if part.count > 1 {
-                    superset(part, m, color)
-                } else {
-                    card(part[0], m, color)
+                if let a = it.at {
+                    HStack(spacing: 4) {
+                        Image(systemName: "stopwatch")
+                        Text(a, style: .timer).monospacedDigit()
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityLabel("Zeit bei dieser Übung")
                 }
             }
-            if b.id == "w", m.phase == "w", !b.ended {
-                Button { act("GW.endWarm()") } label: {
-                    Label("Aufwärmen erledigt", systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+            HStack(spacing: 14) {
+                thumb(it, side: 68)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(it.name).font(.title3.weight(.bold)).lineLimit(2)
+                    Text(it.kind == "ex" ? "\(it.sub) · Satz \(min(it.doneSets + 1, it.sets)) von \(it.sets)" : it.sub)
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
+                        Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
+                            .font(.caption.weight(.semibold)).foregroundStyle(color).lineLimit(1)
+                    }
                 }
-                .glowStyle(prominent: false)
+                Spacer(minLength: 4)
+                ProgressCheck(done: it.doneSets, total: it.sets, color: color) {
+                    if it.kind == "warm" { act("GW.warm(\(it.index))") } else { act("GW.quick(\(it.index))") }
+                    if !it.done { ticks += 1 }
+                }
+            }
+            if it.kind == "ex" {
+                sets(it)
+            } else {
+                Button {
+                    act("GW.warm(\(it.index))")
+                    ticks += 1
+                } label: {
+                    Label("Erledigt", systemImage: "checkmark").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .glowStyle(prominent: true)
+                .buttonBorderShape(.capsule)
+                HStack(spacing: 10) {
+                    Button { open(it) } label: {
+                        Label("Anleitung", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                    }
+                    .glowStyle(prominent: false)
+                    Button { remove(it) } label: {
+                        Label("Entfernen", systemImage: "trash").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                    }
+                    .glowStyle(prominent: false)
+                }
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                if it.phase == "w", m.phase == "w" {
+                    Button { act("GW.endWarm()") } label: {
+                        Text("Aufwärmen beenden, weiter zum Training").font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(color.opacity(0.5), lineWidth: 1.5) }
+        .id(it.id)
+    }
+
+    // Leerer Plan: Training ohne Übungen gestartet
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "figure.strengthtraining.traditional")
+                .font(.system(size: 34, weight: .semibold)).foregroundStyle(theme.day)
+                .frame(width: 68, height: 68)
+                .background(theme.day.opacity(0.12), in: Circle())
+            Text("Was machst du zuerst?").font(.title3.weight(.bold))
+            Text("Füge hinzu, was du gerade machst. Die Zeit läuft schon.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            VStack(spacing: 10) {
+                Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen", systemImage: "flame").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    .glowStyle(prominent: true)
+                Button { act("GW.addEx()") } label: { Label("Übung", systemImage: "dumbbell").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    .glowStyle(prominent: false)
+                Button { act("GW.addPrep('r')") } label: { Label("Reha und Mobilisation", systemImage: "cross.case").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    .glowStyle(prominent: false)
+            }
+            .buttonBorderShape(.capsule)
+            .padding(.top, 4)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    // Alles abgehakt
+    @ViewBuilder private func allDone(_ m: LWModel) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
+                .frame(width: 64, height: 64).background(Color.green, in: Circle())
+            Text("Alles erledigt").font(.title3.weight(.bold))
+            Text("Noch etwas dranhängen oder das Training abschließen.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if m.any {
+                Button { engine.closeLive(then: "openFinish()") } label: {
+                    Label("Training abschließen", systemImage: "flag.checkered").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .glowStyle(prominent: true)
                 .buttonBorderShape(.capsule)
             }
-            if b.id == "t" { trainingTools(m) }
         }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    // Auch während des Trainings: Übung hinzufügen und entfernte zurückholen (Jonas 2026-12-05)
-    @ViewBuilder private func trainingTools(_ m: LWModel) -> some View {
-        Button { act("GW.addEx()") } label: {
-            Label("Übung hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-        }
-        .glowStyle(prominent: false)
-        .buttonBorderShape(.capsule)
-        if m.skipped > 0 {
-            Button { act("GW.unskip()") } label: {
-                Text(m.skipped == 1 ? "1 entfernte Übung wiederherstellen" : "\(m.skipped) entfernte Übungen wiederherstellen")
-                    .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+    // MARK: Als Nächstes
+
+    @ViewBuilder private func upNext(_ m: LWModel) -> some View {
+        let list = m.upcoming
+        if !list.isEmpty {
+            let keys = list.compactMap(\.mv)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Als Nächstes").font(.title3.weight(.bold))
+                    Spacer()
+                    Text("ca. \(Self.minutes(list.reduce(0) { $0 + $1.sec }))").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
+                if keys.count > 1 {
+                    Text("Antippen = jetzt machen. Halten und ziehen = umsortieren, auf eine andere Übung = Supersatz.")
+                        .font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 4)
+                }
+                ForEach(Array(Self.runs(list).enumerated()), id: \.element.first!.id) { n, part in
+                    let prev = n > 0 ? Self.runs(list)[n - 1].first?.phase : m.current?.phase
+                    if part[0].phase != prev {
+                        Text(Self.phaseName(part[0].phase)).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                            .textCase(.uppercase).padding(.horizontal, 4).padding(.top, 6)
+                    }
+                    if part.count > 1 {
+                        supersetBox(part, keys: keys)
+                    } else {
+                        nextRow(part[0], keys: keys)
+                    }
+                }
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
         }
     }
 
     // benachbarte Übungen mit gleicher Supersatz-Kennung zusammenfassen
-    static func chunks(_ items: [LWItem]) -> [[LWItem]] {
+    static func runs(_ items: [LWItem]) -> [[LWItem]] {
         var out: [[LWItem]] = []
         for it in items {
-            if let g = it.group, let last = out.last?.last, last.group == g { out[out.count - 1].append(it) } else { out.append([it]) }
+            if let g = it.group, let last = out.last?.last, last.group == g, last.phase == it.phase { out[out.count - 1].append(it) } else { out.append([it]) }
         }
         return out
     }
 
-    // Supersatz: Karten in einer gemeinsamen Klammer, oben „Supersatz · im Wechsel“ und welche Runde läuft
-    @ViewBuilder private func superset(_ part: [LWItem], _ m: LWModel, _ color: Color) -> some View {
-        let round = min(part.map(\.doneSets).min() ?? 0, part.map(\.sets).max() ?? 1) + 1
-        let total = part.map(\.sets).max() ?? 1
-        let allDone = part.allSatisfy(\.done)
-        VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder private func supersetBox(_ part: [LWItem], keys: [String]) -> some View {
+        let color = theme.day
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "link").font(.caption.weight(.bold)).foregroundStyle(color)
                 Text(part[0].groupName ?? "Supersatz").font(.subheadline.weight(.semibold))
                 Text("· im Wechsel").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
-                if !allDone {
-                    Text("Runde \(min(round, total)) von \(total)").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
-                }
+                Button("Trennen") { act("GW.unlink([\(part.map { String($0.index) }.joined(separator: ","))])") }
+                    .font(.footnote.weight(.semibold)).buttonStyle(.borderless)
             }
-            .padding(.horizontal, 6)
-            ForEach(part) { it in card(it, m, color) }
+            .padding(.horizontal, 8).padding(.top, 4)
+            ForEach(part) { it in nextRow(it, keys: keys) }
         }
         .padding(6)
-        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(alignment: .leading) {
-            Capsule().fill(color.opacity(0.85)).frame(width: 3).padding(.vertical, 40).offset(x: -1)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    @ViewBuilder private func nextRow(_ it: LWItem, keys: [String]) -> some View {
+        let expanded = opened.contains(it.id)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                thumb(it, side: 46)
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy) { act("GW.focus('\(it.kind)',\(it.index))") }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                        Text(subLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Jetzt machen")
+                Menu {
+                    Button { act("GW.focus('\(it.kind)',\(it.index))") } label: { Label("Jetzt machen", systemImage: "play.fill") }
+                    if it.kind == "ex" {
+                        Button { withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } } } label: {
+                            Label(expanded ? "Sätze ausblenden" : "Sätze vorab eintragen", systemImage: "list.number")
+                        }
+                        Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+                    }
+                    Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
+                    Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Aktionen für \(it.name)")
+            }
+            if expanded && it.kind == "ex" { sets(it) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .modifier(ExerciseDragRow(mv: it.mv, keys: keys, label: it.name, drag: drag, perform: dropped))
+    }
+
+    private func subLine(_ it: LWItem) -> String {
+        guard it.kind == "ex" else { return it.sub }
+        let est = it.sec > 0 ? " · ca. \(Self.minutes(it.sec))" : ""
+        return it.doneSets > 0 ? "\(it.doneSets) von \(it.sets) Sätzen\(est)" : "\(it.sub)\(est)"
+    }
+
+    // Ergebnis des Ziehens an die Web-Logik, immer für den Tag des laufenden Trainings
+    private func dropped(_ act: String) {
+        let p = act.split(separator: ":").map(String.init)
+        if p.first == "ord", p.count >= 3 { self.act("GW.ord([\(p[p.count - 1])])") }
+        else if p.first == "ss", p.count == 4 { self.act("GW.link(\(p[2]),\(p[3]))") }
+    }
+
+    // MARK: Hinzufügen und Erledigt
+
+    private var addButtons: some View {
+        HStack(spacing: 8) {
+            Button { act("GW.addEx()") } label: { Label("Übung", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
+            Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
+            Button { act("GW.addPrep('r')") } label: { Label("Reha", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
+        }
+        .glowStyle(prominent: false)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+    }
+
+    @ViewBuilder private func doneList(_ m: LWModel) -> some View {
+        let list = m.finished
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Button { withAnimation(.snappy) { showDone.toggle() } } label: {
+                    HStack {
+                        Text("Erledigt").font(.title3.weight(.bold)).foregroundStyle(.primary)
+                        Text("\(list.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(showDone ? 0 : -90))
+                    }
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if showDone {
+                    ForEach(list) { it in doneRow(it) }
+                }
+            }
         }
     }
 
-    @ViewBuilder private func blockTime(_ b: LWBlock, _ m: LWModel, _ color: Color) -> some View {
-        if b.ended, let a = b.from, let e = b.to, e > a {
-            Label("Erledigt · \(Self.minutes(e.timeIntervalSince(a)))", systemImage: "checkmark.circle.fill")
-                .font(.footnote.weight(.semibold)).foregroundStyle(.green)
-        } else if let a = b.from, b.to == nil, m.phase == b.id {
-            HStack(spacing: 4) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(a, style: .timer).monospacedDigit()
+    @ViewBuilder private func doneRow(_ it: LWItem) -> some View {
+        let expanded = opened.contains(it.id)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                Button {
+                    guard it.kind == "ex" else { return }
+                    withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                        Text(doneLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if it.kind == "warm" {
+                    Button { act("GW.warm(\(it.index))") } label: {
+                        Image(systemName: "arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Wieder öffnen")
+                } else {
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }
             }
-            .font(.footnote.weight(.semibold)).foregroundStyle(color)
-        } else if b.ended {
-            Label("Erledigt", systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.green)
-        } else {
-            let i = b.id == "w" ? 0 : b.id == "t" ? 1 : 2
-            Text("ca. \(Self.minutes(m.dur.indices.contains(i) ? m.dur[i] : 0))").font(.footnote).foregroundStyle(.secondary)
+            if expanded && it.kind == "ex" { sets(it) }
         }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
+
+    private func doneLine(_ it: LWItem) -> String {
+        var parts: [String] = [it.kind == "ex" ? (it.sets == 1 ? "1 Satz" : "\(it.sets) Sätze") : it.sub]
+        if let a = it.at, let e = it.end, e > a { parts.append(Self.clock(e.timeIntervalSince(a))) }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Bausteine
+
+    @ViewBuilder private func thumb(_ it: LWItem, side: CGFloat) -> some View {
+        Button { open(it) } label: {
+            ZStack {
+                if let img = data.thumbs[it.ex] {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    Image(systemName: it.kind == "warm" ? "flame" : "figure.strengthtraining.traditional").foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: side, height: side)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: side / 4, style: .continuous))
+            .zoomSource("\(it.kind)-\(it.index)", in: zoom)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(it.name) ansehen")
+    }
+
+    private func open(_ it: LWItem) {
+        GlowZoom.pending = "\(it.kind)-\(it.index)"
+        act("GW.open('\(it.kind)',\(it.index))")
+    }
+
+    static func phaseName(_ g: String) -> String { g == "w" ? "Aufwärmen" : g == "r" ? "Reha" : "Training" }
 
     static func minutes(_ sec: Double) -> String {
         let m = max(1, Int((sec / 60).rounded()))
         return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
     }
 
-    private func isOpen(_ it: LWItem, _ m: LWModel) -> Bool {
-        guard it.kind == "ex" else { return false }
-        if opened.contains(it.id) { return true }
-        return it.id == m.cur && !closed.contains(it.id)
-    }
-
-    private func toggle(_ it: LWItem, _ m: LWModel) {
-        withAnimation(.snappy) {
-            if isOpen(it, m) { opened.remove(it.id); closed.insert(it.id) } else { closed.remove(it.id); opened.insert(it.id) }
-        }
-    }
-
-    // Eine Übung: Bild (öffnet die Übungsseite), Name, Ziel, rechts der Kreis
-    @ViewBuilder private func card(_ it: LWItem, _ m: LWModel, _ color: Color) -> some View {
-        let open = isOpen(it, m)
-        let current = it.id == m.cur
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Button {
-                    GlowZoom.pending = "\(it.kind)-\(it.index)"
-                    act("GW.open('\(it.kind)',\(it.index))")
-                } label: {
-                    ZStack {
-                        if let img = data.thumbs[it.ex] {
-                            Image(uiImage: img).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: 56, height: 56)
-                    .background(Color(uiColor: .tertiarySystemFill))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .zoomSource("\(it.kind)-\(it.index)", in: zoom)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(it.name) ansehen")
-                Button { if it.kind == "ex" { toggle(it, m) } else { act("GW.open('warm',\(it.index))") } } label: {
-                    HStack(spacing: 6) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(it.name).font(.headline).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
-                            Text(it.kind == "ex" && it.doneSets > 0 ? "\(it.sub) · \(it.doneSets) von \(it.sets)" : it.sub)
-                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                        }
-                        Spacer(minLength: 4)
-                        if it.kind == "ex" {
-                            Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(open ? 180 : 0))
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                ProgressCheck(done: it.doneSets, total: it.sets, color: color) {
-                    if it.kind == "warm" { act("GW.warm(\(it.index))") } else { act("GW.quick(\(it.index))") }
-                    if !it.done { ticks += 1 }
-                }
-            }
-            .contextMenu {
-                if it.kind == "ex" {
-                    Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
-                }
-                Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
-            }
-            if open { sets(it) }
-        }
-        .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            if current && !it.done {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(color.opacity(0.55), lineWidth: 1.5)
-            }
-        }
+    // 8:12 min oder 1:02 h
+    static func clock(_ sec: Double) -> String {
+        let s = max(0, Int(sec))
+        return s >= 3600 ? String(format: "%d:%02d h", s / 3600, (s % 3600) / 60) : String(format: "%d:%02d min", s / 60, s % 60)
     }
 
     // Sätze direkt in der Karte: Nummer, Werte, Haken
@@ -379,11 +646,8 @@ struct LiveWorkout: View {
                     Label("Satz", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .glowStyle(prominent: false)
-                Button {
-                    GlowZoom.pending = "ex-\(it.index)"
-                    act("GW.open('ex',\(it.index))")
-                } label: {
-                    Label("Details", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                Button { open(it) } label: {
+                    Label("Anleitung", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .glowStyle(prominent: false)
                 Menu {
@@ -402,7 +666,7 @@ struct LiveWorkout: View {
     }
 
     private func remove(_ it: LWItem) {
-        withAnimation(.snappy) { opened.remove(it.id); closed.remove(it.id) }
+        withAnimation(.snappy) { opened.remove(it.id) }
         act("GW.rm('\(it.kind)',\(it.index))")
     }
 
@@ -494,13 +758,13 @@ struct LiveClockCard: View {
                     }
                 }
                 Spacer()
-                if let live = engine.live { LiveStopButton(node: live, side: 36) }
             }
             GeometryReader { g in
-                let sum = max(1, model.blocks.reduce(0.0) { $0 + weight($1) })
-                let avail = max(0, g.size.width - CGFloat(max(0, model.blocks.count - 1)) * 3)
+                let shown = model.blocks.filter { !$0.items.isEmpty }
+                let sum = max(1, shown.reduce(0.0) { $0 + weight($1) })
+                let avail = max(0, g.size.width - CGFloat(max(0, shown.count - 1)) * 3)
                 HStack(spacing: 3) {
-                    ForEach(model.blocks) { b in
+                    ForEach(model.blocks.filter { !$0.items.isEmpty }) { b in
                         let c: Color = theme.day
                         let w = avail * CGFloat(weight(b) / sum)
                         ZStack(alignment: .leading) {
@@ -513,9 +777,10 @@ struct LiveClockCard: View {
             }
             .frame(height: 8)
             HStack {
-                Text("Noch ca. \(LiveWorkout.minutes(model.left))").font(.subheadline.weight(.semibold))
+                Text(model.left > 0 ? "Noch ca. \(LiveWorkout.minutes(model.left))" : "Gesamtzeit").font(.subheadline.weight(.semibold))
                 Spacer()
-                Text("von ca. \(LiveWorkout.minutes(model.total))").font(.footnote).foregroundStyle(.secondary)
+                Text(model.blocks.filter { !$0.items.isEmpty }.map { "\($0.title) \($0.items.filter(\.done).count)/\($0.items.count)" }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
         }
         .padding(16)
