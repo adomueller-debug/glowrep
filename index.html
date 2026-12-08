@@ -963,7 +963,7 @@ button.hist{width:100%;text-align:left;font:inherit;color:inherit;background:non
 .row .val{font-size:14px;font-weight:700;white-space:nowrap;align-self:center;padding:3px 9px;border-radius:999px}
 .row .val.sc-part{color:var(--warn);background:var(--warn-soft)}
 .row .val.sc-done{color:var(--good);background:var(--good-soft)}
-.first-hint{margin:-4px 4px 8px;font-size:13px}
+.first-hint,.train-hint{margin:-4px 4px 8px;font-size:13px;line-height:1.35}
 .note.why b{color:var(--ink)}
 
 /* v40: Körperkarte, Erholung, Abschluss-Seite */
@@ -2890,7 +2890,7 @@ function renderToday() {
     const extra = rehaEx.map(({ it, i }) => { const n = s ? doneSets(s, it.ex).length : 0; return { done: n >= it.sets, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(it, i, s, sid)}</div>` }; });
     h += prepCard('w', s, []);
     const firstTime = items.some(it => it.ex !== 'copen' && it.type !== 'cardio' && !baselineOf(it.ex) && !exHistory(it.ex, sid).length);
-    h += items.length ? `<h2>Training</h2>${firstTime ? '<div class="cap first-hint">Bei neuen Übungen wird dein erster Satz automatisch zum Startwert.</div>' : ''}${ssHint(key, d, s)}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${key === 'F' ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
+    h += items.length ? `<h2>Training</h2>${trainHint(firstTime, ssHint(key, d, s))}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${key === 'F' ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
     // Aufwärmen und Reha spontan dazunehmen: im freien Training und während eines Trainings
     if (key === 'F' || (s && s.started && !s.finished && d === today())) h += PREP_ADD;
     if (rehaIn(s)) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
@@ -3050,10 +3050,12 @@ function renderSheet() {
       const v = prefill(it, sid, i), done = !!(s && s.ex && s.ex[it.ex] && s.ex[it.ex][i] && s.ex[it.ex][i].d);
       h += `<div class="sswp" data-sswp="${i}"><button class="sswp-del" data-sdel="${i}" aria-label="Satz ${i + 1} löschen" tabindex="-1">${SWP_DEL}<span>Löschen</span></button><div class="set ${fl.length === 1 ? 'one' : ''} ${done ? 'done' : ''}" data-set="${i}"><button class="idx num ${wl[i] === 'AW' ? 'wu' : wl[i] === 'D' ? 'kd' : wl[i] === 'V' ? 'kf' : ''}" data-sw="${i}" aria-label="${KIND_N[wl[i]] || 'Satz ' + wl[i]}: tippen für Aufwärm-, Drop- oder Versagenssatz">${wl[i]}</button>${fl.map(f => stepperHTML(f[0], v[f[0]], f[1], i)).join('')}<button class="ok" data-ok="${i}" aria-label="Satz ${i + 1} ${done ? 'zurücknehmen' : 'abhaken'}" aria-pressed="${done}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></div>`;
     }
-    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satznummer antippen für Aufwärmsatz (AW), Drop-Satz (D) oder bis zum Versagen (V). Satz nach links wischen, um ihn zu löschen.</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + hint + EXX.note + details + EXX.opts + after;
+    h += `</div>${n > 1 && t !== 'cardio' && !localStorage.getItem('glowrep.sdelHint') ? '<div class="cap sdel-hint">Tipp: Satznummer antippen, um die Satz-Art zu wählen. Satz nach links wischen zum Löschen.</div>' : ''}<button class="btn ghost addset" id="addSet">+ Satz hinzufügen</button>` + hint + EXX.note + details + EXX.opts + after;
+    // „Nächste Übung“ erst kräftig, wenn alle Sätze abgehakt sind (Jonas 2026-12-08); vorher dezent
+    const doneN = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].filter(x => x && x.d).length : 0, allSetsDone = doneN >= n;
     const nx = nextExIdx(key, SH.idx, s), co = it.ex === 'copen', rehaLeft = !co && rehaOn() && !phaseEnded(s, 'r') && (prepOpenIdx(s, 'r').length || trainOpenIdx(s, key, d, true).length);
     if (co && liveSid() === sid) h += `<button class="btn ghost" id="phaseEnd" data-g="r">Reha beenden</button>`;
-    bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="shNext">${nx != null ? 'Nächste Übung' : rehaLeft ? 'Weiter zur Reha' : 'Fertig'}</button>`;
+    bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${allSetsDone ? 'pri' : 'sec'}" id="shNext">${nx != null ? 'Nächste Übung' : rehaLeft ? 'Weiter zur Reha' : 'Fertig'}</button>`;
   }
   $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = bot;
   const ex = SH.warm != null ? warmEx(S.sessions[sidFor(curDate(), key)], PW(S.sessions[sidFor(curDate(), key)])[SH.warm]) : itemFor(key, SH.idx, curDate()).ex;
@@ -3091,6 +3093,7 @@ function toggleSet(i) {
   persist('session', sid);
   const row = document.querySelector(`.set[data-set="${i}"]`);
   row.classList.toggle('done', !was);
+  { const nb = $('#shNext'), rs = document.querySelectorAll('#sheet .set[data-set]'); if (nb && rs.length) { const all = [...rs].every(r => r.classList.contains('done')); nb.classList.toggle('pri', all); nb.classList.toggle('sec', !all); } }
   row.querySelector('.ok').setAttribute('aria-pressed', String(!was));
   if (!was) {
     // carry the confirmed values into later, untouched sets
@@ -3269,7 +3272,7 @@ function tick(silent) {
 }
 function stopTimer() { clearInterval(TM.id); TM.id = null; TM.over = 0; $('#timer').classList.remove('on', 'over'); restNative(false); }
 // iPhone: Knopf "Nächster Satz" im Sperrbildschirm beendet die Pause
-window.glowrepNextSet = function () { if ($('#timer').classList.contains('on')) stopTimer(); return true; };
+window.glowrepNextSet = function () { if ($('#timer').classList.contains('on')) { stopTimer(); setGo(); } return true; };
 
 /* ---------- celebration ---------- */
 function celebrate(o) {
@@ -3431,7 +3434,7 @@ function statHTML(ex) {
   const e = EX[ex], t = (TRACK[ex] || {}).type || 'w', hh = TRACK[ex] ? exHistory(ex) : [], b = TRACK[ex] ? baselineOf(ex) : null;
   const best = hh.reduce((a, x) => { const v = metricOf(x.best, t); return v != null && (a == null || v > metricOf(a, t)) ? x.best : a; }, null);
   let sets = 0, vol = 0, reps = 0; hh.forEach(x => x.sets.forEach(s => { sets++; const r = num(s.reps) || 0; reps += r; if (t === 'w') vol += (num(s.kg) || 0) * r; }));
-  let h = `<div class="sh-top"><button class="icon-btn" id="${SH.statFrom === 'lib' ? 'statBack' : 'shClose'}" aria-label="${SH.statFrom === 'lib' ? 'Zurück' : 'Schließen'}">${SH.statFrom === 'lib' ? CHEV_L : CHEV_DOWN}</button><span class="cap">Trainingsstatistik</span><span style="width:44px"></span></div>`;
+  let h = `<div class="sh-top"><button class="icon-btn" id="${SH.statFrom ? 'statBack' : 'shClose'}" aria-label="${SH.statFrom ? 'Zurück' : 'Schließen'}">${SH.statFrom ? CHEV_L : CHEV_DOWN}</button><span class="cap">Trainingsstatistik</span><span style="width:44px"></span></div>`;
   h += `<div class="stage" id="stage" data-fx="${ex}">${figSVG(ex, 0)}</div><h1 class="ex-name">${esc(e.n)}</h1>${musLegendHTML(ex)}`;
   if (hh.length) {
     h += `<div class="stats four"><div class="card stat"><b class="num">${esc(exShow(best, t))}</b><span>Bestwert</span></div><div class="card stat"><b class="num">${hh.length}</b><span>Trainings</span></div><div class="card stat"><b class="num">${sets}</b><span>Sätze</span></div><div class="card stat"><b class="num">${t === 'w' ? fmt(Math.round(vol), 0) + ' kg' : fmt(reps, 0)}</b><span>${t === 'w' ? 'Volumen' : 'Wdh.'}</span></div></div>`;
@@ -3945,6 +3948,11 @@ function warmPickHTML() {
 /* ---------- supersets: grouped display + linking in the plan editor ---------- */
 const SS_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 // iPhone-App: kurzer Hinweis, bis man den ersten Supersatz per Ziehen gebaut hat
+// Hinweise unter „Training“ als ein kompakter Absatz statt zwei loser Zeilen (Jonas 2026-12-08)
+function trainHint(first, ss) {
+  const t = [first ? 'Neue Übungen: Dein erster Satz wird zum Startwert.' : '', ss ? 'Übung halten und auf eine andere ziehen = Supersatz, dazwischen ablegen = umsortieren.' : ''].filter(Boolean);
+  return t.length ? `<div class="cap train-hint">${t.join(' ')}</div>` : '';
+}
 function ssHint(key, d, s) {
   if (!window.GLOWREP_SWIFTUI || S.profile.ssTip || ssVis(key, d, s).length < 2 || ssGroups(key, d, s).length) return '';
   return '<div class="cap ss-tip">Halte eine Übung und leg sie auf eine andere: So entsteht ein Supersatz. Dazwischen ablegen sortiert nur um.</div>';
@@ -4394,7 +4402,7 @@ window.glowrepLockTick = function (id) {
 let liveSig = '';
 function liveTick() {
   let el = $('#liveBar');
-  if (!el) { el = document.createElement('button'); el.id = 'liveBar'; el.className = 'live-bar'; el.setAttribute('aria-label', 'Laufendes Training öffnen'); document.body.appendChild(el); el.addEventListener('click', liveOpen); }
+  if (!el) { el = document.createElement('button'); el.id = 'liveBar'; el.className = 'live-bar'; el.setAttribute('aria-label', 'Laufendes Training öffnen'); document.body.appendChild(el); el.addEventListener('click', () => liveOpen(true)); }
   const L = liveInfo();
   if (!L) { el.classList.remove('show'); if (liveSig) { liveSig = ''; liveNative(null); if (TM.over) stopTimer(); } return; }
   const sig = [L.sid, L.ex, L.next, L.canTick].join('|');
@@ -4464,7 +4472,10 @@ const GW = window.GW = {
     GW.touch(L);
   },
   // „Aufwärmen erledigt“: Teil abschließen, Dauer bleibt stehen
-  endWarm() { const L = GW.live(); if (!L) return; const s = L.s; s.pend = Object.assign({}, s.pend, { w: 1 }); s.ph = Object.assign({}, s.ph); if (!s.ph.w) s.ph.w = Date.now(); GW.touch(L); },
+  endWarm() { const L = GW.live(); if (!L) return; const s = L.s; s.pend = Object.assign({}, s.pend, { w: 1 });
+    // Jonas 2026-12-08: „Aufwärmen erledigt“ hakt auch die noch offenen Aufwärmübungen ab
+    const now = Date.now(); s.warm = Object.assign({}, s.warm); PW(s).forEach(w => { if (wg(w) === 'w' && !warmSkipped(s, w) && !s.warm[w.ex]) s.warm[w.ex] = now; });
+    if (s.focus && s.focus.startsWith('w:')) delete s.focus; s.ph = Object.assign({}, s.ph); if (!s.ph.w) s.ph.w = Date.now(); GW.touch(L); },
   // Wert eines Satzes ändern (k = Feld-Nummer)
   val(i, j, k, v) {
     const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return;
@@ -4554,13 +4565,34 @@ const GW = window.GW = {
   link(a, b) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssLinkToday(a, b); liveSig = ''; liveTick(); },
   unlink(list) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssSplitToday(list); liveSig = ''; liveTick(); },
   restPlus() { if (!TM.end) return; if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); },
-  restSkip() { stopTimer(); },
+  restSkip() { stopTimer(); setGo(); },
+  // Verlauf der offenen Übung, „Zurück“ führt wieder zur Übung
+  hist() { if (SH.idx == null) return; const it = itemFor(SH.day, SH.idx, curDate()); if (it) openStat(it.ex, 'ex'); },
+  // Aufwärm-/Reha-Übung tauschen (Auswahl wie im Web)
+  wswap(i) { const L = GW.live() || GW.sel(); if (!L || !PW(L.s)[i]) return; GW.day(L); SH.day = L.key; openWarm(i); SH.wpick = true; renderSheet(); },
+  // Satz-Art direkt setzen: '' normal, 'w' Aufwärmsatz, 'd' Drop-Satz, 'f' bis zum Versagen (offene Übungsseite)
+  setKind(j, k, i) {
+    const L = i != null ? GW.live() || GW.sel() : null; if (i == null && (SH.idx == null || SH.warm != null)) return;
+    const key = L ? L.key : SH.day, d = L ? L.d : curDate(), it = itemFor(key, i != null ? i : SH.idx, d); if (!it) return;
+    const sid = sidFor(d, key), s = sess(sid, key, d, true); s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
+    for (let q = 0; q <= j; q++) if (!arr[q]) { const p = Object.assign({}, prefill(it, sid, q), { d: 0 }); delete p.pre; arr[q] = p; }
+    const x = arr[j] = Object.assign({}, arr[j]); delete x.w; delete x.k; if (k === 'w') x.w = 1; else if (k === 'd' || k === 'f') x.k = k;
+    s.updated = Date.now(); hcClear(); persist('session', sid); if (i == null) renderSheet(); try { renderToday(); } catch (e) { } liveSig = ''; try { liveTick(); } catch (e) { }
+  },
 };
-function liveOpen() {
+// Pause per „Weiter“ beendet: ab jetzt läuft die Zeit für den nächsten Satz (Jonas 2026-12-08)
+function setGo() {
+  const L = liveInfo(); if (!L || L.idx == null) { TM.go = null; return; }
+  const s = S.sessions[L.sid], it = s && itemFor(L.key, L.idx, s.date); TM.go = it ? { ex: it.ex, ts: Date.now() } : null;
+  try { if ($('#sheet').classList.contains('show') && SH.idx != null) renderSheet(); } catch (e) { }
+  if (window.glowrepNative && glowrepNative.ui) glowrepNative.ui.schedule();
+}
+function liveOpen(detail) {
   const L = liveInfo(); if (!L) return;
   S.selDate = today();
   if (S.tab !== 'today') setTab('today'); else renderToday();
-  if (window.GLOWREP_SWIFTUI) { GW.post('overview'); return; } // iPhone-App: die Übersicht zeigt alle Übungen
+  // iPhone-App: der Dialog zeigt alle Übungen; über die Live-Leiste unten geht direkt die aktuelle Übung darüber auf
+  if (window.GLOWREP_SWIFTUI) { GW.post('overview'); if (detail) setTimeout(() => openStep(liveInfo()), 550); return; }
   if (!openStep(L)) { const f = $('#finish'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 }
 // Freies Training: heute ohne Plan-Tag starten (Ruhetag, anderer Sport, Training entfernt)
@@ -4765,7 +4797,9 @@ function nativeUIStart(post) {
       const ix = set.querySelector('.idx'); return { i: one(ix), wact: ix && ix.tagName === 'BUTTON' ? id(ix) : null, warm: !!(ix && has(ix, 'wu')), done: has(set, 'done'), ok: id(ok), del: w.querySelector('.sswp-del') ? id(w.querySelector('.sswp-del')) : null,
         fields: [...set.querySelectorAll('.stp')].map(st => { const inp = st.querySelector('input'); return { v: inp.value, ph: inp.placeholder, act: id(inp), dec: id(st.querySelector('[data-dec]')), inc: id(st.querySelector('[data-inc]')) }; }) };
     });
-    return { t: 'sets', head, rows };
+    // läuft die Zeit für den nächsten Satz (nach „Weiter“ in der Pause)? Endet mit dem nächsten Haken.
+    let go = null; try { if (TM.go && SH.idx != null && SH.warm == null) { const d = curDate(), it = itemFor(SH.day, SH.idx, d), ss = S.sessions[sidFor(d, SH.day)], arr = (ss && ss.ex && it && ss.ex[it.ex]) || []; if (it && it.ex === TM.go.ex && !arr.some(x => x && x.d && x.ts > TM.go.ts) && Date.now() - TM.go.ts < 15 * 60000) go = TM.go.ts; } } catch (e) { }
+    return { t: 'sets', head, rows, go };
   }
   function tilesNode(e) {
     return { t: 'tiles', items: [...e.querySelectorAll('.tile')].map(ti => { const ic = ti.querySelector('.tile-ic'); const bg = ti.querySelector('.tile-big'), u = bg && bg.querySelector('small'), bc = bg && bg.cloneNode(true); if (bc) bc.querySelectorAll('small').forEach(x => x.remove()); return { title: one(ti.querySelector('.tile-t')), big: bc ? one(bc) : '', unit: u ? one(u) : null, sub: one(ti.querySelector('.tile-sub')), color: ic ? bgColor(ic) : null, img: ic && ic.querySelector('svg') ? svgImg(ic.querySelector('svg')) : null, act: ti.tagName === 'BUTTON' ? id(ti) : null }; }) };
@@ -5331,7 +5365,7 @@ $('#shBot').addEventListener('click', e => {
     persist('profile'); hideSheet(); toast('Ziele übernommen'); setTab('progress');
     return;
   }
-  if (t.id === 'tSkip') { stopTimer(); return; }
+  if (t.id === 'tSkip') { stopTimer(); setGo(); return; }
   if (t.id === 'tPlus') { if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; $('#tl').textContent = 'Pause · ' + (TM.name || ''); clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); return; }
   if (t.id === 'shPrev') { if (SH.warm != null && SH.warm > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.warm - 1; while (n > 0 && warmSkipped(sk, PW(sk)[n])) n--; openWarm(n); } else if (SH.idx > 0) { const sk = S.sessions[sidFor(curDate(), SH.day)]; let n = SH.idx - 1; while (n > 0 && isSkipped(sk, n)) n--; SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } return; }
   if (t.id === 'shNext') { const sk = S.sessions[sidFor(curDate(), SH.day)]; const n = nextExIdx(SH.day, SH.idx, sk); if (n != null) { SH.idx = n; SH.draft = {}; SH.extra = 0; renderSheet(); $('#sheet').scrollTop = 0; } else flowNext(SH.day, (dayItems(SH.day)[SH.idx] || {}).ex === 'copen' ? 'r' : 't'); return; }

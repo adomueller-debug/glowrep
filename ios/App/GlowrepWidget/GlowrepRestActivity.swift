@@ -124,40 +124,49 @@ private struct RestMiniRing: View {
     }
 }
 
+// Sperrbildschirm neu (Jonas 2026-12-08): Übungsname über die volle Breite statt abgeschnitten neben der Zeit,
+// keine unklare Kopfzeile „celado · Tag A“ mehr, die Gesamtzeit steht beschriftet oben rechts.
+private struct TotalClock: View {
+    let start: Date
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text("Gesamt").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Text(start, style: .timer).font(.caption.weight(.semibold)).monospacedDigit()
+                .multilineTextAlignment(.trailing).frame(maxWidth: 64, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Trainingszeit")
+    }
+}
+
 private struct RestLockView: View {
     let state: GlowrepRestAttributes.ContentState
     let day: String
     let over: Bool
     var body: some View {
         let tone = toneOf(state)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Circle().fill(tone.color).frame(width: 8, height: 8)
-                Text(day.isEmpty ? "celado" : "celado · \(day)").font(.caption.weight(.semibold))
-                Spacer()
-                if let ws = state.workoutStart {
-                    Text(ws, style: .timer).monospacedDigit().font(.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing).frame(maxWidth: 70, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(state.exercise).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                    if let n = state.next, !n.isEmpty {
+                        Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                    }
                 }
+                Spacer(minLength: 4)
+                if let ws = state.workoutStart { TotalClock(start: ws) }
             }
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(over ? "Pause vorbei" : "Pause").font(.subheadline).foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                    RestCountdown(state: state, over: over)
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
-                        .foregroundStyle(over ? Color.red : tone.color)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(state.exercise).font(.headline).lineLimit(1)
-                    if let n = state.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing) }
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                RestCountdown(state: state, over: over)
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .foregroundStyle(over ? Color.red : tone.color)
+                    .fixedSize()
+                Text(over ? "Pause vorbei" : "Pause").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                Spacer(minLength: 0)
             }
-            if state.workoutStart != nil {
-                RestActions(over: over, tone: tone)
-            } else {
-                RestBar(state: state, tone: tone)
-            }
+            if !over { RestBar(state: state, tone: tone) }
+            if state.workoutStart != nil { RestActions(over: over, tone: tone) }
         }
         .padding(16)
     }
@@ -170,17 +179,13 @@ private struct WorkoutLockView: View {
     var body: some View {
         let tone = toneOf(state)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Circle().fill(tone.color).frame(width: 8, height: 8)
-                Text(day.isEmpty ? "celado · Training" : "celado · \(day)").font(.caption.weight(.semibold))
-                Spacer()
-                Text(state.workoutStart ?? state.start, style: .timer)
-                    .monospacedDigit().font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing).frame(maxWidth: 70, alignment: .trailing)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(state.exercise).font(.title3.weight(.bold)).lineLimit(1)
-                if let n = state.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.exercise).font(.title3.weight(.bold)).lineLimit(1).minimumScaleFactor(0.75)
+                    if let n = state.next, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85) }
+                }
+                Spacer(minLength: 4)
+                TotalClock(start: state.workoutStart ?? state.start)
             }
             if state.canTick == true { TickButton(tone: tone, label: state.tickLabel) }
         }
