@@ -275,42 +275,74 @@ struct RestView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
             let end = model.restEnd ?? ctx.date
-            let left = max(0, end.timeIntervalSince(ctx.date))
-            VStack(spacing: 6) {
-                ZStack {
-                    Circle().stroke(Color.white.opacity(0.12), lineWidth: 7)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(left / max(model.restTotal, 1)))
-                        .stroke(Color.glowAccent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.5), value: left)
-                    VStack(spacing: 0) {
-                        Text("Pause").font(.caption2).foregroundStyle(.secondary)
-                        Text(Self.clock(left))
-                            .font(.system(size: 30, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
+            let diff = end.timeIntervalSince(ctx.date)
+            let left = max(0, diff)
+            let over = diff < 0
+            ScrollView {
+                VStack(spacing: 6) {
+                    // Satz wurde automatisch eingetragen: kurz zeigen, mit Rückgängig
+                    if let a = model.lastAuto, ctx.date.timeIntervalSince(a.at) < 60 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "waveform.badge.checkmark").foregroundStyle(Color.glowGreen)
+                            Text("\(a.reps) Wdh erkannt").font(.caption2.weight(.semibold)).lineLimit(1)
+                            Spacer(minLength: 2)
+                            Button("Rückgängig") { model.undoAuto() }
+                                .font(.caption2.weight(.semibold))
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.glowAccent)
+                        }
                     }
+                    ZStack {
+                        Circle().stroke(Color.white.opacity(0.12), lineWidth: 7)
+                        Circle()
+                            .trim(from: 0, to: over ? 1 : CGFloat(left / max(model.restTotal, 1)))
+                            .stroke(over ? Color.red : Color.glowAccent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.5), value: left)
+                        VStack(spacing: 0) {
+                            Text(over ? "Los geht’s" : "Pause").font(.caption2).foregroundStyle(over ? Color.red : .secondary)
+                            Text(Self.clock(diff))
+                                .font(.system(size: 30, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(over ? Color.red : .primary)
+                        }
+                    }
+                    .frame(height: 92)
+                    // Gewicht für den nächsten Satz schon in der Pause einstellen
+                    if let cur = model.current, cur.fields.contains(where: { $0.key == "kg" }) {
+                        let step = cur.fields.first { $0.key == "kg" }?.step ?? 1.25
+                        HStack(spacing: 6) {
+                            Button { model.values["kg"] = max(0, (model.values["kg"] ?? 0) - step) } label: { Image(systemName: "minus") }
+                                .frame(width: 34)
+                            Text("\(ValuePill.format(model.values["kg"] ?? 0, step: step)) kg")
+                                .font(.headline.monospacedDigit()).frame(maxWidth: .infinity)
+                            Button { model.values["kg"] = (model.values["kg"] ?? 0) + step } label: { Image(systemName: "plus") }
+                                .frame(width: 34)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Gewicht für den nächsten Satz")
+                    }
+                    if let n = model.next {
+                        Text("Weiter: \(n.n) · Satz \(min(model.done(n) + 1, n.sets))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    HStack(spacing: 6) {
+                        Button("+30 s") { model.addRest(30) }
+                        Button("Los") { model.restOver(haptic: false) }.tint(.glowAccent)
+                    }
+                    .font(.footnote.weight(.semibold))
                 }
-                .frame(maxHeight: 96)
-                if let n = model.next {
-                    Text("Weiter: \(n.n) · Satz \(min(model.done(n) + 1, n.sets))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                HStack(spacing: 6) {
-                    Button("+30 s") { model.addRest(30) }
-                    Button("Los") { model.restOver(haptic: false) }.tint(.glowAccent)
-                }
-                .font(.footnote.weight(.semibold))
             }
         }
     }
 
+    // „1:05“ oder nach Ablauf „−0:12“
     static func clock(_ t: TimeInterval) -> String {
-        let s = Int(t.rounded(.up))
-        return String(format: "%d:%02d", s / 60, s % 60)
+        let s = t >= 0 ? Int(t.rounded(.up)) : Int((-t).rounded(.down))
+        return (t < 0 && s > 0 ? "−" : "") + String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 
@@ -369,6 +401,9 @@ struct ControlsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Toggle("Sätze erkennen", isOn: $model.autoDetect)
+                if model.autoDetect {
+                    Toggle("Direkt eintragen", isOn: $model.autoLog)
+                }
                     .font(.footnote)
                     .tint(.glowAccent)
                 Toggle("Bewegung aufzeichnen", isOn: $model.recordMotion)

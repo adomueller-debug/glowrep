@@ -334,6 +334,7 @@ struct ProfileEditor: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @AppStorage(GlowrepUser.key) private var name = ""
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
     @ObservedObject private var coach = GlowrepCoach.shared
     @State private var draft = ""
     @State private var loaded = false
@@ -495,6 +496,16 @@ struct ProfileEditor: View {
             }
             Text(age == nil ? "Das Alter kommt aus Apple Health (Geburtsdatum), dort kannst du es eintragen." : "Alter aus Apple Health.")
                 .font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            GlowCardRow("Figur bei Muskel-Erholung") {
+                Picker("Figur", selection: $figure) {
+                    Text(MuscleFigure.healthFemale ? "Automatisch (Frau)" : "Automatisch").tag("auto")
+                    Text("Mann").tag("m")
+                    Text("Frau").tag("w")
+                }
+                .pickerStyle(.menu)
+                .tint(.secondary)
+            }
         }
     }
 

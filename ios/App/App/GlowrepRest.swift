@@ -37,6 +37,7 @@ final class GlowrepRest {
     private var liveName = ""
     private var liveNext: String?
     private var liveCanTick = false
+    private var liveTickLabel: String?
     private var day = ""
     private var restStart: Date?
 
@@ -47,6 +48,7 @@ final class GlowrepRest {
             liveName = body["name"] as? String ?? ""
             liveNext = body["next"] as? String
             liveCanTick = (body["canTick"] as? Bool) ?? false
+            liveTickLabel = body["tick"] as? String
             if let d = body["day"] as? String, !d.isEmpty { day = d }
         } else {
             liveStart = nil
@@ -80,10 +82,10 @@ final class GlowrepRest {
     private func refresh() {
         let content: ActivityContent<GlowrepRestAttributes.ContentState>
         if let end = end, let rs = restStart, end > Date().addingTimeInterval(-Self.overMax) {
-            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true, canTick: liveStart != nil && liveCanTick, tone: tone.rawValue)
+            let state = GlowrepRestAttributes.ContentState(start: rs, end: end, exercise: name, next: restNext, workoutStart: liveStart, resting: true, canTick: liveStart != nil && liveCanTick, tone: tone.rawValue, tickLabel: liveTickLabel)
             content = ActivityContent(state: state, staleDate: end) // staleDate: das System zeichnet zum Pausenende neu (Minus-Zeit)
         } else if let ls = liveStart {
-            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick, tone: tone.rawValue)
+            let state = GlowrepRestAttributes.ContentState(start: ls, end: ls, exercise: liveName, next: liveNext, workoutStart: ls, resting: false, canTick: liveCanTick, tone: tone.rawValue, tickLabel: liveTickLabel)
             content = ActivityContent(state: state, staleDate: nil)
         } else {
             // Training vorbei: wirklich ALLE Activities von celado beenden, auch verwaiste
