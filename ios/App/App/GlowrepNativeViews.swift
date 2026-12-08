@@ -2798,6 +2798,7 @@ struct DotsView: View {
 struct TimerBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var held = false
     @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         // Die Web-App schickt nur Start, +15 s und Ende (timer.end in ms); runtergezählt wird hier.
@@ -2824,7 +2825,19 @@ struct TimerBar: View {
                     if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
-                Button("+15 s") { engine.tap(node.str("plus")) }.glowStyle(prominent: false).controlSize(.small)
+                Button("+15 s") {
+                    if held { held = false; return }
+                    engine.tap(node.str("plus"))
+                }
+                .glowStyle(prominent: false).controlSize(.small)
+                // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                    held = true
+                    Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    engine.js("GW.restSave()")
+                })
+                .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
                 Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
             }
             .padding(.horizontal, 14)
@@ -3563,16 +3576,27 @@ struct RestButtons: View {
     let node: UINode
     var compact = false
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var held = false
     var body: some View {
         HStack(spacing: 6) {
-            Button { engine.tap(node.str("plus")) } label: {
+            Button {
+                if held { held = false; return }
+                engine.tap(node.str("plus"))
+            } label: {
                 Text("+15").font((compact ? Font.caption : Font.subheadline).weight(.semibold)).monospacedDigit()
                     .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                held = true
+                Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                engine.js("GW.restSave()")
+            })
             .accessibilityLabel("15 Sekunden mehr Pause")
+            .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
             Button { engine.tap(node.str("skip")) } label: {
                 Text("Weiter").font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                     .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
@@ -3767,6 +3791,7 @@ struct ExerciseLog: View {
     @State private var picked: Int?
     @State private var checked = 0
     @State private var showVariants = false
+    @State private var showInfo = false
     @State private var kindAsk: Int?
     @AppStorage("glowrep.hint.swipe") private var hintSeen = 0   // Hinweis „Wischen …“ nur bei den ersten Sätzen
 
@@ -3844,11 +3869,20 @@ struct ExerciseLog: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 6) {
-                if let t = target {
-                    Text(t.list("items").compactMap { $0.str("label") }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                // Kurz: „3 × 8–10 Wdh“; Dauer, Reserve (RIR) und Pause hinter ⓘ (Jonas 2026-12-08)
+                HStack(spacing: 8) {
+                    if let t = target {
+                        Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Button { showInfo = true } label: { Image(systemName: "info.circle").font(.subheadline) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
+                            .popover(isPresented: $showInfo) {
+                                InfoLine(node: t).presentationCompactAdaptation(.popover)
+                            }
+                    }
+                    Spacer(minLength: 0)
+                    if let v = variant { variantMenu(v) }
                 }
-                if let v = variant { variantMenu(v) }
             }
             .padding(.horizontal, 4)
             focusCard
@@ -3905,6 +3939,29 @@ struct ExerciseLog: View {
                         }
                         BigValue(node: f, unit: k < head.count ? head[k] : "")
                     }
+                }
+                // Gewichtsschritt direkt an den KG-Knöpfen: man sieht, was − und + bewirken (Jonas 2026-12-08)
+                if let inc = sets?.num("inc"), inc > 0, !done {
+                    Menu {
+                        Section("Schritt für − und +") {
+                            ForEach([1, 1.25, 2, 2.5, 5], id: \.self) { v in
+                                Button { engine.js("GW.inc(\(v))") } label: {
+                                    if abs(v - inc) < 0.001 { Label("\(InfoLine.kg(v)) kg", systemImage: "checkmark") } else { Text("\(InfoLine.kg(v)) kg") }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plusminus").font(.caption2.weight(.bold))
+                            Text("\(InfoLine.kg(inc)) kg pro Tipp")
+                            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity, alignment: (fields.count > 1 ? .leading : .center))
+                    .accessibilityLabel("Gewichtsschritt \(InfoLine.kg(inc)) Kilo, ändern")
                 }
                 if hintSeen < 4 {
                     Text("Zum Ändern wischen oder antippen").font(.caption).foregroundStyle(.tertiary)

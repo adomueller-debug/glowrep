@@ -1315,3 +1315,50 @@ struct SummaryCompare: View {
         }
     }
 }
+
+// MARK: - Infozeile der Übung (Jonas 2026-12-08): kurz „3 × 8–10 Wdh“, Rest erklärt im ⓘ
+struct InfoLine: View {
+    let node: UINode
+
+    static func labels(_ n: UINode) -> [String] { n.list("items").compactMap { $0.str("label") } }
+
+    static func short(_ n: UINode) -> String {
+        let l = labels(n)
+        let sets = l.first { $0.hasSuffix("Sätze") }?.replacingOccurrences(of: " Sätze", with: "")
+        let reps = l.first { !$0.hasPrefix("ca.") && !$0.hasSuffix("Sätze") && !$0.hasPrefix("RIR") && !$0.hasPrefix("Pause") && $0 != "direkt weiter" }
+        if let s = sets, let r = reps { return "\(s) × \(r)" }
+        return reps ?? l.first ?? ""
+    }
+
+    static func kg(_ v: Double) -> String {
+        let s = v.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(v)) : String(format: "%g", v)
+        return s.replacingOccurrences(of: ".", with: ",")
+    }
+
+    var body: some View {
+        let l = Self.labels(node)
+        let dur = l.first { $0.hasPrefix("ca.") }
+        let rir = l.first { $0.hasPrefix("RIR ") }.map { String($0.dropFirst(4)) }
+        let pause = l.first { $0.hasPrefix("Pause ") }.map { String($0.dropFirst(6)) } ?? (l.contains("direkt weiter") ? "keine, direkt weiter" : nil)
+        VStack(alignment: .leading, spacing: 14) {
+            if let d = dur { row("clock", "Dauer", "\(d) für alle Sätze") }
+            if let r = rir {
+                row("gauge.with.dots.needle.67percent", "\(r) Wiederholungen in Reserve",
+                    "Hör jeden Satz so auf, dass noch \(r) saubere Wiederholungen gegangen wären. In Trainings-Apps heißt das RIR.")
+            }
+            if let p = pause { row("timer", "Pause \(p)", "Startet nach jedem Satz von selbst. Ändern: in den Einstellungen unter Pausen, oder in der Pause „+15 s“ lange drücken.") }
+        }
+        .padding(18)
+        .frame(width: 300, alignment: .leading)
+    }
+
+    private func row(_ sf: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
