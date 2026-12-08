@@ -1409,16 +1409,22 @@ struct TrendsBoard: View {
     @AppStorage(TrendsPeriod.key) private var days = 7
     @AppStorage("glowrep.trends.metric") private var metric = "min"
     @StateObject private var data = TrendsData()
+    @Environment(\.openTrend) private var openTrend
 
     private static let metrics: [(String, String)] = [("min", "Zeit"), ("vol", "Volumen"), ("sets", "Sätze"), ("kcal", "Kalorien")]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Training").font(.title3.bold()).padding(.top, 4)
+            // Jede Kachel öffnet ihre eigene Detailseite (GlowrepTrendsDetail.swift)
             trainingTile
+                .contentShape(Rectangle())
+                .onTapGesture { openTrend(.training) }
             MuscleRecoveryCard()
-            if data.muscles.contains(where: { $0.1 > 0 }) { muscleTile }
-            goalTile
+            if data.muscles.contains(where: { $0.1 > 0 }) {
+                Button { openTrend(.balance) } label: { muscleTile }.buttonStyle(TilePress())
+            }
+            Button { openTrend(.goal) } label: { goalTile }.buttonStyle(TilePress())
             gainsTile
         }
         .task(id: "\(days)-\(engine.ready)") { if engine.ready { await data.load(engine, days: days) } }
@@ -1433,6 +1439,7 @@ struct TrendsBoard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(Self.metrics.first { $0.0 == metric }?.1 ?? "").font(.headline)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     Spacer()
                     Menu {
                         Picker("Wert", selection: $metric) {
@@ -1444,25 +1451,7 @@ struct TrendsBoard: View {
                 }
                 Text(Self.fmt(metric, data.total[metric] ?? 0)).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
                 if vals.contains(where: { $0 > 0 }) {
-                    Chart {
-                        ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
-                            BarMark(x: .value("Tag", i), y: .value("Wert", v), width: .ratio(0.6))
-                                .foregroundStyle(LinearGradient(colors: [Color.orange.opacity(0.7), Color.orange], startPoint: .bottom, endPoint: .top))
-                                .cornerRadius(days == 7 ? 5 : 2)
-                        }
-                        if a > 0 {
-                            RuleMark(y: .value("Schnitt", a)).foregroundStyle(Color.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                        }
-                    }
-                    .chartXAxis {
-                        AxisMarks(values: Array(0..<vals.count)) { v in
-                            AxisValueLabel {
-                                if let i = v.as(Int.self), i < data.labels.count, !data.labels[i].isEmpty { Text(data.labels[i]).font(.caption2) }
-                            }
-                        }
-                    }
-                    .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15)) } }
-                    .frame(height: 110)
+                    TrainingBars(vals: vals, labels: data.labels, avg: a)
                 } else {
                     Text("In diesem Zeitraum noch kein Training.").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -1503,7 +1492,11 @@ struct TrendsBoard: View {
         let low = data.muscles.filter { $0.1 < mx * 0.45 }.map(\.0)
         return HomeCard {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Muskelbalance").font(.headline)
+                HStack {
+                    Text("Muskelbalance").font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
                 ForEach(data.muscles, id: \.0) { m in
                     HStack(spacing: 10) {
                         Text(m.0).font(.subheadline).frame(width: 78, alignment: .leading)
@@ -1531,7 +1524,11 @@ struct TrendsBoard: View {
         let shown = pts.count >= 2 ? pts : Array(data.weights.suffix(8))
         return HomeCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Ziel & Gewicht").font(.headline)
+                HStack {
+                    Text("Ziel & Gewicht").font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
                 HStack(spacing: 16) {
                     ZStack {
                         Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 9)
@@ -1573,35 +1570,43 @@ struct TrendsBoard: View {
         }
     }
 
-    // Top 3 Steigerungen im Zeitraum + Bibliothek
+    // Top 3 Steigerungen im Zeitraum. Ein Tipp öffnet „Fortschritt“: alle Übungen mit Verlauf (Jonas 2026-12-08)
     private var gainsTile: some View {
-        HomeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Stärkste Steigerungen").font(.headline)
-                if data.gains.isEmpty {
-                    Text("In diesem Zeitraum noch keine Steigerung. Sie erscheinen, sobald du mehr Gewicht oder Wiederholungen schaffst.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                ForEach(Array(data.gains.enumerated()), id: \.element.id) { i, g in
-                    Button { engine.js("openStat(\(jsString(g.id)))") } label: {
+        Button { openTrend(.progress) } label: {
+            HomeCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Stärkste Steigerungen").font(.headline)
+                        Spacer()
+                        Text("Alle").font(.subheadline).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    if data.gains.isEmpty {
+                        Text("In diesem Zeitraum noch keine Steigerung. Tippe hier, um alle Übungen mit ihrem Verlauf zu sehen.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(data.gains.enumerated()), id: \.element.id) { i, g in
                         HStack(spacing: 12) {
-                            Text("\(i + 1)").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                                .frame(width: 26, height: 26).background(Color.green, in: Circle())
+                            Text("\(i + 1)").font(.subheadline.weight(.bold)).foregroundStyle(Glow.onInk)
+                                .frame(width: 26, height: 26).background(Glow.ink, in: Circle())
                             Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Spacer()
                             Text("+\(ProfileEditor.fmt(g.delta)) \(g.unit)").font(.subheadline.weight(.bold)).foregroundStyle(.green).monospacedDigit()
                         }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
                 }
-                Button { engine.js("openLib()") } label: {
-                    Label("Alle Übungen", systemImage: "books.vertical.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                }
-                .glowStyle(prominent: false)
-                .buttonBorderShape(.capsule)
             }
         }
+        .buttonStyle(TilePress())
+    }
+}
+
+// Kachel als Knopf: leicht kleiner beim Drücken, sonst unverändert
+struct TilePress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
     }
 }
 
@@ -1609,6 +1614,7 @@ struct TrendTile: View {
     let kind: CoachKind
     let all: [CoachPoint]
     let days: Int
+    @Environment(\.openTrend) private var openTrend
 
     private static let today = GlowrepShared.day(Date())
     private func since(_ n: Int) -> String { CoachMath.addDays(Self.today, -(n - 1)) }
@@ -1637,7 +1643,8 @@ struct TrendTile: View {
     var body: some View {
         let pts = shown
         let colors = CoachColors.colors(kind, nil)
-        NavigationLink(value: kind) {
+        // Button statt NavigationLink: mehrere NavigationLinks in einer Listenzeile gingen alle zugleich auf
+        Button { openTrend(.health(kind)) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Circle().fill(colors.last ?? .gray).frame(width: 9, height: 9)

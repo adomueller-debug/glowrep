@@ -2547,13 +2547,21 @@ function restGo(key, d, s, i, it) {
     const n = doneSets(s, it.ex).length, others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
     if (others.some(x => { const dn = doneSets(s, x.ex).length; return dn < n && dn < x.sets; })) { if (TM.over) stopTimer(); return; }
     const sec = Math.max(0, ...g.map(j => +itemFor(key, j, d).rest || 0)) || (TRACK[it.ex] || {}).rest || 90;
-    startTimer(sec, SS_NAME(g.length)); return;
+    startTimer(sec, SS_NAME(g.length)); TM.ex = null; return;
   }
-  if (it.rest) startTimer(it.rest, EX[it.ex].n); else if (TM.over) stopTimer();
+  if (it.rest) { startTimer(it.rest, EX[it.ex].n); TM.ex = it.ex; } else if (TM.over) stopTimer();
 }
 function itemFor(day, idx, date) {
   const r = itemFor0(day, idx, date), s = S.sessions[sidFor(date, day)], ns = s && slotVal(s.nset, day, idx);
-  return ns > 0 && ns !== r.sets ? Object.assign({}, r, { sets: ns }) : r;
+  return restAdj(ns > 0 && ns !== r.sets ? Object.assign({}, r, { sets: ns }) : r);
+}
+// Pausen aus den Einstellungen (Jonas 2026-12-08): eigene Pause je Übung (langes Drücken auf +15 s) vor
+// Standard für Grundübungen (Plan-Pause ab 1:40 oder 3+ beteiligte Muskeln) bzw. Isolationsübungen; sonst wie im Plan
+function restAdj(r) {
+  if (!r || !r.rest || r.type === 'cardio' || r.ex === 'copen') return r;
+  let v = num((S.profile.restEx || {})[r.ex]);
+  if (!v) { let multi = r.rest >= 100; if (!multi) { try { const m = musOf(r.ex); multi = !!m && m[0].length + m[1].length >= 3; } catch (e) { } } v = num(multi ? S.profile.restC : S.profile.restI); }
+  return v && v !== r.rest ? Object.assign({}, r, { rest: v }) : r;
 }
 function itemFor0(day, idx, date) {
   const base = dayItems(day, date)[idx], s = S.sessions[sidFor(date, day)];
@@ -2814,6 +2822,8 @@ function weekDayData(off) {
 }
 window.GW_WEEK = function (off) { try { return { off: S.weekOff, weeks: [off - 1, off, off + 1].map(o => ({ off: o, days: weekDayData(o) })) }; } catch (e) { return null; } };
 function weekStrip() {
+  // die Leiste zeigt immer die Woche des gewählten Tags (sonst konnte nach Tagen im Hintergrund eine alte Woche stehen bleiben)
+  { const m = x => { const d = parseISO(x); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }; S.weekOff = Math.round((m(curDate()) - m(today())) / 6048e5); }
   const days = weekDates(S.weekOff);
   const sel = curDate(), td = today();
   const a = parseISO(days[0]), b = parseISO(days[6]);
@@ -3460,6 +3470,12 @@ $('#sheet').addEventListener('click', e => {
 });
 
 /* ---------- setup (goals & baselines) ---------- */
+// Pausenzeiten (Jonas 2026-12-08): Standard je Übungsart statt Einstellung auf jeder Übungsseite
+function restSetupHTML() {
+  const sel = (id, label, cap, opts, cur) => `<div class="field"><label for="${id}">${label}</label><select class="inp" id="${id}">${[['', 'Wie im Plan']].concat(opts.map(v => [String(v), fmtRest(v)])).map(([v, l]) => `<option value="${v}"${String(cur || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><div class="cap" style="font-size:13px;margin-top:4px">${cap}</div></div>`;
+  const n = Object.keys(S.profile.restEx || {}).length;
+  return `<div class="card pad" style="display:flex;flex-direction:column;gap:12px;margin-top:12px"><div class="row-name">Pausenzeiten</div>${sel('restC', 'Grundübungen', 'Kniebeuge, Bankdrücken, Rudern und Co. Länger, weil viele Muskeln arbeiten.', [90, 120, 150, 180, 240], S.profile.restC)}${sel('restI', 'Isolationsübungen', 'Seitheben, Curls, Waden und Co.', [45, 60, 75, 90, 120], S.profile.restI)}<div class="cap" style="font-size:13px">Für eine einzelne Übung: in der Pause „+15 s“ lange drücken, dann merkt sich die App die Länge.${n ? ` Gerade ${n === 1 ? 'eine Übung' : n + ' Übungen'} mit eigener Pause.` : ''}</div>${n ? '<button class="btn sec" id="restExReset">Eigene Pausen zurücksetzen</button>' : ''}</div>`;
+}
 function renderSetup() {
   hcClear();
   let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><div class="eyebrow">Trainingsplan, Ziele und Einstellungen</div><h1>Plan</h1></div></div>`;
@@ -3486,7 +3502,8 @@ function renderSetup() {
     });
     h += `</div>`;
   }
-  h += `<h2>Training</h2><div class="card pad"><label class="tgl"><span><span class="row-name">Ton am Pausenende</span><span class="cap" style="display:block;margin-top:2px">Kurzer, leiser Klang, wenn die Pause vorbei ist. Funktioniert, solange die App geöffnet ist. Gewichtsschritte, Pausen und Notizen stellst du direkt bei jeder Übung ein.</span></span><input type="checkbox" id="soundTgl" ${S.profile.sound === false ? '' : 'checked'}><i></i></label></div>`;
+  h += `<h2>Training</h2><div class="card pad"><label class="tgl"><span><span class="row-name">Ton am Pausenende</span><span class="cap" style="display:block;margin-top:2px">Kurzer, leiser Klang, wenn die Pause vorbei ist. Funktioniert, solange die App geöffnet ist.</span></span><input type="checkbox" id="soundTgl" ${S.profile.sound === false ? '' : 'checked'}><i></i></label></div>`;
+  h += restSetupHTML();
   h += suppSetupHTML();
   h += calSetupHTML();
   h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="field"><label for="pName">Dein Name (für die Begrüßung)</label><input class="inp" id="pName" data-p="name" value="${esc(S.profile.name || (legacy() ? 'Jonas' : ''))}" placeholder="Name" style="font-family:var(--f)"></div><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
@@ -3921,7 +3938,7 @@ function tilesHTML(G) {
   // calendar
   const ct = calTimes();
   const row = (k, ic, title, val) => has(k) ? `<button class="srow" data-sec="${k}">${ic}<span class="srow-t">${title}</span><span class="srow-v">${val}</span>${CHEV_R}</button>` : '';
-  const rows = row('sAufwärmen', tic('warm', '#FF9500'), 'Aufwärmen', esc(((WARM_OPT.find(x => x[0] === (S.profile.warm || 'erg')) || [])[1] || '').replace(' am Gerät', ''))) + row('sKalender', tic('cal', '#FF2D55'), 'Kalender', S.profile.cal && S.profile.cal.on && calSubOK() ? 'Abonniert' : `${esc(ct.wk)} · ${esc(ct.we)}`) + row('sTraining', tic('bell', '#FF9500'), 'Pausen-Ton', S.profile.sound === false ? 'Aus' : 'An') + row('sAbwechslung', tic('mix', '#8E8E93'), 'Abwechslung', S.profile.rotate ? 'An' : 'Aus') + row('sDaten', tic('data', '#8E8E93'), 'Daten & Backup', Object.keys(S.sessions).length ? `${Object.keys(S.sessions).length} Trainings` : 'Backup') + `<button class="srow" id="tourOpen">${tic('play', '#007AFF')}<span class="srow-t">App-Einführung</span><span class="srow-v">ansehen</span>${CHEV_R}</button>`;
+  const rows = row('sAufwärmen', tic('warm', '#FF9500'), 'Aufwärmen', esc(((WARM_OPT.find(x => x[0] === (S.profile.warm || 'erg')) || [])[1] || '').replace(' am Gerät', ''))) + row('sKalender', tic('cal', '#FF2D55'), 'Kalender', S.profile.cal && S.profile.cal.on && calSubOK() ? 'Abonniert' : `${esc(ct.wk)} · ${esc(ct.we)}`) + row('sTraining', tic('bell', '#FF9500'), 'Pausen', (S.profile.restC || S.profile.restI ? 'Eigene Zeiten' : 'Wie im Plan') + ' · Ton ' + (S.profile.sound === false ? 'aus' : 'an')) + row('sAbwechslung', tic('mix', '#8E8E93'), 'Abwechslung', S.profile.rotate ? 'An' : 'Aus') + row('sDaten', tic('data', '#8E8E93'), 'Daten & Backup', Object.keys(S.sessions).length ? `${Object.keys(S.sessions).length} Trainings` : 'Backup') + `<button class="srow" id="tourOpen">${tic('play', '#007AFF')}<span class="srow-t">App-Einführung</span><span class="srow-v">ansehen</span>${CHEV_R}</button>`;
   return `<div class="tiles">${t}</div>${rows ? `<div class="card slist">${rows}</div>` : ''}`;
 }
 function setupPage(h) {
@@ -4564,6 +4581,19 @@ const GW = window.GW = {
   unlink(list) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssSplitToday(list); liveSig = ''; liveTick(); },
   restPlus() { if (!TM.end) return; if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); },
   restSkip() { stopTimer(); setGo(); },
+  // langes Drücken auf „+15 s“: diese Pausenlänge für die Übung merken
+  restSave() {
+    if (!TM.ex || !TM.total) { toast('Bei Supersätzen gilt die Pause aus dem Plan'); return; }
+    const v = Math.max(15, Math.min(600, Math.round(TM.total / 15) * 15));
+    S.profile.restEx = Object.assign({}, S.profile.restEx, { [TM.ex]: v }); persist('profile');
+    toast(`Pause für ${EX[TM.ex] ? EX[TM.ex].n : 'diese Übung'} gespeichert: ${fmtRest(v)}`, 'Rückgängig', () => { const m = Object.assign({}, S.profile.restEx); delete m[TM.ex]; S.profile.restEx = m; persist('profile'); });
+  },
+  // Gewichtsschritt der offenen Übung (Knopf unter KG)
+  inc(v) {
+    if (SH.idx == null) return; const it = itemFor(SH.day, SH.idx, curDate()); if (!it || !(v > 0)) return;
+    S.profile.inc = Object.assign({}, S.profile.inc, { [it.ex]: +v }); persist('profile'); SH.draft = {}; renderSheet();
+    toast(`− und + ändern das Gewicht jetzt um ${fmt(+v, 2)} kg`);
+  },
   // Verlauf der offenen Übung, „Zurück“ führt wieder zur Übung
   hist() { if (SH.idx == null) return; const it = itemFor(SH.day, SH.idx, curDate()); if (it) openStat(it.ex, 'ex'); },
   // Aufwärm-/Reha-Übung tauschen (Auswahl wie im Web)
@@ -4797,7 +4827,8 @@ function nativeUIStart(post) {
     });
     // läuft die Zeit für den nächsten Satz (nach „Weiter“ in der Pause)? Endet mit dem nächsten Haken.
     let go = null; try { if (TM.go && SH.idx != null && SH.warm == null) { const d = curDate(), it = itemFor(SH.day, SH.idx, d), ss = S.sessions[sidFor(d, SH.day)], arr = (ss && ss.ex && it && ss.ex[it.ex]) || []; if (it && it.ex === TM.go.ex && !arr.some(x => x && x.d && x.ts > TM.go.ts) && Date.now() - TM.go.ts < 15 * 60000) go = TM.go.ts; } } catch (e) { }
-    return { t: 'sets', head, rows, go };
+    let inc = null; try { if (SH.idx != null && SH.warm == null) { const it = itemFor(SH.day, SH.idx, curDate()); if (it && (it.type === 'w' || it.type === 'carry')) inc = it.inc || 2.5; } } catch (e) { }
+    return { t: 'sets', head, rows, go, inc };
   }
   function tilesNode(e) {
     return { t: 'tiles', items: [...e.querySelectorAll('.tile')].map(ti => { const ic = ti.querySelector('.tile-ic'); const bg = ti.querySelector('.tile-big'), u = bg && bg.querySelector('small'), bc = bg && bg.cloneNode(true); if (bc) bc.querySelectorAll('small').forEach(x => x.remove()); return { title: one(ti.querySelector('.tile-t')), big: bc ? one(bc) : '', unit: u ? one(u) : null, sub: one(ti.querySelector('.tile-sub')), color: ic ? bgColor(ic) : null, img: ic && ic.querySelector('svg') ? svgImg(ic.querySelector('svg')) : null, act: ti.tagName === 'BUTTON' ? id(ti) : null }; }) };
@@ -5271,9 +5302,11 @@ $('#app').addEventListener('click', e => {
   if (t.dataset.copen) { S.profile.copen = +t.dataset.copen; persist('profile'); renderSetup(); return; }
   if (t.id === 'reset') { if (!S.confirmReset) { S.confirmReset = true; renderSetup(); return; } const ids = Object.keys(S.sessions); S.sessions = {}; S.baselines = {}; S.profile = { goals: {}, bw: [], copen: 1 }; S.confirmReset = false; ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile'); renderSetup(); toast('Alle Daten gelöscht'); return; }
   if (t.id === 'resetNo') { S.confirmReset = false; renderSetup(); return; }
+  if (t.id === 'restExReset') { delete S.profile.restEx; persist('profile'); renderSetup(); toast('Eigene Pausen zurückgesetzt'); return; }
 });
 $('#app').addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'restC' || el.id === 'restI') { const k = el.id, v = num(el.value); if (v) S.profile[k] = v; else delete S.profile[k]; persist('profile'); toast(v ? 'Pause ' + fmtRest(v) + ' gespeichert' : 'Pause wie im Plan'); return; }
   if (el.id === 'soundTgl') { if (el.checked) { delete S.profile.sound; audioUnlock(); setTimeout(chime, 80); } else S.profile.sound = false; persist('profile'); return; }
   if (el.id === 'rotate') { S.profile.rotate = el.checked; persist('profile'); toast(el.checked ? 'Variation an: Nebenübungen wechseln wöchentlich' : 'Variation aus'); return; }
   if (el.id === 'importBk') { importBackup(el.files && el.files[0]); el.value = ''; return; }
@@ -5691,8 +5724,9 @@ function exExtrasHTML(it) {
   const note = (S.profile.notes || {})[it.ex] || '';
   let h = `<textarea class="inp ex-note" data-note="${esc(it.ex)}" rows="2" maxlength="200" placeholder="Notiz, z. B. Sitz Stufe 4 oder Kabel Höhe 7" aria-label="Notiz zur Übung">${esc(note)}</textarea>`;
   let o = '';
-  if (it.type === 'w' || it.type === 'carry') { const cur = it.inc || 2.5; o += `<div class="ex-o"><span class="cap">Gewichtsschritt (kg)</span><div class="seg ex-inc">${[1, 1.25, 2, 2.5, 5].map(v => `<button data-incset="${v}" aria-pressed="${cur === v}"><b class="num">${fmt(v, 2)}</b></button>`).join('')}</div></div>`; }
-  if (it.type !== 'cardio' && it.rest) o += `<div class="ex-o"><span class="cap">Pause nach jedem Satz</span><div class="ex-rest"><button class="icon-btn sm" data-restd="-15" aria-label="Pause kürzer">−</button><b class="num" id="restV">${fmtRest(it.rest)}</b><button class="icon-btn sm" data-restd="15" aria-label="Pause länger">+</button></div></div>`;
+  const nat = !!window.GLOWREP_SWIFTUI; // iPhone-App: Schritt sitzt unter KG, Pause in den Einstellungen
+  if (!nat && (it.type === 'w' || it.type === 'carry')) { const cur = it.inc || 2.5; o += `<div class="ex-o"><span class="cap">Gewichtsschritt (kg)</span><div class="seg ex-inc">${[1, 1.25, 2, 2.5, 5].map(v => `<button data-incset="${v}" aria-pressed="${cur === v}"><b class="num">${fmt(v, 2)}</b></button>`).join('')}</div></div>`; }
+  if (!nat && it.type !== 'cardio' && it.rest) o += `<div class="ex-o"><span class="cap">Pause nach jedem Satz</span><div class="ex-rest"><button class="icon-btn sm" data-restd="-15" aria-label="Pause kürzer">−</button><b class="num" id="restV">${fmtRest(it.rest)}</b><button class="icon-btn sm" data-restd="15" aria-label="Pause länger">+</button></div></div>`;
   return { note: h, opts: o ? `<div class="ex-opts">${o}</div>` : '' };
 }
 $('#sheet').addEventListener('change', e => {
@@ -6016,6 +6050,52 @@ $('#sheet').addEventListener('click', e => {
   }
   if (t.dataset.mvkey) { const d = MV.d, k = t.dataset.mvkey; hideSheet(); setDayKey(d, k); return; }
 });
+
+/* ---------- Wochenplanung für die iPhone-Seite „Trainingsplan“ (v42, Jonas 2026-12-08) ---------- */
+// profile.ovt[date] = 'HH:MM': Uhrzeit nur für diesen Tag. Sonst gilt die Uhrzeit des Trainingstags (cal.t['k:A']) bzw. Werktag/Wochenende.
+function dayTime(dt, k) { const o = (S.profile.ovt || {})[dt]; if (o && /^\d\d:\d\d$/.test(o)) return o; const T = calTimes(), wd = parseISO(dt).getDay(); return calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk); }
+const dayMin = k => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k).total / 60 / 5) * 5);
+window.GW_PLAN = {
+  // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
+  week(off) {
+    const L = weekDates(off), td = today();
+    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt);
+      return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? (k === 'Y' ? 'Yoga' : (DAYS[k] && DAYS[k].title) || '') : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0,
+        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actName) }; });
+  },
+  // fester Wochenplan (jede Woche)
+  base() {
+    const T = calTimes();
+    return WD_ORDER.map(wd => { const k = WD_MAP[wd], tr = k && isTrainKey(k);
+      return { wd, key: tr ? k : null, title: tr ? (k === 'Y' ? 'Yoga' : (DAYS[k] && DAYS[k].title) || '') : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr ? dayMin(k) : 0, time: tr ? (calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk)) : null }; });
+  },
+  // nur diese Woche: a -> b. mode 'swap' (Ziel-Training rückt auf a) oder 'replace' (Ziel-Training fällt aus)
+  move(a, b, mode) {
+    const ka = dayKeyFor(a), kb = dayKeyFor(b);
+    if (mode === 'replace' && isTrainKey(kb)) {
+      const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+      [a, b].forEach(x => { if (m[x]) { delete m[m[x]]; delete m[x]; } });
+      ovPut(o, b, ka); ovPut(o, a, 'R'); if (o[a] || o[b]) { m[a] = b; m[b] = a; }
+      const t = (S.profile.ovt || {})[a]; if (t) { S.profile.ovt = Object.assign({}, S.profile.ovt); delete S.profile.ovt[a]; }
+      ovTidy(); persist('profile'); hcClear(); rerender(); return true;
+    }
+    const ot = S.profile.ovt ? Object.assign({}, S.profile.ovt) : null;
+    if (ot) { const ta = ot[a], tb = ot[b]; delete ot[a]; delete ot[b]; if (ta) ot[b] = ta; if (tb) ot[a] = tb; S.profile.ovt = ot; if (!Object.keys(ot).length) delete S.profile.ovt; }
+    moveDay(a, b, `${ka === 'Y' ? 'Yoga' : 'Tag ' + ka} ${isTrainKey(kb) ? 'getauscht' : 'verschoben'}`); return true;
+  },
+  undo(dt) { undoMove(dt); return true; },
+  // Uhrzeit nur für diesen Tag
+  time(dt, hm) { const o = S.profile.ovt = Object.assign({}, S.profile.ovt); if (hm) o[dt] = hm; else delete o[dt]; Object.keys(o).forEach(k => { if (k < addDays(today(), -30)) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovt; persist('profile'); hcClear(); rerender(); return true; },
+  // jede Woche: Trainingstag von Wochentag a auf b, steht dort einer, tauschen die beiden
+  moveBase(a, b) {
+    const P = ensureMyPlan(), ka = WD_MAP[a], kb = WD_MAP[b]; if (!ka) return false;
+    const setWd = (k, wd) => { if (k === 'Y') { P.extra = Object.assign({}, P.extra); Object.keys(P.extra).forEach(w => { if (P.extra[w] === 'Y') delete P.extra[w]; }); P.extra[wd] = 'Y'; } else if (P.days[k]) P.days[k].wd = wd; };
+    if (ka === 'Y' || kb === 'Y') { P.extra = Object.assign({}, P.extra); delete P.extra[a]; delete P.extra[b]; }
+    setWd(ka, b); if (kb && isTrainKey(kb)) setWd(kb, a);
+    savePlan(); hcClear(); return true;
+  },
+  baseTime(k, hm) { const c = S.profile.cal = Object.assign({}, S.profile.cal), t = c.t = Object.assign({}, c.t); if (hm) t['k:' + k] = hm; else delete t['k:' + k]; persist('profile'); rerender(); return true; }
+};
 
 /* weekly activities in the plan editor */
 function actPlanHTML() {

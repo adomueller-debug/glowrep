@@ -232,6 +232,7 @@ struct TabScreen: View {
     @ObservedObject private var planFocus = PlanFocus.shared
     // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
     @State private var pinWeek = false
+    @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
 
     var body: some View {
         if tabID == "home" {
@@ -378,6 +379,11 @@ struct TabScreen: View {
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind).environmentObject(engine)
+                    }
+                    // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
+                    .environment(\.openTrend) { r in trendRoute = r }
+                    .navigationDestination(item: $trendRoute) { r in
+                        TrendRouteView(route: r).environmentObject(engine)
                     }
             } else {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
@@ -1242,7 +1248,7 @@ struct NodeRow: View {
         switch node.t {
         case "pills": PillButtons(items: node.list("items"))
         case "planBoard": PlanBoard(tiles: node.list("items"), assistant: node)
-        case "planWeek": PlanWeekHeader()
+        case "planWeek": PlanWeekBoard()
         case "warmRow": WarmRow(node: node)
         case "rotateRow": RotateRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
@@ -1970,12 +1976,10 @@ final class PlanFocus: ObservableObject {
     }
 }
 
-// Wochenleiste oben im Fitness-Tab: Tage als Kapseln mit Bild für den Schwerpunkt.
-// Wischen geht Tag für Tag (beim Ziehen springt die Auswahl alle ~44 pt einen Tag weiter, über das Wochenende
-// hinaus blättert die Woche mit), Tippen wählt den Tag, die Pfeile blättern ganze Wochen.
-// Wochenleiste im Fitness-Tab. Die Tage einer Woche liegen auf einer Seite; wischen blättert flüssig zur Woche
-// davor oder danach (der Finger zieht die Leiste mit, wie im Kalender). Die Nachbarwochen kommen aus der Web-App
-// (GW_WEEK in index.html), damit beim Wischen schon die richtigen Tage zu sehen sind.
+// Wochenleiste im Fitness-Tab (neu 2026-12-08, Jonas: „springt hin und her“).
+// Keine Pfeile und kein Blättern ganzer Wochen mehr: ein Wisch über die Leiste wählt genau den Tag davor oder
+// danach. Die Leiste zeigt immer die Woche des gewählten Tags; geht der Wisch über Montag/Sonntag hinaus,
+// gleitet die Nachbarwoche weich herein. „Heute“ oben rechts erscheint nur, wenn ein anderer Tag gewählt ist.
 // compact: nur die Tage, für die fixierte Leiste oben beim Scrollen (Jonas 2026-12-04).
 struct WeekView: View {
     let node: UINode
@@ -1983,141 +1987,112 @@ struct WeekView: View {
     var onPillsY: ((CGFloat) -> Void)? = nil
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
-    @State private var weeks: [Int: [UINode]] = [:]
-    @State private var pos: Int?
-    @State private var commit: Task<Void, Never>?
+    @State private var drag: CGFloat = 0
+    @State private var dir: Edge = .trailing
     @Namespace private var selNS
 
     init(node: UINode, compact: Bool = false, onPillsY: ((CGFloat) -> Void)? = nil) {
         self.node = node
         self.compact = compact
         self.onPillsY = onPillsY
-        _pos = State(initialValue: Int(node.num("off") ?? 0))
     }
 
     private var off: Int { Int(node.num("off") ?? 0) }
     private var days: [UINode] { node.list("days") }
-    private func daysFor(_ o: Int) -> [UINode] { o == off ? days : (weeks[o] ?? []) }
     private var selDay: String? { days.first(where: { $0.bool("sel") })?.str("date") ?? days.first(where: { $0.bool("sel") })?.str("d") }
-    // Ändert sich etwas an der Woche (Training eingetragen, anderer Tag), laden auch die Nachbarwochen neu
-    private var signature: String { "\(off)|" + days.map { ($0.str("tag") ?? "") + ($0.bool("logged") ? "+" : "") }.joined(separator: ",") }
+    private var onToday: Bool { off == 0 && days.contains { $0.bool("sel") && $0.bool("today") } }
 
     var body: some View {
         VStack(spacing: compact ? 0 : 8) {
             if !compact { header }
-            // Der gewählte Tag steht direkt darunter als Kachel, daher keine extra Zeile mehr
-            pager
+            // Wechselt die Woche, gleitet die neue Woche aus der Wischrichtung herein
+            ZStack { strip }
+                .animation(.snappy(duration: 0.3), value: off)
+                .clipped()
         }
         .padding(.vertical, compact ? 0 : 4)
         .task { await planFocus.load(engine) }
-        .task(id: signature) { await loadNeighbors() }
         .sensoryFeedback(.selection, trigger: selDay)
-        .onChange(of: off) { _, v in if pos != v { pos = v } }
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.str("title") ?? "").font(.headline)
                     .contentTransition(.numericText())
                 if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button { page(-1) } label: { Image(systemName: "chevron.left").font(.footnote.weight(.bold)).frame(width: 16, height: 16) }
-                .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
-                .accessibilityLabel("Woche davor")
-            Button { page(1) } label: { Image(systemName: "chevron.right").font(.footnote.weight(.bold)).frame(width: 16, height: 16) }
-                .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
-                .accessibilityLabel("Nächste Woche")
+            if !onToday {
+                Button { goToday() } label: {
+                    Label("Heute", systemImage: "arrow.uturn.backward").font(.subheadline.weight(.semibold))
+                }
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .accessibilityLabel("Zu heute springen")
+            }
         }
+        .animation(.snappy(duration: 0.22), value: onToday)
         .padding(.horizontal, 6)
     }
 
-    private var pager: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                ForEach([off - 1, off, off + 1], id: \.self) { o in
-                    weekRow(o)
-                        .containerRelativeFrame(.horizontal)
-                        .id(o)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $pos)
-        .onAppear { if pos != off { pos = off } }
-        .onChange(of: pos) { _, p in
-            // Erst wenn die Seite eingerastet ist, wechselt die Woche (gleicher Wochentag in der neuen Woche)
-            commit?.cancel()
-            guard let p = p, p != off else { return }
-            commit = Task {
-                try? await Task.sleep(nanoseconds: 320_000_000)
-                guard !Task.isCancelled, pos == p else { return }
-                shiftWeek(p - off)
-            }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("fitList")).minY } action: { y in onPillsY?(y) }
-    }
-
-    private func weekRow(_ o: Int) -> some View {
-        let list = daysFor(o)
-        return HStack(spacing: 6) {
-            if list.isEmpty {
-                // Nachbarwoche noch nicht geladen: Platzhalter in gleicher Höhe
-                ForEach(0..<7, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.55))
-                        .frame(maxWidth: .infinity).frame(height: 88)
-                }
-            } else {
-                ForEach(Array(list.enumerated()), id: \.offset) { _, d in pill(d, week: o) }
-            }
+    private var strip: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(days.enumerated()), id: \.offset) { _, d in pill(d) }
         }
         .animation(.snappy(duration: 0.25), value: selDay)
-        // Platz für den Heute-Punkt oben und den Schatten der Auswahl (die Seite schneidet sonst ab)
+        .id(off)
+        .transition(.asymmetric(insertion: .move(edge: dir).combined(with: .opacity),
+                                removal: .move(edge: dir == .trailing ? .leading : .trailing).combined(with: .opacity)))
         .padding(.horizontal, 3)
         .padding(.top, compact ? 8 : 10)
         .padding(.bottom, compact ? 6 : 8)
+        // Der Finger zieht die Leiste etwas mit (gedämpft), losgelassen rastet sie wieder ein
+        .offset(x: drag)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { v in
+                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                    drag = v.translation.width * 0.25
+                }
+                .onEnded { v in
+                    let w = v.translation.width, horizontal = abs(w) > abs(v.translation.height)
+                    withAnimation(.snappy(duration: 0.25)) { drag = 0 }
+                    guard horizontal, abs(w) > 40 || abs(v.predictedEndTranslation.width) > 120 else { return }
+                    step(w < 0 ? 1 : -1)
+                }
+        )
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("fitList")).minY } action: { y in onPillsY?(y) }
     }
 
-    private func loadNeighbors() async {
-        guard let o = await engine.json("window.GW_WEEK?GW_WEEK(S.weekOff):null") as? [String: Any],
-              let ws = o["weeks"] as? [[String: Any]] else { return }
-        var out: [Int: [UINode]] = [:]
-        for w in ws {
-            guard let k = (w["off"] as? NSNumber)?.intValue else { continue }
-            out[k] = (w["days"] as? [[String: Any]] ?? []).map { UINode($0) }
-        }
-        weeks = out
-    }
-
-    // Pfeile: zur Nachbarwoche gleiten, eingerastet wechselt die Woche wie beim Wischen
-    private func page(_ step: Int) {
-        withAnimation(.snappy) { pos = off + step }
-    }
-
-    private func shiftWeek(_ n: Int) {
-        guard n != 0 else { return }
-        engine.js("""
-        (function(n){try{S.weekOff+=n;var d=parseISO(curDate());d.setDate(d.getDate()+7*n);var s=iso(d);
-          S.selDate=s===today()?null:s;renderToday();}catch(e){}})(\(n))
-        """)
-    }
-
-    // Tag antippen: in der aktuellen Woche wie bisher, in einer Nachbarwoche direkt dorthin
-    private func select(_ d: UINode, week o: Int) {
-        if o == off, let a = d.str("act") { withAnimation(.snappy) { engine.tap(a) }; return }
-        guard let date = d.str("date") else { return }
-        withAnimation(.snappy) {
-            engine.js("(function(){try{S.weekOff=\(o);var s=\(jsString(date));S.selDate=s===today()?null:s;renderToday();}catch(e){}})()")
+    // Einen Tag vor oder zurück; die Woche folgt dem Tag (S.weekOff passend zum neuen Datum)
+    private func step(_ n: Int) {
+        dir = n > 0 ? .trailing : .leading
+        withAnimation(.snappy(duration: 0.3)) {
+            engine.js("""
+            (function(n){try{var s=addDays(curDate(),n),m=function(x){var d=parseISO(x);d.setDate(d.getDate()-(d.getDay()+6)%7);return d;};
+              S.weekOff=Math.round((m(s)-m(today()))/6048e5);S.selDate=s===today()?null:s;renderToday();}catch(e){}})(\(n))
+            """)
         }
     }
 
-    private func pill(_ d: UINode, week o: Int) -> some View {
+    private func goToday() {
+        let back = off != 0 ? off > 0 : (selDay ?? "") > (days.first(where: { $0.bool("today") })?.str("date") ?? "")
+        dir = back ? .leading : .trailing
+        withAnimation(.snappy(duration: 0.3)) {
+            engine.js("(function(){try{S.weekOff=0;S.selDate=null;renderToday();}catch(e){}})()")
+        }
+    }
+
+    private func select(_ d: UINode) {
+        if let a = d.str("act") { withAnimation(.snappy) { engine.tap(a) } }
+    }
+
+    private func pill(_ d: UINode) -> some View {
         let f = planFocus.focus(tag: d.str("tag"), rest: d.bool("rest")).0
-        let sel = d.bool("sel") && o == off, today = d.bool("today")
-        return Button { select(d, week: o) } label: {
+        let sel = d.bool("sel"), today = d.bool("today")
+        return Button { select(d) } label: {
             VStack(spacing: 5) {
                 Text(String((d.str("wd") ?? "").prefix(2)))
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
@@ -2798,6 +2773,7 @@ struct DotsView: View {
 struct TimerBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var held = false
     @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         // Die Web-App schickt nur Start, +15 s und Ende (timer.end in ms); runtergezählt wird hier.
@@ -2824,7 +2800,19 @@ struct TimerBar: View {
                     if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
-                Button("+15 s") { engine.tap(node.str("plus")) }.glowStyle(prominent: false).controlSize(.small)
+                Button("+15 s") {
+                    if held { held = false; return }
+                    engine.tap(node.str("plus"))
+                }
+                .glowStyle(prominent: false).controlSize(.small)
+                // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                    held = true
+                    Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    engine.js("GW.restSave()")
+                })
+                .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
                 Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
             }
             .padding(.horizontal, 14)
@@ -3563,16 +3551,27 @@ struct RestButtons: View {
     let node: UINode
     var compact = false
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var held = false
     var body: some View {
         HStack(spacing: 6) {
-            Button { engine.tap(node.str("plus")) } label: {
+            Button {
+                if held { held = false; return }
+                engine.tap(node.str("plus"))
+            } label: {
                 Text("+15").font((compact ? Font.caption : Font.subheadline).weight(.semibold)).monospacedDigit()
                     .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                held = true
+                Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                engine.js("GW.restSave()")
+            })
             .accessibilityLabel("15 Sekunden mehr Pause")
+            .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
             Button { engine.tap(node.str("skip")) } label: {
                 Text("Weiter").font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                     .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
@@ -3767,6 +3766,7 @@ struct ExerciseLog: View {
     @State private var picked: Int?
     @State private var checked = 0
     @State private var showVariants = false
+    @State private var showInfo = false
     @State private var kindAsk: Int?
     @AppStorage("glowrep.hint.swipe") private var hintSeen = 0   // Hinweis „Wischen …“ nur bei den ersten Sätzen
 
@@ -3844,11 +3844,20 @@ struct ExerciseLog: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 6) {
-                if let t = target {
-                    Text(t.list("items").compactMap { $0.str("label") }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                // Kurz: „3 × 8–10 Wdh“; Dauer, Reserve (RIR) und Pause hinter ⓘ (Jonas 2026-12-08)
+                HStack(spacing: 8) {
+                    if let t = target {
+                        Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Button { showInfo = true } label: { Image(systemName: "info.circle").font(.subheadline) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
+                            .popover(isPresented: $showInfo) {
+                                InfoLine(node: t).presentationCompactAdaptation(.popover)
+                            }
+                    }
+                    Spacer(minLength: 0)
+                    if let v = variant { variantMenu(v) }
                 }
-                if let v = variant { variantMenu(v) }
             }
             .padding(.horizontal, 4)
             focusCard
@@ -3905,6 +3914,29 @@ struct ExerciseLog: View {
                         }
                         BigValue(node: f, unit: k < head.count ? head[k] : "")
                     }
+                }
+                // Gewichtsschritt direkt an den KG-Knöpfen: man sieht, was − und + bewirken (Jonas 2026-12-08)
+                if let inc = sets?.num("inc"), inc > 0, !done {
+                    Menu {
+                        Section("Schritt für − und +") {
+                            ForEach([1, 1.25, 2, 2.5, 5], id: \.self) { v in
+                                Button { engine.js("GW.inc(\(v))") } label: {
+                                    if abs(v - inc) < 0.001 { Label("\(InfoLine.kg(v)) kg", systemImage: "checkmark") } else { Text("\(InfoLine.kg(v)) kg") }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plusminus").font(.caption2.weight(.bold))
+                            Text("\(InfoLine.kg(inc)) kg pro Tipp")
+                            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity, alignment: (fields.count > 1 ? .leading : .center))
+                    .accessibilityLabel("Gewichtsschritt \(InfoLine.kg(inc)) Kilo, ändern")
                 }
                 if hintSeen < 4 {
                     Text("Zum Ändern wischen oder antippen").font(.caption).foregroundStyle(.tertiary)

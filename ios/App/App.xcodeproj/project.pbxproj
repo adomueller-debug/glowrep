@@ -47,6 +47,7 @@
 		C0AC4A000000000000000002 /* GlowrepMuscleRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AC4A000000000000000001 /* GlowrepMuscleRecovery.swift */; };
 		C0B1E7000000000000000002 /* GlowrepWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B1E7000000000000000001 /* GlowrepWorkout.swift */; };
 		C0DE7A100000000000000002 /* GlowrepHealthDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE7A100000000000000001 /* GlowrepHealthDetail.swift */; };
+		C0DE7E1D0000000000000002 /* GlowrepTrendsDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE7E1D0000000000000001 /* GlowrepTrendsDetail.swift */; };
 		C0B1E7000000000000000022 /* GlowrepTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B1E7000000000000000021 /* GlowrepTheme.swift */; };
 		C0AC50000000000000000004 /* GlowrepSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AC50000000000000000002 /* GlowrepSettings.swift */; };
 /* End PBXBuildFile section */
@@ -144,6 +145,7 @@
 		C0AC4A000000000000000001 /* GlowrepMuscleRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepMuscleRecovery.swift; sourceTree = "<group>"; };
 		C0B1E7000000000000000001 /* GlowrepWorkout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepWorkout.swift; sourceTree = "<group>"; };
 		C0DE7A100000000000000001 /* GlowrepHealthDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepHealthDetail.swift; sourceTree = "<group>"; };
+		C0DE7E1D0000000000000001 /* GlowrepTrendsDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepTrendsDetail.swift; sourceTree = "<group>"; };
 		C0B1E7000000000000000021 /* GlowrepTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepTheme.swift; sourceTree = "<group>"; };
 		C0AC50000000000000000002 /* GlowrepSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepSettings.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -216,6 +218,7 @@
 				C0AC4A000000000000000001 /* GlowrepMuscleRecovery.swift */,
 				C0B1E7000000000000000001 /* GlowrepWorkout.swift */,
 				C0DE7A100000000000000001 /* GlowrepHealthDetail.swift */,
+				C0DE7E1D0000000000000001 /* GlowrepTrendsDetail.swift */,
 				C0B1E7000000000000000021 /* GlowrepTheme.swift */,
 				C0AC50000000000000000002 /* GlowrepSettings.swift */,
 				9D1E2F30415263748596A7B5 /* Settings.bundle */,
@@ -451,6 +454,7 @@
 				C0AC4A000000000000000002 /* GlowrepMuscleRecovery.swift in Sources */,
 				C0B1E7000000000000000002 /* GlowrepWorkout.swift in Sources */,
 				C0DE7A100000000000000002 /* GlowrepHealthDetail.swift in Sources */,
+				C0DE7E1D0000000000000002 /* GlowrepTrendsDetail.swift in Sources */,
 				C0B1E7000000000000000022 /* GlowrepTheme.swift in Sources */,
 				C0AC50000000000000000004 /* GlowrepSettings.swift in Sources */,
 			);

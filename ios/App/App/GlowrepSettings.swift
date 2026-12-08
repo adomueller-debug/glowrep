@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import UIKit
+import EventKit
 
 // Einstellungen hinter dem Initialen-Knopf: Profil, Kalender, Pausen-Ton, Daten, Gesundheit, Supplements.
 // Die Daten liegen weiter in der Web-App (S.profile); diese Seiten lesen und schreiben sie per JavaScript.
@@ -2048,6 +2049,411 @@ struct WeightEntrySheet: View {
                 }
             }
             .onAppear { text = start.map(ProfileEditor.fmt) ?? ""; focused = true }
+        }
+    }
+}
+
+// MARK: - Trainingsplan-Seite: Woche planen (Jonas 2026-12-08, Entwurf 2–4)
+// „Diese Woche“ / „Nächste“ ändern nur die jeweilige Woche (profile.ovr/ovm/ovt), „Jede Woche“ den festen Plan.
+// Ein Training gedrückt halten und auf einen anderen Tag ziehen. Freier Tag: einfach verschoben. Steht dort schon
+// ein Training: kurze Frage (Tauschen / Ersetzen). Uhrzeit antippen zum Ändern. Mit Kalender-Erlaubnis zeigt die
+// Seite Überschneidungen mit Terminen und schlägt freie Zeiten vor (GlowrepCalendarCheck).
+
+
+struct PlanDay: Identifiable, Equatable {
+    let id: String          // Datum (Woche) oder Wochentag (fester Plan)
+    let wd: Int
+    let d: Int?
+    let key: String?
+    let title: String
+    let n: Int
+    let min: Int
+    let time: String?
+    let own: Bool
+    let past: Bool
+    let today: Bool
+    let logged: Bool
+    let moved: String?
+    let acts: [String]
+    var locked: Bool { past || logged }
+
+    init(_ o: [String: Any], base: Bool) {
+        wd = (o["wd"] as? NSNumber)?.intValue ?? 0
+        id = base ? "\(wd)" : (o["date"] as? String ?? "")
+        d = (o["d"] as? NSNumber)?.intValue
+        key = o["key"] as? String
+        title = o["title"] as? String ?? ""
+        n = (o["n"] as? NSNumber)?.intValue ?? 0
+        min = (o["min"] as? NSNumber)?.intValue ?? 0
+        time = o["time"] as? String
+        own = o["own"] as? Bool ?? false
+        past = o["past"] as? Bool ?? false
+        today = o["today"] as? Bool ?? false
+        logged = o["logged"] as? Bool ?? false
+        moved = o["moved"] as? String
+        acts = o["acts"] as? [String] ?? []
+    }
+}
+
+// Kalender: liest nur Zeiten und Titel eigener Termine, nichts wird geschrieben
+@MainActor
+final class GlowrepCalendarCheck: ObservableObject {
+    static let shared = GlowrepCalendarCheck()
+    @AppStorage("glow.calCheck") var on = false
+    @Published var allowed = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+    private let store = EKEventStore()
+
+    func enable() async -> Bool {
+        let ok = (try? await store.requestFullAccessToEvents()) ?? false
+        allowed = ok; on = ok
+        return ok
+    }
+
+    func start(_ date: String, _ hm: String) -> Date? {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.date(from: "\(date) \(hm)")
+    }
+
+    // Termine des Tages ohne ganztägige und ohne die abonnierten celado-Trainings
+    func events(on date: String) -> [EKEvent] {
+        guard on, allowed, let d0 = start(date, "00:00") else { return [] }
+        let d1 = d0.addingTimeInterval(86400)
+        let pred = store.predicateForEvents(withStart: d0, end: d1, calendars: nil)
+        return store.events(matching: pred).filter { e in
+            !e.isAllDay && e.availability != .free
+                && !(e.title ?? "").lowercased().hasPrefix("celado")
+                && !e.calendar.title.lowercased().contains("celado") && !e.calendar.title.lowercased().contains("glowrep")
+        }
+    }
+
+    func conflict(_ day: PlanDay) -> EKEvent? {
+        guard let t = day.time, day.key != nil, !day.locked, let s = start(day.id, t) else { return nil }
+        let e = s.addingTimeInterval(Double(max(day.min, 15)) * 60)
+        return events(on: day.id).first { $0.startDate < e && $0.endDate > s }
+    }
+
+    // freie Zeit am selben Tag: die nächste vor und die nächste nach dem Termin (06:00–22:00, 15-Minuten-Schritte)
+    func freeSlots(_ day: PlanDay) -> (before: String?, after: String?) {
+        guard let t = day.time, let s0 = start(day.id, t), let lo = start(day.id, "06:00"), let hi = start(day.id, "22:00") else { return (nil, nil) }
+        let ev = events(on: day.id), len = Double(max(day.min, 15)) * 60
+        let free: (Date) -> Bool = { s in s >= lo && s.addingTimeInterval(len) <= hi && !ev.contains { $0.startDate < s.addingTimeInterval(len) && $0.endDate > s } }
+        var before: Date?, after: Date?
+        var x = s0
+        while x > lo { x = x.addingTimeInterval(-900); if free(x) { before = x; break } }
+        x = s0
+        while x < hi { x = x.addingTimeInterval(900); if free(x) { after = x; break } }
+        // nicht in der Vergangenheit vorschlagen
+        if let b = before, b < Date() { before = nil }
+        return (before.map(CalendarSettings.hm), after.map(CalendarSettings.hm))
+    }
+
+    func freeAt(_ date: String, _ hm: String, minutes: Int) -> Bool {
+        guard let s = start(date, hm) else { return false }
+        let e = s.addingTimeInterval(Double(max(minutes, 15)) * 60)
+        return !events(on: date).contains { $0.startDate < e && $0.endDate > s }
+    }
+}
+
+struct PlanWeekBoard: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var planFocus = PlanFocus.shared
+    @ObservedObject private var cal = GlowrepCalendarCheck.shared
+    @State private var mode = 0                 // 0 diese Woche, 1 nächste, 2 jede Woche
+    @State private var days: [PlanDay] = []
+    @State private var target: String?
+    @State private var ask: (from: PlanDay, to: PlanDay)?
+    @State private var asking = false
+    @State private var timeFor: PlanDay?
+    @State private var clash: PlanDay?
+    @State private var stats = ""
+
+    private var base: Bool { mode == 2 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Woche", selection: $mode) {
+                Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
+            }
+            .pickerStyle(.segmented)
+            VStack(spacing: 8) {
+                ForEach(days) { day in row(day) }
+            }
+            .animation(.snappy(duration: 0.28), value: days)
+            footer
+        }
+        .padding(.vertical, 4)
+        .task(id: "\(mode)|\(engine.app?.str("title") ?? "")") { await load() }
+        .confirmationDialog(askTitle, isPresented: $asking, titleVisibility: .visible) {
+            if let a = ask {
+                Button("Tauschen") { run(a.from, a.to, "swap") }
+                if !base { Button("Ersetzen (\(label(a.to)) fällt aus)", role: .destructive) { run(a.from, a.to, "replace") } }
+                Button("Abbrechen", role: .cancel) {}
+            }
+        } message: {
+            if let a = ask { Text(base ? "\(label(a.from)) und \(label(a.to)) tauschen jede Woche die Tage." : "Tauschen: \(label(a.to)) rückt auf \(dayName(a.from)). Ersetzen: \(label(a.to)) fällt in dieser Woche aus.") }
+        }
+        .sheet(item: Binding(get: { timeFor }, set: { timeFor = $0 })) { d in
+            TimeSheet(day: d, base: base) { hm in setTime(d, hm) }
+                .presentationDetents([.height(380)])
+        }
+        .sheet(item: Binding(get: { clash }, set: { clash = $0 })) { d in
+            ClashSheet(day: d, week: days) { choice in resolve(d, choice) }
+                .presentationDetents([.medium, .large])
+        }
+        .sensoryFeedback(.selection, trigger: target)
+    }
+
+    private var askTitle: String {
+        guard let a = ask else { return "" }
+        return "Am \(dayName(a.to)) ist schon \(label(a.to))"
+    }
+
+    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : "Tag \(d.key ?? "")" }
+    private func dayName(_ d: PlanDay) -> String { CalendarSettings.days[d.wd] }
+
+    @ViewBuilder private func row(_ day: PlanDay) -> some View {
+        HStack(spacing: 10) {
+            VStack(spacing: 0) {
+                Text(String(CalendarSettings.days[day.wd].prefix(2))).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if let d = day.d { Text("\(d)").font(.headline.monospacedDigit()).foregroundStyle(day.today ? Color.orange : .primary) }
+            }
+            .frame(width: 34)
+            .opacity(day.past ? 0.45 : 1)
+            slot(day)
+        }
+    }
+
+    @ViewBuilder private func slot(_ day: PlanDay) -> some View {
+        let hit = target == day.id
+        Group {
+            if let k = day.key {
+                let f: DayFocus = k == "Y" ? .yoga : planFocus.look(k)
+                let c = cal.conflict(day)
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(f.color.opacity(0.16))
+                        Image(systemName: f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
+                    }
+                    .frame(width: 36, height: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(k == "Y" ? "Yoga" : "Tag \(k) · \(planFocus.title(k))").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if let c = c {
+                            Button { clash = day } label: {
+                                Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(.orange).lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Text(meta(day)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    if day.logged {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green)
+                    } else if let t = day.time, !day.past {
+                        Button { timeFor = day } label: {
+                            Text(t).font(.footnote.weight(.semibold).monospacedDigit())
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .background((c != nil ? Color.orange.opacity(0.15) : Color(uiColor: .tertiarySystemFill)), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .foregroundStyle(c != nil ? Color.orange : .primary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Uhrzeit \(t) ändern")
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .opacity(day.past ? 0.5 : 1)
+                .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .modifier(DragIf(on: !day.locked, payload: day.id))
+            } else {
+                HStack {
+                    Text(hit ? "Hier ablegen" : (day.acts.isEmpty ? "frei" : day.acts.joined(separator: " + ")))
+                        .font(.subheadline.weight(hit ? .semibold : .regular))
+                        .foregroundStyle(hit ? Color.green : .secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(hit ? Color.green : Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.3, dash: [5, 4]))
+                }
+                .opacity(day.past ? 0.45 : 1)
+            }
+        }
+        .overlay {
+            if hit && day.key != nil {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.green, lineWidth: 2)
+            }
+        }
+        .dropDestination(for: String.self) { items, _ in
+            guard let src = items.first, src != day.id, !day.locked, let from = days.first(where: { $0.id == src }) else { return false }
+            drop(from, on: day); return true
+        } isTargeted: { on in
+            if on, !day.locked { target = day.id } else if target == day.id { target = nil }
+        }
+    }
+
+    private func meta(_ d: PlanDay) -> String {
+        var p: [String] = []
+        if d.key != "Y", d.n > 0 { p.append("\(d.n) Übungen") }
+        p.append("ca. \(d.min) min")
+        if let m = d.moved { p.append("verschoben von \(m)") }
+        if d.own { p.append("eigene Zeit") }
+        return p.joined(separator: " · ")
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(base ? "Halte ein Training gedrückt und zieh es auf einen anderen Tag. Das gilt ab jetzt jede Woche."
+                      : "Halte ein Training gedrückt und zieh es auf einen anderen Tag. Das gilt nur für diese Woche.")
+                .font(.footnote).foregroundStyle(.secondary)
+            if !base {
+                Toggle(isOn: Binding(get: { cal.on && cal.allowed }, set: { v in
+                    if v { Task { _ = await cal.enable(); await load() } } else { cal.on = false; Task { await load() } }
+                })) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Kalender beachten").font(.subheadline.weight(.semibold))
+                        Text("Zeigt, wenn ein Termin mit einem Training kollidiert, und schlägt freie Zeiten vor. Nichts verlässt dein iPhone.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(.green)
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func load() async {
+        let expr = base ? "GW_PLAN.base()" : "GW_PLAN.week(\(mode))"
+        guard let a = await engine.json(expr) as? [[String: Any]] else { return }
+        let list = a.map { PlanDay($0, base: base) }
+        await planFocus.load(engine)
+        days = list
+    }
+
+    private func drop(_ from: PlanDay, on to: PlanDay) {
+        target = nil
+        guard from.key != nil, !from.locked else { return }
+        if to.key != nil { ask = (from, to); asking = true } else { run(from, to, "swap") }
+    }
+
+    private func run(_ from: PlanDay, _ to: PlanDay, _ how: String) {
+        let code = base ? "GW_PLAN.moveBase(\(from.wd),\(to.wd))" : "GW_PLAN.move(\(jsString(from.id)),\(jsString(to.id)),\(jsString(how)))"
+        Task { _ = await engine.json(code); await load() }
+    }
+
+    private func setTime(_ d: PlanDay, _ hm: String?) {
+        let code = base ? "GW_PLAN.baseTime(\(jsString(d.key ?? "")),\(hm.map(jsString) ?? "null"))" : "GW_PLAN.time(\(jsString(d.id)),\(hm.map(jsString) ?? "null"))"
+        Task { _ = await engine.json(code); await load() }
+    }
+
+    // Vorschlag aus dem Konflikt-Blatt: gleiche Woche, anderer Tag und/oder andere Zeit
+    private func resolve(_ d: PlanDay, _ c: ClashSheet.Choice) {
+        Task {
+            if c.date != d.id { _ = await engine.json("GW_PLAN.move(\(jsString(d.id)),\(jsString(c.date)),'swap')") }
+            _ = await engine.json("GW_PLAN.time(\(jsString(c.date)),\(jsString(c.time)))")
+            await load()
+        }
+    }
+}
+
+private struct DragIf: ViewModifier {
+    let on: Bool
+    let payload: String
+    func body(content: Content) -> some View {
+        if on { content.draggable(payload) } else { content }
+    }
+}
+
+// Uhrzeit für ein Training: nur diesen Tag oder (Jede Woche) den Trainingstag
+private struct TimeSheet: View {
+    let day: PlanDay
+    let base: Bool
+    let save: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var t = Date()
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 8) {
+                DatePicker("Uhrzeit", selection: $t, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel).labelsHidden()
+                Text(base ? "Gilt jede Woche für \(day.key == "Y" ? "Yoga" : "Tag \(day.key ?? "")")." : "Gilt nur am \(CalendarSettings.days[day.wd]), \(day.d ?? 0).")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if !base && day.own {
+                    Button("Zurück auf die übliche Zeit") { save(nil); dismiss() }.font(.footnote.weight(.semibold))
+                }
+            }
+            .padding()
+            .navigationTitle("Uhrzeit").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { save(CalendarSettings.hm(t)); dismiss() }.fontWeight(.semibold) }
+            }
+        }
+        .onAppear { t = CalendarSettings.date(day.time ?? "16:30") }
+    }
+}
+
+// Kalender-Konflikt: bis zu drei freie Zeiten zur Wahl (Entwurf 4)
+struct ClashSheet: View {
+    struct Choice: Identifiable, Hashable { let date: String; let time: String; let title: String; let sub: String; var id: String { date + time } }
+    let day: PlanDay
+    let week: [PlanDay]
+    let pick: (Choice) -> Void
+    @ObservedObject private var cal = GlowrepCalendarCheck.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var sel: Choice?
+
+    private var event: EKEvent? { cal.conflict(day) }
+    private var choices: [Choice] {
+        var out: [Choice] = []
+        let name = CalendarSettings.days[day.wd]
+        let s = cal.freeSlots(day)
+        if let a = s.after { out.append(Choice(date: day.id, time: a, title: "\(name), \(a)", sub: "gleicher Tag, nach dem Termin")) }
+        if let b = s.before { out.append(Choice(date: day.id, time: b, title: "\(name), \(b)", sub: "gleicher Tag, vor dem Termin")) }
+        // nächster freier Tag in dieser Woche zur gleichen Zeit
+        if let t = day.time, let i = week.firstIndex(where: { $0.id == day.id }) {
+            let later = week[(i + 1)...].first { $0.key == nil && !$0.locked && cal.freeAt($0.id, t, minutes: day.min) }
+            let earlier = week[..<i].reversed().first { $0.key == nil && !$0.locked && cal.freeAt($0.id, t, minutes: day.min) }
+            if let f = later ?? earlier { out.append(Choice(date: f.id, time: t, title: "\(CalendarSettings.days[f.wd]), \(t)", sub: "freier Tag in dieser Woche")) }
+        }
+        return Array(out.prefix(3))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if let e = event {
+                        Text("In deinem Kalender steht „\(e.title ?? "Termin")“ von \(CalendarSettings.hm(e.startDate)) bis \(CalendarSettings.hm(e.endDate)). Das Training dauert ca. \(day.min) min.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Section("Freie Zeiten") {
+                    if choices.isEmpty { Text("Diese Woche ist kein passender Platz frei. Du kannst die Uhrzeit auch selbst ändern.").foregroundStyle(.secondary) }
+                    ForEach(choices) { c in
+                        Button { sel = c } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(c.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                                    Text(c.sub).font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if (sel ?? choices.first) == c { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("\(CalendarSettings.days[day.wd]) um \(day.time ?? "") bist du verplant")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Übernehmen") { if let c = sel ?? choices.first { pick(c) }; dismiss() }
+                        .fontWeight(.semibold).disabled(choices.isEmpty)
+                }
+            }
         }
     }
 }
