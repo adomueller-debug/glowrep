@@ -250,7 +250,8 @@ struct TabScreen: View {
             // Begrüßung („Hallo Ado“) entfällt, der Trainingstag wird eine Zeile mit Bild wie der Yoga-Tag
             // Supplements wohnen jetzt auf Home („Heute einnehmen“)
             // „Sportart eintragen“ und „Training entfernen“ werden zwei kleine Glas-Buttons nebeneinander ganz unten
-            var addAct: String?, delAct: String?, delLabel = "Training entfernen"
+            // „Training verschieben“ (auf einen anderen Tag, Jonas 2026-12-08) kommt als dritter Glas-Button dazu
+            var addAct: String?, delAct: String?, moveAct: String?, delLabel = "Training entfernen"
             let pruned = NodePrune.prune(all) { n in
                 if n.t == "ring" || n.t == "recovery" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
                 // Die Wochenleiste steht jetzt ganz oben direkt unter dem Titel (webTab)
@@ -259,14 +260,18 @@ struct TabScreen: View {
                 if n.t == "card" && NodePrune.mentions(n, ["Sonntags-Check", "Wochenrückblick"]) { return true }
                 if n.t == "section" && n.list("items").contains(where: { $0.t == "row" && $0.str("title") == "Supplements" }) { return true }
                 if n.t == "row", n.str("title") == "Sportart eintragen" { addAct = n.str("act"); return true }
+                if n.t == "button", n.str("label") == "Training verschieben" { moveAct = n.str("act"); return true }
                 if n.t == "button", let l = n.str("label"), l.hasSuffix("von diesem Tag entfernen") {
                     delAct = n.str("act"); delLabel = l.hasPrefix("Yoga") ? "Yoga entfernen" : "Training entfernen"; return true
                 }
                 return n.t == "header" && n.str("text") == "Andere Sportart"
             }
             var pills: [[String: Any]] = []
-            if let a = addAct { pills.append(["label": "Sportart eintragen", "sf": "plus", "act": a]) }
-            if let d = delAct { pills.append(["label": delLabel, "sf": "trash", "act": d, "bad": true]) }
+            // drei Buttons in einer Reihe: kurze Beschriftung, damit nichts abgeschnitten wird
+            let three = addAct != nil && delAct != nil && moveAct != nil
+            if let a = addAct { pills.append(["label": three ? "Sportart" : "Sportart eintragen", "sf": "plus", "act": a]) }
+            if let m = moveAct { pills.append(["label": three ? "Verschieben" : "Training verschieben", "sf": "calendar", "act": m]) }
+            if let d = delAct { pills.append(["label": three ? "Entfernen" : delLabel, "sf": "trash", "act": d, "bad": true]) }
             let tail: [UINode] = pills.isEmpty ? [] : [UINode(["t": "pills", "items": pills])]
             return pruned.compactMap { n -> UINode? in
                 guard n.t == "greet" else { return n }
