@@ -2259,7 +2259,7 @@ function pickChips() {
 function pickHTML() {
   if (SH.lib) return `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Alle Übungen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Übungsbibliothek</h1><input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}"><div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div><div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
   const add = !!SH.addMode, base = add ? null : dayItems(SH.day)[SH.idx].ex, pa = add && SH.prepAdd;
-  return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayLabel(SH.day) + ' · nur heute' : 'Übung tauschen'}</span><span style="width:44px"></span></div>
+  return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayTag(SH.day) + ' · nur heute' : 'Übung tauschen'}</span><span style="width:44px"></span></div>
   <h1 class="ex-name" style="margin-top:4px">${pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>
   <input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}">
   <div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div>
@@ -2744,7 +2744,7 @@ function weekInfo(dISO) {
   return { w, ph };
 }
 const sidFor = (date, day) => `s-${date}-${day}`;
-const dayLabel = k => k === 'F' ? 'Freies Training' : 'Tag ' + k;
+const dayTag = k => k === 'F' ? 'Freies Training' : 'Tag ' + k;
 function sess(sid, day, date, create) {
   if (!S.sessions[sid] && create) S.sessions[sid] = { type: 'session', date, day, ex: {}, warm: {}, created: Date.now() };
   return S.sessions[sid];
@@ -3010,7 +3010,7 @@ function renderSheet() {
     const t = it.type, fl = fieldsFor(t);
     const sets = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0;
     const n = Math.max(it.sets, sets);
-    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${dayLabel(key)} · ${dayOrder(key, curDate(), S.sessions[sidFor(curDate(), key)]).indexOf(SH.idx) + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
+    h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${dayTag(key)} · ${dayOrder(key, curDate(), S.sessions[sidFor(curDate(), key)]).indexOf(SH.idx) + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
     // Trainingsmodus: Figur kompakt, gleich darunter Titel, Ziel und Sätze; Variante, Muskeln, Notiz und Anleitung folgen unter den Sätzen
     h += `<div class="stage stage-ex" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
     h += `${it.ss ? '<div class="ss" style="margin-bottom:-10px">Supersatz</div>' : ''}<h1 class="ex-name">${esc(ex.n)}</h1>`;
@@ -3235,7 +3235,7 @@ function startTimer(sec, name) {
 // iPhone-App: Pause als Live Activity (Sperrbildschirm, Dynamic Island) und Ende-Zeitpunkt für die native Timer-Leiste
 function restNative(on) {
   $('#timer').dataset.end = on ? TM.end : 0;
-  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? dayLabel(SH.day) : '' } : { type: 'rest', end: 0 }); } catch (e) { }
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? dayTag(SH.day) : '' } : { type: 'rest', end: 0 }); } catch (e) { }
 }
 // Nach Ablauf zählt die Pause rot ins Minus weiter (auch im Sperrbildschirm), bis der nächste Satz
 // abgehakt, die Pause übersprungen oder das Training beendet wird; nach 15 Minuten verschwindet sie.
@@ -3288,7 +3288,7 @@ function openFinish() {
   const key = curDayKey(), sid = sidFor(curDate(), key), s = S.sessions[sid];
   if (!rehaOn()) { const ss = sess(sid, key, curDate(), true); ss.finished = Date.now(); persist('session', sid); openSummary(sid); showSheet(); return; }
   const p = s && s.pain != null ? s.pain : 1;
-  $('#sheetIn').innerHTML = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">${dayLabel(key)}</span><span style="width:44px"></span></div>
+  $('#sheetIn').innerHTML = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">${dayTag(key)}</span><span style="width:44px"></span></div>
   <h1 class="ex-name">Wie hat sich ${rehaLegacy() ? 'die Leiste' : rehaPlace()} angefühlt?</h1><p class="cap" style="font-size:15px;margin:0">Höchster Schmerz während oder direkt nach dem Training, 0 bis 10.</p>
   <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="pain-n num" id="painN">${p}</div><div class="pain-l" id="painL"></div><input type="range" min="0" max="10" step="1" value="${p}" id="painR" aria-label="Schmerz 0 bis 10"><div class="cap" id="painT" style="font-size:15px;color:var(--ink2)"></div></div>`;
   $('#shBotIn').innerHTML = `<span></span><button class="btn pri" id="painSave">Speichern</button>`;
@@ -3846,7 +3846,7 @@ function headHTML(d, key, ov) {
   const s = S.sessions[sidFor(d, key)];
   const ac = actsFor(d), acN = ac.map(actName).join(' + ');
   const line = key === 'F' ? (s && s.finished ? pick(MOT.done) : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
-  const tag = key in DAYS ? dayLabel(key) : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
+  const tag = key in DAYS ? dayTag(key) : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
   const meta = (key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : ac.length ? fmtMin(ac.reduce((x, a) => x + (+a.min || 0), 0) * 60) + ' · ' + INT[Math.max(...ac.map(a => +a.int || 1))][0] : '8.000+ Schritte') + ((key in DAYS || key === 'Y') && ac.length ? ' · + ' + acN : '');
   return `<div class="hdr-top"><div class="hdr-txt"><div class="eyebrow">${esc(longDate(d))}</div><h1 class="hdr-date">${esc(when)}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 44, 4.5, 'ring-mini', !ov.pct ? '<span class="num" style="font-size:10px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><div class="hdr2"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS || ac.length ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
 }
@@ -4379,7 +4379,7 @@ function liveTick() {
   el.classList.toggle('show', !sheetOpen && !timerOn);
 }
 function liveNative(L) {
-  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: dayLabel(L.key), canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
+  try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: dayTag(L.key), canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
 }
 /* ---------- iPhone-App: native Trainings-Übersicht (Jonas 2026-12-03, Vorschlag 1–6) ----------
    Liefert alle Übungen des laufenden Trainings als Daten und nimmt Eingaben direkt entgegen.
@@ -7260,7 +7260,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     items.sort((a, b) => (a.ex === 'copen') - (b.ex === 'copen'));
     const live = !!(s && s.started && !s.finished && Date.now() - s.started < 8 * 3600e3);
     return Object.assign(base, {
-      sid, day: dayLabel(key), title: key === 'F' ? '' : (DAYS[key] && DAYS[key].title) || '', live: live ? 1 : 0, fin: s && s.finished ? 1 : 0,
+      sid, day: dayTag(key), title: key === 'F' ? '' : (DAYS[key] && DAYS[key].title) || '', live: live ? 1 : 0, fin: s && s.finished ? 1 : 0,
       start: live ? s.started : undefined, items,
       rest: TM.end > Date.now() ? { end: TM.end, total: TM.total, name: TM.name || '' } : undefined
     });
