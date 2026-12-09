@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import Charts
 
-// Startseite „Home“: Schlaf, Erholung und Belastung als plastische Ringe, darunter die Tageskarte
+// Startseite „Home“: oben die Energiekurve des Tages (hell im Light Mode, dunkel im Dark Mode), darunter
+// Schlaf, Erholung und Belastung als drei Kacheln mit Balken (statt Ringen, Jonas 2026-12-09), dann die Tageskarte
 // mit Empfehlung, das geplante Training, Körperwerte der Nacht und Insights. Rechnen: GlowrepCoach.swift.
 // Dazu der runde Initialen-Button oben rechts, der zu den Einstellungen führt.
 
@@ -184,8 +185,9 @@ struct HomeScreen: View {
     @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
     @Namespace private var zoom
 
-    // 0 = großer Kopf sichtbar, 1 = Ringe sind weggescrollt, kleine Leiste oben voll da
-    private var collapse: CGFloat { min(1, max(0, (scrollY - 95) / 45)) }
+    @State private var tilesBottom: CGFloat = 190
+    // 0 = großer Kopf sichtbar, 1 = die drei Kacheln sind weggescrollt, kleine Leiste oben voll da
+    private var collapse: CGFloat { min(1, max(0, (scrollY - (tilesBottom - 95)) / 45)) }
 
     private var greet: UINode? {
         NodePrune.find(engine.screen(for: "today")?.list("nodes") ?? []) { $0.t == "greet" }
@@ -211,17 +213,17 @@ struct HomeScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    // Oben die drei Ringe, darunter die Energiekurve des Tages mit dem geplanten Training darauf
-                    rings
-                        .scaleEffect(1 - 0.25 * min(1, max(0, scrollY / 140)), anchor: .top)
-                        .opacity(1 - collapse)
+                    // Oben die Energiekurve des Tages (mit „Training simulieren“), darunter die drei Werte als Kacheln
                     let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night, workouts: coach.today?.workouts ?? []) }
-                    // Erste Karte unter den Ringen wechselt mit Tageszeit und Stand (Jonas 2026-12-09):
-                    // Empfehlung + Training, Training läuft/geschafft/noch offen, Ruhetag, abends „Bereit machen fürs Bett“, nachts „Gute Nacht“
-                    TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
                     if let e = coach.today?.energy, let plan = plan {
                         EnergyCard(energy: e, plan: plan)
                     }
+                    tiles
+                        .opacity(1 - collapse)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("homeScroll")).maxY } action: { tilesBottom = $0 + scrollY }
+                    // Tageskarte wechselt mit Tageszeit und Stand (Jonas 2026-12-09):
+                    // Empfehlung + Training, Training läuft/geschafft/noch offen, Ruhetag, abends „Bereit machen fürs Bett“, nachts „Gute Nacht“
+                    TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
                     SuppCard(supps: supps)
@@ -317,27 +319,18 @@ struct HomeScreen: View {
         .padding(.horizontal, 4)
     }
 
-    private var rings: some View {
+    private var tiles: some View {
         let t = coach.today
-        return HStack(alignment: .top, spacing: 0) {
+        return HStack(alignment: .top, spacing: 8) {
             ForEach(CoachKind.allCases, id: \.self) { kind in
-                let s = score(t, kind)
                 NavigationLink(value: kind) {
-                    VStack(spacing: 5) {
-                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 76, line: 8)
-                            .frame(width: 76, height: 76)
-                            .contentShape(Circle())
-                            .zoomSourceCircle("ring-\(kind)", in: zoom)
-                        Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
-                        Text(s?.sub ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
+                    ScoreTile(kind: kind, score: score(t, kind), band: kind == .strain ? t?.strainTarget : nil)
+                        .zoomSource("ring-\(kind)", in: zoom)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TilePress())
                 .disabled(t == nil)
             }
         }
-        .padding(.vertical, 2)
     }
 
     private func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
@@ -353,6 +346,57 @@ struct HomeCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+// Eine der drei Kacheln unter der Energiekurve: Name, Wert in Prozent (farbig), kleine Zeile, Balken.
+// Belastung zeigt den Zielbereich als helles Stück im Balken. Kalibriert die Erholung noch, steht „–“.
+struct ScoreTile: View {
+    let kind: CoachKind
+    let score: CoachScore?
+    var band: ClosedRange<Int>? = nil
+
+    static func color(_ kind: CoachKind) -> Color { CoachColors.colors(kind, nil).last ?? Glow.ink }
+
+    var body: some View {
+        let c = Self.color(kind)
+        let v = score?.value
+        let sub = score?.sub ?? ""
+        VStack(alignment: .leading, spacing: 2) {
+            Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(v.map(String.init) ?? "–")
+                    .font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    .contentTransition(.numericText(value: Double(v ?? 0)))
+                    .animation(.snappy, value: v)
+                if v != nil { Text("%").font(.footnote.weight(.bold)) }
+            }
+            .foregroundStyle(v == nil ? Color.secondary : c)
+            .padding(.top, 2)
+            Text(sub.isEmpty ? " " : sub)
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            GeometryReader { geo in
+                let w = geo.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                    if let b = band {
+                        Capsule().fill(c.opacity(0.22))
+                            .frame(width: w * CGFloat(max(0, min(100, b.upperBound) - b.lowerBound)) / 100)
+                            .offset(x: w * CGFloat(b.lowerBound) / 100)
+                    }
+                    if let v = v {
+                        Capsule().fill(c).frame(width: max(5, w * CGFloat(min(100, max(0, v))) / 100))
+                    }
+                }
+            }
+            .frame(height: 5)
+            .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -823,42 +867,91 @@ struct EnergyPlan {
             p.items.append(EnergyItem(start: start, end: end, label: a.name, symbol: a.symbol, cost: perHour * Double(a.minutes) / 60))
         }
         p.items.sort { $0.start < $1.start }
+        p.forecast(from: e.now)
+        return p
+    }
 
-        // Vorschau bis zum Schlafen: Grundverbrauch weiter, geplante Einheiten kosten zusätzlich
-        var level = e.now, x = now
-        p.points = [CoachEnergyPoint(t: now, v: level)]
-        while x < p.bedtime {
-            let nx = min(p.bedtime, x.addingTimeInterval(900))
+    // Vorschau bis zum Schlafen: Grundverbrauch weiter, geplante Einheiten kosten zusätzlich
+    mutating func forecast(from start: Double) {
+        let now = Date()
+        var level = start, x = now
+        points = [CoachEnergyPoint(t: now, v: level)]
+        while x < bedtime {
+            let nx = min(bedtime, x.addingTimeInterval(900))
             var cost = nx.timeIntervalSince(x) / 3600 * CoachEnergy.perHour
-            for w in p.planned {
+            for w in planned {
                 let a = max(x, w.start), b = min(nx, w.end)
                 let len = w.end.timeIntervalSince(w.start)
                 if b > a && len > 0 { cost += w.cost * b.timeIntervalSince(a) / len }
             }
             level = max(0, level - cost)
             x = nx
-            p.points.append(CoachEnergyPoint(t: x, v: level))
+            points.append(CoachEnergyPoint(t: x, v: level))
         }
-        p.left = level
-        return p
+        left = level
+    }
+
+    // „Training simulieren“: dieselbe Vorschau mit einer zusätzlichen Einheit nach dem schon Geplanten
+    // (frühestens in 30 Minuten). nil, wenn sie vor dem Schlafengehen nicht mehr passt.
+    func simulated(_ sim: EnergySim, energy: CoachEnergy) -> (plan: EnergyPlan, item: EnergyItem)? {
+        let now = Date()
+        let after = planned.map(\.end).max() ?? now
+        let start = max(now.addingTimeInterval(1800), after)
+        let end = start.addingTimeInterval(Double(sim.minutes) * 60)
+        guard start < bedtime.addingTimeInterval(-1800) else { return nil }
+        let item = EnergyItem(start: start, end: end, label: sim.title, symbol: sim.symbol, cost: sim.cost)
+        var p = self
+        p.items.append(item)
+        p.items.sort { $0.start < $1.start }
+        p.forecast(from: energy.now)
+        return (p, item)
     }
 }
 
-// Dunkle Karte mit der Energiekurve über den ganzen Tag (0–24 Uhr):
-// Schlaf (lila), erledigtes Training (orange), Geplantes (orange gestrichelt) und die Vorschau bis zum Schlafen
+// Was sich mit „Training simulieren“ durchspielen lässt (Kosten wie im Energie-Modell:
+// Krafttraining 8 + 2,5 je Übung, eigene Sportarten 8 / 15 / 22 % je Stunde nach Intensität)
+enum EnergySim: String, CaseIterable, Identifiable {
+    case strength, run, bike, yoga
+    var id: String { rawValue }
+    var title: String { ["Krafttraining", "Laufen", "Radfahren", "Yoga"][index] }
+    var short: String { ["Kraft", "Laufen", "Rad", "Yoga"][index] }
+    var minutes: Int { [60, 30, 45, 30][index] }
+    var symbol: String { ["dumbbell.fill", "figure.run", "figure.outdoor.cycle", "figure.yoga"][index] }
+    var cost: Double { [23, 11, 11, 4][index] }
+    private var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+}
+
+// Karte mit der Energiekurve über den ganzen Tag (0–24 Uhr), ganz oben auf Home:
+// Schlaf (lila), erledigtes Training (orange), Geplantes (orange gestrichelt) und die Vorschau bis zum Schlafen.
+// Im Light Mode hell (Minze), im Dark Mode dunkel (Jonas 2026-12-09). „Training simulieren“ zeigt gestrichelt,
+// wie eine zusätzliche Einheit die Energie bis zum Schlafengehen verändert.
 struct EnergyCard: View {
     let energy: CoachEnergy
     let plan: EnergyPlan
     @State private var info = false
+    @State private var sim: EnergySim?
+    @Environment(\.colorScheme) private var scheme
 
+    private var dark: Bool { scheme == .dark }
     private static let violet = Color(red: 0.37, green: 0.36, blue: 0.9)
-    private static let violetText = Color(red: 0.62, green: 0.6, blue: 0.98)
+    private var violetText: Color { dark ? Color(red: 0.62, green: 0.6, blue: 0.98) : Color(red: 0.33, green: 0.31, blue: 0.82) }
+    private var simColor: Color { dark ? Color(red: 1, green: 0.42, blue: 0.27) : Color(red: 0.91, green: 0.3, blue: 0.15) }
 
+    // Verlauf wie bisher; im Light Mode etwas kräftiger, damit Gelb auf dem hellen Grund lesbar bleibt
     private var gradient: LinearGradient {
-        LinearGradient(colors: [Self.violet, Color(red: 0.39, green: 0.82, blue: 1),
-                                Color(red: 0.2, green: 0.78, blue: 0.35), Color(red: 1, green: 0.84, blue: 0.04), Color(red: 1, green: 0.62, blue: 0.04)],
-                       startPoint: .leading, endPoint: .trailing)
+        let c: [Color] = dark
+            ? [Self.violet, Color(red: 0.39, green: 0.82, blue: 1), Color(red: 0.2, green: 0.78, blue: 0.35), Color(red: 1, green: 0.84, blue: 0.04), Color(red: 1, green: 0.62, blue: 0.04)]
+            : [Color(red: 0.35, green: 0.34, blue: 0.84), Color(red: 0.18, green: 0.66, blue: 0.88), Color(red: 0.13, green: 0.63, blue: 0.31), Color(red: 0.85, green: 0.64, blue: 0), Color(red: 0.91, green: 0.53, blue: 0.04)]
+        return LinearGradient(colors: c, startPoint: .leading, endPoint: .trailing)
     }
+
+    private var background: AnyShapeStyle {
+        dark ? AnyShapeStyle(Color(red: 0.06, green: 0.07, blue: 0.08))
+             : AnyShapeStyle(LinearGradient(colors: [Color(red: 0.875, green: 0.945, blue: 0.918), Color(red: 0.953, green: 0.969, blue: 0.957)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private var simulated: (plan: EnergyPlan, item: EnergyItem)? { sim.flatMap { plan.simulated($0, energy: energy) } }
 
     // Immer der ganze Tag von 0 bis 24 Uhr; hat der Schlaf vor Mitternacht begonnen, startet die Achse dort
     private var domain: ClosedRange<Date> {
@@ -887,14 +980,19 @@ struct EnergyCard: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
-                    if energy.bed != nil { Text("+\(charge) im Schlaf").foregroundStyle(Self.violetText) }
+                    if energy.bed != nil { Text("+\(charge) im Schlaf").foregroundStyle(violetText) }
                     if energy.spent >= 1 { Text("−\(Int(energy.spent.rounded())) durch Aktivität").foregroundStyle(Color.orange) }
-                    Text("Beim Schlafengehen ca. \(Int(plan.left.rounded())) %")
+                    if let s = simulated {
+                        (Text("Beim Schlafengehen ca. ") + Text("\(Int(s.plan.left.rounded())) %").bold().foregroundColor(simColor))
+                    } else {
+                        Text("Beim Schlafengehen ca. \(Int(plan.left.rounded())) %")
+                    }
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
             chart.frame(height: 130)
             legend
+            simRow
             if info {
                 Text("Die Energie lädt sich im Schlaf auf (je besser der Schlaf, desto mehr) und sinkt tagsüber: ein bisschen pro Stunde, mehr bei Training, Sport und vielen Schritten. Die gestrichelte Linie zeigt, wie es bis zum Schlafengehen weitergeht, wenn du dein geplantes Training machst.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -902,12 +1000,52 @@ struct EnergyCard: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Color(red: 0.06, green: 0.07, blue: 0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 8)
-        .environment(\.colorScheme, .dark)
-        .foregroundStyle(.white)
+        .background(background, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .black.opacity(dark ? 0.18 : 0), radius: 14, x: 0, y: 8)
+        .foregroundStyle(.primary)
+        .animation(.smooth(duration: 0.35), value: sim)
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { info.toggle() } }
+    }
+
+    // „Training simulieren“: Menü mit Sportarten; aktiv zeigt es die Einheit als Chip und den Unterschied
+    @ViewBuilder private var simRow: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(EnergySim.allCases) { s in
+                    Button { sim = s } label: { Label("\(s.title) · \(s.minutes) min", systemImage: s.symbol) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: sim?.symbol ?? "dumbbell.fill")
+                    if let s = sim, let it = simulated?.item {
+                        Text("\(s.short) · \(s.minutes) min · \(it.start.formatted(date: .omitted, time: .shortened))")
+                    } else {
+                        Text(sim == nil ? "Training simulieren" : "Passt heute nicht mehr")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(sim == nil ? Color.primary : Color.white)
+                .padding(.horizontal, 13).padding(.vertical, 8)
+                .background(sim == nil ? AnyShapeStyle(Color.primary.opacity(0.08)) : AnyShapeStyle(simColor), in: Capsule())
+            }
+            if sim != nil {
+                Button { sim = nil } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                        .frame(width: 32, height: 32)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Simulation zurücksetzen")
+            }
+            Spacer(minLength: 0)
+        }
+        if let s = simulated {
+            let diff = Int((plan.left - s.plan.left).rounded())
+            Text("Mit \(s.item.label) gehst du mit etwa \(Int(s.plan.left.rounded())) % statt \(Int(plan.left.rounded())) % ins Bett (−\(diff)). Für morgen zählt vor allem, wie gut du danach schläfst.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
+        }
     }
 
     private var legend: some View {
@@ -942,7 +1080,7 @@ struct EnergyCard: View {
                     .foregroundStyle(Self.violet.opacity(0.16))
                     .cornerRadius(6)
                     .annotation(position: .overlay, alignment: .topLeading) {
-                        Image(systemName: "moon.zzz.fill").font(.caption2).foregroundStyle(Self.violetText).padding(5)
+                        Image(systemName: "moon.zzz.fill").font(.caption2).foregroundStyle(violetText).padding(5)
                     }
             }
             ForEach(plan.items) { w in
@@ -953,8 +1091,16 @@ struct EnergyCard: View {
                         Image(systemName: w.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(Color.orange).padding(.top, 5)
                     }
             }
+            if let it = simulated?.item {
+                RectangleMark(xStart: .value("von", it.start), xEnd: .value("bis", it.end), yStart: .value("u", 0), yEnd: .value("o", 100))
+                    .foregroundStyle(simColor.opacity(0.16))
+                    .cornerRadius(6)
+                    .annotation(position: .overlay, alignment: .top) {
+                        Image(systemName: it.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(simColor).padding(.top, 5)
+                    }
+            }
             RuleMark(x: .value("jetzt", Date()))
-                .foregroundStyle(Color.white.opacity(0.25))
+                .foregroundStyle(Color.primary.opacity(0.25))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             ForEach(energy.points) { pt in
                 LineMark(x: .value("Zeit", pt.t), y: .value("Energie", pt.v), series: .value("Teil", "bisher"))
@@ -966,12 +1112,20 @@ struct EnergyCard: View {
                 LineMark(x: .value("Zeit", pt.t), y: .value("Energie", pt.v), series: .value("Teil", "Vorschau"))
                     .interpolationMethod(.catmullRom)
                     .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 7]))
-                    .foregroundStyle(Color.gray)
+                    .foregroundStyle(Color.gray.opacity(sim == nil ? 1 : 0.5))
+            }
+            if let s = simulated {
+                ForEach(s.plan.points) { pt in
+                    LineMark(x: .value("Zeit", pt.t), y: .value("Energie", pt.v), series: .value("Teil", "Simulation"))
+                        .interpolationMethod(.catmullRom)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 4]))
+                        .foregroundStyle(simColor)
+                }
             }
             if let last = energy.points.last {
                 PointMark(x: .value("Zeit", last.t), y: .value("Energie", last.v))
                     .symbolSize(160)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(dark ? Color.white : Color(red: 0.91, green: 0.53, blue: 0.04))
                     .annotation(position: .overlay) {
                         Circle().fill(Color.green.opacity(0.25)).frame(width: 26, height: 26)
                     }
@@ -981,13 +1135,13 @@ struct EnergyCard: View {
         .chartYScale(domain: 0...100)
         .chartYAxis {
             AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.1))
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.1))
                 AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)").font(.system(size: 9)).foregroundStyle(Color.gray) } }
             }
         }
         .chartXAxis {
             AxisMarks(values: ticks) { v in
-                AxisTick(length: 3).foregroundStyle(Color.white.opacity(0.2))
+                AxisTick(length: 3).foregroundStyle(Color.primary.opacity(0.2))
                 AxisValueLabel {
                     if let d = v.as(Date.self) {
                         let h = Calendar.current.component(.hour, from: d)
@@ -1212,11 +1366,17 @@ struct TopBar: View {
                 .foregroundStyle(.primary)
                 .frame(width: 70, alignment: .leading)
             Spacer(minLength: 0)
-            HStack(spacing: 14) {
+            HStack(spacing: 6) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
                     let s = TopBar.score(t, kind)
                     NavigationLink(value: kind) {
-                        Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 36, line: 4.5, unit: "")
+                        // kleine Pille statt Mini-Ring: Punkt in der Farbe des Werts + Zahl
+                        HStack(spacing: 5) {
+                            Circle().fill(ScoreTile.color(kind)).frame(width: 7, height: 7)
+                            Text(s?.value.map(String.init) ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(t == nil)
