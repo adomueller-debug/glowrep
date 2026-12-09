@@ -325,7 +325,9 @@ struct HomeScreen: View {
                 NavigationLink(value: kind) {
                     VStack(spacing: 5) {
                         Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 76, line: 8)
-                            .zoomSource("ring-\(kind)", in: zoom)
+                            .frame(width: 76, height: 76)
+                            .contentShape(Circle())
+                            .zoomSourceCircle("ring-\(kind)", in: zoom)
                         Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
                         Text(s?.sub ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }

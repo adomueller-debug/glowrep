@@ -90,6 +90,18 @@ extension View {
         }
     }
 
+    // Runde Quelle (Ringe auf Home): die Seite schrumpft beim Zurückwischen in einen Kreis statt in ein
+    // Rechteck, das neben dem Ring landet und die Beschriftung überdeckt (Jonas-Video 2026-12-09)
+    @ViewBuilder func zoomSourceCircle(_ id: String, in ns: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let ns {
+            self.matchedTransitionSource(id: id, in: ns) { src in
+                src.clipShape(Circle()).background(Color(uiColor: .secondarySystemGroupedBackground))
+            }
+        } else {
+            self
+        }
+    }
+
     @ViewBuilder func zoomTarget(_ id: String?, in ns: Namespace.ID?) -> some View {
         if #available(iOS 18, *), let ns, let id {
             self.navigationTransition(.zoom(sourceID: id, in: ns))
