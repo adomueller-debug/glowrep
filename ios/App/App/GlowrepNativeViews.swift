@@ -270,7 +270,8 @@ struct TabScreen: View {
             var pills: [[String: Any]] = []
             // drei Buttons in einer Reihe: kurze Beschriftung, damit nichts abgeschnitten wird
             let three = addAct != nil && delAct != nil && moveAct != nil
-            if let a = addAct { pills.append(["label": three ? "Sportart" : "Sportart eintragen", "sf": "plus", "act": a]) }
+            // „Sportart“ nur, wenn heute kein Training (mehr) ansteht (Jonas 2026-12-09); sonst nur Verschieben + Entfernen
+            if let a = addAct, delAct == nil { pills.append(["label": three ? "Sportart" : "Sportart eintragen", "sf": "plus", "act": a]) }
             if let m = moveAct { pills.append(["label": three ? "Verschieben" : "Training verschieben", "sf": "calendar", "act": m]) }
             if let d = delAct { pills.append(["label": three ? "Entfernen" : delLabel, "sf": "trash", "act": d, "bad": true]) }
             let tail: [UINode] = pills.isEmpty ? [] : [UINode(["t": "pills", "items": pills])]
@@ -1115,7 +1116,8 @@ struct ExerciseDragRow: ViewModifier {
                 .animation(.snappy(duration: 0.18), value: hovering ? drag.zone : nil)
                 .animation(.snappy(duration: 0.18), value: lifted)
                 .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.35)
+                    // länger halten, bevor die Übung „aufgenommen“ wird: Scrollen bleibt leicht (Jonas 2026-12-09)
+                    LongPressGesture(minimumDuration: 0.6, maximumDistance: 6)
                         .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
                         .updating($pressing) { value, state, _ in
                             if case .second(true, _) = value { state = true }
@@ -3912,31 +3914,14 @@ struct ExerciseLog: View {
                         if k > 0 {
                             Text("×").font(.system(size: 28, weight: .light, design: .rounded)).foregroundStyle(.tertiary).padding(.top, 14)
                         }
-                        BigValue(node: f, unit: k < head.count ? head[k] : "")
-                    }
-                }
-                // Gewichtsschritt direkt an den KG-Knöpfen: man sieht, was − und + bewirken (Jonas 2026-12-08)
-                if let inc = sets?.num("inc"), inc > 0, !done {
-                    Menu {
-                        Section("Schritt für − und +") {
-                            ForEach([1, 1.25, 2, 2.5, 5], id: \.self) { v in
-                                Button { engine.js("GW.inc(\(v))") } label: {
-                                    if abs(v - inc) < 0.001 { Label("\(InfoLine.kg(v)) kg", systemImage: "checkmark") } else { Text("\(InfoLine.kg(v)) kg") }
-                                }
-                            }
+                        let u = k < head.count ? head[k] : ""
+                        // Gewichtsschritt sitzt zwischen − und + beim Gewicht: symmetrisch zur Einheit bei Wdh (Jonas 2026-12-09)
+                        if k == 0, !done, u.lowercased() == "kg", let inc = sets?.num("inc"), inc > 0 {
+                            BigValue(node: f, unit: u, unitMenu: AnyView(incMenu(inc)))
+                        } else {
+                            BigValue(node: f, unit: u)
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plusminus").font(.caption2.weight(.bold))
-                            Text("\(InfoLine.kg(inc)) kg pro Tipp")
-                            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
-                        }
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     }
-                    .frame(maxWidth: .infinity, alignment: (fields.count > 1 ? .leading : .center))
-                    .accessibilityLabel("Gewichtsschritt \(InfoLine.kg(inc)) Kilo, ändern")
                 }
                 if hintSeen < 4 {
                     Text("Zum Ändern wischen oder antippen").font(.caption).foregroundStyle(.tertiary)
@@ -3974,6 +3959,26 @@ struct ExerciseLog: View {
             .padding(16)
             .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
+    }
+
+    private func incMenu(_ inc: Double) -> some View {
+        Menu {
+            Section("Schritt für − und +") {
+                ForEach([1, 1.25, 2, 2.5, 5], id: \.self) { v in
+                    Button { engine.js("GW.inc(\(v))") } label: {
+                        if abs(v - inc) < 0.001 { Label("\(InfoLine.kg(v)) kg", systemImage: "checkmark") } else { Text("\(InfoLine.kg(v)) kg") }
+                    }
+                }
+            }
+        } label: {
+            VStack(spacing: 0) {
+                Text("KG").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text("± \(InfoLine.kg(inc))").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.tertiary)
+            }
+            .frame(minWidth: 34)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Gewichtsschritt \(InfoLine.kg(inc)) Kilo pro Tipp, ändern")
     }
 
     // Pausenlänge aus der Zielzeile („… · Pause 2:00“)
@@ -4077,6 +4082,7 @@ struct ExerciseLog: View {
 struct BigValue: View {
     let node: UINode
     let unit: String
+    var unitMenu: AnyView? = nil   // statt der Einheit zwischen − und + (z. B. Gewichtsschritt „± 2,5 kg“)
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
     @State private var text = ""
@@ -4125,8 +4131,12 @@ struct BigValue: View {
             .frame(maxWidth: .infinity, minHeight: 64)
             HStack(spacing: 10) {
                 step("minus", node.str("dec"))
-                Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(minWidth: 34)
+                if let m = unitMenu {
+                    m
+                } else {
+                    Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(minWidth: 34)
+                }
                 step("plus", node.str("inc"))
             }
         }

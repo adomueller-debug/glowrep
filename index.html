@@ -2542,6 +2542,8 @@ function ssSplitPlan(k, list) {
 function ssTipDone() { if (!S.profile.ssTip) { S.profile.ssTip = 1; persist('profile'); } }
 // Pause nach einem Satz: im Supersatz erst, wenn alle Übungen der Runde dran waren
 function restGo(key, d, s, i, it) {
+  // Pause nur, wenn das Training läuft (Jonas 2026-12-09): nachträglich eintragen startet keinen Timer
+  if (!s || !s.started || s.finished || d !== today()) { if (TM.over) stopTimer(); return; }
   const g = it && it.ex !== 'copen' && i != null ? ssGroupOf(key, d, s, i) : null;
   if (g) {
     const n = doneSets(s, it.ex).length, others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
