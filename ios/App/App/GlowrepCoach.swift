@@ -12,7 +12,7 @@ import SwiftUI
 //
 // Erholung  = 35 % HRV der Nacht + 15 % HRV-Trend (7 Nächte) + 20 % Ruhepuls + 20 % Schlaf
 //             + 10 % Belastung der Vortage (7 zu 28 Tage), Abzug bei Infekt-Zeichen. Normaler Tag ≈ 58.
-// Schlaf    = 40 Dauer/Bedarf + 10 Schlafschuld + 15 Effizienz + 10 Wachphasen + 10 Phasen + 15 Regelmäßigkeit.
+// Schlaf    = 40 Dauer/Bedarf + 10 Schlafmangel + 15 Effizienz + 10 Wachphasen + 10 Phasen + 15 Regelmäßigkeit.
 // Belastung = Trainingsimpuls (TRIMP nach Banister) aus dem Puls, Kraft-Ausgleich, Schritte;
 //             100 · (1 − e^(−TRIMP / 120)). Ziel = typischer Trainingstag × Faktor nach Erholung.
 
@@ -754,7 +754,7 @@ enum CoachMath {
     //
     // Gewichte (Summe 100):
     //  40 Dauer im Verhältnis zum Bedarf (Watson et al. 2015, AASM/SRS: Erwachsene ≥ 7 h; Bedarf einstellbar)
-    //  10 Schlafschuld der letzten 7 Nächte, neuere Nächte zählen mehr (Van Dongen et al. 2003: Defizite summieren sich)
+    //  10 Schlafmangel der letzten 7 Nächte, neuere Nächte zählen mehr (Van Dongen et al. 2003: Defizite summieren sich)
     //  15 Effizienz: ≥ 85 % gut, ≤ 74 % schlecht (Ohayon et al. 2017, National Sleep Foundation)
     //  10 Wachzeit nach dem Einschlafen und Aufwachen > 5 min: ≤ 20 min / ≤ 1-mal gut, ≥ 51 min / ≥ 4-mal schlecht (Ohayon 2017)
     //  10 Tief- und REM-Anteil, Tiefschlaf-Normalbereich sinkt mit dem Alter (Ohayon et al. 2004).
@@ -775,7 +775,7 @@ enum CoachMath {
 
     static func sleep(raw: CoachRaw, day: String, needBase: Double) -> SleepResult? {
         guard let n = raw.nights[day] else { return nil }
-        // Bedarf: Grundbedarf + ein Viertel der Schlafschuld (max. 1 h) + 15 min nach harter Belastung gestern
+        // Bedarf: Grundbedarf + ein Viertel des Schlafmangels (max. 1 h) + 15 min nach harter Belastung gestern
         let debt = sleepDebt(raw: raw, day: day, needBase: needBase)
         var need = needBase + min(60, debt * 0.25)
         let yStrain = strain(raw: raw, day: addDays(day, -1))?.value ?? 0
@@ -783,7 +783,7 @@ enum CoachMath {
 
         var parts: [(String, Double, Double)] = [] // Name, Gewicht, Punkte 0…1
         parts.append(("Dauer", 40, clamp((n.asleep / need - 0.6) / 0.4)))
-        parts.append(("Schlafschuld", 10, clamp(1 - debt / 240)))
+        parts.append(("Schlafmangel", 10, clamp(1 - debt / 240)))
         parts.append(("Effizienz", 15, clamp((n.efficiency - 0.74) / 0.11)))
         let waso = max(0, n.span - n.asleep)
         let wasoPts = clamp(1 - (waso - 20) / 31), wakePts = clamp(1 - Double(max(0, n.wakeups - 1)) / 3)
@@ -816,7 +816,7 @@ enum CoachMath {
 
         var f: [CoachFactor] = []
         f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
-        f.append(CoachFactor(name: "Schlafschuld (7 Nächte)", detail: (debt < 15 ? "keine" : "\(hm(debt)) gewichtet") + share("Schlafschuld"), effect: eff(pts("Schlafschuld"))))
+        f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "keine" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
         f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen" + share("Effizienz"), effect: eff(pts("Effizienz"))))
         f.append(CoachFactor(name: "Wachphasen", detail: "\(Int(waso.rounded())) min wach" + (n.hasStages ? ", \(n.wakeups)-mal aufgewacht" : "") + share("Wachphasen"), effect: eff(pts("Wachphasen"))))
         if n.hasStages {

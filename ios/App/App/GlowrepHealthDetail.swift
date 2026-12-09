@@ -291,7 +291,7 @@ enum HealthMetric: String, CaseIterable, Identifiable {
         case .rem: return "Im REM-Schlaf verarbeitet das Gehirn den Tag und festigt Gelerntes. Meist 20–25 % der Nacht, vor allem gegen Morgen."
         case .deep: return "Im Tiefschlaf repariert der Körper Muskeln und schüttet Wachstumshormon aus. Meist 13–23 % der Nacht, vor allem in der ersten Hälfte."
         case .hrDip: return "Um wie viel Prozent dein Puls im Schlaf unter dem Puls des Vortags liegt. Ein deutlicher Abfall (oft 10–20 %) zeigt erholsamen Schlaf. Spätes Essen, Alkohol oder Training am Abend machen ihn kleiner."
-        case .sleepBalance: return "Summe der letzten 7 Nächte im Vergleich zu deinem Grundbedarf. Minus heißt Schlafschuld, die du in den nächsten Nächten etwas früher ins Bett ausgleichen kannst."
+        case .sleepBalance: return "Summe der letzten 7 Nächte im Vergleich zu deinem Grundbedarf. Minus heißt Schlafmangel, den du in den nächsten Nächten mit etwas früher ins Bett ausgleichen kannst."
         case .recovery: return "Der Erholungswert des Morgens aus HRV, Ruhepuls und Schlaf, verglichen mit deinen letzten 30 Tagen."
         case .hrv: return "Die Herzratenvariabilität in der Nacht. Höher als dein Schnitt heißt: Das Nervensystem ist entspannt und erholt. Nur der Vergleich mit dir selbst zählt."
         case .rhr: return "Dein Ruhepuls des Tages. Liegt er über deinem Normalbereich, ist der Körper oft noch mit Erholung beschäftigt (hartes Training, wenig Schlaf, Alkohol, Infekt)."
@@ -810,7 +810,7 @@ enum SleepPlan {
     static let remindKey = "glowrep.sleep.remind"
     static let ids = ["glowrep.sleep.wind", "glowrep.sleep.bed"]
 
-    // Bedarf für heute Nacht: Grundbedarf + ein Viertel der Schlafschuld der letzten 7 Nächte (max. 1 h)
+    // Bedarf für heute Nacht: Grundbedarf + ein Viertel des Schlafmangels der letzten 7 Nächte (max. 1 h)
     // + 15 min nach harter Belastung heute. Gleiche Regel wie der Schlafwert in GlowrepCoach.swift (CoachMath.sleep).
     struct Need { var base: Double; var debt: Double; var strain: Double; var total: Double { base + debt + strain } }
 
@@ -1006,7 +1006,7 @@ struct SleepNeedCard: View {
                     VStack(spacing: 10) {
                         Divider().padding(.top, 12)
                         row("Grundbedarf", "+\(CoachMath.hm(n.base))")
-                        row("Schlafschuld der letzten 7 Nächte (ein Viertel)", n.debt > 0 ? "+\(CoachMath.hm(n.debt))" : "0 min")
+                        row("Schlafmangel der letzten 7 Nächte (ein Viertel)", n.debt > 0 ? "+\(CoachMath.hm(n.debt))" : "0 min")
                         row("Harte Belastung heute", n.strain > 0 ? "+\(CoachMath.hm(n.strain))" : "0 min")
                         Divider()
                         Stepper(value: $base, in: 360...600, step: 15) {
@@ -1239,7 +1239,7 @@ struct ScoreDetail: View {
     static func method(_ kind: CoachKind) -> String {
         switch kind {
         case .recovery: return "So rechnet celado: Jeder Baustein wird mit deinem eigenen Normalbereich verglichen. HRV der letzten Nacht 35 % (gegen 60 Tage), HRV-Trend der letzten 7 Nächte 15 %, Ruhepuls 20 %, Schlaf 20 %, Belastung der letzten 7 Tage im Verhältnis zu 4 Wochen 10 %. Erhöhte Atemfrequenz, Hauttemperatur oder ein deutlich höherer Ruhepuls ziehen ab (frühe Infekt-Zeichen). Ein normaler Tag liegt bei etwa 58. Über den Tag zieht deine Belastung etwas ab. Grundlagen: Plews et al. 2012/2013 (HRV-Trend), Buchheit 2014 (Ruhepuls), Williams et al. 2017 (Lastverhältnis), Mishra et al. 2020 (Infekt-Zeichen)."
-        case .sleep: return "So rechnet celado: Dauer im Verhältnis zu deinem Bedarf 40 Punkte, Schlafschuld der letzten 7 Nächte 10, Effizienz 15 (ab 85 % voll), Wachzeit und Aufwachen 10 (bis 20 min voll), Tief- und REM-Anteil 10 (Tiefschlaf-Norm nach Alter), Regelmäßigkeit der Schlafzeiten 15. Grundlagen: AASM-Empfehlung 2015, National Sleep Foundation 2017 (Ohayon et al.), Van Dongen et al. 2003 (Schlafschuld), Windred et al. 2024 (Regelmäßigkeit)."
+        case .sleep: return "So rechnet celado: Dauer im Verhältnis zu deinem Bedarf 40 Punkte, Schlafmangel der letzten 7 Nächte 10, Effizienz 15 (ab 85 % voll), Wachzeit und Aufwachen 10 (bis 20 min voll), Tief- und REM-Anteil 10 (Tiefschlaf-Norm nach Alter), Regelmäßigkeit der Schlafzeiten 15. Grundlagen: AASM-Empfehlung 2015, National Sleep Foundation 2017 (Ohayon et al.), Van Dongen et al. 2003 (Schlafmangel), Windred et al. 2024 (Regelmäßigkeit)."
         case .strain: return "So rechnet celado: Jede Minute mit erhöhtem Puls zählt, gewichtet nach Höhe in deiner Pulsreserve (Trainingsimpuls nach Banister). Beim Krafttraining unterschätzt der Puls die Belastung, deshalb zählt eine Krafteinheit mindestens wie 60 % Pulsreserve über die ganze Dauer. Dazu kommen Schritte ohne erhöhten Puls (1.000 Schritte ≈ 1 %). Das Ziel richtet sich nach deiner Erholung und deinem typischen Trainingstag der letzten 4 Wochen und sinkt, wenn die letzten 7 Tage deutlich über deinem 4-Wochen-Schnitt lagen."
         }
     }
