@@ -5,7 +5,7 @@ import PDFKit
 import UniformTypeIdentifiers
 
 // Plan importieren (Jonas 2026-12-08, Entwurf 5): Foto/Screenshot, Datei (PDF, Bild, Text, CSV), Export aus
-// Strong/Hevy oder eingefügter Text. Alles bleibt auf dem iPhone: Apple-Texterkennung (Vision) liefert den Text,
+// CSV-Export anderer Apps oder eingefügter Text. Alles bleibt auf dem iPhone: Apple-Texterkennung (Vision) liefert den Text,
 // die Web-App (GW_IMPORT in index.html) erkennt Tage und Übungen und ordnet sie dem Katalog zu.
 // Vor dem Speichern prüft man die Liste: Unsicheres ist orange markiert und lässt sich antippen und austauschen.
 
@@ -195,7 +195,7 @@ struct PlanImportSheet: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     tile("camera.viewfinder", "Foto oder Screenshot", "z. B. vom Trainer oder aus einer App") { showPhotos = true }
                     tile("doc.text", "Datei", "PDF, Bild, Excel als CSV, Text") { showFile = true }
-                    tile("square.and.arrow.down", "Aus anderer App", "CSV-Export von Strong oder Hevy") { showFile = true }
+                    tile("square.and.arrow.down", "Aus anderer App", "CSV-Export deiner bisherigen App") { showFile = true }
                     tile("text.cursor", "Text einfügen", "aus Notizen oder Chat") { showText = true }
                 }
                 if failed {
@@ -204,7 +204,7 @@ struct PlanImportSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("So klappt es am besten").font(.footnote.weight(.semibold))
-                    Text("• Pro Übung eine Zeile mit Sätzen und Wiederholungen, z. B. „Kniebeuge 4x6–8“.\n• Tage als Überschrift, z. B. „Tag A“, „Push“ oder „Montag“.\n• Strong: Einstellungen → Daten exportieren. Hevy: Profil → Einstellungen → Daten exportieren.")
+                    Text("• Pro Übung eine Zeile mit Sätzen und Wiederholungen, z. B. „Kniebeuge 4x6–8“.\n• Tage als Überschrift, z. B. „Tag A“, „Push“ oder „Montag“.\n• Aus einer anderen App: dort in den Einstellungen „Daten exportieren“ wählen und die CSV-Datei hier öffnen.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.top, 4)
@@ -296,7 +296,7 @@ struct PlanImportSheet: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, let o = await engine.json("GW_IMPORT.parse(\(jsString(t)))") as? [String: Any] else { failed = true; return }
         let s = o["src"] as? String
-        source = s == "strong" ? "Strong" : s == "hevy" ? "Hevy" : src
+        source = (s == "strong" || s == "hevy") ? "CSV-Export" : src
         let list = (o["days"] as? [[String: Any]] ?? []).map { d in
             ImpDay(title: d["title"] as? String ?? "", wd: (d["wd"] as? NSNumber)?.intValue ?? 1,
                    items: (d["items"] as? [[String: Any]] ?? []).map { i in
