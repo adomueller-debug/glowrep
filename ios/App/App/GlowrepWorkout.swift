@@ -669,7 +669,7 @@ struct LiveWorkout: View {
     }
 
     private func remove(_ it: LWItem) {
-        withAnimation(.snappy) { opened.remove(it.id) }
+        withAnimation(.snappy) { _ = opened.remove(it.id) }
         act("GW.rm('\(it.kind)',\(it.index))")
     }
 
