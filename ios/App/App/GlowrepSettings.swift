@@ -2154,6 +2154,40 @@ final class GlowrepCalendarCheck: ObservableObject {
     }
 }
 
+// „Plan importieren“ liegt unten in den Aktions-Kacheln; nach dem Import lädt der Wochenplan neu
+final class PlanImportTrigger: ObservableObject {
+    static let shared = PlanImportTrigger()
+    @Published var done = 0
+}
+
+// Unten auf „Mein Trainingsplan“: zwei gleich große Glas-Kacheln, Icon über kurzem Wort (Jonas 2026-12-09, Entwurf A)
+struct PlanActions: View {
+    let act: String?
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var importing = false
+    var body: some View {
+        HStack(spacing: 10) {
+            tile("Vorlage ändern", "square.grid.2x2") { engine.tap(act) }
+            tile("Plan importieren", "square.and.arrow.down") { importing = true }
+        }
+        .padding(.vertical, 4)
+        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
+            PlanImportSheet().environmentObject(engine)
+        }
+    }
+    private func tile(_ title: String, _ sf: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 7) {
+                Image(systemName: sf).font(.system(size: 20, weight: .semibold))
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+        }
+        .tint(.primary)
+        .glowStyle(prominent: false).buttonBorderShape(.roundedRectangle(radius: 20))
+    }
+}
+
 struct PlanWeekBoard: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
@@ -2166,7 +2200,7 @@ struct PlanWeekBoard: View {
     @State private var timeFor: PlanDay?
     @State private var clash: PlanDay?
     @State private var stats = ""
-    @State private var importing = false
+    @ObservedObject private var importer = PlanImportTrigger.shared
     // Ziehen mit eigener Geste: in einer Liste würde .draggable alle Trainings der Zeile gleichzeitig anheben (Jonas 2026-12-09)
     @State private var dragID: String?
     @State private var dragOff: CGSize = .zero
@@ -2177,11 +2211,6 @@ struct PlanWeekBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Spacer()
-                Button { importing = true } label: { Label("Plan importieren", systemImage: "square.and.arrow.down") .font(.subheadline.weight(.semibold)) }
-                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-            }
             Picker("Woche", selection: $mode) {
                 Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
             }
@@ -2225,9 +2254,7 @@ struct PlanWeekBoard: View {
                 if dragID != nil { withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil } }
             }
         }
-        .sheet(isPresented: $importing, onDismiss: { Task { await load() } }) {
-            PlanImportSheet().environmentObject(engine)
-        }
+        .onChange(of: importer.done) { Task { await load() } }
     }
 
     private var askTitle: String {
