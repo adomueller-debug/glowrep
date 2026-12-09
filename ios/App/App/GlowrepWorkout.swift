@@ -916,6 +916,9 @@ struct SummaryHead: View {
                 let c: Color = p <= 2 ? .green : p <= 4 ? .orange : .red
                 Label("Schmerz \(Int(p))/10", systemImage: "cross.case.fill").font(.subheadline.weight(.semibold)).foregroundStyle(c)
             }
+            if let sid = node.str("sid"), let day = node.str("date") {
+                EffortPicker(sid: sid, day: day, initial: node.num("rpe").map { Int($0) })
+            }
             SummaryMuscles(node: node)
             SummaryCompare(node: node)
         }
@@ -949,6 +952,53 @@ struct SummaryHead: View {
 
     static func kg(_ v: Double) -> String {
         v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v)) kg"
+    }
+}
+
+// MARK: - Anstrengung nach dem Training (Jonas 2026-12-09)
+// Session-RPE 0–10 (Foster 2001): ein Tipp. Wird in der Einheit gespeichert (Web-App, synchronisiert) und
+// korrigiert in Swift den Kraft-Ausgleich der Belastung, weil der Puls Kraftsätze schlecht misst.
+struct EffortPicker: View {
+    let sid: String
+    let day: String
+    let initial: Int?
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var value: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Wie anstrengend war es?").font(.subheadline.weight(.semibold))
+                Spacer()
+                if let v = value { Text(CoachRPE.word(v)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+            }
+            HStack(spacing: 4) {
+                ForEach(1...10, id: \.self) { i in
+                    Button { pick(i) } label: {
+                        Text("\(i)").font(.subheadline.weight(.bold)).monospacedDigit()
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .foregroundStyle(value == i ? Glow.onInk : Color.primary)
+                            .background(value == i ? Glow.ink : Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(i) von 10, \(CoachRPE.word(i))")
+                }
+            }
+            Text(value == nil ? "1 sehr leicht · 5 mittel · 10 maximal. celado rechnet damit deine Belastung genauer."
+                              : "Gespeichert. Deine Belastung für diesen Tag ist damit genauer.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .sensoryFeedback(.selection, trigger: value)
+        .onAppear { if value == nil { value = initial ?? CoachRPE.get(day) } }
+    }
+
+    private func pick(_ v: Int) {
+        withAnimation(.snappy) { value = v }
+        engine.js("(function(){var s=S.sessions[\(jsString(sid))];if(s){s.rpe=\(v);persist('session',\(jsString(sid)));}})()")
+        CoachRPE.set(day, v)
+        GlowrepCoach.shared.recompute()
     }
 }
 

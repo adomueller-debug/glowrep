@@ -169,6 +169,69 @@ struct CoachToday {
     var updated = Date()
     var level: Int?        // Empfehlung: 2 steigern, 1 wie geplant, 0 leichter, -1 Pause
     var carryDay: String?  // Nachts bis zum Aufwachen: Ringe zeigen noch den Stand dieses Tages (gestern), siehe CoachMath.home
+    var path: [CoachPathPoint] = []   // „Dein Rhythmus“: 7-Tage-Last im Korridor deiner 4-Wochen-Last, letzte 14 Tage
+    var pathDays = 0                  // Tage mit Belastungsdaten (Korridor ab 14 Tagen)
+    var feel: CoachFeel?              // Befinden heute (selbst eingetragen)
+    var pause: CoachPause?            // laufende Pause (krank, verletzt, Auszeit)
+}
+
+// Ein Tag im Rhythmus-Korridor (Werte als Belastung in %, wie die Kachel)
+struct CoachPathPoint: Identifiable {
+    let day: String
+    let v: Double     // gleitende 7-Tage-Last
+    let lo: Double    // Korridor unten: 0,8 × 4-Wochen-Last
+    let hi: Double    // Korridor oben: 1,3 × 4-Wochen-Last (Gabbett 2016)
+    var id: String { day }
+    var state: Int { v > hi ? 1 : v < lo ? -1 : 0 }
+}
+
+// Befinden mit einem Tipp (Jonas 2026-12-09): das eigene Gefühl zählt neben den Messwerten
+enum CoachFeel: Int, CaseIterable, Identifiable {
+    case great = 1, good, okay, tired, sick
+    var id: Int { rawValue }
+    var title: String { ["Super", "Gut", "Okay", "Schlapp", "Krank"][rawValue - 1] }
+    static let key = "glowrep.feel"
+    static let askKey = "glowrep.feel.ask"   // "off" (nur wenn Werte auffällig, Standard), "always", "never"
+    static func get(_ day: String) -> CoachFeel? {
+        ((UserDefaults.standard.dictionary(forKey: key) as? [String: Int])?[day]).flatMap(CoachFeel.init(rawValue:))
+    }
+    static func set(_ day: String, _ f: CoachFeel?) {
+        var d = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        d[day] = f?.rawValue
+        let keep = CoachMath.addDays(day, -60)
+        UserDefaults.standard.set(d.filter { $0.key >= keep }, forKey: key)
+    }
+}
+
+// Pause: Spiegel von S.profile.pause aus der Web-App (dort zählt sie für die Serie), hier für Ziel und Tageskarte
+struct CoachPause {
+    let from: String
+    let why: String   // krank, verletzt, pause
+    static let key = "glowrep.pause"
+    static var current: CoachPause? {
+        guard let d = UserDefaults.standard.dictionary(forKey: key), let f = d["from"] as? String else { return nil }
+        return CoachPause(from: f, why: d["why"] as? String ?? "pause")
+    }
+    static func mirror(_ o: [String: Any]?) {
+        if let o = o, o["from"] is String { UserDefaults.standard.set(o, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+    var title: String { why == "krank" ? "Krank" : why == "verletzt" ? "Verletzt" : "Auszeit" }
+    var symbol: String { why == "krank" ? "cross.case.fill" : why == "verletzt" ? "bandage.fill" : "leaf.fill" }
+}
+
+// Anstrengung nach dem Training (0–10, Session-RPE nach Foster 2001), je Tag; korrigiert den Kraft-Ausgleich der Belastung
+enum CoachRPE {
+    static let key = "glowrep.rpe"
+    static func get(_ day: String) -> Int? { (UserDefaults.standard.dictionary(forKey: key) as? [String: Int])?[day] }
+    static func set(_ day: String, _ v: Int?) {
+        var d = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        d[day] = v
+        let keep = CoachMath.addDays(day, -90)
+        UserDefaults.standard.set(d.filter { $0.key >= keep }, forKey: key)
+    }
+    static func word(_ v: Int) -> String {
+        v <= 2 ? "sehr leicht" : v <= 4 ? "leicht" : v <= 6 ? "mittel" : v <= 8 ? "hart" : v == 9 ? "sehr hart" : "maximal"
+    }
 }
 
 // MARK: - Coach
@@ -221,7 +284,8 @@ final class GlowrepCoach: ObservableObject {
     }
 
     func loadIfNeeded() async {
-        if !UserDefaults.standard.bool(forKey: Self.askedKey) { await requestAccess(); return }
+        // Erst erklären, dann fragen: Das Fenster von Apple kommt erst nach „Weiter“ auf der Erklärkarte in Home
+        if !UserDefaults.standard.bool(forKey: Self.askedKey) { return }
         startObserving()
         if let r = raw, Date().timeIntervalSince(r.loadedAt) < 60 { recompute(); return }
         await load(force: false)
@@ -283,6 +347,13 @@ final class GlowrepCoach: ObservableObject {
     func recompute() {
         guard let raw = raw else { return }
         today = CoachMath.home(raw: raw, need: sleepNeed)
+        // Für die Uhr: Pulsgrenze „sehr hoch“ (90 % Pulsreserve, an schwachen Tagen 85 %) und die Empfehlung von heute
+        let day = GlowrepShared.day(Date())
+        let base = CoachMath.baseline(raw.rhr, before: day)
+        let rest = raw.rhr[day] ?? (base.isEmpty ? 60 : CoachMath.mean(base))
+        let lvl = today?.level ?? 1
+        let hrHi = rest + (lvl <= 0 ? 0.85 : 0.9) * max(40, raw.hrMax - rest)
+        UserDefaults.standard.set(["hrHi": hrHi.rounded(), "lvl": lvl], forKey: GlowrepWatchLink.coachKey)
         var f = Set<String>()
         if !raw.nights.isEmpty { f.insert("sleep") }
         if !raw.hrvAll.isEmpty { f.insert("hrv") }
@@ -606,7 +677,9 @@ enum CoachMath {
             out.append(LoadBit(t: m.0, trimp: dt * hrr * a * exp(b * hrr), minutes: dt, zone: hrr < 0.5 ? 0 : hrr < 0.7 ? 1 : 2))
         }
         // Krafttraining: fehlende Belastung bis zur Mindest-Intensität ergänzen
-        let perMin = strengthHRR * a * exp(b * strengthHRR)
+        // Eigene Angabe nach dem Training (Anstrengung 0–10) ersetzt die Annahme „RPE ≈ 7“: 7 → 60 %, 10 → 75 %, 3 → 40 % Pulsreserve
+        let hrr = CoachRPE.get(day).map { clamp(0.25 + 0.05 * Double($0), 0.3, 0.75) } ?? strengthHRR
+        let perMin = hrr * a * exp(b * hrr)
         for w in raw.workouts where w.strength && GlowrepShared.day(w.start) == day {
             let minutes = min(150, w.end.timeIntervalSince(w.start) / 60)
             guard minutes >= 5 else { continue }
@@ -692,6 +765,66 @@ enum CoachMath {
         a = max(0, a)
         note += " Dein typischer Trainingstag liegt bei \(percent(typical)) %."
         return (a...b, note)
+    }
+
+    // MARK: Rhythmus und Befinden
+
+    // Akute (7 Tage) und chronische (28 Tage) Last wie in loadState, aber bis einschließlich `day` und als Reihe.
+    // Der Korridor 0,8–1,3 × chronisch ist der Bereich, in dem die Belastung zu dem passt, was der Körper gewohnt ist.
+    static func path(_ loads: [String: Double], through day: String, show: Int = 14) -> (points: [CoachPathPoint], days: Int) {
+        guard let first = loads.keys.filter({ $0 <= day }).min() else { return ([], 0) }
+        let la = 2.0 / (7 + 1), lc = 2.0 / (28 + 1)
+        func pc(_ x: Double) -> Double { 100 * (1 - exp(-max(0, x) / trimpScale)) }
+        var a = 0.0, c = 0.0, d = first, n = 0
+        var out: [CoachPathPoint] = []
+        let from = addDays(day, -(show - 1))
+        while d <= day && n < 400 {
+            let l = loads[d] ?? 0
+            if n == 0 { a = l; c = l } else { a = la * l + (1 - la) * a; c = lc * l + (1 - lc) * c }
+            n += 1
+            if d >= from && n >= 14 { out.append(CoachPathPoint(day: d, v: pc(a), lo: pc(c * 0.8), hi: pc(c * 1.3))) }
+            d = addDays(d, 1)
+        }
+        return (out, n)
+    }
+
+    // Befinden und Pause in Empfehlung und Ziel einrechnen
+    static func adjust(_ t: inout CoachToday) {
+        if let p = t.pause {
+            t.level = -1
+            t.symbol = p.symbol
+            t.headline = "Pause: \(p.title)"
+            t.advice = p.why == "krank" ? "Gute Besserung. Kein Trainingsziel, deine Serie bleibt. Ruh dich aus, trink viel und schlaf genug. Fühlst du dich wieder fit, beende die Pause."
+                : p.why == "verletzt" ? "Schon die Stelle. Das Belastungsziel ruht, deine Serie bleibt. Reha-Übungen und Spaziergänge helfen, solange sie schmerzfrei gehen."
+                : "Eine Auszeit gehört dazu. Das Belastungsziel ruht, deine Serie bleibt. Leichte Bewegung tut trotzdem gut."
+            t.strainTarget = 0...min(25, t.strainTarget?.upperBound ?? 25)
+            t.targetNote = "Pause: nur leichte Bewegung."
+            if t.strain.value != nil { t.strain.sub = "Ziel 0–\(t.strainTarget!.upperBound)" }
+            return
+        }
+        guard let f = t.feel else { return }
+        t.chips.insert(CoachChip(text: "Befinden: \(f.title)", tone: f.rawValue <= 2 ? 1 : f.rawValue >= 4 ? -1 : 0), at: 0)
+        switch f {
+        case .sick:
+            t.level = -1; t.symbol = "cross.case.fill"; t.headline = "Heute: Pause"
+            t.advice = "Du fühlst dich krank. Lass das Training heute aus. Dauert es länger, starte eine Pause: Dann ruht das Ziel und deine Serie bleibt."
+            t.strainTarget = 0...20
+            t.targetNote = "Du fühlst dich krank, daher nur leichte Bewegung."
+        case .tired:
+            if (t.level ?? 1) >= 1 {
+                t.level = 0; t.symbol = "tortoise.fill"; t.headline = "Heute: Gang runter"
+                t.advice = "Die Werte sehen okay aus, aber du fühlst dich schlapp. Dein Gefühl zählt: ein Satz weniger und etwa 10 % weniger Gewicht."
+            }
+            if let tg = t.strainTarget {
+                let lo = tg.lowerBound * 3 / 4, hi = max(lo + 10, tg.upperBound * 3 / 4)
+                t.strainTarget = lo...min(100, hi)
+                t.targetNote = "Du fühlst dich schlapp, daher ein Viertel weniger als sonst. " + t.targetNote
+            }
+        case .great:
+            if t.level == 0 { t.advice += " Du fühlst dich aber gut: Starte normal und entscheide nach dem ersten Satz." }
+        default: break
+        }
+        if let tg = t.strainTarget, t.strain.value != nil { t.strain.sub = "Ziel \(tg.lowerBound)–\(tg.upperBound)" }
     }
 
     // MARK: Energie
@@ -1052,7 +1185,8 @@ enum CoachMath {
                 CoachFactor(name: "Alltag (Schritte)", detail: "\(thousands(st.steps)) Schritte · +\(percent(st.stepTrimp)) %", effect: 0)
             ]
             if st.strengthTrimp > 0 {
-                t.strain.factors.append(CoachFactor(name: "Krafttraining-Ausgleich", detail: "\(Int(st.strengthMin.rounded())) min Training · +\(percent(st.strengthTrimp)) % (Puls unterschätzt Kraftsätze)", effect: 0))
+                let rpe = CoachRPE.get(day).map { " · Anstrengung \($0)/10" } ?? " (Puls unterschätzt Kraftsätze)"
+                t.strain.factors.append(CoachFactor(name: "Krafttraining-Ausgleich", detail: "\(Int(st.strengthMin.rounded())) min Training · +\(percent(st.strengthTrimp)) %" + rpe, effect: 0))
             }
             if let tg = t.strainTarget {
                 t.strain.summary = (st.value < tg.lowerBound ? "Noch unter deinem Ziel für heute (\(tg.lowerBound)–\(tg.upperBound) %)."
@@ -1135,6 +1269,18 @@ enum CoachMath {
         if let n = t.night {
             let diff = n.asleep - t.sleepNeed
             t.chips.append(CoachChip(text: abs(diff) < 15 ? "Schlaf \(hm(n.asleep))" : "Schlaf \(diff > 0 ? "+" : "−")\(hm(abs(diff)))", tone: diff >= -15 ? 1 : diff < -60 ? -1 : 0))
+        }
+
+        // Dein Rhythmus: Korridor aus der eigenen Belastung (heute inklusive, steigt mit dem Tag)
+        let pa = path(loads, through: day)
+        t.path = pa.points
+        t.pathDays = pa.days
+
+        // Eigenes Befinden und Pause gehen vor die Messwerte
+        if isToday {
+            t.feel = CoachFeel.get(day)
+            t.pause = CoachPause.current
+            adjust(&t)
         }
 
         // Vergangene Tage: Scores reichen, Körperwerte und Energie gibt es nur live

@@ -37,9 +37,22 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
 
     // MARK: iPhone -> Uhr
 
+    /// Von GlowrepCoach geschrieben: Pulsgrenze „sehr hoch“ (hrHi) und Empfehlung von heute (lvl) für die Uhr
+    static let coachKey = "glowrep.watch.coach"
+
+    /// Hängt hrHi und lvl an den Plan an (die Uhr warnt damit bei lange sehr hohem Puls)
+    private func withCoach(_ json: String) -> String {
+        guard let extra = defaults.dictionary(forKey: Self.coachKey), let data = json.data(using: .utf8),
+              var o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return json }
+        for (k, v) in extra { o[k] = v }
+        guard let out = try? JSONSerialization.data(withJSONObject: o), let str = String(data: out, encoding: .utf8) else { return json }
+        return str
+    }
+
     @discardableResult
-    func sendContext(_ json: String) -> Bool {
-        guard !json.isEmpty else { return false }
+    func sendContext(_ raw: String) -> Bool {
+        guard !raw.isEmpty else { return false }
+        let json = withCoach(raw)
         defaults.set(json, forKey: Self.ctxKey)
         guard let s = session, s.isPaired, s.isWatchAppInstalled else { return false }
         do { try s.updateApplicationContext(["ctx": json]) } catch { print("celado Watch:", error) }
