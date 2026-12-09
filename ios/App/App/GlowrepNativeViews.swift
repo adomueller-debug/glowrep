@@ -378,7 +378,7 @@ struct TabScreen: View {
                     .toolbar(.hidden, for: .navigationBar)
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
-                        ScoreDetail(kind: kind).environmentObject(engine)
+                        ScoreDetail(kind: kind, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
                     }
                     // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
                     .environment(\.openTrend) { r in trendRoute = r }
