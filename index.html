@@ -4417,11 +4417,14 @@ window.glowrepLockTick = function (id) {
   liveTick(); return true;
 };
 let liveSig = '';
+let liveSent = true; // beim Start einmal „kein Training“ melden, falls von früher noch eine Live-Aktivität steht
 function liveTick() {
   let el = $('#liveBar');
   if (!el) { el = document.createElement('button'); el.id = 'liveBar'; el.className = 'live-bar'; el.setAttribute('aria-label', 'Laufendes Training öffnen'); document.body.appendChild(el); el.addEventListener('click', () => liveOpen(true)); }
   const L = liveInfo();
-  if (!L) { el.classList.remove('show'); if (liveSig) { liveSig = ''; liveNative(null); if (TM.over) stopTimer(); } return; }
+  // Ende an iOS melden, sobald eine Live-Aktivität läuft. Früher hing das an liveSig, das viele Stellen vorher
+  // zurücksetzen (liveSig = ''): dann kam das Ende nie an und die Live-Aktivität blieb stehen (Jonas 2026-12-09).
+  if (!L) { el.classList.remove('show'); liveSig = ''; if (liveSent) { liveNative(null); if ($('#timer').classList.contains('on')) stopTimer(); } return; }
   const sig = [L.sid, L.ex, L.next, L.canTick].join('|');
   if (sig !== liveSig) {
     liveSig = sig;
@@ -4433,6 +4436,7 @@ function liveTick() {
   el.classList.toggle('show', !sheetOpen && !timerOn);
 }
 function liveNative(L) {
+  liveSent = !!L;
   try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(L ? { type: 'live', start: L.start, name: L.name, next: L.next, day: dayTag(L.key), tick: L.warm != null ? 'Erledigt' : 'Satz fertig', canTick: !!L.canTick } : { type: 'live', start: 0 }); } catch (e) { }
 }
 /* ---------- iPhone-App: native Trainings-Übersicht (Jonas 2026-12-03, Vorschlag 1–6) ----------
