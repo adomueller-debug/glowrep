@@ -816,7 +816,7 @@ enum CoachMath {
 
         var f: [CoachFactor] = []
         f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
-        f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "keine" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
+        f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
         f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen" + share("Effizienz"), effect: eff(pts("Effizienz"))))
         f.append(CoachFactor(name: "Wachphasen", detail: "\(Int(waso.rounded())) min wach" + (n.hasStages ? ", \(n.wakeups)-mal aufgewacht" : "") + share("Wachphasen"), effect: eff(pts("Wachphasen"))))
         if n.hasStages {
