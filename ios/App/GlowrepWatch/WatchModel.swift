@@ -18,6 +18,8 @@ struct WatchPlan: Codable, Equatable {
     var title: String?
     var start: Double?
     var items: [WatchItem] = []
+    var hrHi: Double?   // Puls „sehr hoch“ (vom iPhone aus Ruhepuls und Maximalpuls)
+    var lvl: Int?       // Empfehlung von heute: 2 steigern, 1 wie geplant, 0 leichter, -1 Pause
     var rest: WatchRest?
     /// Welche Übung man je Bewegungsart sonst macht: Familie -> [ex, Name, Art] (Phase 4, vom iPhone)
     var fam: [String: [String]]?
@@ -104,6 +106,10 @@ final class WatchModel: NSObject, ObservableObject {
     @Published var lastLogged: String?
 
     let workout = WatchWorkout()
+    /// Hinweis, wenn der Puls lange sehr hoch ist (einmal pro 10 Minuten)
+    @Published private(set) var hrWarn: (text: String, at: Date)?
+    private var hrHighSince: Date?
+    private var hrWarnedAt: Date?
     let motion = WatchMotion()
     private var valuesFor = ""
     private var bag: Set<AnyCancellable> = []
@@ -164,6 +170,9 @@ final class WatchModel: NSObject, ObservableObject {
         workout.$running.removeDuplicates().dropFirst().sink { running in
             Task { @MainActor in WatchModel.shared.workoutRunning(running) }
         }.store(in: &bag)
+        workout.$heartRate.removeDuplicates().sink { hr in
+            Task { @MainActor in WatchModel.shared.heartRateChanged(hr) }
+        }.store(in: &bag)
         motion.onSet = { set in Task { @MainActor in WatchModel.shared.detected(set) } }
         motion.onMoving = { m in Task { @MainActor in WatchModel.shared.movingChanged(m) } }
         motion.onLiveReps = { n in Task { @MainActor in WatchModel.shared.liveRepsChanged(n) } }
@@ -188,6 +197,24 @@ final class WatchModel: NSObject, ObservableObject {
         let left = d.wristLocation == .left, crownRight = d.crownOrientation == .right
         return left == crownRight ? 1 : -1
     }
+
+    /// 90 Sekunden am Stück über der Grenze: einmal antippen und kurz einblenden, ruhig statt Alarm
+    private func heartRateChanged(_ hr: Double) {
+        guard workout.running, !workout.paused, let hi = plan?.hrHi, hi > 100, hr > 0 else { hrHighSince = nil; return }
+        if hr >= hi {
+            let now = Date()
+            if hrHighSince == nil { hrHighSince = now }
+            if let since = hrHighSince, now.timeIntervalSince(since) >= 90, hrWarnedAt.map({ now.timeIntervalSince($0) > 600 }) ?? true {
+                hrWarnedAt = now
+                hrWarn = ("Puls lange sehr hoch (\(Int(hr))). Atme durch, die nächste Pause darf länger sein.", now)
+                WKInterfaceDevice.current().play(.notification)
+            }
+        } else if hr < hi - 8 {
+            hrHighSince = nil
+        }
+    }
+
+    func dismissHRWarn() { hrWarn = nil }
 
     private func movingChanged(_ m: Bool) {
         moving = m

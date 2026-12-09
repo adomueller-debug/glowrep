@@ -868,6 +868,7 @@ struct FlowChips: View {
 
 struct HealthSetup: View {
     @ObservedObject private var coach = GlowrepCoach.shared
+    @AppStorage(CoachFeel.askKey) private var feelAsk = "off"
 
     private let kinds: [(String, String, String, Color)] = [
         ("sleep", "Schlaf", "bed.double.fill", .indigo), ("hrv", "Herzfrequenzvariabilität", "waveform.path.ecg", .pink),
@@ -892,6 +893,17 @@ struct HealthSetup: View {
                 }
             } header: { Text("Was celado liest") } footer: {
                 Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. celado liest nur und schreibt nichts in Health. Alles wird auf dem iPhone gerechnet.")
+            }
+            Section {
+                Picker(selection: $feelAsk) {
+                    Text("Wenn Werte auffällig sind").tag("off")
+                    Text("Jeden Tag").tag("always")
+                    Text("Nie").tag("never")
+                } label: {
+                    SettingLabel(title: "Befinden abfragen", symbol: "face.smiling", color: .teal)
+                }
+            } footer: {
+                Text("Auf Home fragt celado mit einem Tipp, wie du dich fühlst. Dein Gefühl fließt in die Empfehlung und das Belastungsziel ein.")
             }
             Section {
                 Button { Task { await coach.askAgain() } } label: {

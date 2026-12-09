@@ -2559,7 +2559,18 @@ function restGo(key, d, s, i, it) {
 }
 function itemFor(day, idx, date) {
   const r = itemFor0(day, idx, date), s = S.sessions[sidFor(date, day)], ns = s && slotVal(s.nset, day, idx);
-  return restAdj(ns > 0 && ns !== r.sets ? Object.assign({}, r, { sets: ns }) : r);
+  let o = ns > 0 && ns !== r.sets ? Object.assign({}, r, { sets: ns }) : r;
+  // Tages-Anpassung von Home übernommen (wenig erholt): ein Satz weniger, solange der Satz nicht von Hand geändert wurde
+  const a = !(ns > 0) && dayAdj(date, day);
+  if (a && a.lvl === 0 && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
+  return restAdj(o);
+}
+// Tages-Anpassung aus der Erholung (iPhone Home, Jonas 2026-12-09): lvl 0 = ein Satz weniger und Gewicht −10 %, lvl 2 = Gewicht +5 %
+function dayAdj(dt, day) { const a = S.profile.dayAdj; return a && dt && a.date === dt && (!day || a.day === day) ? a : null; }
+function setDayAdj(lvl) {
+  const td = today(), k = dayKeyFor(td);
+  if (lvl == null || !(k in DAYS)) delete S.profile.dayAdj; else S.profile.dayAdj = { date: td, day: k, lvl: +lvl };
+  SH.draft = {}; persist('profile'); try { renderToday(); } catch (e) { }
 }
 // Pausen aus den Einstellungen (Jonas 2026-12-08): eigene Pause je Übung (langes Drücken auf +15 s) vor
 // Standard für Grundübungen (Plan-Pause ab 1:40 oder 3+ beteiligte Muskeln) bzw. Isolationsübungen; sonst wie im Plan
@@ -2995,6 +3006,9 @@ function prefill0(it, sid, i) {
   // Gewicht von heute zählt mehr als das vom letzten Mal: wer im ersten Satz mehr oder weniger nimmt, bekommt das auch in den nächsten (Jonas 2026-12-08)
   const kgToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d && !x.w && x.kg != null).pop() : null;
   if (kgToday && v.kg != null) v.kg = kgToday.kg;
+  // Tages-Anpassung von Home: Startgewicht −10 % (wenig erholt) oder +5 % (gut erholt)
+  const da = dayAdj(s ? s.date : curDate(), s ? s.day : null);
+  if (da && da.lvl !== 1 && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
   if (it.type === 'cardio' && v.min == null) v.min = num(it.reps);
   v.d = 0; v.pre = 1;
   SH.draft[k] = v; return v;
@@ -4186,7 +4200,7 @@ function openWorkout(sid, fresh) {
     const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
     const nat = { fresh: !!fresh, day: DAYS[s.day] ? 'Tag ' + s.day : 'Training', focus: DAYS[s.day] ? DAYS[s.day].title : '', when: when2,
-      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s),
+      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
       recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)
     const lvN = woLevels(s); nat.main = Object.keys(lvN).filter(k => lvN[k][1] < .5); nat.help = Object.keys(lvN).filter(k => lvN[k][1] >= .5);
@@ -5828,10 +5842,37 @@ function weekCount(wk) {
   const extra = Object.keys(S.profile.actDone || {}).filter(dt => dt >= wk && dt < addDays(wk, 7) && !gym.has(dt) && Object.keys(S.profile.actDone[dt] || {}).length).length;
   return rangeStats(wk, addDays(wk, 7)).trainings + extra;
 }
+// Pause (krank, verletzt, Auszeit): geplante Trainingstage in der Pause zählen für die Serie als erfüllt,
+// Ruhetage sowieso. Die Serie reißt also nicht, weil man auf seinen Körper hört (Jonas 2026-12-09)
+function pauseList() { const L = (S.profile.pauses || []).slice(); if (S.profile.pause) L.push(S.profile.pause); return L; }
+function pauseOn(dt) { return pauseList().some(p => p && p.from && dt >= p.from && (!p.to || dt <= p.to)); }
+function pauseStart(why) {
+  if (!S.profile.pause) S.profile.pause = { from: today(), why: why || 'pause' }; else S.profile.pause.why = why || S.profile.pause.why;
+  persist('profile'); try { renderToday(); } catch (e) { }
+}
+function pauseEnd() {
+  const p = S.profile.pause; if (!p) return; const y = addDays(today(), -1);
+  if (y >= p.from) S.profile.pauses = (S.profile.pauses || []).concat([{ from: p.from, to: y, why: p.why }]).slice(-20);
+  delete S.profile.pause; persist('profile'); try { renderToday(); } catch (e) { }
+}
+function weekNeed(wk) {
+  let off = 0; for (let i = 0; i < 7; i++) { const dt = addDays(wk, i); if (pauseOn(dt) && dayKeyFor(dt) in DAYS) off++; }
+  return Math.max(0, perWeek() - off);
+}
+// Tage dieser Woche für Home („Dein Rhythmus“): geplant, erledigt, Ruhetag, Pause
+function weekPlanDays() {
+  const td = today();
+  return weekDates(0).map(dt => {
+    const k = dayKeyFor(dt), train = k in DAYS;
+    const done = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
+    const act = Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+    return { d: WD[parseISO(dt).getDay()].slice(0, 2), dt, train, yoga: k === 'Y', done, act, pause: pauseOn(dt), today: dt === td, future: dt > td };
+  });
+}
 function streak() {
-  const pw = perWeek(); let wk = monday(today()), n = 0;
-  if (weekCount(wk) < pw) wk = addDays(wk, -7);
-  for (let i = 0; i < 104; i++, wk = addDays(wk, -7)) { const c = weekCount(wk); if (c >= pw || (isDeloadWeek(wk) && c)) n++; else break; }
+  let wk = monday(today()), n = 0;
+  if (weekCount(wk) < weekNeed(wk)) wk = addDays(wk, -7);
+  for (let i = 0; i < 104; i++, wk = addDays(wk, -7)) { const c = weekCount(wk), need = weekNeed(wk); if (c >= need || (isDeloadWeek(wk) && c)) n++; else break; }
   return n;
 }
 function deloadAdvice() {

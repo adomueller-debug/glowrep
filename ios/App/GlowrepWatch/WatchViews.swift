@@ -43,6 +43,13 @@ struct StartView: View {
                         Text("\(model.items.count) Übungen · \(model.totalSets) Sätze")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                        // Empfehlung von heute aus Erholung und Befinden (iPhone)
+                        if let l = p.lvl, l != 1 {
+                            Text(l >= 2 ? "Heute gut erholt: +5 % möglich" : l == 0 ? "Heute leichter: −10 %, ein Satz weniger" : "Heute lieber Pause")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(l >= 2 ? Color.glowGreen : Color.glowOrange)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                 } else {
                     Text(model.plan == nil ? "Öffne celado auf dem iPhone, dann erscheint hier dein Plan." : "Heute ist kein Training geplant.")
@@ -89,6 +96,27 @@ struct WorkoutPager: View {
             PlanListView(onPick: { page = 1 }).tag(2)
         }
         .tabViewStyle(.page)
+        .overlay(alignment: .top) { HRWarnBanner() }
+    }
+}
+
+/// Puls lange sehr hoch: 20 Sekunden eingeblendet, Tippen blendet aus
+struct HRWarnBanner: View {
+    @EnvironmentObject var model: WatchModel
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            if let w = model.hrWarn, ctx.date.timeIntervalSince(w.at) < 20 {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "heart.fill").foregroundStyle(Color.glowHeart)
+                    Text(w.text).font(.caption2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(8)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 4)
+                .onTapGesture { model.dismissHRWarn() }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
     }
 }
 
