@@ -193,7 +193,8 @@ struct HomeScreen: View {
 
     private var hello: String {
         let h = Calendar.current.component(.hour, from: Date())
-        let base = h < 11 ? "Guten Morgen" : h < 18 ? "Hallo" : "Guten Abend"
+        // nachts (22–4 Uhr) „Gute Nacht“ statt „Guten Morgen“ um 2:51 (Jonas 2026-12-09)
+        let base = h < 4 || h >= 22 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 18 ? "Hallo" : "Guten Abend"
         let n = name.split(separator: " ").first.map(String.init) ?? ""
         return n.isEmpty ? base : "\(base), \(n)"
     }
@@ -215,11 +216,12 @@ struct HomeScreen: View {
                         .scaleEffect(1 - 0.25 * min(1, max(0, scrollY / 140)), anchor: .top)
                         .opacity(1 - collapse)
                     let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night, workouts: coach.today?.workouts ?? []) }
+                    // Erste Karte unter den Ringen wechselt mit Tageszeit und Stand (Jonas 2026-12-09):
+                    // Empfehlung + Training, Training läuft/geschafft/noch offen, Ruhetag, abends „Bereit machen fürs Bett“, nachts „Gute Nacht“
+                    TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
                     if let e = coach.today?.energy, let plan = plan {
                         EnergyCard(energy: e, plan: plan)
                     }
-                    // Eine Karte für heute: Empfehlung aus Erholung + Energie, Gründe, Übungen, Start
-                    TodayCard(t: coach.today, plan: plan, train: train, greet: greet)
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
                     SuppCard(supps: supps)
@@ -261,7 +263,7 @@ struct HomeScreen: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine) }
             .navigationDestination(for: CoachKind.self) { kind in
-                ScoreDetail(kind: kind).environmentObject(engine)
+                ScoreDetail(kind: kind, day: coach.today?.carryDay).environmentObject(engine)
                     .zoomTarget("ring-\(kind)", in: zoom)
             }
             .navigationDestination(item: $route) { r in
@@ -323,7 +325,9 @@ struct HomeScreen: View {
                 NavigationLink(value: kind) {
                     VStack(spacing: 5) {
                         Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 76, line: 8)
-                            .zoomSource("ring-\(kind)", in: zoom)
+                            .frame(width: 76, height: 76)
+                            .contentShape(Circle())
+                            .zoomSourceCircle("ring-\(kind)", in: zoom)
                         Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
                         Text(s?.sub ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -712,6 +716,10 @@ final class HomeTraining: ObservableObject {
     @Published var time: String?        // geplante Uhrzeit aus den Kalender-Einstellungen
     @Published var started: Date?
     @Published var finished: Date?
+    // Training morgen (für die Abend-Karte „Bereit machen fürs Bett“)
+    @Published var nextKey: String?
+    @Published var nextTitle: String?
+    @Published var nextTime: String?
     private var loadedAt = Date.distantPast
 
     func load(_ engine: GlowrepEngine, force: Bool = false) async {
@@ -719,11 +727,13 @@ final class HomeTraining: ObservableObject {
         loadedAt = Date()
         let js = """
         (function(){try{
-          var k=curDayKey(),d=DAYS[k],c=calTimes(),wd=new Date(curDate()+'T12:00').getDay(),s=d?S.sessions[sidFor(curDate(),k)]:null;
-          var cd=curDate(),items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps};}):[];
+          var cd=today(),k=dayKeyFor(cd),d=DAYS[k],c=calTimes(),wd=new Date(cd+'T12:00').getDay(),s=d?S.sessions[sidFor(cd,k)]:null;
+          var tm=parseISO(cd);tm.setDate(tm.getDate()+1);var td=iso(tm),tk=dayKeyFor(td),tD=DAYS[tk],twd=tm.getDay();
+          var items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps};}):[];
           return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,
-            acts:actsFor(curDate()).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(curDate(),a.id)};})});
+            next:tD?{key:tk,title:tD.title,time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
+            acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id)};})});
         }catch(e){return '';}})()
         """
         guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
@@ -739,6 +749,10 @@ final class HomeTraining: ObservableObject {
         func ms(_ k: String) -> Date? { (o[k] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil } }
         started = ms("started")
         finished = ms("finished")
+        let n = o["next"] as? [String: Any]
+        nextKey = n?["key"] as? String
+        nextTitle = n?["title"] as? String
+        nextTime = n?["time"] as? String
     }
 }
 
@@ -995,12 +1009,64 @@ struct TodayCard: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
 
-    private struct Rec { var symbol: String; var headline: String; var text: String; var level: Int? }
+    private struct Rec { var symbol: String; var headline: String; var text: String; var level: Int?; var night = false; var note: String? = nil }
 
     private var planned: Bool { train.dayKey != nil && train.finished == nil }
 
-    private var rec: Rec {
+    // MARK: Abend und Nacht: Schlafenszeit aus dem Schlafplan (Aufwachzeit + Bedarf heute Nacht + Abschalten)
+    private struct Bed { var wind: Date; var bed: Date; var wake: Date; var need: Double }
+
+    private func bedtime(_ now: Date) -> Bed {
+        let d = UserDefaults.standard, cal = Calendar.current
+        let wake = d.object(forKey: SleepPlan.wakeKey) as? Int ?? 420, wind = d.object(forKey: SleepPlan.windKey) as? Int ?? 30
+        let need = SleepPlan.tonight().total
+        // nächstes Aufwachen: heute früh, wenn es noch davor ist, sonst morgen
+        var w = cal.date(bySettingHour: wake / 60, minute: wake % 60, second: 0, of: now) ?? now
+        if w <= now { w = cal.date(byAdding: .day, value: 1, to: w) ?? w }
+        let bed = w.addingTimeInterval(-need * 60)
+        return Bed(wind: bed.addingTimeInterval(-Double(wind) * 60), bed: bed, wake: w, need: need)
+    }
+
+    // Nacht-Modus: ab 15 min vor dem Abschalten bis zum Aufwachen (solange die Nacht noch nicht in Health steht)
+    private func nightRec(_ now: Date) -> Rec? {
+        let h = Calendar.current.component(.hour, from: now)
+        // vormittags nur, solange Home noch den Stand von gestern zeigt (also noch nicht aufgewacht/synchronisiert)
+        guard h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) else { return nil }
+        if train.started != nil && train.finished == nil { return nil }   // laufendes Training geht vor
+        let b = bedtime(now)
+        guard now >= b.wind.addingTimeInterval(-900) else { return nil }
+        let clock = CoachMath.clock
+        // abends das Training von morgen, nach Mitternacht das von heute (der Kalendertag hat schon gewechselt)
+        let early = h < 12
+        var tomorrow = ""
+        if let k = early ? train.dayKey : train.nextKey {
+            let title = early ? train.title : train.nextTitle, time = early ? train.time : train.nextTime
+            tomorrow = (early ? " Heute" : " Morgen") + " steht Tag \(k)" + (title.map { " (\($0))" } ?? "") + (time.map { " um \($0) Uhr" } ?? "") + " an."
+        }
+        let hard = (t?.strain.value ?? 0) >= 60 ? " Nach der hohen Belastung \(early ? "gestern" : "heute") braucht dein Körper den Schlaf besonders." : ""
+        if now < b.bed {
+            let mins = Int(b.bed.timeIntervalSince(now) / 60)
+            return Rec(symbol: "moon.stars.fill", headline: "Bereit machen fürs Bett",
+                       text: "Für \(CoachMath.hm(b.need)) Schlaf bis \(clock(b.wake)) solltest du um \(clock(b.bed)) im Bett liegen, also in \(mins) min. Handy außer Reichweite laden, Licht dimmen, Zimmer kühl." + hard + tomorrow,
+                       level: nil, night: true)
+        }
+        let left = b.wake.timeIntervalSince(now) / 60
+        let short = b.need - left
+        var text = "Es ist \(clock(now)). Wenn du jetzt einschläfst, bleiben bis \(clock(b.wake)) noch \(CoachMath.hm(left))"
+        text += short >= 15 ? ", \(CoachMath.hm(short)) weniger als du heute Nacht brauchst." : ". Das reicht für heute Nacht."
+        text += hard
+        return Rec(symbol: "bed.double.fill", headline: h >= 22 || h < 5 ? "Gute Nacht" : "Zeit zu schlafen", text: text + tomorrow, level: nil, night: true,
+                   note: t?.carryDay != nil ? "Die Ringe zeigen noch den Stand von gestern. Nach dem Aufwachen rechnet celado Schlaf und Erholung neu." : nil)
+    }
+
+    private func rec(_ now: Date) -> Rec {
+        if let n = nightRec(now) { return n }
         let tag = train.dayKey.map { "Tag \($0)" } ?? "dein Training"
+        if train.started != nil && train.finished == nil {
+            let m = Int(now.timeIntervalSince(train.started ?? now) / 60)
+            return Rec(symbol: "figure.strengthtraining.traditional", headline: "Training läuft",
+                       text: "\(tag) läuft seit \(m) min. Tippe auf Weiter, um zur aktuellen Übung zu springen.", level: t?.level)
+        }
         if train.finished != nil {
             let spent = Int((t?.energy?.spent ?? 0).rounded())
             return Rec(symbol: "checkmark.seal.fill", headline: "Training geschafft",
@@ -1019,6 +1085,18 @@ struct TodayCard: View {
                        level: nil)
         }
         var r = Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: t.level)
+        // Geplante Uhrzeit ist schon 90 min vorbei und noch nicht gestartet: Training noch offen
+        if train.started == nil, let time = train.time, let at = GlowrepShared.date(GlowrepShared.day(now), time: time),
+           now > at.addingTimeInterval(5400), (t.level ?? 0) >= 0 {
+            let b = bedtime(now)
+            let mins = b.wind.timeIntervalSince(now) / 60
+            r.symbol = "clock.badge.exclamationmark"
+            r.headline = "Training noch offen"
+            r.text = "\(tag) stand für \(time) Uhr an." + (mins >= 75
+                ? " Bis zum Abschalten um \(CoachMath.clock(b.wind)) bleiben noch \(CoachMath.hm(mins)). Eine kompakte Einheit passt noch rein."
+                : " Bis zum Abschalten ist es knapp. Verschieb es lieber auf morgen, Schlaf bringt dir heute mehr.")
+            return r
+        }
         guard let p = plan, (t.level ?? 0) >= 0 else { return r }
         let left = Int(p.left.rounded())
         let when = train.started != nil ? "Mit dem laufenden Training" : p.planned.first.map { "Mit \(tag) um \(CoachMath.clock($0.start)) Uhr" } ?? "Mit dem Training"
@@ -1041,17 +1119,27 @@ struct TodayCard: View {
     }
 
     var body: some View {
-        let r = rec
+        // jede Minute neu: die Karte wechselt mit der Tageszeit (Training, Abend, Nacht)
+        TimelineView(.everyMinute) { ctx in card(rec(ctx.date)) }
+    }
+
+    @ViewBuilder private func card(_ r: Rec) -> some View {
         HomeCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Image(systemName: r.symbol).foregroundStyle(theme.day)
+                    Image(systemName: r.symbol).foregroundStyle(r.night ? Color.indigo : theme.day)
                         .contentTransition(.symbolEffect(.replace))
                     Text(r.headline).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
                 }
                 Text(r.text).font(.subheadline).foregroundStyle(.primary.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
-                if let chips = t?.chips, !chips.isEmpty, train.finished == nil {
+                if let note = r.note {
+                    Label(note, systemImage: "clock.arrow.circlepath")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
+                if let chips = t?.chips, !chips.isEmpty, train.finished == nil, !r.night {
                     HStack(spacing: 6) {
                         ForEach(chips) { c in
                             Text(c.text).font(.caption.weight(.semibold))
@@ -1063,7 +1151,7 @@ struct TodayCard: View {
                     }
                     .padding(.top, 2)
                 }
-                if planned {
+                if planned && !r.night {
                     if !train.exercises.isEmpty {
                         Divider().padding(.top, 4)
                         HStack {
@@ -1096,7 +1184,7 @@ struct TodayCard: View {
                     }
                     .padding(.top, 2)
                 }
-                if let tg = t?.strainTarget, let sv = t?.strain.value {
+                if let tg = t?.strainTarget, let sv = t?.strain.value, !r.night {
                     Divider().padding(.vertical, 2)
                     StrainTargetBar(value: sv, target: tg)
                 }

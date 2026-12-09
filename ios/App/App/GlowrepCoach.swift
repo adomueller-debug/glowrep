@@ -167,6 +167,7 @@ struct CoachToday {
     var steps: Double?
     var updated = Date()
     var level: Int?        // Empfehlung: 2 steigern, 1 wie geplant, 0 leichter, -1 Pause
+    var carryDay: String?  // Nachts bis zum Aufwachen: Ringe zeigen noch den Stand dieses Tages (gestern), siehe CoachMath.home
 }
 
 // MARK: - Coach
@@ -280,7 +281,7 @@ final class GlowrepCoach: ObservableObject {
 
     func recompute() {
         guard let raw = raw else { return }
-        today = CoachMath.today(raw: raw, need: sleepNeed)
+        today = CoachMath.home(raw: raw, need: sleepNeed)
         var f = Set<String>()
         if !raw.nights.isEmpty { f.insert("sleep") }
         if !raw.hrvAll.isEmpty { f.insert("hrv") }
@@ -928,10 +929,43 @@ enum CoachMath {
 
     // MARK: Alles für heute
 
-    // Ohne `day` rechnet es heute (mit Live-Werten), mit `day` einen vergangenen Tag (Kalender, Detailseiten)
-    static func today(raw: CoachRaw, need: Double, day pick: String? = nil) -> CoachToday {
+    // Der Tag auf Home endet nicht um Mitternacht, sondern mit dem Aufwachen (wie bei Whoop/Bevel):
+    // Bis die Nacht in Apple Health steht, zeigen die Ringe den Stand von gestern (Schlaf und Erholung vom
+    // gestrigen Morgen, Erholung live bis zum Abend, Belastung des ganzen Tages) statt leerer Ringe.
+    // Spätestens 3 h nach der eingestellten Aufwachzeit (Schlafplan, Standard 7:00), höchstens bis 12 Uhr, beginnt der neue Tag.
+    static func carryDay(raw: CoachRaw, now: Date = Date()) -> String? {
+        let cal = Calendar.current
+        let today = GlowrepShared.day(now)
+        guard raw.nights[today] == nil else { return nil }
+        let wake = UserDefaults.standard.object(forKey: "glowrep.sleep.wake") as? Int ?? 420
+        let until = min(12 * 60, wake + 180)
+        let c = cal.dateComponents([.hour, .minute], from: now)
+        guard (c.hour ?? 0) * 60 + (c.minute ?? 0) < until else { return nil }
+        let y = addDays(today, -1)
+        let has = raw.nights[y] != nil || raw.hrv[y] != nil || raw.hrMinutes[y] != nil || raw.steps[y] != nil
+        return has ? y : nil
+    }
+
+    // Was Home zeigt: tagsüber heute, nachts die Ringe von gestern, Körperwerte und Tipps aber immer aktuell
+    static func home(raw: CoachRaw, need: Double) -> CoachToday {
+        let t = today(raw: raw, need: need)
+        guard let y = carryDay(raw: raw) else { return t }
+        var c = today(raw: raw, need: need, day: y, live: true)
+        c.carryDay = y
+        c.vitals = t.vitals
+        c.tips = t.tips
+        c.steps = t.steps
+        c.workouts = t.workouts
+        c.chips = []
+        c.updated = t.updated
+        return c
+    }
+
+    // Ohne `day` rechnet es heute (mit Live-Werten), mit `day` einen vergangenen Tag (Kalender, Detailseiten).
+    // `live` rechnet einen anderen Tag wie heute (nachts für gestern, siehe home)
+    static func today(raw: CoachRaw, need: Double, day pick: String? = nil, live: Bool = false) -> CoachToday {
         let day = pick ?? GlowrepShared.day(Date())
-        let isToday = day == GlowrepShared.day(Date())
+        let isToday = live || day == GlowrepShared.day(Date())
         var t = CoachToday()
         t.night = raw.nights[day]
         t.hasWatchData = !raw.hrv.isEmpty || !raw.hrMinutes.isEmpty
@@ -1010,9 +1044,10 @@ enum CoachMath {
         // frische HRV-Messungen von tagsüber (Apple Watch misst mehrmals am Tag) korrigieren leicht
         if let v = rec.value, !rec.sick, isToday {
             var live = Double(v) - 0.2 * Double(t.strain.value ?? 0)
-            let startToday = Calendar.current.startOfDay(for: Date())
+            // nachts (live für gestern) zählt der Tag ab dem gestrigen Mitternacht, Messungen der laufenden Nacht nicht
+            let startToday = Calendar.current.startOfDay(for: GlowrepShared.date(day, time: "12:00") ?? Date())
             let wakeT = t.night?.wake ?? startToday.addingTimeInterval(9 * 3600)
-            if let last = raw.hrvAll.last, last.0 > wakeT.addingTimeInterval(1800) {
+            if let last = raw.hrvAll.last, last.0 > wakeT.addingTimeInterval(1800), last.0 < startToday.addingTimeInterval(86400) {
                 let from = startToday.addingTimeInterval(-30 * 86400)
                 let dayBase = raw.hrvAll.filter { $0.0 >= from && $0.0 < startToday && Calendar.current.component(.hour, from: $0.0) >= 10 }.map { log($0.1) }
                 if dayBase.count >= 10 {

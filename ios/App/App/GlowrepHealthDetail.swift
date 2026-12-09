@@ -50,7 +50,8 @@ final class CoachHistory {
 
     // Heute kommt live aus dem Coach, andere Tage werden einmal gerechnet
     func day(_ d: String) -> CoachToday? {
-        if d == HealthDay.today { return coach.today }
+        // Nachts zeigt coach.today noch gestern (carryDay): dann gehört er zu gestern, heute wird normal gerechnet
+        if let t = coach.today, d == (t.carryDay ?? HealthDay.today) { return t }
         check()
         if let c = days[d] { return c }
         guard let raw = coach.raw else { return nil }
@@ -71,7 +72,7 @@ final class CoachHistory {
         var out = scoreCache?[kind] ?? [:]
         if let t = coach.today {
             let s = kind == .sleep ? t.sleep : kind == .recovery ? t.recovery : t.strain
-            out[HealthDay.today] = s.value
+            out[t.carryDay ?? HealthDay.today] = s.value
         }
         return out
     }
