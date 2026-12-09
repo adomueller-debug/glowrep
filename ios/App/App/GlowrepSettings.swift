@@ -2154,6 +2154,40 @@ final class GlowrepCalendarCheck: ObservableObject {
     }
 }
 
+// „Plan importieren“ liegt unten in den Aktions-Kacheln; nach dem Import lädt der Wochenplan neu
+final class PlanImportTrigger: ObservableObject {
+    static let shared = PlanImportTrigger()
+    @Published var done = 0
+}
+
+// Unten auf „Mein Trainingsplan“: zwei gleich große Glas-Kacheln, Icon über kurzem Wort (Jonas 2026-12-09, Entwurf A)
+struct PlanActions: View {
+    let act: String?
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var importing = false
+    var body: some View {
+        HStack(spacing: 10) {
+            tile("Vorlage ändern", "square.grid.2x2") { engine.tap(act) }
+            tile("Plan importieren", "square.and.arrow.down") { importing = true }
+        }
+        .padding(.vertical, 4)
+        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
+            PlanImportSheet().environmentObject(engine)
+        }
+    }
+    private func tile(_ title: String, _ sf: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 7) {
+                Image(systemName: sf).font(.system(size: 20, weight: .semibold))
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+        }
+        .tint(.primary)
+        .glowStyle(prominent: false).buttonBorderShape(.roundedRectangle(radius: 20))
+    }
+}
+
 struct PlanWeekBoard: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
@@ -2166,23 +2200,27 @@ struct PlanWeekBoard: View {
     @State private var timeFor: PlanDay?
     @State private var clash: PlanDay?
     @State private var stats = ""
-    @State private var importing = false
+    @ObservedObject private var importer = PlanImportTrigger.shared
+    // Ziehen mit eigener Geste: in einer Liste würde .draggable alle Trainings der Zeile gleichzeitig anheben (Jonas 2026-12-09)
+    @State private var dragID: String?
+    @State private var dragOff: CGSize = .zero
+    @State private var frames: [String: CGRect] = [:]
+    @GestureState private var pressing = false
 
     private var base: Bool { mode == 2 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Spacer()
-                Button { importing = true } label: { Label("Plan importieren", systemImage: "square.and.arrow.down") .font(.subheadline.weight(.semibold)) }
-                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-            }
             Picker("Woche", selection: $mode) {
                 Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
             }
             .pickerStyle(.segmented)
             VStack(spacing: 8) {
-                ForEach(days) { day in row(day) }
+                ForEach(days) { day in
+                    row(day)
+                        .zIndex(dragID == day.id ? 1 : 0)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[day.id] = $0 }
+                }
             }
             .animation(.snappy(duration: 0.28), value: days)
             footer
@@ -2207,9 +2245,16 @@ struct PlanWeekBoard: View {
                 .presentationDetents([.medium, .large])
         }
         .sensoryFeedback(.selection, trigger: target)
-        .sheet(isPresented: $importing, onDismiss: { Task { await load() } }) {
-            PlanImportSheet().environmentObject(engine)
+        .sensoryFeedback(.impact(weight: .medium), trigger: dragID) { _, new in new != nil }
+        .onChange(of: pressing) { _, now in
+            // Geste abgebrochen: Training zurücklegen, nichts ändern
+            guard !now, dragID != nil else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                if dragID != nil { withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil } }
+            }
         }
+        .onChange(of: importer.done) { Task { await load() } }
     }
 
     private var askTitle: String {
@@ -2273,8 +2318,11 @@ struct PlanWeekBoard: View {
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .opacity(day.past ? 0.5 : 1)
-                .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .modifier(DragIf(on: !day.locked, payload: day.id))
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .scaleEffect(dragID == day.id ? 1.03 : 1)
+                .shadow(color: .black.opacity(dragID == day.id ? 0.18 : 0), radius: 12, x: 0, y: 6)
+                .offset(dragID == day.id ? dragOff : .zero)
+                .simultaneousGesture(longDrag(day), including: day.locked ? .subviews : .all)
             } else {
                 HStack {
                     Text(hit ? "Hier ablegen" : (day.acts.isEmpty ? "frei" : day.acts.joined(separator: " + ")))
@@ -2294,12 +2342,31 @@ struct PlanWeekBoard: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.green, lineWidth: 2)
             }
         }
-        .dropDestination(for: String.self) { items, _ in
-            guard let src = items.first, src != day.id, !day.locked, let from = days.first(where: { $0.id == src }) else { return false }
-            drop(from, on: day); return true
-        } isTargeted: { on in
-            if on, !day.locked { target = day.id } else if target == day.id { target = nil }
-        }
+    }
+
+    // Halten (kurz), dann ziehen: nur dieses eine Training hebt sich ab und folgt dem Finger
+    private func longDrag(_ day: PlanDay) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.4, maximumDistance: 8)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($pressing) { v, state, _ in
+                if case .second(true, _) = v { state = true }
+            }
+            .onChanged { v in
+                guard case .second(true, let d) = v else { return }
+                if dragID == nil { withAnimation(.snappy(duration: 0.2)) { dragID = day.id } }
+                guard dragID == day.id, let d else { return }
+                dragOff = d.translation
+                let hit = frames.first { $0.key != day.id && $0.value.contains(d.location) }?.key
+                let ok = hit.flatMap { h in days.first { $0.id == h } }.map { !$0.locked } ?? false
+                let t = ok ? hit : nil
+                if t != target { target = t }
+            }
+            .onEnded { _ in
+                guard dragID == day.id else { return }
+                let t = target
+                withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil }
+                if let t, let to = days.first(where: { $0.id == t }) { drop(day, on: to) }
+            }
     }
 
     private func meta(_ d: PlanDay) -> String {
@@ -2366,13 +2433,6 @@ struct PlanWeekBoard: View {
     }
 }
 
-private struct DragIf: ViewModifier {
-    let on: Bool
-    let payload: String
-    func body(content: Content) -> some View {
-        if on { content.draggable(payload) } else { content }
-    }
-}
 
 // Uhrzeit für ein Training: nur diesen Tag oder (Jede Woche) den Trainingstag
 private struct TimeSheet: View {

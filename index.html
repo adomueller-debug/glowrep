@@ -779,6 +779,8 @@ html.g3lock .sheet{top:0;border-radius:0}
 
 /* --- sub-page navigation: floating glass back button --- */
 .navbar{position:sticky;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:15;pointer-events:none}
+.navbar .nav-act{margin-left:auto;pointer-events:auto}.navbar .nav-act svg{width:19px;height:19px}
+.pe-acts{display:flex;gap:10px;margin-top:14px}.btn.pe-act{flex:1;display:flex;align-items:center;justify-content:center;gap:8px}.btn.pe-act svg{width:19px;height:19px;flex:none}
 .nav-back{pointer-events:auto;height:40px;padding:0 14px 0 8px;margin-left:-4px;border-radius:999px;
   -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);background:var(--glass);box-shadow:var(--lg-float);color:var(--accent)}
 
@@ -3954,7 +3956,8 @@ function tilesHTML(G) {
 }
 function setupPage(h) {
   const { head, G } = splitSections(h), g = S.setupSec && G.find(x => x.k === S.setupSec);
-  if (g) return `<div class="view"><div class="navbar"><button class="nav-back" data-sec="">${CHEV_L}<span>Plan</span></button></div><h1 class="sec-h1">${g.t.replace(/<span[^>]*>.*<\/span>/, '')}</h1><div class="sec-b">${g.b}</div></div>`;
+  const share = g && g.k === 'sMein' && calSubOK() && Object.keys(DAYS).length ? `<button class="icon-btn nav-act" id="planShare" aria-label="Plan teilen">${TRI.share}</button>` : '';
+  if (g) return `<div class="view"><div class="navbar"><button class="nav-back" data-sec="">${CHEV_L}<span>Plan</span></button>${share}</div><h1 class="sec-h1">${g.t.replace(/<span[^>]*>.*<\/span>/, '')}</h1><div class="sec-b">${g.b}</div></div>`;
   return head + tilesHTML(G) + '</div>';
 }
 
@@ -4928,7 +4931,7 @@ function nativeUIStart(post) {
     if (has(e, 'wk')) return weekNodes(null, e);
     if (has(e, 'hdr-top')) { ctx.title = one(e.querySelector('.hdr-date')) || ctx.title; const eb = e.querySelector('.eyebrow'); if (eb) ctx.eyebrow = one(eb); const r = e.querySelector('.ring'); if (r) ctx.ring = Object.assign(ringNode(r), { act: e.querySelector('button') ? id(e.querySelector('button')) : null }); return SKIP; }
     if (has(e, 'hdr')) { const h = e.querySelector('h1'); ctx.title = h ? one(h) : ctx.title; const ey = e.querySelector('.eyebrow,.sub'); if (ey) ctx.eyebrow = one(ey); const bs = [...e.querySelectorAll('button')].filter(vis); if (bs.length) ctx.toolbar = (ctx.toolbar || []).concat(bs.map(button)); return SKIP; }
-    if (has(e, 'navbar')) { const b = e.querySelector('button'); if (b) ctx.back = { label: one(b) || 'Zurück', act: id(b) }; return SKIP; }
+    if (has(e, 'navbar')) { const bs = [...e.querySelectorAll('button')].filter(vis); if (bs[0]) ctx.back = { label: one(bs[0]) || 'Zurück', act: id(bs[0]) }; if (bs.length > 1) ctx.toolbar = (ctx.toolbar || []).concat(bs.slice(1).map(button)); return SKIP; }
     if (has(e, 'sh-top')) { const bs = [...e.querySelectorAll('button')].filter(vis); if (bs[0]) ctx.close = { act: id(bs[0]), sf: sfFor(bs[0]) || 'xmark', label: bs[0].getAttribute('aria-label') || '' }; if (bs.length > 1) ctx.toolbar = bs.slice(1).map(button); const c = e.querySelector('.cap,span'); if (c) ctx.sub = one(c); return SKIP; }
     if (tag === 'H1') { if (!ctx.title) { ctx.title = one(e); return SKIP; } return { t: 'title', text: one(e) }; }
     if (tag === 'H2' || tag === 'H3') { const b = e.querySelector('button'), c = e.cloneNode(true); c.querySelectorAll('button,svg').forEach(x => x.remove()); return { t: 'header', text: one(c), act: b ? id(b) : null, value: b ? one(b) : null }; }
@@ -5644,6 +5647,7 @@ function syncCopen() {
 function setRehaAreas(fn) { const a = fn(rehaLegacy() ? ['groin'] : rehaAreas().slice()); S.profile.rehaAreas = a; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 2; syncCopen(); persist('profile'); renderSetup(); }
 
 // plan editor (Ziele tab)
+const PE_TPL_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="7" height="7" rx="2"/><rect x="14" y="4" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
 function planEditorHTML() {
   const keys = Object.keys(DAYS), used = new Set(keys.map(k => DAYS[k].wd));
   let h = `<h2>Mein Trainingsplan</h2>`;
@@ -5664,8 +5668,8 @@ function planEditorHTML() {
   });
   if (keys.length < 7) h += `<button class="btn ghost" id="peAddDay">+ Trainingstag hinzufügen</button>`;
   h += actPlanHTML();
-  h += `<button class="btn sec" id="wzSwitch">Andere Vorlage wählen</button><div class="cap" style="font-size:12.5px;text-align:center">Fertige Pläne für Ausgewogen, Beine, Po und Bauch oder Oberkörper. Deine bisherigen Trainings bleiben gespeichert.</div>`;
-  if (calSubOK() && keys.length) h += `<button class="btn sec" id="planShare">Plan mit Freunden teilen</button><div class="cap" style="font-size:12.5px;text-align:center">Schickt einen Link. Wer ihn öffnet, kann deinen Plan mit einem Tipp übernehmen.</div>`;
+  // Unten nur noch Aktions-Kacheln ohne Erklärtexte; Teilen sitzt oben rechts in der Navigationsleiste (Jonas 2026-12-09)
+  h += `<div class="pe-acts"><button class="btn sec pe-act" id="wzSwitch">${PE_TPL_IC}<span>Vorlage ändern</span></button></div>`;
   return h;
 }
 function peEdit(fn) { const P = ensureMyPlan(); fn(P); savePlan(); }

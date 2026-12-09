@@ -321,8 +321,13 @@ struct TabScreen: View {
             }
             return all.map(fold)
         case "setup" where NodePrune.find(all, { $0.t == "peDay" }) != nil:
-            // Trainingsplan-Seite: oben die Woche auf einen Blick
-            return [UINode(["t": "planWeek"])] + all
+            // Trainingsplan-Seite: oben die Woche auf einen Blick, unten Vorlage + Import als Kacheln (Jonas 2026-12-09)
+            func acts(_ n: UINode) -> UINode {
+                if n.t == "button", n.str("label") == "Vorlage ändern" { return UINode(["t": "planActs", "act": n.str("act") ?? ""]) }
+                let items = n.list("items")
+                return items.isEmpty ? n : n.with(["items": items.map { acts($0).raw }])
+            }
+            return [UINode(["t": "planWeek"])] + all.map(acts)
         default: return all
         }
     }
@@ -661,7 +666,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["week", "pills", "planBoard", "planWeek", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -1251,6 +1256,7 @@ struct NodeRow: View {
         case "pills": PillButtons(items: node.list("items"))
         case "planBoard": PlanBoard(tiles: node.list("items"), assistant: node)
         case "planWeek": PlanWeekBoard()
+        case "planActs": PlanActions(act: node.str("act"))
         case "warmRow": WarmRow(node: node)
         case "rotateRow": RotateRow(node: node)
         case "row" where node.has("phase"): PhaseHead(node: node)
