@@ -64,6 +64,7 @@ struct CoachFactor: Identifiable {
 struct CoachScore {
     var value: Int?
     var calibrating = false
+    var provisional = false  // Erholung ohne HRV der Nacht: vorläufig, bis die Messung da ist
     var word = ""          // gut / mittel / niedrig
     var sub = ""           // kleine Zeile unter dem Ring
     var summary = ""
@@ -1015,16 +1016,17 @@ enum CoachMath {
         let rec = recovery(raw: raw, day: day, sleepScore: sl?.value, load: load)
         t.recovery.value = rec.value
         t.recovery.calibrating = rec.calibrating
+        t.recovery.provisional = rec.missingHRV && rec.value != nil
         t.recovery.factors = rec.factors
         if let v = rec.value {
             t.recovery.word = word(v)
-            t.recovery.sub = word(v)
+            t.recovery.sub = rec.missingHRV ? "vorläufig" : word(v)
             t.recovery.summary = rec.sick ? "Atmung, Hauttemperatur oder Ruhepuls sind deutlich erhöht. Das kann ein Infekt sein: heute lieber Pause."
                 : v >= 67 ? "Gut erholt. Dein Nervensystem ist im Gleichgewicht, du kannst heute normal bis intensiv trainieren."
                 : v >= 34 ? "Mittel erholt. Normal trainieren geht, steigere nur, wenn sich die ersten Sätze gut anfühlen."
                 : "Wenig erholt. Dein Körper arbeitet noch an den letzten Tagen. Heute leichter trainieren oder aktiv erholen."
             if !rec.sick && !rec.driver.isEmpty { t.recovery.summary += " " + rec.driver }
-            if rec.missingHRV { t.recovery.summary += " Letzte Nacht hat die Apple Watch keine HRV gemessen, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf." }
+            if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung der Apple Watch, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
             t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich: \(rec.hrvNights) von 7 Nächten mit HRV-Messung der Apple Watch. Danach gibt es hier einen Wert."
@@ -1083,7 +1085,7 @@ enum CoachMath {
             if lv != v {
                 t.recovery.morning = v
                 t.recovery.value = lv
-                t.recovery.sub = "morgens \(v)"
+                t.recovery.sub = "morgens \(v)" + (rec.missingHRV ? " · vorläufig" : "")
                 t.recovery.summary += lv < v ? " Seit dem Morgen ist der Wert durch deine Aktivität auf \(lv) gesunken." : " Frische Messungen von tagsüber heben den Wert auf \(lv)."
             }
         }

@@ -1159,6 +1159,10 @@ struct ScoreDetail: View {
                 VStack(spacing: 6) {
                     Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 190, line: 18,
                            unit: kind == .strain ? "%" : "", band: kind == .strain ? t?.strainTarget : nil)
+                    if kind == .recovery, s?.provisional == true {
+                        Label("Vorläufig · ohne HRV der Nacht", systemImage: "clock.badge.questionmark")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    }
                     if kind == .strain, let tg = t?.strainTarget {
                         Text("Zielbereich \(tg.lowerBound)–\(tg.upperBound) %").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     }
