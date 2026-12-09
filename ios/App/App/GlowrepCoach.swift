@@ -425,8 +425,9 @@ final class GlowrepCoach: ObservableObject {
 
     private func samples(_ type: HKQuantityType, from: Date, to: Date) async throws -> [HKQuantitySample] {
         let q = HKSampleQueryDescriptor(predicates: [.quantitySample(type: type, predicate: HKQuery.predicateForSamples(withStart: from, end: to))],
-                                        sortDescriptors: [SortDescriptor(\.startDate)], limit: 20000)
-        return try await q.result(for: store)
+                                        sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 20000)
+        // Neueste zuerst holen, damit bei vielen Messungen (z. B. mehrere Apps schreiben HRV/Atmung) nie die letzte Nacht abgeschnitten wird
+        return try await Array(q.result(for: store).reversed())
     }
 
     private func perDay(_ type: HKQuantityType, _ options: HKStatisticsOptions, _ unit: HKUnit, from: Date, to: Date) async throws -> [String: Double] {
@@ -445,10 +446,10 @@ final class GlowrepCoach: ObservableObject {
     private func nights(from: Date, to: Date) async throws -> [String: CoachNight] {
         let q = HKSampleQueryDescriptor(predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis),
                                                                      predicate: HKQuery.predicateForSamples(withStart: from.addingTimeInterval(-12 * 3600), end: to))],
-                                        sortDescriptors: [SortDescriptor(\.startDate)], limit: 30000)
+                                        sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 30000)
         var groups: [String: [String: [HKCategorySample]]] = [:]
         let cal = Calendar.current
-        for s in try await q.result(for: store) {
+        for s in try await q.result(for: store).reversed() {
             let h = cal.component(.hour, from: s.endDate)
             if h >= 14 && h < 19 { continue } // Mittagsschlaf zählt nicht zur Nacht
             groups[CoachMath.nightKey(s.endDate), default: [:]][s.sourceRevision.source.bundleIdentifier, default: []].append(s)
@@ -492,18 +493,21 @@ final class GlowrepCoach: ObservableObject {
 
     // Wert je Nacht: Messungen im Schlaffenster (±30 min), sonst 0–10 Uhr am Morgen
     private static func nightly(_ values: [(Date, Double)], nights: [String: CoachNight], log: Bool) -> [String: Double] {
-        var inWindow: [String: [Double]] = [:], morning: [String: [Double]] = [:]
+        var inWindow: [String: [Double]] = [:], near: [String: [Double]] = [:], morning: [String: [Double]] = [:]
         let cal = Calendar.current
         for (t, v) in values where v > 0 {
             let key = CoachMath.nightKey(t)
             if let n = nights[key], t >= n.bed.addingTimeInterval(-1800), t <= n.wake.addingTimeInterval(1800) {
                 inWindow[key, default: []].append(log ? Foundation.log(v) : v)
+            } else if let n = nights[key], t >= n.bed.addingTimeInterval(-7200), t <= n.wake.addingTimeInterval(7200) {
+                near[key, default: []].append(log ? Foundation.log(v) : v)   // knapp vor dem Einschlafen / nach dem Aufwachen (Ruhe)
             } else if cal.component(.hour, from: t) < 10 {
                 morning[GlowrepShared.day(t), default: []].append(log ? Foundation.log(v) : v)
             }
         }
         var out: [String: Double] = [:]
         for (k, list) in morning { out[k] = CoachMath.mean(list) }
+        for (k, list) in near { out[k] = CoachMath.mean(list) }
         for (k, list) in inWindow { out[k] = CoachMath.mean(list) }
         if log { for (k, v) in out { out[k] = exp(v) } }
         return out
@@ -837,36 +841,45 @@ enum CoachMath {
     // Abzüge: Atemfrequenz > +1/min oder Hauttemperatur > +0,5 °C über normal (frühe Infekt-Zeichen,
     // Mishra et al. 2020, Natarajan et al. 2020). Ergebnis über die Normalverteilung auf 1–99: ein normaler Tag ≈ 58.
 
-    struct RecoveryResult { var value: Int?; var calibrating = false; var factors: [CoachFactor] = []; var zHRV: Double?; var dRHR: Double?; var hrvPct: Double?; var sick = false; var z = 0.0; var driver = "" }
+    struct RecoveryResult { var value: Int?; var calibrating = false; var hrvNights = 0; var missingHRV = false; var factors: [CoachFactor] = []; var zHRV: Double?; var dRHR: Double?; var hrvPct: Double?; var sick = false; var z = 0.0; var driver = "" }
 
     static func recovery(raw: CoachRaw, day: String, sleepScore: Int?, load: LoadState? = nil) -> RecoveryResult {
         var r = RecoveryResult()
         let hrvBase = baseline(raw.hrv, before: day, days: 60).filter { $0 > 0 }
         let rhrBase = baseline(raw.rhr, before: day).filter { $0 > 0 }
-        guard let hrv = raw.hrv[day], hrvBase.count >= 7 else {
+        r.hrvNights = hrvBase.count
+        // Normalbereich: mindestens 7 Nächte mit HRV in den 60 Tagen davor
+        guard hrvBase.count >= 7 else {
             r.calibrating = raw.hrv[day] != nil || raw.nights[day] != nil
             return r
         }
         var parts: [(String, Double, Double)] = []   // Name, Gewicht, z
         func tag(_ z: Double) -> Int { z >= 0.3 ? 1 : z <= -0.5 ? -1 : 0 }
-
-        // HRV heute
         let lnBase = hrvBase.map { log($0) }
         let m = mean(lnBase), s = max(0.08, sd(lnBase))
-        let zH = clamp((log(hrv) - m) / s, -3, 3)
-        parts.append(("hrv", 0.35, zH))
-        r.zHRV = zH
-        r.hrvPct = hrv / exp(m) - 1
-        r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "\(Int(hrv.rounded())) ms · Normal \(Int(exp(m - s).rounded()))–\(Int(exp(m + s).rounded())) ms · 35 %", effect: tag(zH)))
 
-        // HRV-Trend (7 Nächte inkl. heute)
+        // HRV heute. Die Apple Watch misst die HRV nur ab und zu im Hintergrund; in manchen Nächten fehlt eine Messung.
+        // Dann rechnet celado ohne sie (Trend, Ruhepuls, Schlaf, Belastung) statt gar keinen Wert zu zeigen.
+        if let hrv = raw.hrv[day] {
+            let zH = clamp((log(hrv) - m) / s, -3, 3)
+            parts.append(("hrv", 0.35, zH))
+            r.zHRV = zH
+            r.hrvPct = hrv / exp(m) - 1
+            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "\(Int(hrv.rounded())) ms · Normal \(Int(exp(m - s).rounded()))–\(Int(exp(m + s).rounded())) ms · 35 %", effect: tag(zH)))
+        } else {
+            r.missingHRV = true
+            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "Keine Messung der Apple Watch · Wert ohne HRV der Nacht", effect: 0))
+        }
+
+        // HRV-Trend (7 Nächte inkl. heute). Fehlt die HRV der Nacht, trägt der Trend mehr (30 %).
         let last7 = (0..<7).compactMap { raw.hrv[addDays(day, -$0)] }.filter { $0 > 0 }
         if last7.count >= 4 {
             let m7 = mean(last7.map { log($0) })
             let z7 = clamp((m7 - m) / s, -3, 3)   // innerhalb ±0,5 Streuung (kleinste relevante Änderung) gilt als stabil
-            parts.append(("trend", 0.15, z7))
+            let w = r.missingHRV ? 0.3 : 0.15
+            parts.append(("trend", w, z7))
             let d = exp(m7) / exp(m) - 1
-            r.factors.append(CoachFactor(name: "HRV-Trend (7 Nächte)", detail: "Schnitt \(Int(exp(m7).rounded())) ms · \(CoachMath.pct(d)) zum Normalwert · 15 %", effect: abs(m7 - m) < 0.5 * s ? 0 : tag(z7)))
+            r.factors.append(CoachFactor(name: "HRV-Trend (7 Nächte)", detail: "Schnitt \(Int(exp(m7).rounded())) ms · \(CoachMath.pct(d)) zum Normalwert · \(Int(w * 100)) %", effect: abs(m7 - m) < 0.5 * s ? 0 : tag(z7)))
         }
 
         // Ruhepuls
@@ -893,6 +906,15 @@ enum CoachMath {
             r.factors.append(CoachFactor(name: "Belastung der letzten 7 Tage",
                                          detail: "\(Int((ratio * 100).rounded())) % deines 4-Wochen-Schnitts · 10 %",
                                          effect: ratio > 1.3 ? -1 : ratio < 0.8 ? 1 : 0))
+        }
+
+        // Ohne HRV der Nacht braucht es mindestens den HRV-Trend oder den Ruhepuls und dazu den Schlaf oder den anderen Wert
+        if r.missingHRV {
+            let have = Set(parts.map(\.0))
+            guard (have.contains("trend") || have.contains("rhr")), have.subtracting(["load"]).count >= 2 else {
+                r.factors = []
+                return r
+            }
         }
 
         // Was den Wert heute am meisten bewegt (Gewicht × Abweichung)
@@ -1002,9 +1024,11 @@ enum CoachMath {
                 : v >= 34 ? "Mittel erholt. Normal trainieren geht, steigere nur, wenn sich die ersten Sätze gut anfühlen."
                 : "Wenig erholt. Dein Körper arbeitet noch an den letzten Tagen. Heute leichter trainieren oder aktiv erholen."
             if !rec.sick && !rec.driver.isEmpty { t.recovery.summary += " " + rec.driver }
+            if rec.missingHRV { t.recovery.summary += " Letzte Nacht hat die Apple Watch keine HRV gemessen, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf." }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
-            t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich. Nach 7 Nächten mit Apple Watch gibt es hier einen Wert."
+            t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich: \(rec.hrvNights) von 7 Nächten mit HRV-Messung der Apple Watch. Danach gibt es hier einen Wert."
+                : t.night != nil ? "Für letzte Nacht fehlen HRV und Ruhepuls der Apple Watch. Sobald sie in Apple Health stehen, erscheint hier der Wert."
                 : "Für die Erholung braucht celado HRV-Messungen der Apple Watch aus der Nacht."
         }
 
