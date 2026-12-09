@@ -1437,12 +1437,13 @@ struct RowView: View {
                         .foregroundStyle(.tint)
                         .frame(width: 30)
                 } else if let bg = Color(css: node.str("icBg")), let sym = Self.settingSymbol(node.str("title")) {
-                    // Einstellungs-Zeile: kleine farbige Kachel mit SF-Symbol wie in der Einstellungen-App
+                    // Einstellungs-Zeile: kleine Kachel mit SF-Symbol wie in der Einstellungen-App; auf der Plan-Seite Graphit (icInk, Jonas 2026-12-09)
+                    let ink = node.bool("icInk")
                     Image(systemName: sym)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ink ? Glow.onInk : .white)
                         .frame(width: 29, height: 29)
-                        .background(bg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(ink ? Glow.ink : bg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 } else if let img = node.node("img"), node.has("icBg") {
                     ImageNode(node: img, maxSide: 19)
                         .frame(width: 19, height: 19)
@@ -3333,7 +3334,8 @@ struct PlanRow: View {
         let variant = node.node("variant")
         let variantName = variant.flatMap { v in v.list("options").first(where: { $0.str("v") == v.str("value") })?.str("label") }
         let sub = [node.str("group"), variantName].compactMap { $0 }.joined(separator: " · ")
-        Button { editing = true } label: {
+        // Zeile tippen = bearbeiten; die Start/Ziel-Kapseln sind ein eigener Knopf (öffnet Start und Ziel)
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 if let g = node.str("group") {
                     Capsule().fill(GlowTheme.shared.day.opacity(0.85)).frame(width: 3, height: 36).accessibilityLabel(g)
@@ -3352,9 +3354,11 @@ struct PlanRow: View {
                 Text("\(sets) × \(reps)").foregroundStyle(.secondary).monospacedDigit()
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
             }
-            .contentShape(Rectangle())
+            if let sg = node.node("sg") { StartGoalCaps(sg: sg).padding(.leading, node.node("img") == nil ? 0 : 52) }
         }
-        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .onTapGesture { editing = true }
+        .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing) {
             if let del = node.str("del") {
                 Button(role: .destructive) { engine.tap(del) } label: { Label("Entfernen", systemImage: "trash") }
@@ -3366,6 +3370,32 @@ struct PlanRow: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+    }
+}
+
+// „Start 80 kg × 8 → Ziel 85 kg“ unter jeder Übung im Trainingsplan (Jonas 2026-12-09)
+struct StartGoalCaps: View {
+    let sg: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        Button { engine.tap(sg.str("act")) } label: {
+            HStack(spacing: 6) {
+                Text(sg.str("start") ?? "")
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                if let g = sg.str("goal") {
+                    Image(systemName: "arrow.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                    Text(g)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .foregroundStyle(Glow.onInk)
+                        .background(Glow.ink, in: Capsule())
+                }
+            }
+            .font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1)
+        }
+        .buttonStyle(.borderless)
+        .tint(.primary)
+        .accessibilityLabel([sg.str("start"), sg.str("goal")].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -3386,6 +3416,17 @@ struct PlanEditSheet: View {
                     if let v = node.node("variant") { SelectView(node: v.with(["label": v.str("label") ?? "Gerät"])) }
                     if let link = node.node("link") {
                         Toggle("Supersatz mit nächster Übung", isOn: Binding(get: { link.bool("on") }, set: { _ in engine.tap(link.str("act")) })).tint(.green)
+                    }
+                }
+                if let sg = node.node("sg") {
+                    Section("Start und Ziel") {
+                        Button {
+                            done()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.tap(sg.str("act")) }
+                        } label: {
+                            LabeledContent(sg.str("start") ?? "Start", value: sg.str("goal") ?? "")
+                        }
+                        .tint(.primary)
                     }
                 }
                 Section {

@@ -1726,7 +1726,7 @@ struct PlanBoard: View {
     }
 
     private var rehaCard: some View {
-        card("Reha", "cross.case.fill", .red, accent: true, open: d.reha ? "Reha" : nil) {
+        card("Reha", "cross.case.fill", .red, open: d.reha ? "Reha" : nil) {
             Toggle(isOn: $rehaOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
@@ -1739,9 +1739,9 @@ struct PlanBoard: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(d.areas, id: \.self) { a in
-                            Text(a).font(.footnote.weight(.semibold)).foregroundStyle(.red)
+                            Text(a).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Color.red.opacity(0.12), in: Capsule())
+                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         }
                     }
                 }
