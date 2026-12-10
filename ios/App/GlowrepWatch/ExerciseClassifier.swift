@@ -92,7 +92,14 @@ enum ExerciseClassifier {
         for k in 0..<n { for a in 0..<3 { for b in 0..<3 { C[a][b] += (G[a][k] - m[a]) * (G[b][k] - m[b]) } } }
         let (vals, vecs) = eig3(C)
         let v0 = vecs[0], sv = vals.map { $0.squareRoot() }
-        let p = SetDetector.smooth((0..<n).map { k in (0..<3).reduce(0.0) { $0 + (G[$1][k] - m[$1]) * v0[$1] } }, 3)
+        // aufgeteilt, sonst bricht der Compiler auf langsameren Macs mit "unable to type-check" ab
+        var proj = [Double](repeating: 0, count: n)
+        for k in 0..<n {
+            var acc = 0.0
+            for a in 0..<3 { acc += (G[a][k] - m[a]) * v0[a] }
+            proj[k] = acc
+        }
+        let p = SetDetector.smooth(proj, 3)
         let lo = 10, hi = min(80, n / 2)
         var L = 20, rh = 0.0
         if hi > lo {
@@ -102,15 +109,20 @@ enum ExerciseClassifier {
         }
         let av = (0..<n).map { ax[$0] * gx[$0] + ay[$0] * gy[$0] + az[$0] * gz[$0] }
         let amM = mean(am), rxM = mean(rx), ryzM = mean(ryz)
-        let f: [Double] = [
-            mean(gx), std(gx), pct(gx, 10), pct(gx, 90), mean(gyz), std(gyz),
-            mean(ax.map { abs($0) }), std(ax), mean(ayz), std(ayz), amM, std(am), pct(am, 90),
-            rxM, ryzM, rxM / (rxM + ryzM + 1e-6), std(rxs),
-            abs(v0[0]), sv[0] / (sv[0] + sv[1] + sv[2] + 1e-9), Double(L) / 10, rh, std(av), mean(av.map { abs($0) }) / (amM + 1e-6),
-            std(gx) > 1e-6 && std(av) > 1e-6 ? corr(gx, av) : 0,
-            std(gx) > 1e-6 && std(rx) > 1e-6 ? corr(gx, rx) : 0,
-            pct(gx, 90) - pct(gx, 10),
-        ]
+        // in Teilen aufgebaut (gleiche Reihenfolge wie ExerciseModel), damit der Compiler nicht abbricht
+        let sdGx: Double = std(gx), sdAv: Double = std(av), sdRx: Double = std(rx)
+        let cGxAv: Double = sdGx > 1e-6 && sdAv > 1e-6 ? corr(gx, av) : 0
+        let cGxRx: Double = sdGx > 1e-6 && sdRx > 1e-6 ? corr(gx, rx) : 0
+        let p10: Double = pct(gx, 10), p90: Double = pct(gx, 90)
+        let rxShare: Double = rxM / (rxM + ryzM + 1e-6)
+        let svSum: Double = sv[0] + sv[1] + sv[2] + 1e-9
+        let avAbs: Double = mean(av.map { abs($0) }) / (amM + 1e-6)
+        var f: [Double] = []
+        f += [mean(gx), sdGx, p10, p90, mean(gyz), std(gyz)]
+        f += [mean(ax.map { abs($0) }), std(ax), mean(ayz), std(ayz), amM, std(am), pct(am, 90)]
+        f += [rxM, ryzM, rxShare, std(rxs)]
+        f += [abs(v0[0]), sv[0] / svSum, Double(L) / 10, rh, sdAv, avAbs]
+        f += [cGxAv, cGxRx, p90 - p10]
         return f.map { $0.isFinite ? $0 : 0 }
     }
 
