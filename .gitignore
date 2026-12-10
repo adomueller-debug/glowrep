@@ -1,3 +1,13 @@
 node_modules/
 www/
 .DS_Store
+
+# KI-Tester (TESTER.md): Ergebnisse und Zwischendateien nie committen (mit / am Anfang: nur im Hauptordner, nie ios/App)
+/runs/
+/results/
+/results.enc/
+/build-sim/
+/app/
+/app-ios.tgz
+/bug_report.md
+/test_login.md

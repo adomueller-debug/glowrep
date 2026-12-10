@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Celado: baut die iOS-App fürs Simulator (arm64, unsigniert), ohne Node und ohne `cap sync`.
+# Die Build-Phase "Web-App aktualisieren" im Xcode-Projekt kopiert index.html usw. selbst
+# aus dem Repo-Hauptordner in die App, genau wie beim Run auf Jonas' Mac.
+# Aufruf (vom Repo-Hauptordner): bash scripts/build/celado-ios.sh
+# Ergebnis: build-sim/App.app (die Workflow-Eingabe ios_app_path zeigt darauf)
+set -euo pipefail
+DD="${RUNNER_TEMP:-/tmp}/dd"
+xcodebuild -project ios/App/App.xcodeproj -scheme App \
+  -configuration "${IOS_CONFIGURATION:-Release}" -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" \
+  EXCLUDED_ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+APP=$(find "$DD/Build/Products" -maxdepth 2 -path '*iphonesimulator/App.app' | head -1)
+[ -n "$APP" ] || { echo "App.app nicht gefunden"; exit 1; }
+rm -rf build-sim && mkdir build-sim && cp -R "$APP" build-sim/
+echo "Simulator-App: build-sim/App.app"
