@@ -756,6 +756,15 @@ struct HomeAct: Identifiable {
         case "rad": return "figure.outdoor.cycle"
         case "schwimmen": return "figure.pool.swim"
         case "basketball": return "figure.basketball"
+        case "yoga": return "figure.yoga"
+        case "spazieren": return "figure.walk"
+        case "wandern": return "figure.hiking"
+        case "klettern": return "figure.climbing"
+        case "tanzen": return "figure.dance"
+        case "rudern": return "figure.rower"
+        case "kampfsport": return "figure.kickboxing"
+        case "ski": return "figure.skiing.downhill"
+        case "hiit": return "figure.highintensity.intervaltraining"
         default: return "figure.mixed.cardio"
         }
     }
@@ -774,6 +783,7 @@ final class HomeTraining: ObservableObject {
     @Published var nextKey: String?
     @Published var nextTitle: String?
     @Published var nextTime: String?
+    @Published var nextActs: [String] = []   // eigene Sportarten morgen (Yoga, Padel …)
     @Published var adj: Int?            // übernommene Tages-Anpassung (0 leichter, 2 steigern)
     private var loadedAt = Date.distantPast
 
@@ -789,6 +799,8 @@ final class HomeTraining: ObservableObject {
           return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:tD.title,time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
+            yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
+            nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
             acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id)};})});
         }catch(e){return '';}})()
         """
@@ -801,10 +813,16 @@ final class HomeTraining: ObservableObject {
             HomeExercise(name: $0["n"] as? String ?? "", dose: $0["d"] as? String ?? "", cut: ($0["a"] as? NSNumber)?.intValue == 1)
         }
         adj = (o["adj"] as? NSNumber)?.intValue
-        acts = (o["acts"] as? [[String: Any]] ?? []).map {
+        var list = (o["acts"] as? [[String: Any]] ?? []).map {
             HomeAct(name: $0["n"] as? String ?? "Sport", sport: $0["sp"] as? String ?? "", minutes: ($0["min"] as? NSNumber)?.intValue ?? 60,
                     intensity: ($0["int"] as? NSNumber)?.intValue ?? 1, done: ($0["done"] as? Bool) ?? false)
         }
+        // Yoga-Tag aus dem Plan (ohne eigene Übungen) zählt wie eine eingetragene Sportart: 1 h locker
+        if let y = o["yoga"] as? [String: Any], !list.contains(where: { $0.sport == "yoga" }) {
+            list.insert(HomeAct(name: "Yoga", sport: "yoga", minutes: 60, intensity: 1, done: y["done"] as? Bool ?? false), at: 0)
+        }
+        acts = list
+        nextActs = o["nextActs"] as? [String] ?? []
         func ms(_ k: String) -> Date? { (o[k] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil } }
         started = ms("started")
         finished = ms("finished")
@@ -1183,6 +1201,40 @@ struct TodayCard: View {
 
     private var planned: Bool { train.dayKey != nil && train.finished == nil }
 
+    // „Yoga“, „Yoga und Padel“
+    private static func and(_ n: [String]) -> String { n.count > 1 ? n.dropLast().joined(separator: ", ") + " und " + n.last! : n.first ?? "" }
+
+    // Tag ohne Krafttraining, aber mit eigener Sportart (Yoga, Padel …): kein Ruhetag, sondern diese Einheit,
+    // dosiert nach Erholung. Lockeres zählt als aktive Erholung und passt auch, wenn die Erholung niedrig ist.
+    private func actRec(_ t: CoachToday?, _ left: String) -> Rec? {
+        let all = train.acts
+        guard !all.isEmpty else { return nil }
+        let open = all.filter { !$0.done }
+        if open.isEmpty {
+            return Rec(symbol: "checkmark.seal.fill", headline: "\(Self.and(all.map(\.name))) geschafft",
+                       text: "Gut gemacht. Für den Rest des Tages reicht lockere Bewegung, iss genug und geh rechtzeitig ins Bett." + left, level: nil)
+        }
+        let name = Self.and(open.map(\.name)), mx = open.map(\.intensity).max() ?? 1
+        let mins = open.reduce(0) { $0 + $1.minutes }
+        let dur = mins % 60 == 0 ? "\(mins / 60) h" : mins > 60 ? "\(mins / 60) h \(mins % 60) min" : "\(mins) min"
+        let head = "Heute: \(name)"
+        guard let l = t?.level else {
+            return Rec(symbol: open[0].symbol, headline: head, text: "\(dur) \(mx == 1 ? "locker" : "Sport") geplant. Verbinde Apple Health, dann passt celado die Empfehlung an deine Erholung an.", level: nil)
+        }
+        let text: String
+        if mx == 1 {
+            text = l >= 1 ? "\(dur) locker geplant. Das zählt als aktive Erholung und passt gut zu deinen Werten."
+                          : "\(dur) locker geplant, und das passt gerade gut: Lockere Bewegung fördert die Erholung. Bleib bei ruhigen Varianten und lass anstrengende Teile weg."
+        } else if l >= 2 {
+            text = "\(dur) geplant. Du bist gut erholt, gib ruhig Gas. Vorher gut essen und genug trinken."
+        } else if l == 1 {
+            text = "\(dur) geplant. Deine Erholung passt, geh es wie gewohnt an."
+        } else {
+            text = "\(dur) geplant, aber dein Körper ist noch nicht ganz erholt. Mach es heute lockerer oder kürzer, ohne Sprints und Vollgas."
+        }
+        return Rec(symbol: open[0].symbol, headline: head, text: text + left, level: nil)
+    }
+
     // MARK: Abend und Nacht: Schlafenszeit aus dem Schlafplan (Aufwachzeit + Bedarf heute Nacht + Abschalten)
     private struct Bed { var wind: Date; var bed: Date; var wake: Date; var need: Double }
 
@@ -1212,6 +1264,9 @@ struct TodayCard: View {
         if let k = early ? train.dayKey : train.nextKey {
             let title = early ? train.title : train.nextTitle, time = early ? train.time : train.nextTime
             tomorrow = (early ? " Heute" : " Morgen") + " steht Tag \(k)" + (title.map { " (\($0))" } ?? "") + (time.map { " um \($0) Uhr" } ?? "") + " an."
+        } else {
+            let a = early ? train.acts.map(\.name) : train.nextActs
+            if !a.isEmpty { tomorrow = (early ? " Heute" : " Morgen") + " steht \(Self.and(a)) an." }
         }
         let hard = (t?.strain.value ?? 0) >= 60 ? " Nach der hohen Belastung \(early ? "gestern" : "heute") braucht dein Körper den Schlaf besonders." : ""
         if now < b.bed {
@@ -1249,17 +1304,21 @@ struct TodayCard: View {
                                         : "Gut gemacht. Eiweiß und früh ins Bett laden dich bis morgen wieder auf.", level: nil)
         }
         guard let t = t else {
+            if train.dayKey == nil, let a = actRec(nil, "") { return a }
             return Rec(symbol: "dumbbell.fill", headline: train.dayKey == nil ? "Heute: Ruhetag" : "Heute steht \(tag) an",
                        text: greet?.str("text") ?? "Verbinde Apple Health, dann passt celado das Training an deine Erholung an.", level: nil)
         }
         if train.dayKey == nil {
             if t.level == -1 { return Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: -1) }
             let left = plan.map { " Bis zum Abend bleiben dir rund \(Int($0.left.rounded())) % Energie." } ?? ""
+            if let a = actRec(t, left) { return a }
             return Rec(symbol: "leaf.fill", headline: "Heute: Ruhetag",
                        text: ((t.level ?? 1) >= 1 ? "Kein Training geplant. Ein Spaziergang oder Yoga hält dich locker in Bewegung." : "Kein Training geplant, und das passt: Dein Körper braucht Ruhe. Geh heute früh ins Bett.") + left,
                        level: nil)
         }
         var r = Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: t.level)
+        let extra = train.acts.filter { !$0.done }.map(\.name)
+        if !extra.isEmpty { r.text += " Danach steht noch \(Self.and(extra)) an." }
         // Geplante Uhrzeit ist schon 90 min vorbei und noch nicht gestartet: Training noch offen
         if train.started == nil, let time = train.time, let at = GlowrepShared.date(GlowrepShared.day(now), time: time),
            now > at.addingTimeInterval(5400), (t.level ?? 0) >= 0 {
@@ -1512,6 +1571,7 @@ struct WeekPlanDay: Identifiable {
     let yoga: Bool
     let done: Bool
     let act: Bool
+    var sport: String? = nil   // eingetragene Sportart an dem Tag (Yoga, Padel …)
     let pause: Bool
     let today: Bool
     let future: Bool
@@ -1629,16 +1689,16 @@ struct RhythmCard: View {
                 Circle().fill(Glow.ink)
                 Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Glow.onInk)
             } else if !d.train {
-                // Ruhetag oder Yoga: gehört zum Plan, zählt wie erledigt
-                Circle().fill(Glow.ink.opacity(d.future ? 0.06 : 0.14))
-                Image(systemName: d.yoga ? "figure.mind.and.body" : "moon.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                // Ruhetag, Yoga oder eigene Sportart: gehört zum Plan, zählt wie erledigt
+                Circle().fill(Glow.ink.opacity(d.act ? 0.3 : d.future ? 0.06 : 0.14))
+                Image(systemName: d.yoga ? "figure.yoga" : d.sport.map { HomeAct(name: "", sport: $0, minutes: 0, intensity: 1, done: false).symbol } ?? "moon.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
             } else {
                 Circle().strokeBorder(Glow.ink.opacity(d.future || d.today ? 0.45 : 0.2), style: StrokeStyle(lineWidth: 1.5, dash: d.future || d.today ? [] : [2, 3]))
             }
         }
         .frame(width: size, height: size)
         .overlay { if d.today { Circle().stroke(theme.day, lineWidth: 2).padding(-3) } }
-        .accessibilityLabel(d.label + (d.pause ? ", Pause" : d.train ? (d.done || d.act ? ", Training erledigt" : ", Training geplant") : ", Ruhetag"))
+        .accessibilityLabel(d.label + (d.pause ? ", Pause" : d.train ? (d.done || d.act ? ", Training erledigt" : ", Training geplant") : d.yoga || d.sport != nil ? (d.act || d.done ? ", Sport erledigt" : ", Sport geplant") : ", Ruhetag"))
     }
 }
 
@@ -2364,7 +2424,7 @@ final class HomeWeek: ObservableObject {
         if let a = o["a4"] as? [Any], a.count >= 3 { avg4 = (n(a[0]) ?? 0, n(a[1]) ?? 0, n(a[2]) ?? 0) } else { avg4 = nil }
         days = (o["days"] as? [[String: Any]] ?? []).map {
             WeekPlanDay(label: $0["d"] as? String ?? "", date: $0["dt"] as? String ?? "", train: $0["train"] as? Bool ?? false,
-                        yoga: $0["yoga"] as? Bool ?? false, done: $0["done"] as? Bool ?? false, act: $0["act"] as? Bool ?? false,
+                        yoga: $0["yoga"] as? Bool ?? false, done: $0["done"] as? Bool ?? false, act: $0["act"] as? Bool ?? false, sport: $0["sp"] as? String,
                         pause: $0["pause"] as? Bool ?? false, today: $0["today"] as? Bool ?? false, future: $0["future"] as? Bool ?? false)
         }
         need = Int(n(o["need"]) ?? Double(perWeek))
