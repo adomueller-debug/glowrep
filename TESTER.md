@@ -42,6 +42,7 @@ gh workflow run agent-testers.yml -f bug_report="Nach Relaunch fehlt der letzte 
 Dann `gh run watch`, und wenn er fertig ist:
 ```bash
 bash scripts/collect.sh <run id>    # lädt und entschlüsselt nach runs/<id>/, schreibt SUMMARY.md
+bash scripts/build_log.sh <run id>  # nur wenn der Build rot ist: zeigt die Fehler aus dem Build-Log
 ```
 Oder sag Claude Code im Repo-Ordner einfach „Starte die Celado-Tester“ oder „Werte den letzten Testlauf aus“.
 
