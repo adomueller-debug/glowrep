@@ -82,7 +82,12 @@ enum ExerciseClassifier {
         let gx = X[6].map { $0 * xs }, gy = X[7], gz = X[8]
         let gyz = (0..<n).map { (gy[$0] * gy[$0] + gz[$0] * gz[$0]).squareRoot() }
         let ayz = (0..<n).map { (ay[$0] * ay[$0] + az[$0] * az[$0]).squareRoot() }
-        let am = (0..<n).map { (ax[$0] * ax[$0] + ay[$0] * ay[$0] + az[$0] * az[$0]).squareRoot() }
+        // Schleifen statt langer Closures: sonst "unable to type-check ... in reasonable time"
+        var am = [Double](repeating: 0, count: n)
+        for k in 0..<n {
+            let x: Double = ax[k] * ax[k], y: Double = ay[k] * ay[k], z: Double = az[k] * az[k]
+            am[k] = (x + y + z).squareRoot()
+        }
         let rx = rxs.map { abs($0) }
         let ryz = (0..<n).map { (ry[$0] * ry[$0] + rz[$0] * rz[$0]).squareRoot() }
 
@@ -107,7 +112,11 @@ enum ExerciseClassifier {
             for lag in lo..<hi { let r = SetDetector.autocorr(p, lag); if r > best { best = r; L = lag } }
             rh = best
         }
-        let av = (0..<n).map { ax[$0] * gx[$0] + ay[$0] * gy[$0] + az[$0] * gz[$0] }
+        var av = [Double](repeating: 0, count: n)
+        for k in 0..<n {
+            let x: Double = ax[k] * gx[k], y: Double = ay[k] * gy[k], z: Double = az[k] * gz[k]
+            av[k] = x + y + z
+        }
         let amM = mean(am), rxM = mean(rx), ryzM = mean(ryz)
         // in Teilen aufgebaut (gleiche Reihenfolge wie ExerciseModel), damit der Compiler nicht abbricht
         let sdGx: Double = std(gx), sdAv: Double = std(av), sdRx: Double = std(rx)
