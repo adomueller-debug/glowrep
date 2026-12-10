@@ -3019,20 +3019,35 @@ struct MusclesView: View {
     var body: some View {
         FlowLayout(spacing: 8) {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, group in
-                let primary = group.str("kind") == "p"
-                ForEach(Array(group.strings("names").enumerated()), id: \.offset) { _, name in
-                    HStack(spacing: 5) {
-                        if primary { Circle().fill(Color.orange).frame(width: 7, height: 7) }
-                        Text(name)
-                    }
-                    .font(.subheadline.weight(primary ? .semibold : .regular))
-                    .foregroundStyle(primary ? Color(red: 0.9, green: 0.35, blue: 0.05) : Color.orange)
-                    .padding(.horizontal, 11).padding(.vertical, 6)
-                    .background(Color.orange.opacity(primary ? 0.18 : 0.09), in: Capsule())
-                    .accessibilityLabel((group.str("label") ?? "") + ": " + name)
+                let primary: Bool = group.str("kind") == "p"
+                let label: String = group.str("label") ?? ""
+                let names: [String] = group.strings("names")
+                ForEach(Array(names.enumerated()), id: \.offset) { _, name in
+                    MuscleChip(name: name, label: label, primary: primary)
                 }
             }
         }
+    }
+}
+
+// Eine Muskel-Marke (eigene View, damit der Compiler den Ausdruck schnell prüft)
+struct MuscleChip: View {
+    let name: String
+    let label: String
+    let primary: Bool
+    var body: some View {
+        let fg: Color = primary ? Color(red: 0.9, green: 0.35, blue: 0.05) : Color.orange
+        let bg: Color = Color.orange.opacity(primary ? 0.18 : 0.09)
+        let weight: Font.Weight = primary ? .semibold : .regular
+        HStack(spacing: 5) {
+            if primary { Circle().fill(Color.orange).frame(width: 7, height: 7) }
+            Text(name)
+        }
+        .font(.subheadline.weight(weight))
+        .foregroundStyle(fg)
+        .padding(.horizontal, 11).padding(.vertical, 6)
+        .background(bg, in: Capsule())
+        .accessibilityLabel(label + ": " + name)
     }
 }
 
