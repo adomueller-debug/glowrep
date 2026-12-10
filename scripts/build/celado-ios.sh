@@ -6,8 +6,11 @@
 # Ergebnis: build-sim/App.app (die Workflow-Eingabe ios_app_path zeigt darauf)
 set -euo pipefail
 DD="${RUNNER_TEMP:-/tmp}/dd"
+# Kein -sdk iphonesimulator: das würde auch die eingebettete Watch-App gegen das iPhone-SDK
+# bauen ("AppIcon did not have any applicable content"). Das Ziel reicht, Xcode nimmt dann
+# für die Watch-App automatisch den watchOS-Simulator.
 xcodebuild -project ios/App/App.xcodeproj -scheme App \
-  -configuration "${IOS_CONFIGURATION:-Release}" -sdk iphonesimulator \
+  -configuration "${IOS_CONFIGURATION:-Release}" \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" \
   EXCLUDED_ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
 APP=$(find "$DD/Build/Products" -maxdepth 2 -path '*iphonesimulator/App.app' | head -1)
