@@ -1979,7 +1979,7 @@ final class PlanFocus: ObservableObject {
         let t = (tag ?? "").trimmingCharacters(in: .whitespaces)
         let key = t.split(separator: " ").first.map(String.init) ?? ""
         if byKey[key] != nil { return (look(key), key) }
-        if key == "Yoga" { return (.yoga, nil) }
+        if key == "Yoga" || key.hasPrefix("🧘") { return (.yoga, nil) }
         if !rest && !t.isEmpty && t != "frei" { return (.activity, nil) }
         return (.rest, nil)
     }

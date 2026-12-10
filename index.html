@@ -5866,7 +5866,9 @@ function weekPlanDays() {
     const k = dayKeyFor(dt), train = k in DAYS;
     const done = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
     const act = Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
-    return { d: WD[parseISO(dt).getDay()].slice(0, 2), dt, train, yoga: k === 'Y', done, act, pause: pauseOn(dt), today: dt === td, future: dt > td };
+    // eingetragene Sportart (Yoga, Padel …) an dem Tag: kein Ruhetag, sondern diese Einheit
+    const sp = actsFor(dt).map(a => a.sp);
+    return { d: WD[parseISO(dt).getDay()].slice(0, 2), dt, train, yoga: k === 'Y' || (!train && sp[0] === 'yoga'), done, act, sp: sp[0] || null, pause: pauseOn(dt), today: dt === td, future: dt > td };
   });
 }
 function streak() {
