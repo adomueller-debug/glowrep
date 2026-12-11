@@ -34,6 +34,24 @@ if [ -n "$BID" ] && [ "$BID" != "$APP_ID" ]; then echo "Bundle id read from the 
 export APP_ID
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid bundle id from the app or app_id: refusing to launch it"; exit 1 ;; esac
 xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
+# Celado: Absturzberichte der App (aus dem Simulator) in die verschlüsselten Ergebnisse legen
+crash_reports() {
+  mkdir -p "results/$PERSONA/crash"
+  find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name '*.ips' -mmin -120 2>/dev/null |
+    while read -r f; do grep -q "$APP_ID" "$f" 2>/dev/null && cp "$f" "results/$PERSONA/crash/"; done
+  ls "results/$PERSONA/crash" | sed 's/^/Absturzbericht: /'
+}
+# Startet die App gar nicht, gibt es nichts zu testen: Absturzbericht sichern, Agent sparen
+if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$APP_ID"; then
+  sleep 3; xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
+  if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$APP_ID"; then
+    echo "::warning::App läuft nach dem Start nicht (Absturz): Agent übersprungen, Absturzbericht in den Ergebnissen"
+    crash_reports
+    printf '{"score": 0, "issues": [{"title": "App stürzt beim Start im Simulator ab (Absturzbericht in crash/)", "severity": "blocker", "screen": "Start", "screens": []}]}\n' > "results/$PERSONA/findings.json"
+    printf '# %s\n\nDie App stürzt direkt nach dem Start ab (zwei Versuche). Kein Agent gestartet.\nAbsturzberichte: crash/\n' "$PERSONA" > "results/$PERSONA/report.md"
+    exit 0
+  fi
+fi
 # First capture stores the screen width in points for gesture.sh
 python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
 # Optional screen recording, kept in results/ (encrypted like the rest)
@@ -60,6 +78,7 @@ claude -p "Read $BRIEF and personas.json, then do the mission until the final re
   > results/agent-output.json 2> results/agent-errors.txt
 CODE=$?
 rm -f test_login.md
+crash_reports
 python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
 if [ -n "$REC" ]; then
   kill -INT "$REC" 2>/dev/null
