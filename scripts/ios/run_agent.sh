@@ -69,22 +69,16 @@ if [ "${RECORD_VIDEO:-false}" = true ]; then
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "results/$PERSONA/video/rec_01.mp4" > "$RUNNER_TEMP/rec.log" 2>&1 &
   REC=$!; set +m; sleep 2
 fi
-# Celado: Testkonto aus den Secrets TESTER_EMAIL / TESTER_PASSWORD (nie ins Log, nur in diese
-# Datei, die der Agent lesen darf; sie ist in .gitignore und landet nicht in results/)
-LOGIN=""
-if [ -n "${TESTER_EMAIL:-}" ] && [ -n "${TESTER_PASSWORD:-}" ]; then
-  printf '# Testkonto\n\nE-Mail: %s\nPasswort: %s\n' "$TESTER_EMAIL" "$TESTER_PASSWORD" > test_login.md
-  LOGIN=",Read(test_login.md)"
-fi
+# Celado: Testkonto vor dem Agenten anmelden (der Agent sieht E-Mail und Passwort nie)
+python3 scripts/ios/login.py || true
 unset TESTER_EMAIL TESTER_PASSWORD
 # The agent (another model API if llm_base_url is set)
 source scripts/llm_env.sh || exit 1
-claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=ios APP_ID=$APP_ID. Device: $DEVICE, text size ${TEXT_SIZE:-large}, theme ${THEME:-light}${A11Y}, language $LOCALE. The simulator is already booted and the tools find it on their own (UDID is set): use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, under the Dynamic Island or home bar, broken layout). Write report.md in German." \
+claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=ios APP_ID=$APP_ID. Device: $DEVICE, text size ${TEXT_SIZE:-large}, theme ${THEME:-light}${A11Y}, language $LOCALE. The simulator is already booted and the tools find it on their own (UDID is set): use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, under the Dynamic Island or home bar, broken layout). Write report.md in German. You work alone: nobody answers questions, so never ask one. Decide like a real user would and always finish with report.md and findings.json." \
   --model "${MODEL:-sonnet}" --max-turns 400 --output-format json \
-  --tools "$AGENT_TOOLS" --allowedTools "Bash(bash scripts/ios/gesture.sh:*),Bash(python3 scripts/ios/screen.py:*),Bash(python3 scripts/ios/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md)${LOGIN},Read(results/**),Write(./results/**),Edit(./results/**)" \
+  --tools "$AGENT_TOOLS" --allowedTools "Bash(bash scripts/ios/gesture.sh:*),Bash(python3 scripts/ios/screen.py:*),Bash(python3 scripts/ios/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)" \
   > results/agent-output.json 2> results/agent-errors.txt
 CODE=$?
-rm -f test_login.md
 crash_reports
 python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
 if [ -n "$REC" ]; then

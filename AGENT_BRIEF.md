@@ -24,13 +24,18 @@ Apple Health und Apple Watch gibt es im Simulator nicht: fehlende Gesundheitsdat
 Fehler, aber wie die App damit umgeht (leere Zustände, Erklärtexte) gehört zum Test.
 
 ## Anmelden
-- Gibt es die Datei `test_login.md`, lies sie mit Read: Dort steht ein Testkonto. Melde dich
-  damit an. Tippe E-Mail und Passwort nur in die Anmeldefelder der App, nirgendwo sonst, und
-  schreib sie nie in deinen Bericht.
-- Gibt es sie nicht, registriere ein neues Konto mit `celado-test+<persona>@example.com`
-  und dem Passwort `Tester-<persona>-2026`. Verlangt die App eine Bestätigung per E-Mail,
-  ist das ein Befund (blocker für diesen Lauf): schreib ihn auf und teste, was ohne Konto geht.
+- Meist bist du schon mit einem Testkonto angemeldet, wenn du startest. Abmelden nur, wenn dein
+  Auftrag es verlangt (danach kommst du nicht wieder rein).
+- Siehst du trotzdem den Anmeldebildschirm: registriere ein neues Konto („Neu hier? Konto anlegen“)
+  mit `celado-test+<persona>@example.com` und dem Passwort `Tester-<persona>-2026`. Verlangt die
+  App eine Bestätigung per E-Mail, ist das ein Befund (blocker für diesen Lauf): schreib ihn auf
+  und teste, was ohne Konto geht.
 - Fragt iOS nach Erlaubnis (Health, Mitteilungen, Standort), entscheide wie deine Persona.
+
+## Du arbeitest allein
+Niemand beantwortet Fragen. Stell nie eine Frage und warte nie auf eine Antwort. Klappt ein
+Werkzeug nicht, versuch es einmal anders (z. B. Feld erneut antippen, dann tippen), sonst ist es
+ein Befund. Am Ende schreibst du IMMER report.md und findings.json.
 
 ## Werkzeuge (nur diese)
 - Bildschirm ansehen: `python3 scripts/ios/screen.py results/<persona> <NN>` (NN = 01, 02 ...).
