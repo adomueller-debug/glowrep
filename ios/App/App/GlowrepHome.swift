@@ -278,6 +278,11 @@ struct HomeScreen: View {
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
+        // Blatt zu (Einrichtung, Ziel-Assistent, Plan bearbeitet): Plan und Rhythmus sofort neu laden.
+        // Sonst zeigte Home nach dem Einrichten bis zum Neustart den alten Plan (KI-Tester 2026-12-13).
+        .onChange(of: engine.sheet == nil) { _, closed in
+            if closed { Task { await train.load(engine, force: true); await week.load(engine) } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine) }
             // Neue Messung der Waage aus Apple Health übernehmen (aktuelles Gewicht für Plan und Trends)

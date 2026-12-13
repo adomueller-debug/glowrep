@@ -61,6 +61,22 @@ else:
 ok = tap_type("E-Mail", MAIL) and tap_type("Passwort", PW)
 btn = find("Anmelden", ("Button",))
 if ok and btn:
-    axe("tap", "-x", str(btn[0]), "-y", str(btn[1])); time.sleep(8)
-still = find("Anmelden", ("Button",)) and find("Passwort", ("Field",))
-print("Testkonto angemeldet" if ok and btn and not still else "Anmeldung mit dem Testkonto hat nicht geklappt (der Agent meldet es als Befund)")
+    axe("tap", "-x", str(btn[0]), "-y", str(btn[1]))
+# Erfolg nur, wenn die App danach wirklich drin ist (Tab-Leiste mit Fitness/Plan), bis 30 s warten
+inside, gone = False, 0
+for _ in range(15):
+    time.sleep(2)
+    if find("Fitness", ("Button", "Tab")):
+        inside = True
+        break
+    # Anmeldeseite zweimal hintereinander weg (z. B. Einrichtung startet als Blatt): auch drin
+    gone = gone + 1 if not (find("Passwort", ("Field",)) or find("Anmelden", ("Button",))) else 0
+    if gone >= 2:
+        inside = True
+        break
+if inside:
+    print("Testkonto angemeldet")
+else:
+    err = [t for t, k, f in elements() if any(w in t.lower() for w in ("falsch", "ungültig", "invalid", "fehler"))]
+    print("Anmeldung mit dem Testkonto hat nicht geklappt" + (" (Meldung der App: " + err[0][:80] + ")" if err else "")
+          + ". Bitte TESTER_EMAIL/TESTER_PASSWORD prüfen. Der Agent registriert sich dann selbst.")
