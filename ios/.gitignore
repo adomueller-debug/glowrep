@@ -15,3 +15,6 @@ capacitor-cordova-ios-plugins
 
 # Lokales Apple-Team (siehe Build-Phase "Web-App aktualisieren")
 App/Team.xcconfig
+
+# Von Xcode selbst angelegt (Paketversion ist in CapApp-SPM/Package.swift schon fest: exact 8.6.3)
+App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
