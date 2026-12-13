@@ -37,13 +37,20 @@ xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
 # Celado: Absturzberichte der App (aus dem Simulator) in die verschlüsselten Ergebnisse legen
 crash_reports() {
   mkdir -p "results/$PERSONA/crash"
+  # ReportCrash schreibt den Bericht erst einige Sekunden nach dem Absturz: bis 60 s warten
+  for _ in $(seq 1 12); do
+    ls "$HOME/Library/Logs/DiagnosticReports/"*.ips >/dev/null 2>&1 && break; sleep 5
+  done
   find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name '*.ips' -mmin -120 2>/dev/null |
-    while read -r f; do grep -q "$APP_ID" "$f" 2>/dev/null && cp "$f" "results/$PERSONA/crash/"; done
+    while read -r f; do cp "$f" "results/$PERSONA/crash/"; done
   ls "results/$PERSONA/crash" | sed 's/^/Absturzbericht: /'
 }
 # Startet die App gar nicht, gibt es nichts zu testen: Absturzbericht sichern, Agent sparen
 if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$APP_ID"; then
-  sleep 3; xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
+  # zweiter Versuch mit Konsole: fatalError-Texte und Logs landen in crash/
+  mkdir -p "results/$PERSONA/crash"; sleep 3
+  xcrun simctl launch --stdout="$PWD/results/$PERSONA/crash/stdout.txt" --stderr="$PWD/results/$PERSONA/crash/stderr.txt" "$UDID" "$APP_ID"; sleep 8
+  xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "App" OR eventMessage CONTAINS "com.adomueller.glowrep"' > "results/$PERSONA/crash/system-log.txt" 2>&1 || true
   if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$APP_ID"; then
     echo "::warning::App läuft nach dem Start nicht (Absturz): Agent übersprungen, Absturzbericht in den Ergebnissen"
     crash_reports
