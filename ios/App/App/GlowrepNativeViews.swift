@@ -2701,6 +2701,9 @@ struct FieldView: View {
             }
         }
         .onAppear { text = node.str("value") ?? "" }
+        // Neues Eingabefeld an derselben Stelle (z. B. Einführung: Gewicht -> Name): Text übernehmen,
+        // sonst stand das Gewicht „68“ im Namensfeld (KI-Tester lena, 13.12.2026)
+        .onChange(of: node.str("act") ?? "") { _, _ in text = node.str("value") ?? "" }
         .onChange(of: node.str("value") ?? "") { _, v in if !focused && v != text { text = v } }
         .onChange(of: text) { _, v in if v != (node.str("value") ?? "") { engine.set(node.str("act"), v) } }
         .onChange(of: focused) { _, f in if !f { engine.blur(node.str("act")) } }
@@ -3216,6 +3219,9 @@ struct CompactField: View {
         }
         .frame(maxWidth: .infinity)
         .onAppear { text = node.str("value") ?? "" }
+        // Neues Eingabefeld an derselben Stelle (z. B. Einführung: Gewicht -> Name): Text übernehmen,
+        // sonst stand das Gewicht „68“ im Namensfeld (KI-Tester lena, 13.12.2026)
+        .onChange(of: node.str("act") ?? "") { _, _ in text = node.str("value") ?? "" }
         .onChange(of: node.str("value") ?? "") { _, v in if !focused && v != text { text = v } }
         .onChange(of: text) { _, v in if v != (node.str("value") ?? "") { engine.set(node.str("act"), v) } }
         .onChange(of: focused) { _, f in if !f { engine.blur(node.str("act")) } }

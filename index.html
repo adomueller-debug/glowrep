@@ -3519,7 +3519,7 @@ function renderSetup() {
   h += restSetupHTML();
   h += suppSetupHTML();
   h += calSetupHTML();
-  h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="field"><label for="pName">Dein Name (für die Begrüßung)</label><input class="inp" id="pName" data-p="name" value="${esc(S.profile.name || (legacy() ? 'Jonas' : ''))}" placeholder="Name" style="font-family:var(--f)"></div><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
+  h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="field"><label for="pName">Dein Name (für die Begrüßung)</label><input class="inp" id="pName" data-p="name" value="${esc(S.profile.name || '')}" placeholder="Name" style="font-family:var(--f)"></div><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
   h += `<div class="card pad cap" style="font-size:14px"><b style="color:var(--ink)">Als App auf dem iPhone:</b> Seite in Safari öffnen, auf Teilen tippen und „Zum Home-Bildschirm“ wählen.</div>`;
   h = setupPage(h);
   $('#app').innerHTML = h;
@@ -3888,7 +3888,7 @@ function delSet(i) {
 })();
 
 /* ---------- daily greeting ---------- */
-function userName() { return (S.profile.name || (legacy() ? 'Jonas' : '')).trim(); }
+function userName() { return (S.profile.name || '').trim(); }  // kein fester Name mehr: neue Konten sahen kurz „Jonas“ (KI-Tester 13.12.2026)
 function dayHash(d) { let h = 0; for (const c of d) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 const MOT = {
   t: ['Jede saubere Wiederholung zählt.', 'Stark anfangen, sauber beenden.', 'Heute baust du am Körper von morgen.', 'Konstanz schlägt Motivation. Du bist da.', 'Kleine Schritte, großer Unterschied.', 'Disziplin ist, was bleibt, wenn die Lust weg ist.', 'Der schwerste Satz ist der, den du nicht machst.', 'Du musst nicht perfekt sein, nur dranbleiben.', 'Stärker als gestern reicht völlig.', 'Heute zählt, was du daraus machst.'],
