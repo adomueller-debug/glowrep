@@ -106,7 +106,14 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
       - name: Werkzeuge (AXe, Pillow, Claude Code)
         run: |
-          brew install -q cameroncooke/axe/axe
+          # AXe fest auf v2.2.0: mit v2.3.0 (13.12.2026) lehnte jeder Tipp ab ("The input was refused")
+          AXE_V=v2.2.0; AXE_SHA=66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1
+          curl -fsSL -o "$RUNNER_TEMP/axe.tgz" "https://github.com/cameroncooke/AXe/releases/download/$AXE_V/AXe-macOS-homebrew-$AXE_V.tar.gz"
+          echo "$AXE_SHA  $RUNNER_TEMP/axe.tgz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/axe" && tar xzf "$RUNNER_TEMP/axe.tgz" -C "$RUNNER_TEMP/axe"
+          codesign --force --sign - --timestamp=none "$RUNNER_TEMP/axe/Frameworks/FBControlCore.framework" "$RUNNER_TEMP/axe/Frameworks/FBSimulatorControl.framework" "$RUNNER_TEMP/axe/axe"
+          echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/axe/axe" --version
           python3 -m pip install -q --break-system-packages pillow
           npm install -g --silent @anthropic-ai/claude-code
 
