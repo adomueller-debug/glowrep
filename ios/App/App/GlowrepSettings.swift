@@ -2244,7 +2244,7 @@ struct PlanWeekBoard: View {
             footer
         }
         .padding(.vertical, 4)
-        .task(id: "\(mode)|\(engine.app?.str("title") ?? "")") { await load() }
+        .task(id: "\(mode)|\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await load() }
         .confirmationDialog(askTitle, isPresented: $asking, titleVisibility: .visible) {
             if let a = ask {
                 Button("Tauschen") { run(a.from, a.to, "swap") }

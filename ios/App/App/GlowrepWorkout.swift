@@ -178,6 +178,13 @@ struct LiveWorkout: View {
                             .glowStyle(prominent: false)
                             .buttonBorderShape(.capsule)
                         }
+                        // Sichtbar statt nur im …-Menü (Jonas 2026-12-14)
+                        if !m.any {
+                            Button(role: .destructive) { askEnd = true } label: {
+                                Label("Training beenden", systemImage: "stop.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).tapArea(6)
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 240)
                     }
@@ -1294,7 +1301,9 @@ struct SummaryMuscles: View {
         if !ids.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Circle().fill(color).frame(width: 8, height: 8)
+                    // Form statt nur Farbton: voll = Hauptarbeit, Ring = mitgeholfen (KI-Tester: zwei Gelbtöne kaum zu unterscheiden)
+                    if title == "Hauptarbeit" { Circle().fill(color).frame(width: 9, height: 9) }
+                    else { Circle().strokeBorder(Color.orange, lineWidth: 2).background(Circle().fill(color.opacity(0.5))).frame(width: 9, height: 9) }
                     Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 Text(Self.order.filter { ids.contains($0) }.compactMap { Self.names[$0] }.joined(separator: ", "))
