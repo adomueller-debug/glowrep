@@ -241,7 +241,7 @@ struct LiveWorkout: View {
         HStack(spacing: 14) {
             RestRing(node: t, side: 54)
             VStack(alignment: .leading, spacing: 2) {
-                RestLeft(node: t).font(.system(size: 30, weight: .bold, design: .rounded))
+                RestLeft(node: t).scaledFont(size: 30, weight: .bold, design: .rounded)
                 Text(t.str("label") ?? "Pause").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
                 Text("Gewicht für den nächsten Satz jetzt eintragen").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
             }
@@ -259,7 +259,7 @@ struct LiveWorkout: View {
         let color = theme.day
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("JETZT · \(Self.phaseName(it.phase).uppercased())").font(.caption.weight(.bold)).foregroundStyle(color)
+                Text("Jetzt · \(Self.phaseName(it.phase))").font(.caption.weight(.bold)).foregroundStyle(color)
                 Spacer()
                 if let a = it.at {
                     HStack(spacing: 4) {
@@ -391,7 +391,7 @@ struct LiveWorkout: View {
                     let prev = n > 0 ? Self.runs(list)[n - 1].first?.phase : m.current?.phase
                     if part[0].phase != prev {
                         Text(Self.phaseName(part[0].phase)).font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                            .textCase(.uppercase).padding(.horizontal, 4).padding(.top, 6)
+                            .padding(.horizontal, 4).padding(.top, 6)
                     }
                     if part.count > 1 {
                         supersetBox(part, keys: keys)
@@ -758,7 +758,7 @@ struct LiveClockCard: View {
                     Text(model.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
                     if let s = model.start {
                         Text(s, style: .timer)
-                            .font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
+                            .scaledFont(size: 44, weight: .bold, design: .rounded).monospacedDigit()
                             .foregroundStyle(.primary)
                     }
                 }
@@ -828,7 +828,7 @@ struct PainCheck: View {
             }
             .padding(.top, 8)
             VStack(spacing: 4) {
-                Text("\(value)").font(.system(size: 76, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text("\(value)").scaledFont(size: 76, weight: .heavy, design: .rounded).monospacedDigit()
                     .foregroundStyle(l.1).contentTransition(.numericText(value: Double(value)))
                 Text("Ampel \(l.0)").font(.headline).foregroundStyle(l.1)
             }
@@ -949,7 +949,7 @@ struct SummaryHead: View {
     private func stat(_ sf: String, _ v: String, _ l: String) -> some View {
         VStack(spacing: 4) {
             Image(systemName: sf).symbolA11y(sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-            Text(v).font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(v).scaledFont(size: 18, weight: .bold, design: .rounded).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
             Text(l).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -1177,7 +1177,7 @@ struct VariantPicker: View {
         let cur = node.str("value")
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                     ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
                         let v = o.str("v") ?? ""
                         let on = v == cur

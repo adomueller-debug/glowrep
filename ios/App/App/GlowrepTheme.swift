@@ -141,3 +141,32 @@ extension View {
         padding(inset).contentShape(Rectangle()).padding(-inset)
     }
 }
+
+// MARK: - Große Schrift (Bedienungshilfen-Größen ab AX1)
+// HIG typography.md › Supporting Dynamic Type: bei großer Schrift Layout umstellen statt abschneiden.
+// Kacheln, die sonst nebeneinander stehen, rücken dann untereinander bzw. in halb so viele Spalten.
+extension Glow {
+    @MainActor static var largeText: Bool { UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory }
+    @MainActor static func columns(_ n: Int, spacing: CGFloat) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: spacing), count: largeText ? max(1, n / 2) : n)
+    }
+}
+
+// Feste Schriftgrößen (große Zahlen, Symbole) wachsen mit der Systemschrift mit, aber gebremst,
+// damit 76-pt-Zahlen bei AX3 nicht den Bildschirm sprengen.
+struct ScaledSystemFont: ViewModifier {
+    let size: CGFloat
+    let weight: Font.Weight
+    let design: Font.Design
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    func body(content: Content) -> some View {
+        let cap: CGFloat = size >= 28 ? 1.35 : size >= 18 ? 1.6 : 2.0
+        content.font(.system(size: size * min(scale, cap), weight: weight, design: design))
+    }
+}
+
+extension View {
+    func scaledFont(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(ScaledSystemFont(size: size, weight: weight, design: design))
+    }
+}
