@@ -4072,7 +4072,8 @@ function saveCheck(wk) {
 /* ---------- analysis ---------- */
 const perWeek = () => Math.max(1, Object.keys(DAYS).length);
 function rangeStats(from, to) {
-  const ss = sessionsSorted().filter(([, s]) => s.date >= from && s.date < to && s.day && s.day !== 'Y');
+  // ein noch laufendes Training zählt erst, wenn es beendet ist (KI-Tester ben)
+  const lv = liveSid(), ss = sessionsSorted().filter(([id, s]) => id !== lv && s.date >= from && s.date < to && s.day && s.day !== 'Y');
   let sets = 0, vol = 0; const musc = {}; let trainings = 0, painSum = 0, painN = 0;
   ss.forEach(([, s]) => {
     let any = false;
@@ -5880,7 +5881,8 @@ function weekPlanDays() {
   const td = today();
   return weekDates(0).map(dt => {
     const k = dayKeyFor(dt), train = k in DAYS;
-    const done = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
+    const lv = liveSid();
+    const done = Object.entries(S.sessions).some(([id, x]) => id !== lv && x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
     const act = Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
     // eingetragene Sportart (Yoga, Padel …) an dem Tag: kein Ruhetag, sondern diese Einheit
     const sp = actsFor(dt).map(a => a.sp);
