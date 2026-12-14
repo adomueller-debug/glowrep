@@ -247,7 +247,7 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine, force: true); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
@@ -257,10 +257,10 @@ struct HomeScreen: View {
             if closed { Task { await train.load(engine, force: true); await week.load(engine); await now.load(engine) } }
         }
         .onChange(of: engine.dataRev) { _, _ in
-            Task { await train.load(engine, force: true); await supps.load(engine); await week.load(engine); await now.load(engine) }
+            Task { await train.load(engine, force: true); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine, force: true) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine) }
+            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine) }
             // Neue Messung der Waage aus Apple Health übernehmen (aktuelles Gewicht für Plan und Trends)
             Task { try? await Task.sleep(for: .seconds(2)); await GlowrepHealth.shared.syncWeights(engine) }
         }

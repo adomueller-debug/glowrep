@@ -351,6 +351,9 @@ struct ProfileEditor: View {
     @State private var reha = false
     @State private var areas: Set<String> = []
     @State private var pickAreas = false
+    @State private var painOpen = false   // Beschwerden in eigenen Worten (GlowrepPain.swift)
+    @AppStorage(NowNotes.trainKey) private var noteTrain = true
+    @AppStorage(NowNotes.bedKey) private var noteBed = true
     @State private var lvl = "2"
     @State private var days: [(Int, String, String)] = []    // Wochentag, Tag, Titel
     @State private var sports: [(String, String)] = []       // Name, Wann
@@ -576,7 +579,14 @@ struct ProfileEditor: View {
                 picker("Aufwärmen", $warm, "warm")
                 Divider()
                 GlowCardRow("Mobilisation zum Aufwärmen") { Toggle("Mobilisation", isOn: $mob).labelsHidden().tint(Glow.toggle) }
+                // Persönliche Mitteilungen (GlowrepNow.swift, NowNotes)
+                Divider()
+                GlowCardRow("Erinnern ans Training") { Toggle("Erinnern ans Training", isOn: $noteTrain).labelsHidden().tint(Glow.toggle) }
+                Divider()
+                GlowCardRow("Erinnern ans Schlafengehen") { Toggle("Erinnern ans Schlafengehen", isOn: $noteBed).labelsHidden().tint(Glow.toggle) }
             }
+            .onChange(of: noteTrain) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
+            .onChange(of: noteBed) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
             Button {
                 engine.closeSettings()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
@@ -790,6 +800,13 @@ struct ProfileEditor: View {
                 Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
             }
             .tint(Glow.toggle)
+            // „Schulter zwickt beim Drücken“: Bereich erkennen, Reha und schonendere Übungen vorschlagen
+            Button { painOpen = true } label: {
+                Label("In eigenen Worten beschreiben", systemImage: "text.bubble").font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Glow.ink)
+            .sheet(isPresented: $painOpen) { PainSheet().environmentObject(engine) }
             if reha {
                 // Gewählte Bereiche als Marken, alle Bereiche im Auswahl-Sheet
                 let all = (opts["reha"] ?? []).map { ($0[0], $0.count > 1 ? $0[1] : $0[0]) }

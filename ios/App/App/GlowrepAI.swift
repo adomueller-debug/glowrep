@@ -82,7 +82,42 @@ extension CeladoAI {
     }
 }
 
+extension CeladoAI {
+    // MARK: Beschwerden in eigenen Worten
+    // „Schulter zwickt beim Drücken“ → Bereich(e) aus der Reha-Liste + Warnzeichen. Die Web-App ergänzt mit Wort-Erkennung (painResolve).
+    static func pain(_ text: String, areas: [[String]]) async -> [String: Any]? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 400, available else { return nil }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let names = areas.compactMap { $0.count > 1 ? $0[1] : nil }
+            let session = LanguageModelSession(instructions: """
+            Eine Person beschreibt Beschwerden beim Training. Ordne sie Körperbereichen aus einer festen Liste zu.             Antworte nur mit Namen aus der Liste. Warnzeichen sind: Unfall oder Sturz, Schwellung, Taubheit oder Kribbeln,             Kraftverlust, sehr starke oder nächtliche Schmerzen, Fieber, Schmerzen in der Brust, Atemnot. Stelle keine Diagnose.
+            """)
+            do {
+                let r = try await session.respond(to: "Beschreibung: \(t)\nBereiche (Liste): \(names.joined(separator: ", "))", generating: AIPainRead.self)
+                let hit = keep(r.content.bereiche, in: names)
+                let keys = areas.filter { $0.count > 1 && hit.contains($0[1]) }.map { $0[0] }
+                return ["keys": keys, "red": r.content.warnzeichen]
+            } catch {
+                return nil
+            }
+        }
+        #endif
+        return nil
+    }
+}
+
 #if canImport(FoundationModels)
+@available(iOS 26.0, *)
+@Generable
+struct AIPainRead {
+    @Guide(description: "Betroffene Bereiche, kommagetrennt, nur Namen aus der Liste. Höchstens drei.")
+    var bereiche: String
+    @Guide(description: "true, wenn ein Warnzeichen genannt wird")
+    var warnzeichen: Bool
+}
+
 @available(iOS 26.0, *)
 @Generable
 struct AIVoiceEntry {

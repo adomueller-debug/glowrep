@@ -147,6 +147,7 @@ struct LiveWorkout: View {
     @State private var ticks = 0
     @State private var allSets: Set<String> = []   // aktuelle Übung: alle Sätze als Tabelle zeigen
     @ObservedObject private var voice = VoiceLog.shared
+    @State private var painOpen = false
 
     var body: some View {
         NavigationStack {
@@ -210,6 +211,7 @@ struct LiveWorkout: View {
             .sheet(isPresented: Binding(get: { voice.open && engine.liveOpen }, set: { if !$0 { voice.open = false } })) {
                 VoiceLogSheet().environmentObject(engine)
             }
+            .sheet(isPresented: $painOpen, onDismiss: { data.schedule(engine) }) { PainSheet().environmentObject(engine) }
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
@@ -229,6 +231,7 @@ struct LiveWorkout: View {
                         Button { act("GW.addEx()") } label: { Label("Übung hinzufügen", systemImage: "plus") }
                         Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen hinzufügen", systemImage: "flame") }
                         Button { act("GW.addPrep('r')") } label: { Label("Reha hinzufügen", systemImage: "cross.case") }
+                        Button { painOpen = true } label: { Label("Etwas tut weh", systemImage: "bandage") }
                         Divider()
                         Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
                     } label: {
