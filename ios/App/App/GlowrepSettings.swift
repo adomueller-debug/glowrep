@@ -390,9 +390,12 @@ struct ProfileEditor: View {
         .background(Glow.bg)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
+            // Nur wenn ein eigenes Feld aktiv ist: sonst zweimal „Fertig“ über der Tastatur (Frontend-Prüfung)
             ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Fertig") { focused = false; field = nil; saveName(); saveWeight() }
+                if focused || field != nil {
+                    Spacer()
+                    Button("Fertig") { focused = false; field = nil; saveName(); saveWeight() }
+                }
             }
         }
         .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
@@ -1491,8 +1494,10 @@ struct PlanBoard: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Fertig") { field = nil; saveWeights() }
+                if field != nil {
+                    Spacer()
+                    Button("Fertig") { field = nil; saveWeights() }
+                }
             }
         }
     }

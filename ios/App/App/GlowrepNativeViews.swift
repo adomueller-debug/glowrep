@@ -197,8 +197,14 @@ struct MainTabs: View {
         return false
     }
 
+    // Schwebende Pausen-/Live-Leiste: Platz am Ende jeder Seite, damit sie nichts verdeckt (Frontend-Prüfung)
+    private var barShown: Bool {
+        engine.sheet == nil && ((engine.live == nil && engine.timer != nil) || (!usesAccessory && engine.live != nil))
+    }
+
     var body: some View {
         tabs
+        .contentMargins(.bottom, barShown ? 80 : 0, for: .scrollContent)
         .overlay(alignment: .bottom) {
             // Läuft ein Training, steckt die Satzpause in der Live-Leiste unten (kein extra schwebender Bereich)
             if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
