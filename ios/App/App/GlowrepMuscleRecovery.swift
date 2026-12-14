@@ -104,8 +104,10 @@ final class MuscleRecoveryData: ObservableObject {
         let w = sorted.filter { $0.level != .ready }
         guard !w.isEmpty else { return nil }
         let fresh = w.filter { $0.level == .fresh }
-        let show = (fresh.isEmpty ? w : fresh).prefix(3)
-        let h = show.map(\.hours).max() ?? 0
+        let pool = fresh.isEmpty ? w : fresh
+        let h = pool.map(\.hours).max() ?? 0
+        // nur Muskeln nennen, die wirklich so lange brauchen (sonst „Bauch … noch 2 Tage“ neben „bereit in 12 h“, KI-Tester nora)
+        let show = pool.filter { $0.hours >= h - 12 }.prefix(3)
         let verb = show.count == 1 ? "braucht" : "brauchen"
         return "\(Self.list(show.map(\.name))) \(verb) noch etwa \(MuscleGroupRecovery.duration(h, dative: false))."
     }

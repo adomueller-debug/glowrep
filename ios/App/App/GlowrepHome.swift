@@ -2102,7 +2102,7 @@ struct TrendsBoard: View {
             Button { openTrend(.goal) } label: { goalTile }.buttonStyle(TilePress())
             gainsTile
         }
-        .task(id: "\(days)-\(engine.ready)") { if engine.ready { await data.load(engine, days: days) } }
+        .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") { if engine.ready { await data.load(engine, days: days) } }   // dataRev: z. B. Gewicht im Profil geändert (KI-Tester nora)
         .onAppear { if engine.ready { Task { await data.load(engine, days: days) } } }
     }
 
