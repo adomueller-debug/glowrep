@@ -1557,9 +1557,15 @@ struct PlanBoard: View {
                 Button {
                     Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
                 } label: {
-                    Label("Gewicht aus Apple Health übernehmen", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                    // Text in Graphit wie jeder Knopf, nur das Herz in Health-Rosa (Rot heißt in celado „Warnung“)
+                    Label {
+                        Text("Gewicht aus Apple Health übernehmen")
+                    } icon: {
+                        Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.pink)
+                    }
+                    .font(.footnote.weight(.semibold))
                 }
-                .tint(.pink)
+                .tint(.primary)
                 .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
             }
             if d.series.count >= 2 {

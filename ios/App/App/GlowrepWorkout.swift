@@ -384,7 +384,7 @@ struct LiveWorkout: View {
                 }
                 .padding(.horizontal, 4)
                 if keys.count > 1 {
-                    Text("Antippen = jetzt machen. Halten und ziehen = umsortieren, auf eine andere Übung = Supersatz.")
+                    Text("Tippe eine Übung an, um sie jetzt zu machen. Halte sie und leg sie auf eine andere: So entsteht ein Supersatz. Dazwischen ablegen sortiert nur um.")
                         .font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 4)
                 }
                 ForEach(Array(Self.runs(list).enumerated()), id: \.element.first!.id) { n, part in
