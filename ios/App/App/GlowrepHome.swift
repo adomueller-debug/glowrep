@@ -215,17 +215,24 @@ struct HomeScreen: View {
                     header
                     // Oben die Energiekurve des Tages (mit „Training simulieren“), darunter die drei Werte als Kacheln
                     let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night, workouts: coach.today?.workouts ?? []) }
-                    if let e = coach.today?.energy, let plan = plan {
-                        EnergyCard(energy: e, plan: plan)
+                    // Puls-Faden (Jonas 2026-12-14): eine Linie trägt den Tag, ersetzt Energie-Karte und Kacheln.
+                    // Ohne Energie-Daten (noch nichts aus Apple Health) bleiben die drei Kacheln.
+                    Group {
+                        if let t = coach.today, let e = t.energy, let plan = plan {
+                            PulseThread(t: t, energy: e, plan: plan, train: train)
+                        } else {
+                            tiles
+                        }
                     }
-                    tiles
-                        .opacity(1 - collapse)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("homeScroll")).maxY } action: { tilesBottom = $0 + scrollY }
+                    .opacity(1 - collapse)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("homeScroll")).maxY } action: { tilesBottom = $0 + scrollY }
                     // Tageskarte wechselt mit Tageszeit und Stand (Jonas 2026-12-09):
                     // Empfehlung + Training, Training läuft/geschafft/noch offen, Ruhetag, abends „Bereit machen fürs Bett“, nachts „Gute Nacht“
                     // Befinden mit einem Tipp: nur wenn die Werte auffällig sind (oder immer, je nach Einstellung)
                     if let t = coach.today { FeelCard(t: t, week: week) }
                     TodayCard(t: coach.today, plan: plan, train: train, greet: greet, week: week)
+                    // Körper-Bühne: Muskel-Erholung an der 3D-Figur (Jonas 2026-12-14)
+                    BodyStage()
                     // Dein Rhythmus: Belastungs-Korridor der letzten 14 Tage und diese Woche (Ruhetage zählen mit)
                     if coach.today != nil || !week.days.isEmpty { RhythmCard(t: coach.today, week: week) }
                     if week.showCheck { SundayCheckCard(week: week) }
@@ -2659,5 +2666,338 @@ struct WeekReviewCard: View {
             Image(systemName: sym).symbolA11y(sym).foregroundStyle(c)
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+// MARK: - Puls-Faden (Home oben, Jonas 2026-12-14)
+// Eine einzige senkrechte Linie trägt den Tag: Schlaf der Nacht (Nachtviolett), erledigte Trainings (Glut),
+// jetzt (Herzschlag in der Tagesfarbe, schlägt leise), Geplantes (Glut) und Schlafenszeit (offener Kreis).
+// Ersetzt Energie-Karte und die drei Kacheln. Jede Zeile öffnet die passende Detailseite,
+// den Energieverlauf mit „Training simulieren“ gibt es über den Knopf darunter.
+struct PulseThread: View {
+    let t: CoachToday
+    let energy: CoachEnergy
+    let plan: EnergyPlan
+    var train: HomeTraining
+    @State private var curve = false
+    @ObservedObject private var theme = GlowTheme.shared
+    @Environment(\.colorScheme) private var scheme
+
+    static let night = Color(red: 0.36, green: 0.37, blue: 0.80)          // #5B5FC7
+    static let nightDark = Color(red: 0.55, green: 0.55, blue: 1.0)
+    static let glut = Color(red: 0.886, green: 0.345, blue: 0.180)        // #E2582E
+    static let glutDark = Color(red: 1.0, green: 0.45, blue: 0.30)
+    private var night: Color { scheme == .dark ? Self.nightDark : Self.night }
+    private var glut: Color { scheme == .dark ? Self.glutDark : Self.glut }
+
+    private static let hm: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "H:mm"; return f
+    }()
+    private func clock(_ d: Date) -> String { Self.hm.string(from: d) }
+
+    private func duration(_ minutes: Double) -> String {
+        let m = Int(minutes.rounded())
+        return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+    }
+
+    private func until(_ d: Date) -> String {
+        let m = Int(d.timeIntervalSinceNow / 60)
+        if m <= 5 { return "jetzt" }
+        if m < 60 { return "in \(m) Minuten" }
+        let h = Int((Double(m) / 60).rounded())
+        return h == 1 ? "in 1 Stunde" : "in \(h) Stunden"
+    }
+
+    // Energie laut Vorschau zu einem Zeitpunkt (für „Energie danach“)
+    private func level(at d: Date) -> Int? {
+        guard let p = plan.points.min(by: { abs($0.t.timeIntervalSince(d)) < abs($1.t.timeIntervalSince(d)) }) else { return nil }
+        return Int(p.v.rounded())
+    }
+
+    private var done: [EnergyItem] { plan.items.filter(\.done) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let n = t.night, n.asleep > 0 {
+                NavigationLink(value: CoachKind.sleep) {
+                    row(rail: .bar(night, 8), caption: "\(clock(n.bed)) bis \(clock(n.wake))", tint: night,
+                        title: "\(duration(n.asleep)) geschlafen",
+                        sub: t.sleep.value.map { "Schlaf \($0) %" + (t.sleep.word.isEmpty ? "" : ", \(t.sleep.word)") })
+                }
+                .buttonStyle(.plain)
+                gap
+            }
+            ForEach(done) { w in
+                NavigationLink(value: CoachKind.strain) {
+                    row(rail: .bar(glut, 5), caption: "\(clock(w.start)) bis \(clock(w.end))", tint: glut,
+                        title: w.label, sub: "Erledigt")
+                }
+                .buttonStyle(.plain)
+                gap
+            }
+            NavigationLink(value: CoachKind.recovery) { now }
+                .buttonStyle(.plain)
+            ForEach(plan.planned) { w in
+                gap
+                NavigationLink(value: CoachKind.strain) {
+                    row(rail: .bar(glut.opacity(0.9), 5), caption: "\(clock(w.start)), \(until(w.start))", tint: glut,
+                        title: w.symbol == "dumbbell.fill" ? (train.title ?? w.label) : w.label,
+                        sub: level(at: w.end).map { "Energie danach etwa \($0) %" })
+                }
+                .buttonStyle(.plain)
+            }
+            if plan.bedtime > Date() {
+                gap
+                row(rail: .end, caption: nil, tint: .secondary,
+                    title: "\(clock(plan.bedtime)) ins Bett", sub: "Energie dann etwa \(Int(plan.left.rounded())) %", small: true)
+            }
+            Button { curve = true } label: {
+                Label("Energieverlauf und simulieren", systemImage: "waveform.path.ecg")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(.primary)
+            .padding(.leading, 40)
+            .padding(.top, 14)
+        }
+        .padding(.horizontal, 4)
+        .sheet(isPresented: $curve) {
+            NavigationStack {
+                ScrollView { EnergyCard(energy: energy, plan: plan).padding(16) }
+                    .background(Color(uiColor: .systemGroupedBackground))
+                    .navigationTitle("Energie heute")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { curve = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    // „Jetzt“: großer Energiewert, darunter Erholung und Belastung in einem Satz
+    private var now: some View {
+        HStack(alignment: .top, spacing: 14) {
+            PulseBeat(color: theme.day)
+                .frame(width: 26, height: 92)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Jetzt").font(.footnote.weight(.semibold)).foregroundStyle(theme.day)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(Int(energy.now.rounded()))")
+                        .scaledFont(size: 64, weight: .bold, design: .default).monospacedDigit()
+                        .tracking(-2)
+                        .contentTransition(.numericText(value: energy.now))
+                    Text("% Energie").font(.headline)
+                }
+                .foregroundStyle(.primary)
+                Text(nowLine)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Öffnet die Erholung")
+    }
+
+    private var nowLine: String {
+        var parts: [String] = []
+        if let r = t.recovery.value { parts.append("Erholung \(r) %" + (t.recovery.provisional ? " (vorläufig)" : "")) }
+        if let s = t.strain.value { parts.append("Belastung \(s) %") }
+        var line = parts.joined(separator: ", ")
+        if !line.isEmpty { line += "." }
+        if !t.headline.isEmpty { line += (line.isEmpty ? "" : " ") + t.headline }
+        return line
+    }
+
+    private enum Rail { case bar(Color, CGFloat), end }
+
+    // Gepunktete Strecke zwischen zwei Ereignissen
+    private var gap: some View {
+        HStack(spacing: 0) {
+            Line().stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 7]))
+                .frame(width: 2, height: 22)
+                .frame(width: 26)
+            Spacer()
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func row(rail: Rail, caption: String?, tint: Color, title: String, sub: String?, small: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Group {
+                switch rail {
+                case .bar(let c, let w):
+                    Capsule().fill(c).frame(width: w).frame(maxHeight: .infinity)
+                case .end:
+                    Circle().strokeBorder(Color.secondary.opacity(0.7), lineWidth: 2).frame(width: 11, height: 11).padding(.top, 4)
+                }
+            }
+            .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                if let c = caption { Text(c).font(.footnote.weight(.semibold)).foregroundStyle(tint) }
+                Text(title).font(small ? .subheadline.weight(.semibold) : .headline).foregroundStyle(.primary)
+                if let s = sub { Text(s).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct Line: Shape {
+    func path(in r: CGRect) -> Path { Path { $0.move(to: CGPoint(x: r.midX, y: r.minY)); $0.addLine(to: CGPoint(x: r.midX, y: r.maxY)) } }
+}
+
+// Der Herzschlag aus dem Logo als Zeichen für „jetzt“: Linie mit Ausschlag, darunter ein Punkt, der leise pulsiert
+struct PulseBeat: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var beat = false
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height, x = w / 2
+            let dotY = h * 0.62
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: x, y: 0))
+                    p.addLine(to: CGPoint(x: x, y: dotY - 34))
+                    p.addLine(to: CGPoint(x: x - 7, y: dotY - 27))
+                    p.addLine(to: CGPoint(x: x + 9, y: dotY - 50))
+                    p.addLine(to: CGPoint(x: x, y: dotY - 10))
+                    p.addLine(to: CGPoint(x: x, y: dotY))
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                Circle().fill(color.opacity(0.18))
+                    .frame(width: 26, height: 26)
+                    .scaleEffect(beat ? 1.25 : 0.85)
+                    .opacity(beat ? 0.3 : 1)
+                    .position(x: x, y: dotY)
+                Circle().fill(color).frame(width: 11, height: 11).position(x: x, y: dotY)
+                Path { p in p.move(to: CGPoint(x: x, y: dotY + 6)); p.addLine(to: CGPoint(x: x, y: h)) }
+                    .stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 7]))
+            }
+        }
+        .onAppear {
+            guard !reduce else { return }
+            withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { beat = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Körper-Bühne (Home unter dem Puls-Faden, Jonas 2026-12-14)
+// Matte 3D-Figur (Licht-Variante), Mann oder Frau wie in den Einstellungen. Muskeln leuchten weich in ihrer Erholung:
+// Grün bereit, Gelb erholt sich, Glut frisch trainiert. Bilder: Grundkörper je Ansicht und Hell/Dunkel (hb_<m|w>_<f|b>_<l|d>)
+// plus eine weiche Graustufen-Maske je Muskelgruppe (hm_<m|w>_<f|b>_<gruppe>), eingefärbt erst hier.
+// Gerendert aus den CC0-Modellen von MakeHuman, Quelle in den Projektdateien celado/home-neu/quelle/.
+// Wischen oder Tippen dreht die Figur (vorne/hinten).
+struct BodyStage: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @StateObject private var data = MuscleRecoveryData()
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var back = false
+    @State private var turn: Double = 0
+
+    private var sex: String { MuscleFigure.resolve(figure) }
+    private var dark: Bool { scheme == .dark }
+    static let front = ["chest", "delt", "bi", "abs", "quad", "back"]
+    static let rear = ["back", "delt", "tri", "erector", "glute", "ham", "calf"]
+
+    static func tint(_ l: MuscleGroupRecovery.Level, dark: Bool) -> Color {
+        switch l {
+        case .ready: return dark ? Color(red: 0.42, green: 0.90, blue: 0.62) : Color(red: 0.60, green: 0.86, blue: 0.71)
+        case .recovering: return dark ? Color(red: 1.0, green: 0.82, blue: 0.40) : Color(red: 0.99, green: 0.85, blue: 0.55)
+        case .fresh: return dark ? Color(red: 1.0, green: 0.52, blue: 0.36) : Color(red: 1.0, green: 0.66, blue: 0.55)
+        }
+    }
+    // Zahlen daneben kräftiger, damit sie lesbar bleiben
+    static func ink(_ l: MuscleGroupRecovery.Level) -> Color {
+        switch l {
+        case .ready: return GlowTone.good.color
+        case .recovering: return GlowTone.mid.color
+        case .fresh: return PulseThread.glut
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HomeSectionTitle(text: "Dein Körper heute")
+            Text(data.anyTrained ? (data.tip.map { String($0.replacingOccurrences(of: "**", with: "")) } ?? data.readyText)
+                                 : "Nach deinem ersten Training siehst du hier, welche Muskeln bereit sind.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+                .fixedSize(horizontal: false, vertical: true)
+            figureView
+                .frame(maxWidth: .infinity)
+                .frame(height: Glow.largeText ? 360 : 440)
+                .padding(.top, 4)
+            if data.anyTrained { legend }
+        }
+        .task(id: engine.dataRev) { if engine.ready { await data.load(engine) } }
+        .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
+    }
+
+    private var figureView: some View {
+        let v = back ? "b" : "f"
+        let groups = data.anyTrained ? data.groups.filter { (back ? Self.rear : Self.front).contains($0.id) } : []
+        return ZStack {
+            Ellipse()
+                .fill(RadialGradient(colors: [Color.black.opacity(dark ? 0.5 : 0.14), .clear], center: .center, startRadius: 0, endRadius: 110))
+                .frame(width: 220, height: 22)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 6)
+            ZStack {
+                Image("hb_\(sex)_\(v)_\(dark ? "d" : "l")").resizable().scaledToFit()
+                ForEach(groups) { g in
+                    let mask = Image("hm_\(sex)_\(v)_\(g.id)").resizable().scaledToFit().luminanceToAlpha()
+                    Self.tint(g.level, dark: dark).opacity(0.8).mask(mask)
+                    Image("hb_\(sex)_\(v)_\(dark ? "d" : "l")").resizable().scaledToFit()
+                        .blendMode(.multiply).opacity(dark ? 0.3 : 0.6).mask(mask)
+                }
+            }
+            .compositingGroup()
+            .rotation3DEffect(.degrees(turn), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { flip() }
+        .gesture(DragGesture(minimumDistance: 24).onEnded { v in if abs(v.translation.width) > 40 { flip() } })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(back ? "Körper von hinten" : "Körper von vorne")
+        .accessibilityValue(data.anyTrained ? data.readyText : "Noch keine Trainingsdaten")
+        .accessibilityHint("Doppeltippen dreht die Figur")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func flip() {
+        if reduce { back.toggle(); return }
+        withAnimation(.easeIn(duration: 0.18)) { turn = 90 } completion: {
+            back.toggle(); turn = -90
+            withAnimation(.easeOut(duration: 0.24)) { turn = 0 }
+        }
+    }
+
+    // Bis zu vier Muskeln mit Zahl: was frisch ist zuerst, dann was bereit ist
+    private var legend: some View {
+        let s = data.sorted.filter(\.trained)
+        let pick = Array((s.prefix(2) + s.suffix(2)).reduce(into: [MuscleGroupRecovery]()) { if !$0.contains($1) { $0.append($1) } }.prefix(4))
+        return LazyVGrid(columns: Glow.columns(4, spacing: 8), alignment: .leading, spacing: 10) {
+            ForEach(pick) { g in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(g.pct) %").scaledFont(size: 20, weight: .bold).monospacedDigit().foregroundStyle(Self.ink(g.level))
+                    Text(g.name).font(.caption).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(g.when).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 4)
     }
 }
