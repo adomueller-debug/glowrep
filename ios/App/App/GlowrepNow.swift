@@ -276,10 +276,10 @@ enum NowEngine {
             }
             let rest: String
             switch t?.level {
-            case 2?: rest = "Du bist gut erholt. Leg heute ruhig etwas drauf."
-            case 1?: rest = "Deine Werte passen. Trainier wie geplant."
-            case 0?: rest = "Dein Körper ist noch müde. Nimm heute etwas weniger Gewicht."
-            case -1?: return NowMoment(kind: .training, label: greeting(now), lead: "Heute lieber Pause.",
+            case .some(2): rest = "Du bist gut erholt. Leg heute ruhig etwas drauf."
+            case .some(1): rest = "Deine Werte passen. Trainier wie geplant."
+            case .some(0): rest = "Dein Körper ist noch müde. Nimm heute etwas weniger Gewicht."
+            case .some(-1): return NowMoment(kind: .training, label: greeting(now), lead: "Heute lieber Pause.",
                                        rest: t?.advice ?? "Dein Körper braucht Ruhe.", action: "Training ansehen")
             default: rest = train.time.map { "Um \($0) Uhr steht es im Plan." } ?? "Es steht heute im Plan."
             }
