@@ -45,9 +45,10 @@ xcrun simctl privacy "$UDID" grant all "$BUNDLE" 2>/dev/null || true
 # Health-Abfrage: Knöpfe über AXe suchen und tippen (falls AXe da ist und Watch-Simulatoren kann)
 tap_allow() {
   command -v axe >/dev/null || { echo "(AXe fehlt, Health-Abfrage nicht getippt)"; return; }
-  for round in $(seq 1 12); do
+  toggled=""
+  for round in $(seq 1 16); do
     axe describe-ui --udid "$UDID" > "$OUT/ui-$round.json" 2>"$OUT/ui-$round.err" || { echo "AXe describe-ui: $(head -c 300 "$OUT/ui-$round.err")"; return; }
-    pt=$(python3 - "$OUT/ui-$round.json" "$round" <<'EOF2'
+    pt=$(python3 - "$OUT/ui-$round.json" "$round" "$toggled" <<'EOF2'
 import json, re, sys
 try: tree = json.load(open(sys.argv[1]))
 except Exception: sys.exit()
@@ -61,9 +62,15 @@ def walk(n):
 nodes = list(walk(tree))
 labels = [str(n.get("AXLabel") or n.get("title") or "").strip() for n in nodes]
 print("UI " + sys.argv[2] + ": " + " | ".join(l for l in labels if l)[:600], file=sys.stderr)
+page = "write" if "Write Access" in labels else "read" if "Read Access" in labels else ""
+# Erst auf jeder Seite (Schreiben, Lesen) "Alle angefragten Daten" einschalten, dann Weiter/Fertig
 for n, lab in zip(nodes, labels):
     f = n.get("frame") or {}
-    if want.match(lab) and f:
+    if page and page not in sys.argv[3] and re.match(r"^(All Requested Data Below|Alle angefragten Daten unten|Turn On All|Alle aktivieren)$", lab, re.I) and f:
+        print(f"{f['x'] + f['width'] / 2:.0f} {f['y'] + f['height'] / 2:.0f} {lab} {page}"); sys.exit()
+for n, lab in zip(nodes, labels):
+    f = n.get("frame") or {}
+    if want.match(lab) and f and (not page or page in sys.argv[3]):
         print(f"{f['x'] + f['width'] / 2:.0f} {f['y'] + f['height'] / 2:.0f} {lab}"); break
 EOF2
 )
@@ -73,6 +80,7 @@ EOF2
       sleep 1; continue
     fi
     echo "Tippe: $pt"
+    case "$pt" in *"Data Below write"*|*"Daten unten write"*) toggled="$toggled write" ;; *"Data Below read"*|*"Daten unten read"*) toggled="$toggled read" ;; esac
     axe tap -x "$(echo "$pt" | cut -d' ' -f1)" -y "$(echo "$pt" | cut -d' ' -f2)" --udid "$UDID" || true
     sleep 1.5
     case "$pt" in *Allow*|*Erlauben*|*Done*|*Fertig*) return ;; esac

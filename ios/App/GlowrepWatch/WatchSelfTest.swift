@@ -117,8 +117,8 @@ enum WatchSelfTest {
         Task { await m.startWorkout(tellPhone: true) }
         await sleep(2)
         await snap("health-freigabe")
-        let running = await wait(40) { w.running || w.problem != nil }
-        check("Workout läuft", w.running, w.problem ?? (running ? "" : "nach 40 s nicht gestartet (wartet auf Apple-Health-Freigabe: \(w.starting))"))
+        let running = await wait(120) { w.running || w.problem != nil }
+        check("Workout läuft", w.running, w.problem ?? (running ? "" : "nach 120 s nicht gestartet (wartet auf Apple-Health-Freigabe: \(w.starting))"))
         check("Start ans iPhone gemeldet", (m.sentLog ?? []).contains { $0["action"] as? String == "start" })
         if w.running {
             let hr = await wait(30) { w.heartRate > 0 }
