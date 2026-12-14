@@ -2594,6 +2594,16 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 1) => n == null || n === '' || isNaN(n) ? '–' : (Math.round(n * 10 ** d) / 10 ** d).toLocaleString('de-DE');
 const num = v => { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
+// Satzwerte: nur sinnvolle Bereiche speichern (KI-Tester tim: 0 kg × 999 Wdh., „82,5.5“ wurden übernommen)
+const SET_MAX = { kg: 500, reps: 100, sec: 900, min: 300 };
+function setNum(f, v) {
+  const t = String(v == null ? '' : v).trim().replace(',', '.'); if (t === '') return null;
+  if (!/^\d*\.?\d*$/.test(t)) { toast('Bitte nur eine Zahl eintragen, z. B. 82,5'); return num(t.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1')); }
+  const n = num(t); if (n == null) return null;
+  const mx = SET_MAX[f] || 1000;
+  if (n > mx) { toast(f === 'kg' ? `Mehr als ${mx} kg? Bitte prüfen.` : f === 'reps' ? `Mehr als ${mx} Wiederholungen? Bitte prüfen.` : 'Der Wert ist sehr hoch. Bitte prüfen.'); return mx; }
+  return Math.max(0, n);
+}
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const parseISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const today = () => iso(new Date());
@@ -2661,7 +2671,7 @@ async function initSync() {
   const localSnap = { sessions: Object.assign({}, S.sessions), baselines: Object.assign({}, S.baselines), profile: JSON.parse(JSON.stringify(S.profile)) };
   const got = { s: false, b: false, p: false };
   const timer = setTimeout(() => { if (!(got.s && got.b && got.p)) { S.sync = 'slow'; renderSync(); } }, 10000);
-  const done = () => { if (got.s && got.b && got.p) { clearTimeout(timer); DB.ready = true; S.sync = 'synced'; S.syncSettled = true; renderSync(); checkPlanLink(); flushEarly(); rerender(); } };
+  const done = () => { if (got.s && got.b && got.p) { clearTimeout(timer); DB.ready = true; S.sync = 'synced'; S.syncSettled = true; renderSync(); checkPlanLink(); flushEarly(); newAccount(); rerender(); dataChanged(); } };
   const fail = e => { clearTimeout(timer); S.sync = 'local'; renderSync(); };
   ref('baselines').onSnapshot(snap => {
     if (snap.exists && !DB.dirty['baselines:']) S.baselines = dclone(snap.data().map) || {};
@@ -3437,7 +3447,7 @@ function renderProgress() {
   hcClear();
   const p = TR_P[S.trP] ? S.trP : '7', m = TR_M[S.trM] ? S.trM : 'min', rm = ['r', 's', 'v'].includes(S.trR) ? S.trR : 's';
   const ss = sessionsSorted().filter(([, s]) => s.day !== 'Y' && Object.keys(s.ex || {}).some(k => doneSets(s, k).length));
-  let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><div class="eyebrow">${ss.length} Trainings · ${increases()} Steigerungen${(() => { const st = streak(); return st ? ` · Serie ${st} ${st === 1 ? 'Woche' : 'Wochen'}` : ''; })()}</div><h1>Trends</h1></div></div>`;
+  let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><div class="eyebrow">${ss.length} ${ss.length === 1 ? 'Training' : 'Trainings'} · ${(n => n + (n === 1 ? ' Steigerung' : ' Steigerungen'))(increases())}${(() => { const st = streak(); return st ? ` · Serie ${st} ${st === 1 ? 'Woche' : 'Wochen'}` : ''; })()}</div><h1>Trends</h1></div></div>`;
   h += `<div class="ex-o tr-per"><span class="cap">Zeitraum</span><div class="seg" role="group" aria-label="Zeitraum" style="grid-template-columns:repeat(4,1fr)">${Object.entries(TR_P).map(([k, [l]]) => `<button data-trp="${k}" aria-pressed="${k === p}"><b>${esc(l.replace('Letzte ', '').replace(' Monate', ' Mon.').replace(' Tage', ' T.'))}</b></button>`).join('')}</div></div>`;
   // Fortschritt-Diagramm
   const td = trendData(p, m);
@@ -3519,7 +3529,7 @@ function renderSetup() {
   h += restSetupHTML();
   h += suppSetupHTML();
   h += calSetupHTML();
-  h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="field"><label for="pName">Dein Name (für die Begrüßung)</label><input class="inp" id="pName" data-p="name" value="${esc(S.profile.name || (legacy() ? 'Jonas' : ''))}" placeholder="Name" style="font-family:var(--f)"></div><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
+  h += `<h2>Daten</h2><div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="field"><label for="pName">Dein Name (für die Begrüßung)</label><input class="inp" id="pName" data-p="name" value="${esc(S.profile.name || '')}" placeholder="Name" style="font-family:var(--f)"></div><div class="cap" id="sync" style="font-size:14px">${esc(syncText())}</div><div class="cap" style="font-size:13px">${Object.keys(S.sessions).length} Trainings gespeichert</div>${window.GB_ACCOUNT ? GB_ACCOUNT() : ''}<button class="btn sec" id="exportBk">Backup exportieren (JSON)</button><label class="btn sec" style="cursor:pointer">Backup importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label><button class="btn danger" id="reset">${S.confirmReset ? 'Wirklich alles löschen? Tippen zum Bestätigen' : 'Alle Daten zurücksetzen'}</button>${S.confirmReset ? '<button class="btn sec" id="resetNo">Abbrechen</button>' : ''}</div>`;
   h += `<div class="card pad cap" style="font-size:14px"><b style="color:var(--ink)">Als App auf dem iPhone:</b> Seite in Safari öffnen, auf Teilen tippen und „Zum Home-Bildschirm“ wählen.</div>`;
   h = setupPage(h);
   $('#app').innerHTML = h;
@@ -3695,7 +3705,7 @@ function renderGA() {
     const q = steps[GA.step];
     h += `<div class="eyebrow">${q.text || q.times || q.supps || q.cal ? 'Einrichtung' : 'Ziel-Assistent'}</div><h1 class="ex-name">${esc(q.q)}</h1>`;
     if (q.text || q.times || q.supps || q.cal) h += gaExtraHTML(q);
-    else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
+    else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" data-unit="kg" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
     else h += `<div class="opts">${q.o.map(([v, l]) => `<button class="opt" data-ga="${v}" aria-pressed="${GA.a[q.k] === v}">${esc(l)}</button>`).join('')}</div>`;
     bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal ? '' : (GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
   } else {
@@ -3888,7 +3898,7 @@ function delSet(i) {
 })();
 
 /* ---------- daily greeting ---------- */
-function userName() { return (S.profile.name || (legacy() ? 'Jonas' : '')).trim(); }
+function userName() { return (S.profile.name || '').trim(); }  // kein fester Name mehr: neue Konten sahen kurz „Jonas“ (KI-Tester 13.12.2026)
 function dayHash(d) { let h = 0; for (const c of d) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 const MOT = {
   t: ['Jede saubere Wiederholung zählt.', 'Stark anfangen, sauber beenden.', 'Heute baust du am Körper von morgen.', 'Konstanz schlägt Motivation. Du bist da.', 'Kleine Schritte, großer Unterschied.', 'Disziplin ist, was bleibt, wenn die Lust weg ist.', 'Der schwerste Satz ist der, den du nicht machst.', 'Du musst nicht perfekt sein, nur dranbleiben.', 'Stärker als gestern reicht völlig.', 'Heute zählt, was du daraus machst.'],
@@ -4042,9 +4052,9 @@ function checkCard(dt, compact) {
   }
   const p = S.chkPain != null ? S.chkPain : c && c.pain != null ? c.pain : null;
   return `<div class="card pad chk"><div class="row-name" style="font-size:18px">Sonntags-Check</div><div class="cap" style="margin-top:2px">Einmal pro Woche, morgens nüchtern.</div>
-  <div class="field" style="margin-top:12px"><label for="chkKg">Körpergewicht (kg)</label><input class="inp" id="chkKg" inputmode="decimal" value="${c && c.kg != null ? esc(fmt(c.kg)) : ''}" placeholder="${bwNow() != null ? esc(fmt(bwNow())) : 'kg'}"></div>
+  <div class="field" style="margin-top:12px"><label for="chkKg">Körpergewicht</label><input class="inp" id="chkKg" data-unit="kg" inputmode="decimal" value="${c && c.kg != null ? esc(fmt(c.kg)) : ''}" placeholder="${bwNow() != null ? esc(fmt(bwNow())) : ''}"></div>
   ${rehaOn() ? '' : '<!--'}<div class="field" style="margin-top:12px"><label>${hasGroin() ? 'Squeeze-Test: Schmerz 0–10' : 'Beschwerden diese Woche: Schmerz 0–10'}</label><div class="cap" style="margin-bottom:4px">${hasGroin() ? 'Rückenlage, Knie angewinkelt, Faust zwischen die Knie, 5 s maximal drücken.' : 'Wie stark waren die Beschwerden im Schnitt?'}</div><div class="p11">${Array.from({ length: 11 }, (_, i) => `<button data-chk-pain="${i}" aria-pressed="${p === i}" class="${i <= 2 ? 'g' : i <= 4 ? 'y' : 'r'}">${i}</button>`).join('')}</div></div>${rehaOn() ? '' : '-->'}
-  <button class="btn pri" id="chkSave" data-chkwk="${wk}" style="margin-top:14px">Check speichern</button></div>`;
+  <button class="btn pri" id="chkSave" data-chkwk="${wk}" style="margin-top:14px">Speichern</button></div>`;
 }
 function saveCheck(wk) {
   const kg = num($('#chkKg').value), pain = S.chkPain != null ? S.chkPain : (checkFor(wk) || {}).pain;
@@ -4147,7 +4157,7 @@ function analysisHTML() {
     const st = wks.map(w => rangeStats(w, addDays(w, 7)));
     const labels = wks.map(w => { const d = parseISO(w); return `${d.getDate()}.${d.getMonth() + 1}.`; });
     const vols = st.map(x => x.vol), sel = S.barSel != null ? S.barSel : 5;
-    h += `<div class="card pad"><div class="row-name">Volumen pro Woche</div><div class="cap">Gewicht × Wiederholungen. Tippe auf einen Balken.</div>${barsSVG(vols, labels, v => tonnes(v), sel)}<div class="cap num" id="barRead">${esc(labels[sel])}: ${tonnes(vols[sel])} · ${st[sel].trainings} Trainings · ${st[sel].sets} Sätze · ${st[sel].rec.length} Rekorde</div></div>`;
+    h += `<div class="card pad"><div class="row-name">Volumen pro Woche</div><div class="cap">Gewicht × Wiederholungen. Tippe auf einen Balken.</div>${barsSVG(vols, labels, v => tonnes(v), sel)}<div class="cap num" id="barRead">${esc(labels[sel])}: ${tonnes(vols[sel])} · ${st[sel].trainings} ${st[sel].trainings === 1 ? 'Training' : 'Trainings'} · ${st[sel].sets} Sätze · ${st[sel].rec.length} Rekorde</div></div>`;
     const si = wks.map(w => strengthIndex(addDays(w, 7)));
     h += `<div class="card pad"><div class="row-name">Kraftindex</div><div class="cap">Durchschnittliche Kraft (geschätztes 1RM) über deinem Startwert</div>${lineSVG(si, labels, v => (v >= 0 ? '+' : '') + fmt(v, 1) + ' %')}</div>`;
     const ck = wks.map(w => checkFor(w));
@@ -4534,9 +4544,10 @@ const GW = window.GW = {
     s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
     for (let j2 = arr.length; j2 < j; j2++) arr[j2] = null;
     const base = arr[j] ? {} : Object.assign({}, prefill(it, sid, j)); delete base.pre;
-    arr[j] = Object.assign({ d: 0 }, base, arr[j], { [f]: num(v) });
-    SH.draft[it.ex + ':' + j] = Object.assign({}, SH.draft[it.ex + ':' + j], { [f]: num(v), pre: 0 });
-    if (f === 'kg') { carryKg(s, sid, it, j, num(v)); clearTimeout(GW.carryT); GW.carryT = setTimeout(() => { liveSig = ''; try { liveTick(); } catch (e) { } }, 400); }
+    const nv = setNum(f, v);
+    arr[j] = Object.assign({ d: 0 }, base, arr[j], { [f]: nv });
+    SH.draft[it.ex + ':' + j] = Object.assign({}, SH.draft[it.ex + ':' + j], { [f]: nv, pre: 0 });
+    if (f === 'kg') { carryKg(s, sid, it, j, nv); clearTimeout(GW.carryT); GW.carryT = setTimeout(() => { liveSig = ''; try { liveTick(); } catch (e) { } }, 400); }
     s.updated = Date.now(); clearTimeout(GW.saveT); GW.saveT = setTimeout(() => { persist('session', sid); try { hcClear(); renderToday(); } catch (e) { } }, 500);
   },
   // Satz abhaken oder zurücknehmen; true = erledigt, false = Wert fehlt
@@ -4852,7 +4863,7 @@ function nativeUIStart(post) {
     if (inp.tagName === 'SELECT') return { t: 'select', label: lab ? raw(lab) : '', value: inp.value, options: [...inp.options].map(o => ({ v: o.value, label: o.text })), act: id(inp) };
     if (inp.type === 'checkbox') return { t: 'toggle', label: lab ? raw(lab) : one(f), on: inp.checked, act: id(inp) };
     const im = inp.getAttribute('inputmode'), ty = inp.type;
-    return { t: 'field', label: lab ? raw(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA' };
+    return { t: 'field', label: lab ? raw(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA', unit: inp.dataset.unit || '' };
   }
   function setsNode(s) {
     const head = [...s.querySelectorAll('.sets-h span')].map(one).filter(Boolean).filter(x => x !== '#');
@@ -5404,12 +5415,13 @@ $('#sheet').addEventListener('click', e => {
 $('#sheet').addEventListener('input', e => {
   const el = e.target; if (!el.dataset.f) return;
   const i = +el.dataset.i, it = itemFor(SH.day, SH.idx, curDate()), sid = sidFor(curDate(), SH.day), s = S.sessions[sid];
-  hcClear(); const k = it.ex + ':' + i; SH.draft[k] = Object.assign({}, SH.draft[k], { [el.dataset.f]: num(el.value), pre: 0 });
+  const nv = setNum(el.dataset.f, el.value);
+  hcClear(); const k = it.ex + ':' + i; SH.draft[k] = Object.assign({}, SH.draft[k], { [el.dataset.f]: nv, pre: 0 });
   // auto-save every typed value, even before the set is ticked, so nothing is lost on close/reopen
   const ss = sess(sid, SH.day, curDate(), true); ss.ex = ss.ex || {}; const arr = ss.ex[it.ex] = ss.ex[it.ex] || [];
   for (let j = arr.length; j < i; j++) arr[j] = null;
-  arr[i] = Object.assign({ d: 0 }, arr[i], { [el.dataset.f]: num(el.value) }); ss.updated = Date.now();
-  if (el.dataset.f === 'kg') carryKg(ss, sid, it, i, num(el.value));
+  arr[i] = Object.assign({ d: 0 }, arr[i], { [el.dataset.f]: nv }); ss.updated = Date.now();
+  if (el.dataset.f === 'kg') carryKg(ss, sid, it, i, nv);
   clearTimeout(SH.saveT); SH.saveSid = sid; SH.saveT = setTimeout(() => { SH.saveT = null; persist('session', sid); }, 500);
 });
 $('#sheet').addEventListener('change', e => {
@@ -5489,7 +5501,11 @@ function newDayKey(P) { // day letters stay fixed once used, so logged trainings
   for (let c = 65; c <= 90; c++) { const k = String.fromCharCode(c); if (k !== 'R' && k !== 'Y' && !used.has(k)) return k; }
   return 'Z';
 }
-function savePlan() { applyPlan(); persist('profile'); rerender(); }
+function savePlan() { applyPlan(); persist('profile'); rerender(); dataChanged(); }
+// Neues Konto ohne Daten: sofort als neu markieren, damit nie Jonas' Startplan, Supplements oder Name durchscheinen
+function newAccount() { if (needsSetup() && !S.profile.isNew) { S.profile.isNew = 1; applyPlan(); persist('profile'); } }
+// iPhone-App: Home (nativ) soll Plan, Rhythmus und Supplements neu laden
+function dataChanged() { try { window.webkit.messageHandlers.glowrepNative.postMessage({ type: 'data' }); } catch (e) { } }
 function hasData() { const p = S.profile; return Object.keys(S.sessions).length || Object.keys(S.baselines).length || Object.keys(p.goals || {}).length || (p.bw || []).length || p.plan || p.bwStart != null || (p.checks || []).length; }
 function needsSetup() { return !!S.syncSettled && !S.profile.myPlan && !S.profile.setup && (!!S.profile.isNew || !hasData()); }
 
@@ -5583,7 +5599,7 @@ function saveWizard() {
   S.profile.myPlan = wizPlan(); S.profile.reha = WZ.reha && WZ.areas.length > 0; S.profile.setup = 1; S.profile.focus = WZ.focus; S.profile.exp = WZ.exp;
   S.profile.warm = WZ.warm; S.profile.mob = WZ.mob;
   if (!keepLegacy) { S.profile.rehaAreas = WZ.reha ? WZ.areas.slice() : []; S.profile.rehaLvl = WZ.lvl; if (WZ.reha && WZ.areas.includes('groin')) S.profile.copen = WZ.lvl >= 3 ? 2 : 1; }
-  applyPlan(); persist('profile'); hideSheet();
+  applyPlan(); persist('profile'); hideSheet(); dataChanged();
   if (WZ.sw) { rerender(); toast('Neue Vorlage übernommen'); return; }
   toast('Dein Plan ist eingerichtet'); if (!S.profile.plan) setTimeout(openGoalAssistant, 450);
 }

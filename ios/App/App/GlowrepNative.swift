@@ -71,6 +71,7 @@ final class GlowrepEngine: ObservableObject {
     struct Cele: Equatable { let id = UUID(); let title: String; let value: String; let text: String }
 
     @Published var ready = false
+    @Published var dataRev = 0              // Web-App meldet geänderte Daten (Sync fertig, Plan eingerichtet): Home lädt neu
     @Published var gated = false
     @Published var gate: UINode?
     @Published var app: UINode?
@@ -99,6 +100,8 @@ final class GlowrepEngine: ObservableObject {
     func receive(_ body: [String: Any]) {
         guard let type = body["type"] as? String else { return }
         switch type {
+        case "data":
+            dataRev += 1
         case "ui":
             let n = UINode(body)
             if let t = n.str("tab") {

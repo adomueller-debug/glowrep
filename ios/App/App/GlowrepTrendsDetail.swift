@@ -1188,7 +1188,10 @@ struct MuscleRecoveryDetail: View {
 
     private func legend(_ l: MuscleGroupRecovery.Level, _ t: String) -> some View {
         HStack(spacing: 4) {
-            Circle().fill(MuscleGroupRecovery.color(l)).frame(width: 7, height: 7)
+            // Form statt nur Farbe (Farbsehschwäche, KI-Tester aylin): voll = frisch, halb = erholt sich, Haken = bereit
+            Image(systemName: l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill")
+                .font(.system(size: 9, weight: .bold)).foregroundStyle(MuscleGroupRecovery.color(l))
+                .accessibilityHidden(true)
             Text(t).font(.caption).foregroundStyle(.secondary)
         }
     }
