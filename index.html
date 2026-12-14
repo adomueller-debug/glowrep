@@ -1777,7 +1777,8 @@ const WARM_ALT = { cardio: ['erg', 'bike', 'crosstrainer', 'rower', 'stepper', '
 const firstEx = () => { const d = DAYS[curDayKey()] || DAYS[Object.keys(DAYS)[0]]; const it = d && d.items.find(x => x.ex !== 'copen' && (TRACK[x.ex] || {}).type !== 'cardio'); return it ? it.ex : 'gobletsq'; };
 function warmEx(s, w) { return w.ex === 'warmsets' ? firstEx() : (s && s.wsw && s.wsw[w.ex]) || w.ex; }
 const warmName = (w, cur) => w.ex === 'warmsets' ? 'Aufwärmsätze: ' + EX[cur].n : EX[cur].n;
-function warmSkipped(s, w) { return !!(s && s.wskip && s.wskip[w.ex]); }
+// s.noWarm: Aufwärmen für dieses Training abgeschaltet (Schalter im Fitness-Tab, Jonas 2026-12-14)
+function warmSkipped(s, w) { return !!(s && ((s.wskip && s.wskip[w.ex]) || (s.noWarm && wg(w) === 'w'))); }
 // Aufwärmen und Reha dieses Trainings: Liste aus dem Profil (WARM) plus spontan hinzugefügte Übungen (s.wadd, Jonas 2026-12-08).
 // Freies Training (Tag F) hat nur die hinzugefügten. Positionen ab WARM.length zeigen in s.wadd.
 function PW(s) { const base = s && s.day === 'F' ? [] : WARM, x = s && Array.isArray(s.wadd) ? s.wadd.filter(w => w && EX[w.ex]) : []; return x.length ? base.concat(x) : base; }
@@ -2916,12 +2917,15 @@ function lastLine(ex, sid) {
   return '';
 }
 function prepCard(g, s, extra) {
+  // Aufwärmen als Schalter (Jonas 2026-12-14): vor dem Start an/aus, aus = nur die Kopfzeile
+  const sw = g === 'w' && !(s && s.started) && !(s && s.finished) ? (s && s.noWarm ? '0' : '1') : '';
+  if (sw === '0') return `<div class="card"><button class="warm-h" data-toggle="w" data-sw="0" aria-expanded="false"><div><div class="t">${GRP.w.t}</div><div class="cap">Heute ohne Aufwärmen</div></div></button></div>`;
   const items = PW(s).map((w, i) => Object.assign({ i, cur: warmEx(s, w) }, w)).filter(w => wg(w) === g && !warmSkipped(s, w));
   const done = items.filter(w => s && s.warm && s.warm[w.ex]).length + extra.filter(x => x.done).length;
   const total = items.length + extra.length, open = S.open[g];
   if (!total) return '';
   const chk = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  let h = `<div class="card ${open ? 'open' : ''}"><button class="warm-h" data-toggle="${g}" aria-expanded="${!!open}"><div><div class="t">${GRP[g].t}</div><div class="cap">${esc(GRP[g].sub.replace(/ · ca\. \d+ min/, ''))} · ca. ${fmtMin(g === 'w' ? dayDur(curDayKey() in DAYS ? curDayKey() : 'A').warm : dayDur(curDayKey() in DAYS ? curDayKey() : 'A').reha)}</div><div class="prog"><i style="width:${done / total * 100}%"></i></div></div><div style="display:flex;align-items:center;gap:10px"><span class="num cap" style="font-weight:700;white-space:nowrap">${done ? `${done}/${total}` : `${total} Übungen`}</span><svg class="chev" width="10" height="16" viewBox="0 0 10 16"><path d="M2 2l6 6-6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div></button>`;
+  let h = `<div class="card ${open ? 'open' : ''}"><button class="warm-h" data-toggle="${g}"${sw ? ` data-sw="${sw}"` : ''} aria-expanded="${!!open}"><div><div class="t">${GRP[g].t}</div><div class="cap">${esc(GRP[g].sub.replace(/ · ca\. \d+ min/, ''))} · ca. ${fmtMin(g === 'w' ? dayDur(curDayKey() in DAYS ? curDayKey() : 'A').warm : dayDur(curDayKey() in DAYS ? curDayKey() : 'A').reha)}</div><div class="prog"><i style="width:${done / total * 100}%"></i></div></div><div style="display:flex;align-items:center;gap:10px"><span class="num cap" style="font-weight:700;white-space:nowrap">${done ? `${done}/${total}` : `${total} Übungen`}</span><svg class="chev" width="10" height="16" viewBox="0 0 10 16"><path d="M2 2l6 6-6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div></button>`;
   if (open) {
     h += `<div class="list">${items.map(w => `<div class="swp" data-swpw="${w.i}">${SWP_BG}<div class="row" style="grid-template-columns:64px 1fr auto"><button class="thumb" data-warm="${w.i}" aria-label="${esc(warmName(w, w.cur))} ansehen">${figSVG(w.cur)}</button><button class="row-txt" data-warm="${w.i}" style="text-align:left"><div class="row-name">${esc(warmName(w, w.cur))}</div><div class="row-meta">${esc(w.dose)} · ca. ${fmtMin(w.sec)}</div></button><button class="check ${s && s.warm && s.warm[w.ex] ? 'on' : ''}" data-wcheck="${w.ex}" aria-label="Erledigt">${chk}</button></div></div>`).join('')}`;
     h += extra.map(x => x.html).join('') + '</div>';
@@ -4557,6 +4561,8 @@ const GW = window.GW = {
     if (wg(w) === 'r' && !s.ph.t && s.warm[w.ex]) s.ph.t = Date.now();
     GW.touch(L);
   },
+  // Schalter „Aufwärmen“ im Fitness-Tab (vor dem Start): aus = dieses Training ohne Aufwärmen
+  warmOn(on) { const L = GW.sel(); if (!L) return; L.s.noWarm = on ? 0 : 1; if (!on) S.open.w = false; GW.touch(L); },
   // „Aufwärmen erledigt“: Teil abschließen, Dauer bleibt stehen
   endWarm() { const L = GW.live(); if (!L) return; const s = L.s; s.pend = Object.assign({}, s.pend, { w: 1 });
     // Jonas 2026-12-08: „Aufwärmen erledigt“ hakt auch die noch offenen Aufwärmübungen ab
@@ -4868,7 +4874,7 @@ function nativeUIStart(post) {
     if (ck) { o.check = has(ck, 'on') || ck.getAttribute('aria-pressed') === 'true' || has(e, 'on') || has(e, 'done'); if (ck.tagName === 'BUTTON') o.checkAct = id(ck); }
     const prog = e.querySelector('.prog i');
     if (prog) o.prog = (parseFloat(prog.style.width) || 0) / 100;
-    if (has(e, 'warm-h')) { o.phase = e.dataset.toggle || ''; o.open = e.getAttribute('aria-expanded') === 'true'; }
+    if (has(e, 'warm-h')) { o.phase = e.dataset.toggle || ''; o.open = e.getAttribute('aria-expanded') === 'true'; if (e.dataset.sw) o.sw = e.dataset.sw === '1'; }
     if (e.querySelector('.chev') || has(e, 'srow')) o.chev = true;
     if (act) o.act = act;
     if (e.getAttribute('aria-expanded') != null) o.expanded = e.getAttribute('aria-expanded') === 'true';

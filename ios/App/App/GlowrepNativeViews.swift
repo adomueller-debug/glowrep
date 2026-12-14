@@ -1659,7 +1659,10 @@ struct PhaseHead: View {
     @EnvironmentObject var engine: GlowrepEngine
 
     private var reha: Bool { (node.str("title") ?? "").hasPrefix("Reha") }
-    private var color: Color { reha ? Color(red: 1, green: 0.27, blue: 0.33) : .orange }
+    // Graphit statt Orange/Rot (Orange nur Belastung/Energie/Muskeln, Jonas 2026-12-14)
+    private var color: Color { Glow.ink }
+    // Schalter „Aufwärmen“ vor dem Start (nil = kein Schalter)
+    private var sw: Bool? { node.raw["sw"] as? Bool }
 
     // „Leiste und Adduktoren, Sprunggelenk · ca. 14 min“ → Bereiche + Dauer
     private var parts: (areas: [String], time: String?) {
@@ -1673,15 +1676,46 @@ struct PhaseHead: View {
     var body: some View {
         let p = parts
         let done = node.num("prog") ?? 0
+        if let on = sw {
+            // Aufwärmen als Schalter (Entwurf Fitness): an = Liste aufklappbar, aus = „Heute ohne Aufwärmen“
+            HStack(spacing: 12) {
+                Button { if on { withAnimation(.snappy) { engine.tap(node.str("act")) } } } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "flame").symbolA11y("flame")
+                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: 40, height: 40)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(node.str("title") ?? "").font(.headline).foregroundStyle(.primary)
+                            Text(on ? [p.time, node.str("badge").map { "\($0) erledigt" } ?? node.str("value")].compactMap { $0 }.joined(separator: ", ") : (node.strings("sub").first ?? "Heute ohne Aufwärmen"))
+                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if on {
+                            Image(systemName: "chevron.down").symbolA11y("chevron.down")
+                                .font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(node.bool("open") ? 180 : 0))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(on ? (node.bool("open") ? "Übungen ausblenden" : "Übungen zeigen") : "")
+                Toggle("Aufwärmen", isOn: Binding(get: { on }, set: { v in withAnimation(.snappy) { engine.js("GW.warmOn(\(v))") } }))
+                    .labelsHidden()
+                    .accessibilityLabel("Aufwärmen heute")
+            }
+            .padding(.vertical, 4)
+            .sensoryFeedback(.selection, trigger: on)
+        } else {
         Button { withAnimation(.snappy) { engine.tap(node.str("act")) } } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Image(systemName: reha ? "cross.case.fill" : "flame.fill").symbolA11y(reha ? "cross.case.fill" : "flame.fill")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.secondary)
                         .frame(width: 40, height: 40)
-                        .background(LinearGradient(colors: [color.opacity(0.85), color], startPoint: .top, endPoint: .bottom),
-                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(node.str("title") ?? "").font(.headline)
                         Text([p.time, node.str("badge").map { "\($0) erledigt" } ?? node.str("value")].compactMap { $0 }.joined(separator: " · "))
@@ -1704,8 +1738,8 @@ struct PhaseHead: View {
                             ForEach(p.areas, id: \.self) { a in
                                 Text(a).font(.caption.weight(.semibold))
                                     .padding(.horizontal, 10).padding(.vertical, 5)
-                                    .foregroundStyle(color)
-                                    .background(color.opacity(0.12), in: Capsule())
+                                    .foregroundStyle(.secondary)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                             }
                         }
                     }
@@ -1725,6 +1759,7 @@ struct PhaseHead: View {
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: node.bool("open"))
+        }
     }
 }
 
