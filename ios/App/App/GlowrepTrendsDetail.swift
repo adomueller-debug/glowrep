@@ -103,7 +103,7 @@ struct TrendDelta: View {
     let up: Bool?
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: up == true ? "arrow.up.right" : up == false ? "arrow.down.right" : "arrow.right")
+            Image(systemName: up == true ? "arrow.up.right" : up == false ? "arrow.down.right" : "arrow.right").symbolA11y(up == true ? "arrow.up.right" : up == false ? "arrow.down.right" : "arrow.right")
             Text(text)
         }
         .font(.caption.weight(.bold))
@@ -130,7 +130,7 @@ struct TrendTip: View {
     let text: String
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "sparkle").foregroundStyle(.secondary)
+            Image(systemName: "sparkle").symbolA11y("sparkle").foregroundStyle(.secondary)
             Text(LocalizedStringKey(text)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
@@ -273,7 +273,7 @@ struct HealthTrendDetail: View {
                                         Spacer()
                                         Circle().fill((colors.last ?? .gray).opacity(0.85)).frame(width: 7, height: 7)
                                         Text("\(p.v)").font(.headline).monospacedDigit()
-                                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 11)
@@ -655,10 +655,10 @@ struct ExerciseThumb: View {
             RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                 .fill(RadialGradient(colors: [Color(white: 0.30), Color(white: 0.11)], center: .init(x: 0.5, y: 0.35), startRadius: 2, endRadius: size))
             if let img = image {
-                Image(uiImage: img).resizable().scaledToFill().frame(width: size, height: size)
+                Image(uiImage: img).resizable().scaledToFill().frame(width: size, height: size).accessibilityHidden(true)
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             } else {
-                Image(systemName: "figure.strengthtraining.traditional").font(.system(size: size * 0.42)).foregroundStyle(.white.opacity(0.7))
+                Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional").font(.system(size: size * 0.42)).foregroundStyle(.white.opacity(0.7))
             }
         }
         .frame(width: size, height: size)
@@ -742,7 +742,7 @@ struct ProgressOverview: View {
                             Text("A–Z").tag("az")
                         }
                     } label: {
-                        HStack(spacing: 3) { Text("Sortieren"); Image(systemName: "chevron.up.chevron.down") }.font(.subheadline)
+                        HStack(spacing: 3) { Text("Sortieren"); Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down") }.font(.subheadline)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -810,7 +810,7 @@ struct ProgressOverview: View {
                 }
             }
             .frame(minWidth: 52, alignment: .trailing)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -1039,7 +1039,7 @@ struct ExerciseProgressDetail: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { engine.js("openStat(\(jsString(ex)))") } label: { Image(systemName: "slider.horizontal.3") }
+                Button { engine.js("openStat(\(jsString(ex)))") } label: { Image(systemName: "slider.horizontal.3").symbolA11y("slider.horizontal.3") }
                     .accessibilityLabel("Startwert und Ziel bearbeiten")
             }
         }
@@ -1189,7 +1189,7 @@ struct MuscleRecoveryDetail: View {
     private func legend(_ l: MuscleGroupRecovery.Level, _ t: String) -> some View {
         HStack(spacing: 4) {
             // Form statt nur Farbe (Farbsehschwäche, KI-Tester aylin): voll = frisch, halb = erholt sich, Haken = bereit
-            Image(systemName: l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill")
+            Image(systemName: l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill").symbolA11y(l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill")
                 .font(.system(size: 9, weight: .bold)).foregroundStyle(MuscleGroupRecovery.color(l))
                 .accessibilityHidden(true)
             Text(t).font(.caption).foregroundStyle(.secondary)
@@ -1412,7 +1412,7 @@ struct GoalWeightDetail: View {
                                         Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                                         Spacer()
                                         if g.frac >= 1 {
-                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                            Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green)
                                         }
                                         Text("\(TrendFmt.num(g.cur)) / \(TrendFmt.num(g.goal)) \(g.unit)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
                                     }
@@ -1422,6 +1422,7 @@ struct GoalWeightDetail: View {
                                 .padding(.vertical, 11)
                                 .contentShape(Rectangle())
                                 .onTapGesture { engine.js("openStat(\(jsString(g.id)))") }
+                                .accessibilityAddTraits(.isButton)
                             }
                         }
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))

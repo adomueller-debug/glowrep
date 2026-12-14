@@ -62,7 +62,7 @@ struct SettingsScreen: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button { engine.tap(sec.node("back")?.str("act")) } label: {
-                                    HStack(spacing: 3) { Image(systemName: "chevron.backward").fontWeight(.semibold); Text("Einstellungen") }
+                                    HStack(spacing: 3) { Image(systemName: "chevron.backward").symbolA11y("chevron.backward").fontWeight(.semibold); Text("Einstellungen") }
                                 }
                             }
                         }
@@ -103,7 +103,7 @@ struct SettingsScreen: View {
                             Text("Ziele, Körper, Training, Reha und Konto").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .padding(16)
                     .glowCardBackground()
@@ -175,7 +175,7 @@ struct SettingsScreen: View {
 
     private func stepButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.caption.weight(.bold)).frame(width: 14, height: 14)
+            Image(systemName: symbol).symbolA11y(symbol).font(.caption.weight(.bold)).frame(width: 14, height: 14)
         }
         .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
     }
@@ -196,7 +196,7 @@ struct GlowIcon: View {
     var color: Color? = nil
     var size: CGFloat = 28
     var body: some View {
-        Image(systemName: symbol).font(.system(size: size * 0.5, weight: .semibold))
+        Image(systemName: symbol).symbolA11y(symbol).font(.system(size: size * 0.5, weight: .semibold))
             .foregroundStyle(color == nil ? Glow.onInk : Color.white)
             .frame(width: size, height: size)
             .background(color ?? Glow.ink, in: RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
@@ -236,7 +236,7 @@ struct SettingTile<Accessory: View>: View {
                 Spacer(minLength: 4)
                 accessory
                 if chevron {
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
             }
             .frame(height: 32)
@@ -319,7 +319,7 @@ struct SettingLabel: View {
     let color: Color
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
+            Image(systemName: symbol).symbolA11y(symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 29, height: 29)
@@ -436,7 +436,7 @@ struct ProfileEditor: View {
                     Text(current)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down").font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
@@ -547,7 +547,7 @@ struct ProfileEditor: View {
                     HStack {
                         Text("Trainingstage").foregroundStyle(.primary)
                         Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     HStack(spacing: 6) {
                         ForEach(CalendarSettings.order, id: \.self) { wd in
@@ -629,7 +629,7 @@ struct ProfileEditor: View {
                         Text(areas.isEmpty ? "Bereiche auswählen" : "Bereiche ändern").font(.subheadline.weight(.semibold))
                         Spacer()
                         Text("\(all.count) Bereiche").font(.subheadline).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -671,7 +671,7 @@ struct ProfileEditor: View {
                         GlowIcon(symbol: "hand.raised.fill", color: .blue)
                         Text("Datenschutzerklärung").foregroundStyle(.primary)
                         Spacer()
-                        Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "arrow.up.right").symbolA11y("arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -812,7 +812,7 @@ struct RehaAreaPicker: View {
                                         if it.count > 3, !it[3].isEmpty { Text(it[3]).font(.footnote).foregroundStyle(.secondary) }
                                     }
                                     Spacer()
-                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    Image(systemName: on ? "checkmark.circle.fill" : "circle").symbolA11y(on ? "checkmark.circle.fill" : "circle")
                                         .font(.title3)
                                         .foregroundStyle(on ? Color.primary : Color.secondary.opacity(0.5))
                                         .contentTransition(.symbolEffect(.replace))
@@ -850,7 +850,7 @@ struct FlowChips: View {
                 let on = selected.contains(it.0)
                 Button { tap(it.0) } label: {
                     HStack(spacing: 5) {
-                        if on { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+                        if on { Image(systemName: "checkmark").symbolA11y("checkmark").font(.caption.weight(.bold)) }
                         Text(it.1).font(.footnote.weight(.semibold))
                     }
                     .padding(.horizontal, 11).padding(.vertical, 7)
@@ -924,7 +924,7 @@ struct HealthSetup: View {
                     HStack {
                         SettingLabel(title: "Health-App öffnen", symbol: "heart.fill", color: .pink)
                         Spacer()
-                        Image(systemName: "arrow.up.forward.app").foregroundStyle(.tertiary)
+                        Image(systemName: "arrow.up.forward.app").symbolA11y("arrow.up.forward.app").foregroundStyle(.tertiary)
                     }
                 }
                 .foregroundStyle(.primary)
@@ -1286,7 +1286,7 @@ struct SuppEditor: View {
                 ForEach(store.items) { s in
                     Button { editing = s } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "pills.fill")
+                            Image(systemName: "pills.fill").symbolA11y("pills.fill")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 34, height: 34)
@@ -1297,7 +1297,7 @@ struct SuppEditor: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                     }
                 }
@@ -1512,13 +1512,13 @@ struct PlanBoard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 // Alle Plan-Kacheln mit demselben Graphit-Symbol (ruhiger als bunte Kacheln)
-                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(accent ? Color.white : Glow.onInk)
+                Image(systemName: symbol).symbolA11y(symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(accent ? Color.white : Glow.onInk)
                     .frame(width: 28, height: 28).background(accent ? color : Glow.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text(title).font(.headline)
                 Spacer()
                 if let a = open.flatMap(act) {
                     Button { engine.tap(a) } label: {
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
                     }
                     .tint(.secondary)
                     .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
@@ -1650,7 +1650,7 @@ struct PlanBoard: View {
         let qAct = a?.str("goalAct") ?? ""
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "target")
+                Image(systemName: "target").symbolA11y("target")
                     .font(.system(size: 20, weight: .semibold)).foregroundStyle(Glow.onInk)
                     .frame(width: 44, height: 44)
                     .background(Glow.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1670,7 +1670,7 @@ struct PlanBoard: View {
                 Spacer(minLength: 0)
                 if let o = act("Ziele") {
                     Button { engine.tap(o) } label: {
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
                     }
                     .tint(.secondary)
                     .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
@@ -1822,12 +1822,12 @@ struct WarmRow: View {
     var body: some View {
         Button { open = true } label: {
             HStack(spacing: 12) {
-                Image(systemName: "flame.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "flame.fill").symbolA11y("flame.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 29, height: 29).background(Color.orange, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text("Aufwärmen").foregroundStyle(.primary)
                 Spacer()
                 Text(node.str("value") ?? "").foregroundStyle(.secondary)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
         }
@@ -1845,7 +1845,7 @@ struct RotateRow: View {
     var body: some View {
         Toggle(isOn: $on) {
             HStack(spacing: 12) {
-                Image(systemName: "shuffle").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "shuffle").symbolA11y("shuffle").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 29, height: 29).background(Color.gray, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Abwechslung").foregroundStyle(.primary)
@@ -1888,7 +1888,7 @@ struct WarmPicker: View {
                         let on = sel == o.0
                         Button { sel = o.0; save() } label: {
                             VStack(spacing: 6) {
-                                Image(systemName: o.2).font(.system(size: 26, weight: .semibold))
+                                Image(systemName: o.2).symbolA11y(o.2).font(.system(size: 26, weight: .semibold))
                                     .foregroundStyle(on ? Color.white : Color.orange)
                                     .frame(maxWidth: .infinity, minHeight: 62)
                                     .background(on ? AnyShapeStyle(Color.orange) : AnyShapeStyle(Color.orange.opacity(0.12)), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1942,7 +1942,7 @@ struct WeekFocusStrip: View {
                     Text(String(CalendarSettings.days[w].prefix(2))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     ZStack {
                         Circle().fill(f.map { $0.color.opacity(0.16) } ?? Color(uiColor: .tertiarySystemFill))
-                        if let f = f { Image(systemName: f.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(f.color) }
+                        if let f = f { Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(f.color) }
                     }
                     .frame(width: 34, height: 34)
                     Text(k == "Y" ? "Yoga" : k ?? " ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
@@ -2190,7 +2190,7 @@ struct PlanActions: View {
     private func tile(_ title: String, _ sf: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             VStack(spacing: 7) {
-                Image(systemName: sf).font(.system(size: 20, weight: .semibold))
+                Image(systemName: sf).symbolA11y(sf).font(.system(size: 20, weight: .semibold))
                 Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 58)
@@ -2298,7 +2298,7 @@ struct PlanWeekBoard: View {
                 HStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous).fill(f.color.opacity(0.16))
-                        Image(systemName: f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
+                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
                     }
                     .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
@@ -2315,7 +2315,7 @@ struct PlanWeekBoard: View {
                     }
                     Spacer(minLength: 4)
                     if day.logged {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green)
+                        Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.white, .green)
                     } else if let t = day.time, !day.past {
                         Button { timeFor = day } label: {
                             Text(t).font(.footnote.weight(.semibold).monospacedDigit())
@@ -2520,7 +2520,7 @@ struct ClashSheet: View {
                                     Text(c.sub).font(.footnote).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if (sel ?? choices.first) == c { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                                if (sel ?? choices.first) == c { Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green) }
                             }
                         }
                     }

@@ -63,7 +63,7 @@ struct HealthPrompt: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 22) {
-                    Image(systemName: "heart.fill")
+                    Image(systemName: "heart.fill").symbolA11y("heart.fill")
                         .font(.system(size: 46))
                         .foregroundStyle(Color(red: 1, green: 0.18, blue: 0.33))
                         .frame(width: 92, height: 92)
@@ -76,7 +76,7 @@ struct HealthPrompt: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(points) { p in
                             HStack(alignment: .top, spacing: 14) {
-                                Image(systemName: p.symbol)
+                                Image(systemName: p.symbol).symbolA11y(p.symbol)
                                     .font(.title2)
                                     .foregroundStyle(p.color)
                                     .frame(width: 34)
@@ -131,7 +131,7 @@ struct LoadingScreen: View {
             Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
             if slow {
                 VStack(spacing: 14) {
-                    Image(systemName: "wifi.exclamationmark").font(.system(size: 36)).foregroundStyle(.secondary)
+                    Image(systemName: "wifi.exclamationmark").symbolA11y("wifi.exclamationmark").font(.system(size: 36)).foregroundStyle(.secondary)
                     Text("celado lädt nicht").font(.title3.weight(.semibold))
                     Text("Prüf deine Internetverbindung und versuch es noch einmal.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -403,7 +403,7 @@ struct TabScreen: View {
                         ToolbarItem(placement: .topBarLeading) {
                             Button { engine.tap(back?.str("act")) } label: {
                                 HStack(spacing: 3) {
-                                    Image(systemName: "chevron.backward").fontWeight(.semibold)
+                                    Image(systemName: "chevron.backward").symbolA11y("chevron.backward").fontWeight(.semibold)
                                     Text(tabTitle)
                                 }
                             }
@@ -480,7 +480,7 @@ struct ToolbarButton: View {
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         Button { engine.tap(node.str("act")) } label: {
-            if node.bool("icon") { Image(systemName: node.str("sf") ?? "circle") } else { Text(node.str("label") ?? "") }
+            if node.bool("icon") { Image(systemName: node.str("sf") ?? "circle").symbolA11y(node.str("sf") ?? "circle") } else { Text(node.str("label") ?? "") }
         }
         .disabled(node.bool("disabled"))
         .accessibilityLabel(node.str("label") ?? "")
@@ -517,7 +517,7 @@ struct SheetScreen: View {
                     ToolbarItem(placement: .topBarLeading) {
                         if let close = sheet?.node("close") {
                             Button { engine.tap(close.str("act")) } label: {
-                                Image(systemName: close.str("sf") ?? "xmark")
+                                Image(systemName: close.str("sf") ?? "xmark").symbolA11y(close.str("sf") ?? "xmark")
                             }
                             .accessibilityLabel(close.str("label") ?? "Schließen")
                         }
@@ -598,9 +598,9 @@ struct LoginScreen: View {
             VStack(spacing: 0) {
                 Group {
                     if let logo = Self.logo {
-                        Image(uiImage: logo).resizable().scaledToFit()
+                        Image(uiImage: logo).resizable().scaledToFit().accessibilityLabel("Celado")
                     } else {
-                        Image(systemName: "bolt.heart.fill").resizable().scaledToFit().padding(18).foregroundStyle(.orange)
+                        Image(systemName: "bolt.heart.fill").resizable().symbolA11y("bolt.heart.fill").scaledToFit().padding(18).foregroundStyle(.orange)
                     }
                 }
                 .frame(width: 96, height: 96)
@@ -640,10 +640,13 @@ struct LoginScreen: View {
                         .padding(.top, 20)
                 }
 
-                VStack(spacing: 14) {
+                VStack(spacing: 0) {
                     ForEach(Array((gate?.list("links") ?? []).enumerated()), id: \.offset) { _, l in
-                        Button(l.str("label") ?? "") { engine.tap(l.str("act")) }
-                            .font(.subheadline.weight(.medium))
+                        // Mindestens 44 pt hoch (HIG accessibility.md › Controls), vorher nur die Schrifthöhe (~18 pt)
+                        Button { engine.tap(l.str("act")) } label: {
+                            Text(l.str("label") ?? "").frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .font(.subheadline.weight(.medium))
                     }
                 }
                 .padding(.top, 18)
@@ -936,7 +939,7 @@ struct FoldHeader: View {
                 Text(text).font(.title3.weight(.bold)).foregroundStyle(.primary).textCase(nil)
                     .multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.down").symbolA11y("chevron.down")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 0 : -90))
             }
@@ -1182,7 +1185,7 @@ private struct DragGhostLabel: View {
     let onto: Bool
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: onto ? "link" : "line.3.horizontal").font(.caption.weight(.bold))
+            Image(systemName: onto ? "link" : "line.3.horizontal").symbolA11y(onto ? "link" : "line.3.horizontal").font(.caption.weight(.bold))
             Text(label).font(.subheadline.weight(.semibold)).lineLimit(1)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -1353,7 +1356,7 @@ struct SupersetHead: View {
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "link").font(.caption.weight(.bold)).foregroundStyle(GlowTheme.shared.day)
+            Image(systemName: "link").symbolA11y("link").font(.caption.weight(.bold)).foregroundStyle(GlowTheme.shared.day)
             Text(node.str("text") ?? "Supersatz").font(.subheadline.weight(.semibold))
             if let s = node.str("sub") { Text("· \(s)").font(.subheadline).foregroundStyle(.secondary) }
             Spacer(minLength: 8)
@@ -1424,17 +1427,19 @@ struct RowView: View {
                 .padding(.horizontal, -7)
             } else if node.has("check") {
                 Button { engine.tap(node.str("checkAct") ?? node.str("act")) } label: {
-                    Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle")
+                    Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle").symbolA11y(node.bool("check") ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
                         .foregroundStyle(node.bool("check") ? Color.green : Color(uiColor: .tertiaryLabel))
+                        .tapArea()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(node.bool("check") ? "Erledigt: \(node.str("title") ?? "")" : "Abhaken: \(node.str("title") ?? "")")
             }
             Button { engine.tap(node.str("act")) } label: {
                 HStack(spacing: 12) {
                 if node.str("sf") == "plus.circle.fill" {
                     // „Übung hinzufügen“: schlichtes Plus wie in Apple-Apps statt großer Grafik
-                    Image(systemName: "plus.circle.fill")
+                    Image(systemName: "plus.circle.fill").symbolA11y("plus.circle.fill")
                         .font(.system(size: 22))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.tint)
@@ -1442,7 +1447,7 @@ struct RowView: View {
                 } else if let bg = Color(css: node.str("icBg")), let sym = Self.settingSymbol(node.str("title")) {
                     // Einstellungs-Zeile: kleine Kachel mit SF-Symbol wie in der Einstellungen-App; auf der Plan-Seite Graphit (icInk, Jonas 2026-12-09)
                     let ink = node.bool("icInk")
-                    Image(systemName: sym)
+                    Image(systemName: sym).symbolA11y(sym)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(ink ? Glow.onInk : .white)
                         .frame(width: 29, height: 29)
@@ -1459,7 +1464,7 @@ struct RowView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else if let ic = node.str("ic") {
                     // Info-Zeile wie in Einstellungen: farbige Kachel mit weißem Symbol
-                    Image(systemName: ic)
+                    Image(systemName: ic).symbolA11y(ic)
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
@@ -1470,7 +1475,7 @@ struct RowView: View {
                         .frame(width: 40, height: 40)
                         .background(Color(uiColor: .tertiarySystemFill), in: Circle())
                 } else if let sf = node.str("sf") {
-                    Image(systemName: sf).font(.title2).foregroundStyle(.tint)
+                    Image(systemName: sf).symbolA11y(sf).font(.title2).foregroundStyle(.tint)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(node.str("title") ?? "")
@@ -1510,10 +1515,10 @@ struct RowView: View {
                         .foregroundStyle(.orange)
                 }
                 if node.bool("sel") {
-                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
+                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
                 }
                 if node.bool("chev") {
-                    Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
+                    Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right").symbolA11y(node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
                 }
@@ -1548,11 +1553,11 @@ struct ButtonRow: View {
     var body: some View {
         Button { engine.tap(node.str("act")) } label: {
             HStack {
-                if node.bool("icon") { Image(systemName: node.str("sf") ?? "circle") }
+                if node.bool("icon") { Image(systemName: node.str("sf") ?? "circle").symbolA11y(node.str("sf") ?? "circle") }
                 Text(node.str("label") ?? "")
                     .foregroundStyle(node.str("style") == "danger" ? AnyShapeStyle(.red) : node.has("on") ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
                 Spacer()
-                if node.bool("on") { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
+                if node.bool("on") { Image(systemName: "checkmark").symbolA11y("checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
             }
             .contentShape(Rectangle())
         }
@@ -1585,7 +1590,7 @@ struct PhaseHead: View {
         Button { withAnimation(.snappy) { engine.tap(node.str("act")) } } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    Image(systemName: reha ? "cross.case.fill" : "flame.fill")
+                    Image(systemName: reha ? "cross.case.fill" : "flame.fill").symbolA11y(reha ? "cross.case.fill" : "flame.fill")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
@@ -1598,9 +1603,9 @@ struct PhaseHead: View {
                     }
                     Spacer(minLength: 6)
                     if done >= 1 {
-                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                        Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.title3).foregroundStyle(.green)
                     }
-                    Image(systemName: "chevron.down")
+                    Image(systemName: "chevron.down").symbolA11y("chevron.down")
                         .font(.footnote.weight(.bold))
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 28)
@@ -1682,7 +1687,7 @@ struct FoldHead: View {
                 Text(node.str("title") ?? "").font(.headline)
                 Spacer()
                 if let v = node.str("value") { Text(v).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").symbolA11y("chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
                     .rotationEffect(.degrees(node.bool("open") ? 90 : 0))
@@ -1705,7 +1710,7 @@ struct GlowButton: View {
         Button { engine.tap(node.str("act")) } label: {
             Group {
                 if node.bool("icon") {
-                    Image(systemName: node.str("sf") ?? "circle").font(.body.weight(.semibold))
+                    Image(systemName: node.str("sf") ?? "circle").symbolA11y(node.str("sf") ?? "circle").font(.body.weight(.semibold))
                         .frame(width: 24, height: 24)
                         .modifier(RedIf(on: style == "danger" && !node.bool("on")))
                 } else {
@@ -1753,7 +1758,7 @@ struct TextNode: View {
         case "bad": Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline)
         case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange).font(.subheadline)
         case "info", "note":
-            Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").foregroundStyle(.secondary) }
+            Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").symbolA11y("info.circle.fill").foregroundStyle(.secondary) }
                 .font(.subheadline)
         default: Text(text)
         }
@@ -1798,7 +1803,7 @@ struct RecoveryView: View {
         let m = node.list("m")
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "heart.fill")
+                Image(systemName: "heart.fill").symbolA11y("heart.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
@@ -1830,7 +1835,7 @@ struct RecoveryView: View {
                 }
             }
             if let tip = node.str("tip") {
-                Label { Text(tip).font(.subheadline) } icon: { Image(systemName: "lightbulb.fill").foregroundStyle(.yellow) }
+                Label { Text(tip).font(.subheadline) } icon: { Image(systemName: "lightbulb.fill").symbolA11y("lightbulb.fill").foregroundStyle(.yellow) }
             }
         }
         .padding(.vertical, 6)
@@ -2104,7 +2109,7 @@ struct WeekView: View {
         }
         // Markierung in der Mitte: hier rastet der gewählte Tag ein
         .overlay(alignment: .top) {
-            Image(systemName: "arrowtriangle.down.fill")
+            Image(systemName: "arrowtriangle.down.fill").symbolA11y("arrowtriangle.down.fill")
                 .font(.system(size: 7, weight: .bold)).foregroundStyle(Color.orange)
                 .padding(.top, compact ? 0 : 2)
                 .allowsHitTesting(false)
@@ -2132,7 +2137,7 @@ struct WeekView: View {
     @ViewBuilder private var todayArrow: some View {
         if let c = center, c != todayDay {
             Button { goToday() } label: {
-                Image(systemName: todayIsLeft ? "arrow.left" : "arrow.right").font(.footnote.weight(.bold)).frame(width: 18, height: 18)
+                Image(systemName: todayIsLeft ? "arrow.left" : "arrow.right").symbolA11y(todayIsLeft ? "arrow.left" : "arrow.right").font(.footnote.weight(.bold)).frame(width: 18, height: 18)
             }
             .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
             .padding(.top, compact ? 4 : 8)
@@ -2181,16 +2186,16 @@ struct WeekView: View {
                 ZStack {
                     if f == .rest {
                         Circle().strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
-                        Image(systemName: f.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                     } else {
                         Circle().fill(f.color.opacity(0.16))
-                        Image(systemName: f.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(f.color)
+                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(f.color)
                     }
                 }
                 .frame(width: 32, height: 32)
                 .overlay(alignment: .bottomTrailing) {
                     if d.bool("logged") {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.white, .green)
+                        Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.white, .green)
                             .offset(x: 3, y: 3)
                     }
                 }
@@ -2245,6 +2250,7 @@ struct LiveCard: View {
     @ObservedObject private var theme = GlowTheme.shared
     @State private var ask = false
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
         VStack(alignment: .leading, spacing: 12) {
@@ -2252,7 +2258,7 @@ struct LiveCard: View {
                 HStack(alignment: .center, spacing: 12) {
                     Circle().fill(Color.green).frame(width: 10, height: 10)
                         .overlay(Circle().stroke(Color.green.opacity(0.35), lineWidth: pulse ? 7 : 0))
-                        .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } }
+                        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } } }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Training läuft").font(.headline)
                         Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -2269,7 +2275,7 @@ struct LiveCard: View {
                 }
                 .glowStyle(prominent: true)
                 Button { ask = true } label: {
-                    Image(systemName: "stop.fill").font(.subheadline.weight(.bold)).foregroundStyle(.red).frame(width: 30)
+                    Image(systemName: "stop.fill").symbolA11y("stop.fill").font(.subheadline.weight(.bold)).foregroundStyle(.red).frame(width: 30)
                 }
                 .glowStyle(prominent: false)
                 .accessibilityLabel("Training beenden")
@@ -2602,7 +2608,7 @@ struct PainLevelCard: View {
                         engine.tap(it.str("act"))
                     } label: {
                         VStack(spacing: 6) {
-                            Image(systemName: Self.symbol(it.str("label") ?? ""))
+                            Image(systemName: Self.symbol(it.str("label") ?? "")).symbolA11y(Self.symbol(it.str("label") ?? ""))
                                 .font(.system(size: 20, weight: .semibold))
                                 .frame(height: 24)
                             Text(it.str("label") ?? "")
@@ -2735,10 +2741,12 @@ struct StepperRow: View {
             Text(node.str("value") ?? "").font(.title3.weight(.semibold)).monospacedDigit()
             Spacer()
             HStack(spacing: 8) {
-                Button { engine.tap(node.str("dec")) } label: { Image(systemName: "minus").font(.subheadline.weight(.bold)).frame(width: 20, height: 20) }
+                Button { engine.tap(node.str("dec")) } label: { Image(systemName: "minus").symbolA11y("minus").font(.subheadline.weight(.bold)).frame(width: 28, height: 28) }
                     .glowStyle(prominent: false).buttonBorderShape(.circle)
-                Button { engine.tap(node.str("inc")) } label: { Image(systemName: "plus").font(.subheadline.weight(.bold)).frame(width: 20, height: 20) }
+                    .accessibilityLabel("Weniger")
+                Button { engine.tap(node.str("inc")) } label: { Image(systemName: "plus").symbolA11y("plus").font(.subheadline.weight(.bold)).frame(width: 28, height: 28) }
                     .glowStyle(prominent: false).buttonBorderShape(.circle)
+                    .accessibilityLabel("Mehr")
             }
         }
     }
@@ -2779,12 +2787,15 @@ struct SetRow: View {
                 SetField(node: f)
             }
             Button { engine.tap(node.str("ok")) } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle")
+                Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(.title2)
                     .foregroundStyle(done ? Color.green : Color(uiColor: .tertiaryLabel))
+                    .tapArea()
             }
             .buttonStyle(.plain)
             .frame(width: 34)
+            .accessibilityLabel(done ? "Satz erledigt" : "Satz abhaken")
+            .accessibilityAddTraits(done ? .isSelected : [])
         }
         .swipeActions(edge: .trailing) {
             if let del = node.str("del") {
@@ -2832,7 +2843,7 @@ struct ImageNode: View {
     var body: some View {
         let w = CGFloat(node.num("w") ?? 40), h = CGFloat(node.num("h") ?? 40)
         if let key = node.str("key"), let image = engine.images[key] {
-            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit).accessibilityHidden(true)
                 .frame(maxWidth: maxSide ?? w, maxHeight: maxSide ?? h)
                 .frame(maxWidth: maxSide == nil ? .infinity : nil)
         } else {
@@ -2934,7 +2945,7 @@ struct CeleView: View {
     var body: some View {
         if let c = engine.cele {
             VStack(spacing: 6) {
-                Image(systemName: "trophy.fill").font(.system(size: 40)).foregroundStyle(.orange)
+                Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(.orange)
                 Text(c.title).font(.headline)
                 Text(c.value).font(.largeTitle.bold())
                 if !c.text.isEmpty { Text(c.text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
@@ -2944,6 +2955,7 @@ struct CeleView: View {
             .padding(40)
             .transition(.scale.combined(with: .opacity))
             .onTapGesture { engine.cele = nil }
+            .accessibilityAddTraits(.isButton)
         }
     }
 }
@@ -3096,7 +3108,7 @@ struct SportIcon: View {
     var body: some View {
         switch name.lowercased() {
         case "tennis":
-            Image(systemName: "tennis.racket")
+            Image(systemName: "tennis.racket").symbolA11y("tennis.racket")
                 .font(.system(size: size * 0.9, weight: .semibold))
                 .foregroundStyle(Color(red: 0.55, green: 0.75, blue: 0.1))
                 .frame(width: size * 1.1, height: size * 1.1)
@@ -3156,16 +3168,18 @@ struct PagerView: View {
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         HStack {
-            Button { engine.tap(node.str("prev")) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 22) }
+            Button { engine.tap(node.str("prev")) } label: { Image(systemName: "chevron.left").symbolA11y("chevron.left").frame(width: 28, height: 28) }
                 .glowStyle(prominent: false).buttonBorderShape(.circle).disabled(node.str("prev") == nil)
+                .accessibilityLabel("Zurück")
             Spacer()
             VStack(spacing: 1) {
                 Text(node.str("title") ?? "").font(.headline)
                 if let s = node.str("sub") { Text(s).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button { engine.tap(node.str("next")) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 22) }
+            Button { engine.tap(node.str("next")) } label: { Image(systemName: "chevron.right").symbolA11y("chevron.right").frame(width: 28, height: 28) }
                 .glowStyle(prominent: false).buttonBorderShape(.circle).disabled(node.str("next") == nil)
+                .accessibilityLabel("Weiter")
         }
     }
 }
@@ -3190,7 +3204,7 @@ struct MenuRow: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(current.map { ($0.str("label") ?? "") + unit } ?? "Wählen")
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down").font(.caption.weight(.semibold))
                 }
             }
         }
@@ -3271,7 +3285,7 @@ struct TimesRow: View {
                                    displayedComponents: .hourAndMinute)
                             .labelsHidden()
                         if let del = t.str("del") {
-                            Button { engine.tap(del) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            Button { engine.tap(del) } label: { Image(systemName: "xmark.circle.fill").symbolA11y("xmark.circle.fill").foregroundStyle(.secondary) }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Uhrzeit entfernen")
                         }
@@ -3303,13 +3317,13 @@ struct PlanDayHeader: View {
             // Symbol und Name klappen den Tag auf und zu; der Wochentag rechts bleibt ein eigenes Menü
             Button { toggle?() } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
+                    Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
                         .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
                             Text("Tag " + key).font(.title3.weight(.bold)).foregroundStyle(.primary)
                             if toggle != nil {
-                                Image(systemName: "chevron.down")
+                                Image(systemName: "chevron.down").symbolA11y("chevron.down")
                                     .font(.footnote.weight(.bold)).foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(open ? 0 : -90))
                             }
@@ -3341,7 +3355,7 @@ struct PlanDayHeader: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(day.flatMap { d in d.list("options").first(where: { $0.str("v") == d.str("value") })?.str("label") } ?? "Wochentag")
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down").font(.caption.weight(.semibold))
                 }
                 .font(.body)
             }
@@ -3380,12 +3394,13 @@ struct PlanRow: View {
                 }
                 Spacer(minLength: 6)
                 Text("\(sets) × \(reps)").foregroundStyle(.secondary).monospacedDigit()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+                Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
             }
             if let sg = node.node("sg") { StartGoalCaps(sg: sg).padding(.leading, node.node("img") == nil ? 0 : 52) }
         }
         .contentShape(Rectangle())
         .onTapGesture { editing = true }
+        .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing) {
             if let del = node.str("del") {
@@ -3412,7 +3427,7 @@ struct StartGoalCaps: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 if let g = sg.str("goal") {
-                    Image(systemName: "arrow.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                    Image(systemName: "arrow.right").symbolA11y("arrow.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                     Text(g)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .foregroundStyle(Glow.onInk)
@@ -3522,8 +3537,8 @@ struct WoHead: View {
                     Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
-                if node.bool("pr") { Image(systemName: "trophy.fill").foregroundStyle(.orange) }
-                Image(systemName: "chevron.right")
+                if node.bool("pr") { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").foregroundStyle(.orange) }
+                Image(systemName: "chevron.right").symbolA11y("chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
                     .rotationEffect(.degrees(node.bool("open") ? 90 : 0))
@@ -3567,7 +3582,7 @@ struct WoTableRow: View {
             ForEach(Array(cells.enumerated()), id: \.offset) { e in
                 let isPR = node.bool("pr") && e.offset == cells.count - 1
                 HStack(spacing: 4) {
-                    if isPR { Image(systemName: "trophy.fill").font(.caption) }
+                    if isPR { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.caption) }
                     Text(e.element).monospacedDigit()
                 }
                 .padding(.horizontal, isPR ? 8 : 0)
@@ -3601,7 +3616,7 @@ struct LiveThumb: View {
             if let img = node.node("img") {
                 ImageNode(node: img, maxSide: side)
             } else {
-                Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(.green)
+                Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional").foregroundStyle(.green)
             }
         }
         .frame(width: side, height: side)
@@ -3618,7 +3633,7 @@ struct LiveStopButton: View {
     @State private var ask = false
     var body: some View {
         Button { ask = true } label: {
-            Image(systemName: "stop.fill")
+            Image(systemName: "stop.fill").symbolA11y("stop.fill")
                 .font(.system(size: side * 0.4, weight: .bold))
                 .foregroundStyle(.red)
                 .frame(width: side, height: side)
@@ -3667,7 +3682,7 @@ struct RestRing: View {
                     .stroke(c, style: StrokeStyle(lineWidth: side * 0.11, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.25), value: pct)
-                Image(systemName: over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
+                Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
             }
             .padding(side * 0.06)
             .frame(width: side, height: side)
@@ -3850,7 +3865,7 @@ struct GoalCard: View {
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "target")
+                Image(systemName: "target").symbolA11y("target")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Glow.onInk)
                     .frame(width: 44, height: 44)
@@ -3963,7 +3978,7 @@ struct ExerciseLog: View {
                         Button(role: .destructive) { engine.js("(function(){var i=SH.idx;hideSheet();GW.rm('ex',i);})()") } label: {
                             Label("Für heute entfernen", systemImage: "trash")
                         }
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis").symbolA11y("ellipsis") }
                     .accessibilityLabel("Mehr")
                 }
             }
@@ -3993,7 +4008,7 @@ struct ExerciseLog: View {
                 HStack(spacing: 8) {
                     if let t = target {
                         Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                        Button { showInfo = true } label: { Image(systemName: "info.circle").font(.subheadline) }
+                        Button { showInfo = true } label: { Image(systemName: "info.circle").symbolA11y("info.circle").font(.subheadline) }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
                             .popover(isPresented: $showInfo) {
@@ -4020,7 +4035,7 @@ struct ExerciseLog: View {
             HStack(spacing: 6) {
                 Text(v.str("label") ?? "Variante").foregroundStyle(.secondary)
                 Text(cur).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption2.weight(.bold))
             }
             .font(.subheadline.weight(.semibold))
         }
@@ -4091,7 +4106,7 @@ struct ExerciseLog: View {
             .animation(.snappy, value: i)
         } else if !rows.isEmpty {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(.green)
+                Image(systemName: "checkmark.seal.fill").symbolA11y("checkmark.seal.fill").font(.title2).foregroundStyle(.green)
                     .symbolEffect(.bounce, value: rows.count)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Alle Sätze geschafft").font(.headline)
@@ -4169,7 +4184,7 @@ struct ExerciseLog: View {
                         if !done { checked += 1 }
                         picked = nil
                     } label: {
-                        Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title2)
+                        Image(systemName: done ? "checkmark.circle.fill" : "circle").symbolA11y(done ? "checkmark.circle.fill" : "circle").font(.title2)
                             .foregroundStyle(done ? Color.green : Color(uiColor: .tertiaryLabel))
                     }
                     .buttonStyle(.plain)
@@ -4180,6 +4195,7 @@ struct ExerciseLog: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.snappy) { picked = i } }
+                .accessibilityAddTraits(.isButton)
                 // Statt des großen Menüs beim Gedrückthalten: nach links wischen (Jonas 2026-12-08)
                 .swipeReveal(setSwipes(r, i), cornerRadius: 0)
             }
@@ -4258,6 +4274,7 @@ struct BigValue: View {
                         .frame(maxWidth: .infinity, minHeight: 64)
                         .contentShape(Rectangle())
                         .onTapGesture { focused = true }
+                        .accessibilityAddTraits(.isButton)
                         .simultaneousGesture(drag)
                         .accessibilityLabel("\(shown) \(unit)")
                         .accessibilityAdjustableAction { dir in
@@ -4317,7 +4334,7 @@ struct BigValue: View {
 
     private func step(_ sf: String, _ act: String?) -> some View {
         Button { engine.tap(act) } label: {
-            Image(systemName: sf).font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26)
+            Image(systemName: sf).symbolA11y(sf).font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26)
         }
         .glowStyle(prominent: false)
         .buttonBorderShape(.circle)
@@ -4338,7 +4355,7 @@ struct SetDots: View {
                 ZStack {
                     if r.bool("done") {
                         Circle().fill(Color.green)
-                        Image(systemName: "checkmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.white)
                     } else {
                         Circle().strokeBorder(k == focus ? theme.day : Color(uiColor: .tertiaryLabel), lineWidth: k == focus ? 2 : 1.5)
                     }
@@ -4513,6 +4530,14 @@ struct PlanGraph: View {
         let n = node.num("no") ?? 0.1
         return [(0, down ? 1 : 0), (Double(weeks), down ? 1 - n : n)]
     }
+    private var a11ySummary: String {
+        var parts: [String] = []
+        if let st = node.str("start") { parts.append("Start " + st) }
+        parts.append("Ziel " + (node.str("end") ?? "") + " nach \(weeks) Wochen")
+        let ms: [String] = milestones.map { $0.1 }
+        if !ms.isEmpty { parts.append(ms.joined(separator: ", ")) }
+        return parts.joined(separator: ". ")
+    }
     private var milestones: [(Double, String)] {
         (node.raw["ms"] as? [[Any]] ?? []).compactMap { m in
             guard m.count >= 2, let l = m[1] as? String else { return nil }
@@ -4581,6 +4606,10 @@ struct PlanGraph: View {
             .chartYScale(domain: -0.08...1.15)
             .chartYAxis(.hidden)
             .chartXScale(domain: 0...Double(weeks))
+            // VoiceOver las die Achsen-Namen („3 Basis to Werte“, KI-Tester). Stattdessen ein Satz zum Verlauf.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(node.str("title") ?? "Erwarteter Verlauf")
+            .accessibilityValue(a11ySummary)
             .chartXAxis {
                 AxisMarks(values: [0.0, Double(weeks) / 2, Double(weeks)]) { v in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
@@ -4662,7 +4691,7 @@ struct TourTabPreview: View {
     private var fitness: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "dumbbell.fill").font(.subheadline.weight(.bold)).foregroundStyle(Glow.onInk)
+                Image(systemName: "dumbbell.fill").symbolA11y("dumbbell.fill").font(.subheadline.weight(.bold)).foregroundStyle(Glow.onInk)
                     .frame(width: 34, height: 34).background(Glow.ink, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Goblet Squat").font(.subheadline.weight(.semibold))
@@ -4671,7 +4700,7 @@ struct TourTabPreview: View {
             }
             HStack(spacing: 8) {
                 ForEach(0..<3) { i in
-                    Image(systemName: shown && i < 2 ? "checkmark.circle.fill" : "circle")
+                    Image(systemName: shown && i < 2 ? "checkmark.circle.fill" : "circle").symbolA11y(shown && i < 2 ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
                         .foregroundStyle(shown && i < 2 ? Color.green : Color.secondary)
                         .contentTransition(.symbolEffect(.replace))
@@ -4708,7 +4737,7 @@ struct TourTabPreview: View {
                             .frame(width: 26, height: 26)
                             .overlay {
                                 if on && shown {
-                                    Image(systemName: "dumbbell.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Glow.onInk)
+                                    Image(systemName: "dumbbell.fill").symbolA11y("dumbbell.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Glow.onInk)
                                 }
                             }
                     }
@@ -4857,7 +4886,7 @@ struct TourArt: View {
                 ForEach(Array(t.enumerated()), id: \.offset) { i, tab in
                     let sel = i == cur
                     VStack(spacing: 3) {
-                        Image(systemName: tab.symbol).font(.system(size: 18))
+                        Image(systemName: tab.symbol).symbolA11y(tab.symbol).font(.system(size: 18))
                             .symbolEffect(.bounce, value: sel)
                         Text(tab.title).font(.system(size: 10, weight: sel ? .semibold : .medium))
                     }
@@ -4899,7 +4928,7 @@ struct TourArt: View {
     private var sets: some View {
         VStack(spacing: 14) {
             HStack {
-                Image(systemName: "minus").font(.title3.weight(.bold)).frame(width: 44, height: 44)
+                Image(systemName: "minus").symbolA11y("minus").font(.title3.weight(.bold)).frame(width: 44, height: 44)
                     .background(Color(uiColor: .tertiarySystemFill), in: Circle())
                 Spacer()
                 VStack(spacing: 2) {
@@ -4911,7 +4940,7 @@ struct TourArt: View {
                     .font(.system(.title, design: .rounded).weight(.bold))
                 }
                 Spacer()
-                Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(Glow.onInk).frame(width: 44, height: 44)
+                Image(systemName: "plus").symbolA11y("plus").font(.title3.weight(.bold)).foregroundStyle(Glow.onInk).frame(width: 44, height: 44)
                     .background(Glow.ink, in: Circle())
                     .scaleEffect(on ? 1 : 0.92)
             }
@@ -4919,14 +4948,14 @@ struct TourArt: View {
                 ZStack {
                     Circle().stroke(Color.orange.opacity(0.18), lineWidth: 7)
                     Circle().trim(from: 0, to: on ? 0.95 : 0.1).stroke(Color.orange, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
-                    Image(systemName: "bell.fill").foregroundStyle(Color.orange)
+                    Image(systemName: "bell.fill").symbolA11y("bell.fill").foregroundStyle(Color.orange)
                 }
                 .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Satz 2 von 3").font(.subheadline.weight(.semibold))
                     HStack(spacing: 8) {
                         ForEach(0..<3) { i in
-                            Image(systemName: (i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle")
+                            Image(systemName: (i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle").symbolA11y((i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle")
                                 .font(.title2).foregroundStyle((i == 0 || (on && i == 1)) ? Color.green : Color.secondary)
                                 .contentTransition(.symbolEffect(.replace))
                         }
@@ -4965,7 +4994,7 @@ struct TourArt: View {
             ForEach(items, id: \.1) { sym, name, val, c, v in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: sym).font(.caption.weight(.bold)).foregroundStyle(.white)
+                        Image(systemName: sym).symbolA11y(sym).font(.caption.weight(.bold)).foregroundStyle(.white)
                             .frame(width: 22, height: 22).background(c, in: RoundedRectangle(cornerRadius: 6))
                         Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }

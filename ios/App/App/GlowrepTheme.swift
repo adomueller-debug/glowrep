@@ -98,3 +98,46 @@ extension View {
         }
     }
 }
+
+// MARK: - VoiceOver und SF-Symbole (Apple-Design-Prüfung 2026-12-14)
+// VoiceOver las bei vielen Symbolen den technischen Namen vor („dumbbell.fill“, „figure.arms.open“, KI-Tester 13.12.2026).
+// HIG accessibility.md › VoiceOver: jedes Bild, das etwas bedeutet, braucht eine Beschreibung; reine Deko wird ausgeblendet.
+// Symbole mit eigener Bedeutung (Bestwert, erledigt …) bekommen einen deutschen Namen, alle anderen stehen neben Text
+// und werden für VoiceOver ausgeblendet. Reine Symbol-Knöpfe tragen ihren Namen am Knopf (.accessibilityLabel).
+enum SymbolA11y {
+    static func label(_ name: String) -> String? {
+        switch name {
+        case "trophy", "trophy.fill": return "Bestwert"
+        case "checkmark.circle.fill", "checkmark.seal.fill": return "Erledigt"
+        case "checkmark": return "Ausgewählt"
+        case "exclamationmark", "exclamationmark.circle.fill", "exclamationmark.triangle.fill": return "Achtung"
+        case "questionmark.circle.fill": return "Nicht zugeordnet"
+        case "wifi.exclamationmark": return "Keine Verbindung"
+        default: return nil
+        }
+    }
+}
+
+struct SymbolA11yModifier: ViewModifier {
+    let name: String
+    func body(content: Content) -> some View {
+        if let l = SymbolA11y.label(name) {
+            content.accessibilityLabel(l)
+        } else {
+            content.accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// Für `Image(systemName:)`: deutscher Name für bedeutungstragende Symbole, sonst für VoiceOver ausgeblendet.
+    func symbolA11y(_ name: String) -> some View { modifier(SymbolA11yModifier(name: name)) }
+}
+
+extension View {
+    /// Vergrößert nur die Tippfläche um `inset` pt je Seite, ohne das Layout zu verschieben
+    /// (HIG accessibility.md › Controls: Standard 44 × 44 pt). Im Label eines Buttons anwenden.
+    func tapArea(_ inset: CGFloat = 8) -> some View {
+        padding(inset).contentShape(Rectangle()).padding(-inset)
+    }
+}

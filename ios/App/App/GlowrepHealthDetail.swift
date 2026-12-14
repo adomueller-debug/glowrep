@@ -391,10 +391,10 @@ struct MetricTile: View {
         let st = MetricStats(metric, points, day: day)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: metric.symbol).font(.caption.weight(.semibold)).frame(width: 16)
+                Image(systemName: metric.symbol).symbolA11y(metric.symbol).font(.caption.weight(.semibold)).frame(width: 16)
                 Text(metric.title).font(.footnote.weight(.semibold))
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .foregroundStyle(.secondary)
             HStack(alignment: .bottom, spacing: 12) {
@@ -791,11 +791,11 @@ struct DateChevron: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(text).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption2.weight(.bold))
             }
             .font(font)
             .foregroundStyle(.secondary)
-            .contentShape(Rectangle())
+            .tapArea(12)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Öffnet den Kalender")
@@ -996,7 +996,7 @@ struct SleepNeedCard: View {
                         }
                         Spacer()
                         Text(CoachMath.hm(n.total)).font(.title3.bold()).monospacedDigit()
-                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
                     .contentShape(Rectangle())
@@ -1108,7 +1108,7 @@ struct WorkoutsCard: View {
                     ForEach(Array(workouts.enumerated()), id: \.element.id) { i, w in
                         if i > 0 { Divider().padding(.vertical, 9) }
                         HStack(spacing: 12) {
-                            Image(systemName: w.symbol)
+                            Image(systemName: w.symbol).symbolA11y(w.symbol)
                                 .font(.system(size: 15, weight: .semibold))
                                 .frame(width: 34, height: 34)
                                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1195,7 +1195,7 @@ struct ScoreDetail: View {
                                             Text(f.detail).font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        Image(systemName: f.effect > 0 ? "plus.circle.fill" : f.effect < 0 ? "minus.circle.fill" : "equal.circle.fill")
+                                        Image(systemName: f.effect > 0 ? "plus.circle.fill" : f.effect < 0 ? "minus.circle.fill" : "equal.circle.fill").symbolA11y(f.effect > 0 ? "plus.circle.fill" : f.effect < 0 ? "minus.circle.fill" : "equal.circle.fill")
                                             .foregroundStyle(f.effect > 0 ? Color.green : f.effect < 0 ? Color.red : Color.secondary)
                                             .font(.title3)
                                     }

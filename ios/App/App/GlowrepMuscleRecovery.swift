@@ -139,7 +139,7 @@ struct MuscleRecoveryCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Muskel-Erholung").font(.headline)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     Spacer(minLength: 4)
                     if data.anyTrained {
                         HStack(spacing: 8) {
@@ -164,7 +164,7 @@ struct MuscleRecoveryCard: View {
                     rings
                     if let t = data.tip {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "sparkle").foregroundStyle(.orange)
+                            Image(systemName: "sparkle").symbolA11y("sparkle").foregroundStyle(.orange)
                             Text(LocalizedStringKey(t)).font(.subheadline)
                         }
                         .padding(12)
@@ -177,6 +177,7 @@ struct MuscleRecoveryCard: View {
         // Tipp auf die Kachel: alle Muskelgruppen im Detail (GlowrepTrendsDetail.swift)
         .contentShape(Rectangle())
         .onTapGesture { openTrend(.muscles) }
+        .accessibilityAddTraits(.isButton)
         .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
         .onAppear { if engine.ready { Task { await data.load(engine) } } }
         .onChange(of: engine.live == nil) { if engine.ready { Task { await data.load(engine) } } }
@@ -207,7 +208,7 @@ struct MuscleRecoveryCard: View {
     private func legend(_ l: MuscleGroupRecovery.Level, _ t: String) -> some View {
         HStack(spacing: 4) {
             // Form statt nur Farbe (Farbsehschwäche, KI-Tester aylin): voll = frisch, halb = erholt sich, Haken = bereit
-            Image(systemName: l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill")
+            Image(systemName: l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill").symbolA11y(l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill")
                 .font(.system(size: 9, weight: .bold)).foregroundStyle(MuscleGroupRecovery.color(l))
                 .accessibilityHidden(true)
             Text(t).font(.caption2).foregroundStyle(.secondary)
