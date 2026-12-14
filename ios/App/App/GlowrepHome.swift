@@ -283,6 +283,9 @@ struct HomeScreen: View {
         .onChange(of: engine.sheet == nil) { _, closed in
             if closed { Task { await train.load(engine, force: true); await week.load(engine) } }
         }
+        .onChange(of: engine.dataRev) { _, _ in
+            Task { await train.load(engine, force: true); await supps.load(engine); await week.load(engine) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine) }
             // Neue Messung der Waage aus Apple Health übernehmen (aktuelles Gewicht für Plan und Trends)

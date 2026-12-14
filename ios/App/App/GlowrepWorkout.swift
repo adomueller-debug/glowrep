@@ -732,6 +732,8 @@ struct SetCell: View {
             .onAppear { text = value }
             .onChange(of: value) { _, v in if !focused { text = v } }
             .onChange(of: text) { _, v in if focused, v != value { onChange(v) } }
+            // Nach der Eingabe die Schreibweise der App zeigen (20.5 -> 20,5, KI-Tester nora)
+            .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value } }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     if focused {

@@ -24,6 +24,9 @@ struct NativeRootView: View {
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, engine.gated ? 24 : 96) }
         .overlay { CeleView() }
+        // Sehr große Schrift (Bedienungshilfen) auf AX2 begrenzen: darüber brachen Titel, Kacheln und Knöpfe
+        // in Silben oder „…“ (KI-Tester renate, XXXL, 13.12.2026). AX2 ist immer noch deutlich größer als normal.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .fullScreenCover(isPresented: Binding(get: { engine.tourShort != nil && !engine.gated },
                                               set: { if !$0 && engine.tourShort != nil { engine.tourDone() } })) {
             GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }
@@ -2692,12 +2695,16 @@ struct FieldView: View {
             } else if node.bool("multi") {
                 TextField(ph, text: $text, axis: .vertical).lineLimit(1...6).focused($focused)
             } else {
-                TextField(ph, text: $text)
-                    .keyboardType(kb == "email" ? .emailAddress : kb == "decimal" ? .decimalPad : kb == "number" ? .numberPad : .default)
-                    .textContentType(kb == "email" ? .emailAddress : nil)
-                    .textInputAutocapitalization(kb == "text" ? .sentences : .never)
-                    .autocorrectionDisabled(kb != "text")
-                    .focused($focused)
+                HStack(spacing: 6) {
+                    TextField(ph, text: $text)
+                        .keyboardType(kb == "email" ? .emailAddress : kb == "decimal" ? .decimalPad : kb == "number" ? .numberPad : .default)
+                        .textContentType(kb == "email" ? .emailAddress : nil)
+                        .textInputAutocapitalization(kb == "text" ? .sentences : .never)
+                        .autocorrectionDisabled(kb != "text")
+                        .focused($focused)
+                    // Einheit hinter dem Feld (z. B. „kg“ beim Gewicht)
+                    if let u = node.str("unit"), !u.isEmpty { Text(u).foregroundStyle(.secondary).accessibilityHidden(true) }
+                }
             }
         }
         .onAppear { text = node.str("value") ?? "" }
@@ -3653,7 +3660,7 @@ struct RestRing: View {
             let left = end.map { $0.timeIntervalSince(ctx.date) }
             let over = (left ?? 1) <= 0
             let pct = left.map { 1 - max(0, $0) / total } ?? (node.num("pct") ?? 0)
-            let c: Color = over ? .red : theme.day
+            let c: Color = over ? Glow.ink : theme.day
             ZStack {
                 Circle().stroke(c.opacity(0.18), lineWidth: side * 0.11)
                 Circle().trim(from: 0, to: max(0.001, min(1, pct)))
@@ -3677,7 +3684,8 @@ struct RestLeft: View {
             let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
             Text(left.map(restText) ?? (node.str("time") ?? ""))
                 .monospacedDigit()
-                .foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
+                // Pause vorbei: Graphit statt Rot (einzige Farbe der App ist die Tagesform)
+                .foregroundStyle(Color.primary)
                 .contentTransition(.numericText(countsDown: true))
         }
     }
@@ -3710,6 +3718,7 @@ struct RestButtons: View {
             .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
             Button { engine.tap(node.str("skip")) } label: {
                 Text("Weiter").font((compact ? Font.caption : Font.subheadline).weight(.semibold))
+                    .lineLimit(1).fixedSize()   // nie „Wei-ter“ (KI-Tester, iPhone SE)
                     .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
                     .background(Glow.ink, in: Capsule())
                     .foregroundStyle(Glow.onInk)
