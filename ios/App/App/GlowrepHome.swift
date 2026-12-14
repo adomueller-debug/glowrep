@@ -1704,7 +1704,7 @@ struct RhythmCard: View {
 
     private func line(ok: Int, of n: Int, trainDone: Int) -> String {
         var s = "Trainings: \(trainDone) von \(week.need)"
-        if n > 0 { s += ok == n ? " · Alle Tage bisher im Plan, Ruhetage zählen mit." : " · \(ok) von \(n) Tagen im Plan. Ein verpasster Tag ist kein Problem." }
+        if n > 0 { s += ok == n ? " · Alle Tage bisher im Plan, Ruhetage zählen mit." : " · \(n - ok == 1 ? "Ein Tag" : "\(n - ok) Tage") anders als geplant, das ist kein Problem." }   // zwei Zahlenpaare verstand niemand (KI-Tester aylin)
         if week.streak > 0 { s += " Serie: \(week.streak) \(week.streak == 1 ? "Woche" : "Wochen")." }
         return s
     }

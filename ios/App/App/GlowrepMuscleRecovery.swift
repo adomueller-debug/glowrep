@@ -42,12 +42,13 @@ struct MuscleGroupRecovery: Identifiable, Equatable {
         return "bereit in " + Self.duration(hours)
     }
 
-    static func duration(_ h: Int) -> String {
+    // dative: „in 2 Tagen“; sonst „braucht noch 2 Tage“ (KI-Tester nora/lena: „noch etwa 2 Tagen“)
+    static func duration(_ h: Int, dative: Bool = true) -> String {
         if h < 24 { return "\(max(1, h)) h" }
         let half = Int((Double(h) / 12).rounded())   // in halben Tagen
         let d = half / 2
         let s = half % 2 == 1 ? (d == 0 ? "½" : "\(d)½") : "\(d)"
-        return s + (half <= 2 ? " Tag" : " Tagen")
+        return s + (half <= 2 ? " Tag" : dative ? " Tagen" : " Tage")
     }
 }
 
@@ -106,7 +107,7 @@ final class MuscleRecoveryData: ObservableObject {
         let show = (fresh.isEmpty ? w : fresh).prefix(3)
         let h = show.map(\.hours).max() ?? 0
         let verb = show.count == 1 ? "braucht" : "brauchen"
-        return "\(Self.list(show.map(\.name))) \(verb) noch etwa \(MuscleGroupRecovery.duration(h))."
+        return "\(Self.list(show.map(\.name))) \(verb) noch etwa \(MuscleGroupRecovery.duration(h, dative: false))."
     }
 
     // Welche Art Training heute am besten passt

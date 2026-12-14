@@ -4987,7 +4987,7 @@ struct TourArt: View {
                 }
                 .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Satz 2 von 3").font(.subheadline.weight(.semibold))
+                    Text("Satz 3 von 3").font(.subheadline.weight(.semibold))   // zwei Sätze sind im Bild schon abgehakt (KI-Tester)
                     HStack(spacing: 8) {
                         ForEach(0..<3) { i in
                             Image(systemName: (i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle").symbolA11y((i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle")
