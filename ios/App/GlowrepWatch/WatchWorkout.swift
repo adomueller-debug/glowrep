@@ -36,16 +36,32 @@ final class WatchWorkout: NSObject, ObservableObject {
         [HKObjectType.workoutType(), HKQuantityType(.activeEnergyBurned), HKQuantityType(.heartRate)]
     }
 
+    /// Startet gerade (wartet z. B. auf die Apple-Health-Freigabe)
+    @Published private(set) var starting = false
+    private var asking = false
+
+    /// Apple-Health-Freigabe nur abfragen, wenn sie noch fehlt. Schon beim Öffnen der App (WatchAppDelegate),
+    /// damit „Training starten“ nicht still auf die Abfrage wartet.
     func requestAuthorization() async {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+        guard HKHealthStore.isHealthDataAvailable(), !asking else { return }
+        asking = true
+        defer { asking = false }
+        if let status = try? await store.statusForAuthorizationRequest(toShare: shareTypes, read: readTypes), status == .unnecessary { return }
         do { try await store.requestAuthorization(toShare: shareTypes, read: readTypes) } catch {
             problem = "Apple Health ist nicht freigegeben."
         }
     }
 
     func start(configuration: HKWorkoutConfiguration? = nil) async {
-        guard !running, HKHealthStore.isHealthDataAvailable() else { return }
+        guard !running, !starting, HKHealthStore.isHealthDataAvailable() else { return }
+        starting = true
+        defer { starting = false }
+        problem = nil
         await requestAuthorization()
+        if store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingDenied {
+            problem = "Apple Health erlaubt celado keine Workouts. iPhone: Einstellungen > Apps > Health > Datenzugriff > celado."
+            return
+        }
         let config = configuration ?? {
             let c = HKWorkoutConfiguration()
             c.activityType = .traditionalStrengthTraining
@@ -72,7 +88,7 @@ final class WatchWorkout: NSObject, ObservableObject {
             averageHeartRate = 0
             energy = 0
         } catch {
-            problem = "Workout konnte nicht starten."
+            problem = "Workout konnte nicht starten: \(error.localizedDescription)"
             print("celado Watch Workout:", error)
         }
     }
@@ -82,8 +98,12 @@ final class WatchWorkout: NSObject, ObservableObject {
         if paused { s.resume() } else { s.pause() }
     }
 
+    private var finishing = false
+
     func finish(sets: Int = 0) async {
         guard let s = session, let b = builder else { return }
+        finishing = true
+        defer { finishing = false }
         let start = startDate ?? Date()
         s.end()
         do {
@@ -129,6 +149,22 @@ final class WatchWorkout: NSObject, ObservableObject {
 
     fileprivate func stateChanged(_ state: HKWorkoutSessionState) {
         paused = state == .paused
+        // Vom System beendet (z. B. anderes Workout gestartet): nicht weiter „läuft“ anzeigen
+        if state == .ended, running, session != nil, !finishing { builder?.discardWorkout(); reset() }
+    }
+
+    /// Workout konnte nicht laufen: Grund auf der Uhr zeigen statt still ohne Puls weiterzumachen
+    fileprivate func failed(_ text: String) {
+        problem = "Workout-Fehler: \(text)"
+        if session?.state != .running && session?.state != .paused { reset() }
+    }
+
+    private func reset() {
+        running = false
+        paused = false
+        session = nil
+        builder = nil
+        startDate = nil
     }
 }
 
@@ -140,6 +176,8 @@ extension WatchWorkout: HKWorkoutSessionDelegate {
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
         print("celado Watch Workout Fehler:", error)
+        let text = error.localizedDescription
+        Task { @MainActor in self.failed(text) }
     }
 }
 

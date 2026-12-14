@@ -7881,6 +7881,12 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     return true;
   }
 
+  // Workout auf der Uhr beendet: Training auf dem iPhone auch beenden (mit Sätzen wie „Training abschließen“)
+  function applyEnd(m) {
+    const L = liveInfo(); if (!L || (m.sid && L.sid !== m.sid)) return true;
+    liveEnd(); return true;
+  }
+
   let polling = false;
   N.watchPoll = async () => {
     if (polling || !ready()) return; polling = true;
@@ -7890,7 +7896,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
         const seen = JSON.parse(localStorage.getItem('glowrep.watch.seen') || '[]'), ids = [];
         list.sort((a, b) => (+a.ts || 0) - (+b.ts || 0)).forEach(m => {
           let ok = true;
-          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : m.action === 'upd' ? applyUpd(m) : m.action === 'unset' ? applyUnset(m) : m.action === 'add' ? applyAdd(m) : m.action === 'rem' ? applyRem(m) : true;
+          if (!seen.includes(m.id)) ok = m.action === 'set' ? applySet(m) : m.action === 'start' ? applyStart(m) : m.action === 'upd' ? applyUpd(m) : m.action === 'unset' ? applyUnset(m) : m.action === 'add' ? applyAdd(m) : m.action === 'rem' ? applyRem(m) : m.action === 'end' ? applyEnd(m) : true;
           if (ok) { ids.push(m.id); seen.push(m.id); }
         });
         try { localStorage.setItem('glowrep.watch.seen', JSON.stringify(seen.slice(-200))); } catch (e) { }

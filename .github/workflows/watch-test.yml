@@ -1,0 +1,64 @@
+# Celado Apple-Watch-Test: Satz-Erkennung (node) + Selbsttest der Watch-App im watchOS-Simulator.
+# Die KI-Tester (agent-testers.yml) laufen nur auf iPhone-Simulatoren; die Watch prüft dieser Workflow.
+# Läuft bei jedem PR, der die Watch-App oder die Verbindung iPhone <-> Uhr ändert, und von Hand.
+# Bildschirmfotos und Log: Artefakt "watch-test" (enthält nur Testdaten).
+name: Watch test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "ios/App/GlowrepWatch/**"
+      - "ios/App/App/GlowrepWatch.swift"
+      - "ios/App/App/AppDelegate.swift"
+      - "index.html"
+      - "ios/App/App.xcodeproj/**"
+      - "scripts/watch/**"
+      - ".github/workflows/watch-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Satz-Erkennung (künstliche Bewegungsdaten)
+        working-directory: ios/App/GlowrepWatch/tests
+        run: |
+          node run.js | tee "$RUNNER_TEMP/sd.txt"
+          tail -1 "$RUNNER_TEMP/sd.txt" | awk -F/ '$1 == $2 { ok = 1 } END { exit !ok }'
+      - name: Neuestes Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: watchOS-Simulator vorhanden?
+        run: |
+          xcrun simctl list runtimes | grep -q watchOS || xcodebuild -downloadPlatform watchOS
+          xcrun simctl list runtimes | grep watchOS
+      - name: AXe (tippt die Apple-Health-Abfrage)
+        run: |
+          AXE_V=v2.2.0; AXE_SHA=66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1
+          curl -fsSL -o "$RUNNER_TEMP/axe.tgz" "https://github.com/cameroncooke/AXe/releases/download/$AXE_V/AXe-macOS-homebrew-$AXE_V.tar.gz"
+          echo "$AXE_SHA  $RUNNER_TEMP/axe.tgz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/axe" && tar xzf "$RUNNER_TEMP/axe.tgz" -C "$RUNNER_TEMP/axe"
+          codesign --force --sign - --timestamp=none "$RUNNER_TEMP/axe/Frameworks/FBControlCore.framework" "$RUNNER_TEMP/axe/Frameworks/FBSimulatorControl.framework" "$RUNNER_TEMP/axe/axe"
+          echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
+      - name: Watch-App bauen und Selbsttest
+        run: bash scripts/watch/selftest.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: watch-test, path: watch-test/, retention-days: 14 }
+
+  # iPhone-App mit eingebetteter Watch-App kompilieren (fängt Fehler in GlowrepWatch.swift/AppDelegate)
+  iphone-build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Neuestes Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: iPhone-App bauen (Simulator)
+        run: bash scripts/build/celado-ios.sh > build-ios.log 2>&1 || { grep -E "error:" build-ios.log | head -40; tail -30 build-ios.log; exit 1; }

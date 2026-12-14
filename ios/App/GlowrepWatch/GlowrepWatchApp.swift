@@ -23,13 +23,19 @@ struct GlowrepWatchApp: App {
 
 final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     func applicationDidFinishLaunching() {
-        Task { @MainActor in WatchModel.shared.activate() }
+        Task { @MainActor in
+            WatchModel.shared.activate()
+            // Nur im Simulator-Test (Startargument -celadoSelfTest)
+            if WatchSelfTest.enabled { await WatchSelfTest.run() }
+        }
     }
 
     func applicationDidBecomeActive() {
         Task { @MainActor in
             WatchModel.shared.dropOldPlan()
             WatchModel.shared.refreshValues()
+            // Freigabe für Puls und Workout gleich beim Öffnen (einmalig), nicht erst bei „Training starten“
+            if !WatchSelfTest.enabled, !WatchModel.shared.workout.running { await WatchModel.shared.workout.requestAuthorization() }
         }
     }
 

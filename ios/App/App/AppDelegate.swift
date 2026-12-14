@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import HealthKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -12,6 +13,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Apple Watch: Sätze von der Uhr auch empfangen, wenn iOS die App im Hintergrund weckt (GlowrepWatch.swift)
         GlowrepWatchLink.shared.start()
         return true
+    }
+
+    // Apple Watch: fragt die Watch-App nach der Apple-Health-Freigabe und zeigt watchOS die Abfrage
+    // auf dem iPhone, muss die iPhone-App sie hier annehmen, sonst wartet die Uhr ewig („Training starten“ tut nichts)
+    func applicationShouldRequestHealthAuthorization(_ application: UIApplication) {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        HKHealthStore().handleAuthorizationForExtension { _, error in
+            if let error = error { print("celado Health-Freigabe für die Uhr:", error) }
+        }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {
