@@ -86,7 +86,7 @@ struct Ring3D: View {
             .padding(line / 2)
             // gewölbte Scheibe in der Mitte
             Circle()
-                .fill(RadialGradient(colors: [Color(uiColor: .secondarySystemGroupedBackground), Color(uiColor: .systemGroupedBackground)],
+                .fill(RadialGradient(colors: [Color(uiColor: .secondarySystemGroupedBackground), Glow.bg],
                                      center: UnitPoint(x: 0.35, y: 0.28), startRadius: 0, endRadius: size * 0.42))
                 .padding(line + 4)
                 .shadow(color: .black.opacity(0.13), radius: 5, x: 0, y: 3)
@@ -264,7 +264,7 @@ struct HomeScreen: View {
                     .offset(y: -8 * (1 - collapse))
                     .allowsHitTesting(collapse > 0.6)
             }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine) }
             .navigationDestination(for: CoachKind.self) { kind in
@@ -598,7 +598,7 @@ struct VitalDetail: View {
                 .padding(16)
             }
             .readableWidth()
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(vital.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2764,7 +2764,7 @@ struct PulseThread: View {
         .sheet(isPresented: $curve) {
             NavigationStack {
                 ScrollView { EnergyCard(energy: energy, plan: plan).padding(16) }
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(Glow.bg)
                     .navigationTitle("Energie heute")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { curve = false } } }

@@ -577,7 +577,7 @@ struct MetricDetail: View {
                 .padding(16)
             }
             .readableWidth()
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(metric.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
@@ -907,7 +907,7 @@ struct SleepPlanCard: View {
                                     Text("Mitteilung zum Abschalten und zur Schlafenszeit").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
-                            .tint(.green)
+                            .tint(Glow.toggle)
                             Text("Die Schlafenszeit rechnet celado jeden Tag neu aus deinem Bedarf. Den Wecker selbst stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
@@ -1212,7 +1212,7 @@ struct ScoreDetail: View {
         }
         .coordinateSpace(name: "scoreDetail")
         .readableWidth()
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(Glow.bg.ignoresSafeArea())
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

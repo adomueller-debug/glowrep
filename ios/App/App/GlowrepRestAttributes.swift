@@ -97,7 +97,7 @@ enum GlowTone: Int, Codable {
     // Graphit: im hellen Modus fast schwarz, im dunklen fast weiß (wie die Schrift), darauf die Gegenfarbe
     static let graphite = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.949, green: 0.949, blue: 0.969, alpha: 1)   // #F2F2F7
-        : UIColor(red: 0.110, green: 0.110, blue: 0.118, alpha: 1) }) // #1C1C1E
+        : UIColor(red: 0.290, green: 0.416, blue: 0.561, alpha: 1) }) // Nebelblau #4A6A8F (Light Mode, Jonas 2026-12-14)
     static let onGraphite = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.110, green: 0.110, blue: 0.118, alpha: 1)
         : UIColor.white })

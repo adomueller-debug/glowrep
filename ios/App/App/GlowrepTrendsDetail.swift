@@ -143,7 +143,7 @@ private extension View {
     func trendPage(_ title: String) -> some View {
         self
             .readableWidth()
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)

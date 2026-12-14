@@ -119,7 +119,7 @@ struct SettingsScreen: View {
                     }
                     .buttonStyle(.plain)
                     SettingTile(symbol: sound ? "bell.fill" : "bell.slash.fill", title: "Pausen-Ton", value: sound ? "An" : "Aus", sub: "Ton am Ende der Pause", color: .orange) {
-                        Toggle("Pausen-Ton", isOn: $sound).labelsHidden().tint(.green)
+                        Toggle("Pausen-Ton", isOn: $sound).labelsHidden().tint(Glow.toggle)
                     }
                     Button {
                         engine.closeSettings()
@@ -157,7 +157,7 @@ struct SettingsScreen: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Glow.bg)
         .navigationTitle("Einstellungen")
         .onAppear { need = coach.sleepNeed }
         .onChange(of: need) { _, v in coach.sleepNeed = v }
@@ -197,9 +197,9 @@ struct GlowIcon: View {
     var size: CGFloat = 28
     var body: some View {
         Image(systemName: symbol).symbolA11y(symbol).font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(color == nil ? Glow.onInk : Color.white)
+            .foregroundStyle(color == nil ? Glow.onSoft : Color.white)
             .frame(width: size, height: size)
-            .background(color ?? Glow.ink, in: RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
+            .background(color ?? Glow.soft, in: RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
     }
 }
 
@@ -387,7 +387,7 @@ struct ProfileEditor: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Glow.bg)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -572,7 +572,7 @@ struct ProfileEditor: View {
                 Divider()
                 picker("Aufwärmen", $warm, "warm")
                 Divider()
-                GlowCardRow("Mobilisation zum Aufwärmen") { Toggle("Mobilisation", isOn: $mob).labelsHidden().tint(.green) }
+                GlowCardRow("Mobilisation zum Aufwärmen") { Toggle("Mobilisation", isOn: $mob).labelsHidden().tint(Glow.toggle) }
             }
             Button {
                 engine.closeSettings()
@@ -614,7 +614,7 @@ struct ProfileEditor: View {
             Toggle(isOn: $reha) {
                 Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
             }
-            .tint(.green)
+            .tint(Glow.toggle)
             if reha {
                 // Gewählte Bereiche als Marken, alle Bereiche im Auswahl-Sheet
                 let all = (opts["reha"] ?? []).map { ($0[0], $0.count > 1 ? $0[1] : $0[0]) }
@@ -1211,7 +1211,7 @@ struct CalEventEditor: View {
                 .labelsHidden()
             }
             Section {
-                Toggle("Eigene Uhrzeit", isOn: $draft.own).tint(.green)
+                Toggle("Eigene Uhrzeit", isOn: $draft.own).tint(Glow.toggle)
                 if draft.own {
                     DatePicker("Beginn", selection: $time, displayedComponents: .hourAndMinute)
                 }
@@ -1312,7 +1312,7 @@ struct SuppEditor: View {
                 if !store.items.isEmpty { Text(store.items.count > 1 ? "Zum Löschen nach links wischen. Zum Sortieren gedrückt halten und ziehen." : "Zum Löschen nach links wischen.") }
             }
             Section {
-                Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) })).tint(.green)
+                Toggle("Erinnerungen", isOn: Binding(get: { store.notify }, set: { store.setNotify($0, engine) })).tint(Glow.toggle)
             } footer: {
                 Text("Dein iPhone erinnert dich zu jeder Uhrzeit, auch wenn celado geschlossen ist. In der Mitteilung tippst du direkt auf „Genommen“.")
             }
@@ -1751,7 +1751,7 @@ struct PlanBoard: View {
                     Text(d.reha ? "Reha-Block am Ende jedes Trainings" : "Aus: kein Reha-Block im Training").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .tint(.green)
+            .tint(Glow.toggle)
             // Bereiche als rote Marken wie im Fitness-Tab
             if d.reha && !d.areas.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1859,7 +1859,7 @@ struct RotateRow: View {
                 }
             }
         }
-        .tint(.green)
+        .tint(Glow.toggle)
         .onAppear { on = saved }
         .onChange(of: saved) { _, v in on = v }
         .onChange(of: on) { _, v in
@@ -1912,12 +1912,12 @@ struct WarmPicker: View {
                         Text("Waden, Hüftbeuger, Hüfte und Brustwirbelsäule, ca. 5 Minuten").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                .tint(.green)
+                .tint(Glow.toggle)
                 .padding(16)
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 16)
             }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Aufwärmen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
@@ -2411,7 +2411,7 @@ struct PlanWeekBoard: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .tint(.green)
+                .tint(Glow.toggle)
                 .padding(.top, 4)
             }
         }
