@@ -201,7 +201,7 @@ struct HealthTrendDetail: View {
                                 Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? "Durchschnitt").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                                     Text(Self.headline(selP?.v, avg))
-                                        .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                                        .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
                                         .contentTransition(.numericText())
                                     Text(kind == .strain ? "%" : "/ 100").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                 }
@@ -474,7 +474,7 @@ struct TrainingTrendDetail: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(selI.map { bucketLabel($0) } ?? "Gesamt").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 Text(TrendsBoard.fmt(metric, headValue(selI, vals)))
-                                    .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                                    .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
                                     .contentTransition(.numericText())
                             }
                             Spacer()
@@ -934,7 +934,7 @@ struct ExerciseProgressDetail: View {
                                     .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                                     Text(Self.numText((selP ?? best)?.v))
-                                        .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                                        .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
                                         .contentTransition(.numericText())
                                     Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                 }
@@ -1362,7 +1362,7 @@ struct GoalWeightDetail: View {
                                 Text("Gewicht").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                                     Text(Self.kgText(last?.1 ?? data.weights.last?.1))
-                                        .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                                        .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
                                     Text("kg").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                 }
                             }

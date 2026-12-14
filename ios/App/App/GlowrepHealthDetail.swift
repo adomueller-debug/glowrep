@@ -489,7 +489,7 @@ struct MetricDetail: View {
                         if let v = st.value {
                             let f = metric.format(v)
                             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                Text(f.0).font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
+                                Text(f.0).scaledFont(size: 44, weight: .bold, design: .rounded).monospacedDigit()
                                 Text(f.1).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                             }
                         }

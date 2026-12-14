@@ -192,7 +192,7 @@ struct PlanImportSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Hol deinen Plan aus einem Foto, einer Datei oder einer anderen App. Die App erkennt Tage und Übungen, du prüfst alles, bevor es gespeichert wird. Nichts verlässt dein iPhone.")
                     .font(.subheadline).foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                     tile("camera.viewfinder", "Foto oder Screenshot", "z. B. vom Trainer oder aus einer App") { showPhotos = true }
                     tile("doc.text", "Datei", "PDF, Bild, Excel als CSV, Text") { showFile = true }
                     tile("square.and.arrow.down", "Aus anderer App", "CSV-Export deiner bisherigen App") { showFile = true }

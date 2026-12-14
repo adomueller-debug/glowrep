@@ -205,7 +205,7 @@ struct HomeScreen: View {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "EEEE, d. MMMM"
-        return f.string(from: Date()).uppercased()
+        return f.string(from: Date())
     }
 
     var body: some View {
@@ -325,7 +325,9 @@ struct HomeScreen: View {
 
     private var tiles: some View {
         let t = coach.today
-        return HStack(alignment: .top, spacing: 8) {
+        // Große Schrift: die drei Kacheln untereinander statt abgeschnitten nebeneinander
+        let layout = Glow.largeText ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        return layout {
             ForEach(CoachKind.allCases, id: \.self) { kind in
                 NavigationLink(value: kind) {
                     ScoreTile(kind: kind, score: score(t, kind), band: kind == .strain ? t?.strainTarget : nil)
@@ -370,7 +372,7 @@ struct ScoreTile: View {
             Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text(v.map(String.init) ?? "–")
-                    .font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    .scaledFont(size: 24, weight: .bold, design: .rounded).monospacedDigit()
                     .contentTransition(.numericText(value: Double(v ?? 0)))
                     .animation(.snappy, value: v)
                 if v != nil { Text("%").font(.footnote.weight(.bold)) }
@@ -407,7 +409,8 @@ struct ScoreTile: View {
 struct HomeSectionTitle: View {
     let text: String
     var body: some View {
-        Text(text.uppercased()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+        // Satzanfang groß wie in Health/Fitness (HIG-Prüfung 2026-12-14: Versalien nur noch nirgends)
+        Text(text).font(.title3.weight(.semibold)).foregroundStyle(.primary).padding(.horizontal, 4).padding(.top, 6)
     }
 }
 
@@ -462,7 +465,7 @@ struct VitalsGrid: View {
                     Text("aktualisiert \(CoachMath.clock(u))").font(.caption).foregroundStyle(.secondary).padding(.trailing, 6)
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                 ForEach(vitals) { v in
                     Button { open = v } label: { tile(v) }
                         .buttonStyle(.plain)
@@ -562,7 +565,7 @@ struct VitalDetail: View {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(vital.value).font(.system(size: 48, weight: .bold, design: .rounded)).monospacedDigit()
+                            Text(vital.value).scaledFont(size: 48, weight: .bold, design: .rounded).monospacedDigit()
                             Text(vital.unit).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                             Spacer()
                             Label(vital.ok ? "passt" : "auffällig", systemImage: vital.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
@@ -1015,7 +1018,7 @@ struct EnergyCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("AKTUELLE ENERGIE").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(Int(energy.now.rounded()))").font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit()
+                        Text("\(Int(energy.now.rounded()))").scaledFont(size: 34, weight: .heavy, design: .rounded).monospacedDigit()
                         Text("%").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
@@ -1178,7 +1181,7 @@ struct EnergyCard: View {
         .chartYAxis {
             AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
                 AxisGridLine().foregroundStyle(Color.primary.opacity(0.1))
-                AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)").font(.caption2).foregroundStyle(Color.gray) } }
+                AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)").font(.caption2).foregroundStyle(.secondary) } }
             }
         }
         .chartXAxis {
@@ -1187,7 +1190,7 @@ struct EnergyCard: View {
                 AxisValueLabel {
                     if let d = v.as(Date.self) {
                         let h = Calendar.current.component(.hour, from: d)
-                        Text(h == 0 && d > Date() ? "24" : "\(h)").font(.caption2).foregroundStyle(Color.gray)
+                        Text(h == 0 && d > Date() ? "24" : "\(h)").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -1676,7 +1679,7 @@ struct RhythmCard: View {
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             // Krank, verletzt oder Urlaub: Pause einlegen, die Serie bleibt
             if t?.pause == nil && !week.paused {
-                PauseMenu(week: week, label: "Pause einlegen").controlSize(.small)
+                PauseMenu(week: week, label: "Pause einlegen")
             }
         }
     }
@@ -2101,7 +2104,7 @@ struct TrendsBoard: View {
                         HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down") }.font(.subheadline)
                     }
                 }
-                Text(Self.fmt(metric, data.total[metric] ?? 0)).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                Text(Self.fmt(metric, data.total[metric] ?? 0)).scaledFont(size: 30, weight: .bold, design: .rounded).monospacedDigit()
                 if vals.contains(where: { $0 > 0 }) {
                     TrainingBars(vals: vals, labels: data.labels, avg: a)
                 } else {
