@@ -612,6 +612,178 @@ struct ProfileEditor: View {
         }
     }
 
+    private func saveGoal() {
+        guard let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW else { return }
+        engine.saveProfile("S.profile.bwGoal=\(n)")
+        Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
+    }
+
+    private var weekNow: Int? {
+        guard let s = d.planStart, d.weeks > 0 else { return nil }
+        let w = Int(floor(Date().timeIntervalSince(s) / (7 * 86400))) + 1
+        return min(max(w, 1), d.weeks)
+    }
+    private var planEnd: Date? { d.planStart.map { $0.addingTimeInterval(Double(d.weeks) * 7 * 86400) } }
+    private func kg(_ v: Double?) -> String { v.map { "\(ProfileEditor.fmt($0)) kg" } ?? "–" }
+
+    // Ziel: zu eine Zeile mit Balken, auf der Weg zum Ziel (Woche X von N, Messpunkte, geplanter Weg gestrichelt)
+    private var goalCard: some View {
+        let a = assistant
+        let qAct = a?.str("goalAct") ?? ""
+        let has = !d.goal.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            if !has {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Noch kein Ziel").font(.headline)
+                    Text("Beantworte ein paar Fragen, dann stellt celado Plan und Ziele für dich zusammen.").font(.subheadline).foregroundStyle(.secondary)
+                    if !qAct.isEmpty {
+                        Button { engine.tap(qAct) } label: {
+                            Text(a?.str("goalLabel") ?? "Ziele vorschlagen lassen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.regular)
+                    }
+                }
+            } else {
+                Button {
+                    if reduceMotion { goalOpen.toggle() } else { withAnimation(.snappy(duration: 0.32)) { goalOpen.toggle() } }
+                } label: { goalHead.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint(goalOpen ? "Zuklappen" : "Weg zum Ziel aufklappen")
+                if goalOpen {
+                    goalBody.padding(.top, 14)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    @ViewBuilder private var goalHead: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(d.goal).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(goalOpen ? 180 : 0))
+            }
+            if goalOpen, let w = weekNow {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Woche \(w)").scaledFont(size: 36, weight: .bold).monospacedDigit()
+                    Text("von \(d.weeks)").font(.title3.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+            } else {
+                if let w = weekNow {
+                    ProgressView(value: Double(w) / Double(max(d.weeks, 1))).tint(Glow.ink)
+                }
+                HStack {
+                    if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
+                    Spacer()
+                    if d.start != nil || d.goalW != nil { Text("\(kg(d.start ?? d.bw)) → \(kg(d.goalW))") }
+                }
+                .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+    }
+
+    @ViewBuilder private var goalBody: some View {
+        let qAct = assistant?.str("goalAct") ?? ""
+        VStack(alignment: .leading, spacing: 14) {
+            weightChart
+            HStack(alignment: .top) {
+                stat("Start", kg(d.start))
+                Spacer()
+                stat("Jetzt", kg(d.bw), center: true)
+                Spacer()
+                Button { target = d.goalW.map(ProfileEditor.fmt) ?? ""; editGoal = true } label: {
+                    stat(planEnd.map { "Ziel · \(Self.day.string(from: $0))" } ?? "Ziel", kg(d.goalW), trailing: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Zielgewicht ändern")
+            }
+            if let f = forecast {
+                Text(f).font(.footnote).foregroundStyle(.secondary)
+            }
+            if hkAsk {
+                Button {
+                    Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
+                } label: {
+                    Label {
+                        Text("Gewicht aus Apple Health übernehmen")
+                    } icon: {
+                        Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.pink)
+                    }
+                    .font(.footnote.weight(.semibold))
+                }
+                .tint(.primary)
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+            }
+            HStack(spacing: 8) {
+                Button { addWeight = true } label: {
+                    Label("Messung", systemImage: "plus").font(.footnote.weight(.semibold))
+                }
+                .tint(Glow.ink)
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                .accessibilityLabel("Messung eintragen")
+                if let o = act("Ziele") {
+                    Button { engine.tap(o) } label: {
+                        Text(d.goalsAll > 0 ? "Ziele pro Übung · \(d.goalsDone)/\(d.goalsAll)" : "Ziele pro Übung").font(.footnote.weight(.semibold))
+                    }
+                    .tint(Glow.ink)
+                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                }
+                Spacer(minLength: 0)
+                if !qAct.isEmpty {
+                    Button { engine.tap(qAct) } label: { Text("Ziel ändern").font(.footnote.weight(.semibold)) }
+                        .tint(Glow.ink).buttonStyle(.borderless)
+                }
+            }
+        }
+    }
+
+    private static let day: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "d. MMM"; return f }()
+
+    private func stat(_ label: String, _ value: String, center: Bool = false, trailing: Bool = false) -> some View {
+        VStack(alignment: trailing ? .trailing : center ? .center : .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(value).font(.headline).monospacedDigit().foregroundStyle(.primary).lineLimit(1)
+        }
+    }
+
+    // Messungen als Linie mit Punkten, der geplante Weg vom Start zum Ziel gestrichelt
+    @ViewBuilder private var weightChart: some View {
+        let from = d.planStart.map { $0.addingTimeInterval(-7 * 86400) } ?? .distantPast
+        let pts = d.trend.filter { $0.0 >= from }
+        let end = planEnd
+        if pts.count >= 1 || (d.planStart != nil && d.start != nil && d.goalW != nil) {
+            Chart {
+                if let s = d.planStart, let e = end, let a = d.start, let b = d.goalW {
+                    LineMark(x: .value("Tag", s), y: .value("kg", a), series: .value("Linie", "Plan"))
+                        .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                    LineMark(x: .value("Tag", e), y: .value("kg", b), series: .value("Linie", "Plan"))
+                        .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                    PointMark(x: .value("Tag", e), y: .value("kg", b)).symbolSize(40).foregroundStyle(Color.secondary.opacity(0.6))
+                }
+                ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                    LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Gewicht"))
+                        .foregroundStyle(Glow.ink).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(p.0 == pts.last?.0 ? 90 : 22).foregroundStyle(Glow.ink)
+                }
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine()
+                AxisValueLabel()
+            } }
+            .chartYScale(domain: .automatic(includesZero: false))
+            .frame(height: 130)
+            .accessibilityLabel("Gewichtsverlauf")
+            .accessibilityValue("Start \(kg(d.start)), jetzt \(kg(d.bw)), Ziel \(kg(d.goalW))")
+        }
+    }
+
     private var rehaCard: some View {
         GlowCard("Beschwerden & Reha", symbol: "cross.case.fill", color: .red) {
             Toggle(isOn: $reha) {
@@ -1407,6 +1579,8 @@ final class PlanBoardData: ObservableObject {
     @Published var pains: [Int] = []
     @Published var lastPainDate = ""
     @Published var copen = 1
+    @Published var planStart: Date?   // Beginn des Ziel-Zeitraums (S.profile.plan.date)
+    @Published var weeks = 0          // Länge des Ziel-Zeitraums in Wochen
     @Published var loaded = false
 
     func load(_ engine: GlowrepEngine) async {
@@ -1421,7 +1595,7 @@ final class PlanBoardData: ObservableObject {
           return {bw:num(bwNow()),bwFrom:bl&&bl.src||'',bwWhen:bwWhen,goalW:num(bwGoalVal()),start:num(S.profile.bwStart),series:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-10).map(function(x){return +x.kg;}),
             trend:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-40).map(function(x){return [x.d,+x.kg];}),
             goal:g?g[1]:'',until:until,pct:ov.pct,done:ov.done,n:ov.n,days:days,reha:rehaOn(),areas:rehaAreas().map(function(a){return REHA[a].t;}),groin:hasGroin(),
-            pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1};})()
+            pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1,pdate:P.date||'',span:+P.span||0};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
@@ -1448,6 +1622,8 @@ final class PlanBoardData: ObservableObject {
         pains = (o["pains"] as? [Any] ?? []).compactMap { n($0).map { Int($0) } }
         lastPainDate = o["last"] as? String ?? ""
         copen = Int(n(o["copen"]) ?? 1)
+        planStart = (o["pdate"] as? String).flatMap { iso.date(from: $0) }
+        weeks = Int(n(o["span"]) ?? 0)
         loaded = true
     }
 }
@@ -1460,20 +1636,25 @@ struct PlanBoard: View {
     @ObservedObject private var planFocus = PlanFocus.shared
     @StateObject private var d = PlanBoardData()
     @AppStorage("glowrep.plan.painScale") private var scale = "pain"
-    @State private var weight = ""
-    @State private var target = ""
     @State private var hkAsk = false        // Gewicht aus Apple Health ist noch nicht freigegeben
     @State private var addWeight = false    // Blatt „Messung eintragen“
     @State private var rehaOn = false
-    @FocusState private var field: Int?
+    @State private var editGoal = false      // Zielgewicht ändern
+    @State private var target = ""
+    // Ziel-Zeile: zu = eine ruhige Zeile, auf = Weg zum Ziel mit Kurve. Die App merkt sich die Wahl (Jonas 2026-12-14).
+    @AppStorage("glowrep.plan.goalOpen") private var goalOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func act(_ title: String) -> String? { tiles.first { ($0.str("title") ?? "").hasPrefix(title) }?.str("act") }
 
     var body: some View {
-        VStack(spacing: 12) {
+        // Entwurf A (Jonas 2026-12-14): eine Hauptsache, die Woche. Ziel als schlanke Zeile darüber (aufklappbar),
+        // Gewicht steckt im aufgeklappten Ziel, Reha unten bei den Trainings-Einstellungen.
+        VStack(alignment: .leading, spacing: 12) {
             goalCard
-            weightCard
-            planCard
+            PlanWeekBoard(compact: true) { if let a = act("Trainingsplan") { engine.tap(a) } }
+                .padding(.top, 6)
+            Text("Training").font(.title3.bold()).padding(.horizontal, 4).padding(.top, 10)
             rehaCard
             if d.reha { painCard }
         }
@@ -1492,13 +1673,12 @@ struct PlanBoard: View {
             engine.saveProfile("S.profile.reha=\(v);syncCopen()")
             Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if field != nil {
-                    Spacer()
-                    Button("Fertig") { field = nil; saveWeights() }
-                }
-            }
+        .alert("Zielgewicht", isPresented: $editGoal) {
+            TextField("kg", text: $target).keyboardType(.decimalPad)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Sichern") { saveGoal() }
+        } message: {
+            Text("Wie viel möchtest du am Ende des Plans wiegen?")
         }
     }
 
@@ -1507,8 +1687,6 @@ struct PlanBoard: View {
         await GlowrepHealth.shared.syncWeights(engine)
         hkAsk = await GlowrepHealth.shared.weightNeedsAccess()
         await d.load(engine)
-        weight = d.bw.map(ProfileEditor.fmt) ?? ""
-        target = d.goalW.map(ProfileEditor.fmt) ?? ""
         rehaOn = d.reha
     }
 
@@ -1537,64 +1715,6 @@ struct PlanBoard: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    // Gewicht: aktuell (aus Health übernehmbar oder selbst eintragen) und Ziel als fester Wert
-    private var weightCard: some View {
-        card("Körpergewicht", "scalemass.fill", .green) {   // alles direkt hier änderbar, daher kein Pfeil
-            HStack(alignment: .top, spacing: 12) {
-                numberField("Aktuell", $weight, 1)
-                numberField("Ziel", $target, 2)
-            }
-            HStack(spacing: 8) {
-                if !d.bwWhen.isEmpty {
-                    Label(d.bwFrom == "health" ? "Apple Health · \(d.bwWhen)" : "Selbst eingetragen · \(d.bwWhen)",
-                          systemImage: d.bwFrom == "health" ? "heart.fill" : "pencil")
-                        .font(.footnote).foregroundStyle(.secondary).labelStyle(WeightSourceLabel(health: d.bwFrom == "health"))
-                }
-                Spacer(minLength: 0)
-                Button { addWeight = true } label: {
-                    Label("Messung", systemImage: "plus").font(.footnote.weight(.semibold))
-                }
-                .tint(.primary)
-                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-                .accessibilityLabel("Messung eintragen")
-            }
-            if hkAsk {
-                Button {
-                    Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
-                } label: {
-                    // Text in Graphit wie jeder Knopf, nur das Herz in Health-Rosa (Rot heißt in celado „Warnung“)
-                    Label {
-                        Text("Gewicht aus Apple Health übernehmen")
-                    } icon: {
-                        Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.pink)
-                    }
-                    .font(.footnote.weight(.semibold))
-                }
-                .tint(.primary)
-                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-            }
-            if d.series.count >= 2 {
-                Chart {
-                    ForEach(Array(d.series.enumerated()), id: \.offset) { i, v in
-                        LineMark(x: .value("i", i), y: .value("kg", v)).interpolationMethod(.catmullRom).foregroundStyle(Glow.ink)
-                    }
-                    if let g = d.goalW { RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])) }
-                }
-                .chartXAxis(.hidden)
-                .chartYScale(domain: .automatic(includesZero: false))
-                .frame(height: 60)
-            }
-            if let f = forecast {
-                Label(f, systemImage: "chart.line.downtrend.xyaxis")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-            }
-            if let s = d.start, let b = d.bw, abs(b - s) >= 0.1 {
-                Text("\(b < s ? "−" : "+")\(ProfileEditor.fmt(abs(b - s))) kg seit Start").font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-
     // Prognose aus dem Trend der letzten 6 Wochen (lineare Regression): „−0,6 kg pro Woche · Ziel ca. 14. Feb“
     private var forecast: String? {
         let since = Date().addingTimeInterval(-42 * 86400)
@@ -1620,132 +1740,6 @@ struct PlanBoard: View {
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d. MMM"
         return "\(wk) · Ziel ca. \(f.string(from: Date().addingTimeInterval(days * 86400)))"
-    }
-
-    private func numberField(_ label: String, _ text: Binding<String>, _ id: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                TextField("–", text: text)
-                    .scaledFont(size: 28, weight: .bold, design: .rounded).monospacedDigit()
-                    .keyboardType(.decimalPad)
-                    .focused($field, equals: id)
-                    .onSubmit(saveWeights)
-                Text("kg").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func saveWeights() {
-        var changed = false
-        // „Aktuell“ geändert = heute selbst gewogen (landet auch in Apple Health)
-        if let n = ProfileEditor.num(weight), n >= 30, n <= 250, n != d.bw {
-            changed = true
-            Task { await GlowrepHealth.shared.addManualWeight(engine, day: WeightEntrySheet.day(Date()), kilograms: n) }
-        }
-        if let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW { engine.saveProfile("S.profile.bwGoal=\(n)"); changed = true }
-        guard changed else { return }
-        Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
-    }
-
-    // EINE Ziel-Kachel (vorher Ziel-Assistent + Ziel doppelt): Ziel groß, Fortschritt als Ring, Zeitraum und Teilziele,
-    // darunter „Fragen neu beantworten“. Der Pfeil oben rechts öffnet die Ziele im Detail.
-    private var goalCard: some View {
-        let a = assistant
-        let active = (a?.raw["goalActive"] as? Bool) ?? !d.goal.isEmpty
-        let p = d.pct ?? 0
-        let span = a?.str("goalSpan") ?? ""
-        let qAct = a?.str("goalAct") ?? ""
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "target").symbolA11y("target")
-                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(Glow.onInk)
-                    .frame(width: 44, height: 44)
-                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text("DEIN ZIEL").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                        if active && !d.goal.isEmpty {
-                            Text("Aktiv").font(.caption2.weight(.bold))
-                                .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(Color.green.opacity(0.16), in: Capsule())
-                                .foregroundStyle(.green)
-                        }
-                    }
-                    Text(d.goal.isEmpty ? "Noch kein Ziel festgelegt" : d.goal)
-                        .font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                if let o = act("Ziele") {
-                    Button { engine.tap(o) } label: {
-                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
-                    }
-                    .tint(.secondary)
-                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
-                    .accessibilityLabel("Ziele im Detail")
-                }
-            }
-            if !d.goal.isEmpty {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 6)
-                        Circle().trim(from: 0, to: max(0.02, min(1, p)))
-                            .stroke(Glow.ink,
-                                    style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        Text("\(Int((p * 100).rounded())) %").font(.caption.weight(.bold)).monospacedDigit()
-                    }
-                    .frame(width: 54, height: 54)
-                    VStack(alignment: .leading, spacing: 6) {
-                        if d.goalsAll > 0 {
-                            Text("\(d.goalsDone) von \(d.goalsAll) Teilzielen erreicht").font(.subheadline.weight(.semibold))
-                        } else {
-                            Text("Noch keine Teilziele").font(.subheadline.weight(.semibold))
-                        }
-                        HStack(spacing: 6) {
-                            if !span.isEmpty { chip(span, "calendar") }
-                            if !d.until.isEmpty { chip("bis \(d.until)", "flag.checkered") }
-                        }
-                    }
-                }
-            }
-            if !qAct.isEmpty {
-                if active {
-                    Button { engine.tap(qAct) } label: {
-                        Label("Fragen neu beantworten", systemImage: "arrow.counterclockwise").font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
-                } else {
-                    Button { engine.tap(qAct) } label: {
-                        Text(a?.str("goalLabel") ?? "Ziele vorschlagen lassen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                    }
-                    .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.regular)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func chip(_ text: String, _ symbol: String) -> some View {
-        Label(text, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-            .lineLimit(1)
-    }
-
-    // Wochentage mit Bild für den Schwerpunkt
-    private var planCard: some View {
-        card("Trainingsplan", "calendar", .blue, open: "Trainingsplan") {
-            WeekFocusStrip(days: d.days)
-            let n = d.days.values.filter { $0 != "Y" }.count
-            Text("\(n) \(n == 1 ? "Trainingstag" : "Trainingstage") pro Woche").font(.footnote).foregroundStyle(.secondary)
-        }
     }
 
     private var rehaCard: some View {
@@ -2212,6 +2206,11 @@ struct PlanActions: View {
 }
 
 struct PlanWeekBoard: View {
+    // compact: Plan-Hauptseite (Entwurf A, Jonas 2026-12-14). Kopf „Diese Woche“ mit Pfeil zur nächsten Woche statt
+    // Umschalter, kein Hilfetext, Tippen auf ein Training öffnet den Trainingsplan.
+    let compact: Bool
+    let open: (() -> Void)?
+    init(compact: Bool = false, open: (() -> Void)? = nil) { self.compact = compact; self.open = open }
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @ObservedObject private var cal = GlowrepCalendarCheck.shared
@@ -2234,11 +2233,15 @@ struct PlanWeekBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Woche", selection: $mode) {
-                Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
+            if compact {
+                weekHead
+            } else {
+                Picker("Woche", selection: $mode) {
+                    Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
-            VStack(spacing: 8) {
+            VStack(spacing: compact ? 6 : 8) {
                 ForEach(days) { day in
                     row(day)
                         .zIndex(dragID == day.id ? 1 : 0)
@@ -2246,7 +2249,7 @@ struct PlanWeekBoard: View {
                 }
             }
             .animation(.snappy(duration: 0.28), value: days)
-            footer
+            if !compact { footer }
         }
         .padding(.vertical, 4)
         .task(id: "\(mode)|\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await load() }
@@ -2285,14 +2288,49 @@ struct PlanWeekBoard: View {
         return "Am \(dayName(a.to)) ist schon \(label(a.to))"
     }
 
-    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : PlanFocus.shared.title(d.key ?? "") }
+    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : planFocus.title(d.key ?? "") }
+
+    // Kopf der kompakten Woche: „Diese Woche · 14.–20. Dez.“ und ein Pfeil zur nächsten Woche (und zurück)
+    private var weekHead: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(mode == 0 ? "Diese Woche" : "Nächste Woche").font(.title3.bold())
+            Spacer()
+            Text(range).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            Button { withAnimation(.snappy) { mode = mode == 0 ? 1 : 0 } } label: {
+                Image(systemName: mode == 0 ? "chevron.right" : "chevron.left").symbolA11y(mode == 0 ? "chevron.right" : "chevron.left")
+                    .font(.caption.weight(.bold)).frame(width: 14, height: 14)
+            }
+            .tint(Glow.ink)
+            .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+            .accessibilityLabel(mode == 0 ? "Nächste Woche" : "Diese Woche")
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var range: String {
+        let iso = DateFormatter(); iso.locale = Locale(identifier: "en_US_POSIX"); iso.dateFormat = "yyyy-MM-dd"
+        guard let a = days.first.flatMap({ iso.date(from: $0.id) }), let b = days.last.flatMap({ iso.date(from: $0.id) }) else { return "" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d."; let s = f.string(from: a)
+        f.dateFormat = "d. MMM"
+        let same = Calendar.current.isDate(a, equalTo: b, toGranularity: .month)
+        if !same { let g = DateFormatter(); g.locale = f.locale; g.dateFormat = "d. MMM"; return "\(g.string(from: a))–\(f.string(from: b))" }
+        return "\(s)–\(f.string(from: b))"
+    }
     private func dayName(_ d: PlanDay) -> String { CalendarSettings.days[d.wd] }
 
     @ViewBuilder private func row(_ day: PlanDay) -> some View {
         HStack(spacing: 10) {
             VStack(spacing: 0) {
                 Text(String(CalendarSettings.days[day.wd].prefix(2))).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                if let d = day.d { Text("\(d)").font(.headline.monospacedDigit()).foregroundStyle(day.today ? Color.orange : .primary) }
+                if let d = day.d {
+                    if day.today {
+                        Text("\(d)").font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(Glow.onInk)
+                            .frame(width: 28, height: 28).background(Glow.ink, in: Circle())
+                    } else {
+                        Text("\(d)").font(.headline.monospacedDigit()).foregroundStyle(day.key == nil ? .secondary : .primary)
+                    }
+                }
             }
             .frame(width: 34)
             .opacity(day.past ? 0.45 : 1)
@@ -2308,8 +2346,9 @@ struct PlanWeekBoard: View {
                 let c = cal.conflict(day)
                 HStack(spacing: 10) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(f.color.opacity(0.16))
-                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
+                        // eine Farbe für alle Trainingsarten (Farbdisziplin): Art steht im Namen, nicht in der Farbe
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Glow.ink.opacity(0.12))
+                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
                     }
                     .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
@@ -2331,8 +2370,9 @@ struct PlanWeekBoard: View {
                         Button { timeFor = day } label: {
                             Text(t).font(.footnote.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 8).padding(.vertical, 5)
-                                .background((c != nil ? Color.orange.opacity(0.15) : Color(uiColor: .tertiarySystemFill)), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .foregroundStyle(c != nil ? Color.orange : .primary)
+                                .padding(.horizontal, 2)
+                                .background((c != nil ? Color.orange.opacity(0.15) : Glow.ink.opacity(0.12)), in: Capsule())
+                                .foregroundStyle(c != nil ? Color.orange : Glow.ink)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Uhrzeit \(t) ändern")
@@ -2346,23 +2386,31 @@ struct PlanWeekBoard: View {
                 .shadow(color: .black.opacity(dragID == day.id ? 0.18 : 0), radius: 12, x: 0, y: 6)
                 .offset(dragID == day.id ? dragOff : .zero)
                 .simultaneousGesture(longDrag(day), including: day.locked ? .subviews : .all)
+                .onTapGesture { if compact, dragID == nil { open?() } }
+                .accessibilityAction(named: "Trainingsplan öffnen") { open?() }
             } else {
+                // Ruhetag schmal und leise; die gestrichelte Ablagefläche erscheint erst beim Ziehen
                 HStack {
-                    Text(hit ? "Hier ablegen" : (day.acts.isEmpty ? "frei" : day.acts.joined(separator: " + ")))
+                    Text(hit ? "Hier ablegen" : (day.acts.isEmpty ? "Ruhetag" : day.acts.joined(separator: " + ")))
                         .font(.subheadline.weight(hit ? .semibold : .regular))
-                        .foregroundStyle(hit ? Color.green : .secondary)
+                        .foregroundStyle(hit ? Glow.ink : .secondary)
+                    Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: dragID != nil ? 56 : 36)
                 .background {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(hit ? Color.green : Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.3, dash: [5, 4]))
+                    if dragID != nil {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(hit ? Glow.ink : Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: hit ? 2 : 1.3, dash: [5, 4]))
+                    }
                 }
+                .animation(.snappy(duration: 0.2), value: dragID)
                 .opacity(day.past ? 0.45 : 1)
             }
         }
         .overlay {
             if hit && day.key != nil {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.green, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2)
             }
         }
     }
