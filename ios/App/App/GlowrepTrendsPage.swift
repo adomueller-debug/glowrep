@@ -3,7 +3,8 @@ import Charts
 
 // MARK: - Trends-Seite (neu, Jonas 2026-12-14)
 // Eine Frage: „Komme ich voran?“. Oben die Antwort als Satz mit EINEM Bild, umschaltbar zwischen
-// Kraft (Kraftkurve), Rhythmus (12 Wochen als Feld-Raster) und Vergleich (damals und heute als Linien).
+// Kraft (Kraftkurve), Rhythmus (12 Wochen als Feld-Raster) und Vergleich (damals und heute als Linien),
+// als drei Karten nebeneinander zum Wischen.
 // Darunter eine ruhige Liste, die in die bestehenden Detailseiten führt (GlowrepTrendsDetail.swift),
 // und die neuesten Bestwerte. Neue Nutzer sehen statt Nullen eine Einladung.
 // Entwurf: Projektdateien celado/trends-neu/.
@@ -116,16 +117,8 @@ struct TrendsPage: View {
                 }
                 .pickerStyle(.segmented)
                 .sensoryFeedback(.selection, trigger: storedDays)
-                switcher.padding(.top, 22)
-                TabView(selection: $hero) {
-                    strengthHero.tag(0)
-                    rhythmHero.tag(1)
-                    compareHero.tag(2)
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: Glow.largeText ? 380 : 292)
-                .sensoryFeedback(.selection, trigger: hero)
-                overview.padding(.top, 10)
+                carousel.padding(.top, 18)
+                overview.padding(.top, 18)
                 if !data.records.isEmpty { bests.padding(.top, 26) }
             }
         }
@@ -135,27 +128,58 @@ struct TrendsPage: View {
         }
     }
 
-    // MARK: Umschalter Kraft / Rhythmus / Vergleich: Wörter statt Punkte, Wischen geht auch
+    // MARK: Drei Karten nebeneinander: wischen, links und rechts schaut die Nachbarkarte heraus (Jonas 2026-12-14)
 
-    private var switcher: some View {
-        HStack(spacing: 18) {
-            ForEach(Array(["Kraft", "Rhythmus", "Vergleich"].enumerated()), id: \.offset) { i, t in
-                Button { withAnimation(.snappy(duration: 0.3)) { hero = i } } label: {
-                    Text(t).font(.subheadline.weight(.semibold))
-                        .foregroundStyle(hero == i ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-                        .tapArea()
+    @State private var heroID: Int?
+
+    private static let heroTitles = ["Kraft", "Rhythmus", "Vergleich"]
+
+    private var carousel: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(0..<3, id: \.self) { i in
+                        heroCard(i)
+                            .containerRelativeFrame(.horizontal) { w, _ in max(200, w - 64) }
+                            .id(i)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(hero == i ? .isSelected : [])
+                .scrollTargetLayout()
             }
-            Spacer()
+            .contentMargins(.horizontal, 32, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $heroID)
+            .frame(height: Glow.largeText ? 440 : 345)
+            .padding(.horizontal, -20)          // Karten bis an den Bildschirmrand, damit die Nachbarn herausschauen
+            .onAppear { if heroID == nil { heroID = hero } }
+            .onChange(of: heroID) { _, v in if let v { hero = v } }
+            .sensoryFeedback(.selection, trigger: heroID)
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill((heroID ?? hero) == i ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary)).frame(width: 6, height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Ansicht")
+    }
+
+    @ViewBuilder private func heroCard(_ i: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Self.heroTitles[i]).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            switch i {
+            case 0: strengthHero
+            case 1: rhythmHero
+            default: compareHero
+            }
+        }
+        .padding(18)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     private func say(_ t: String) -> some View {
-        Text(t).scaledFont(size: 26, weight: .bold).tracking(-0.4)
+        Text(t).scaledFont(size: 22, weight: .bold).tracking(-0.3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -207,11 +231,11 @@ struct TrendsPage: View {
                     }
                     .font(.caption2).foregroundStyle(.tertiary)
                 }
-                Text("Kraft aus deinen besten Sätzen, alle Übungen zusammen. Die gestrichelte Linie ist der Stand vor \(TrendsSpan.ago(days)).")
+                Text("Aus deinen besten Sätzen aller Übungen. Gestrichelt: der Stand vor \(TrendsSpan.ago(days)).")
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 10)
+            .padding(.top, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(TilePress())
@@ -235,9 +259,9 @@ struct TrendsPage: View {
                 say(rhythmSentence)
                 let cells = data.carpet
                 if cells.count == 84 {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         ForEach(0..<12, id: \.self) { w in
-                            VStack(spacing: 5) {
+                            VStack(spacing: 4) {
                                 ForEach(0..<7, id: \.self) { d in cell(cells[w * 7 + d]) }
                             }
                         }
@@ -250,10 +274,8 @@ struct TrendsPage: View {
                     legend("Sportart") { RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.35)) }
                     legend("ausgelassen") { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.secondary, lineWidth: 1.5) }
                 }
-                Text("Jede Spalte ist eine Woche, oben Montag. Die letzten zwölf Wochen.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
-            .padding(.top, 10)
+            .padding(.top, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(TilePress())
@@ -340,7 +362,7 @@ struct TrendsPage: View {
             if !s.isEmpty {
                 GeometryReader { g in
                     let lane = g.size.height / CGFloat(s.count)
-                    let x0: CGFloat = 86, x1 = g.size.width - 112
+                    let x0: CGFloat = 74, x1 = g.size.width - 100
                     ZStack(alignment: .topLeading) {
                         Path { p in p.move(to: CGPoint(x: x0, y: 0)); p.addLine(to: CGPoint(x: x0, y: g.size.height)) }
                             .stroke(Color(uiColor: .separator), lineWidth: 1)
@@ -370,9 +392,9 @@ struct TrendsPage: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(s.map { "\($0.name) von \($0.from) auf \($0.to)" }.joined(separator: ", "))
                 HStack {
-                    Text("vor \(sinceWord)").frame(width: 120, alignment: .leading)
+                    Text("vor \(sinceWord)").frame(width: 130, alignment: .leading)
                     Spacer()
-                    Text("heute").frame(width: 112, alignment: .leading)
+                    Text("heute").frame(width: 100, alignment: .leading)
                 }
                 .font(.caption).foregroundStyle(.secondary)
             } else {
@@ -381,7 +403,7 @@ struct TrendsPage: View {
                 Spacer()
             }
         }
-        .padding(.top, 10)
+        .padding(.top, 6)
     }
 
     // MARK: Liste unter dem Bild
