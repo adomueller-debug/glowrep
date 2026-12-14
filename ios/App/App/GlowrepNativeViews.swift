@@ -3740,6 +3740,7 @@ private func restEnd(_ node: UINode) -> Date? {
 struct RestRing: View {
     let node: UINode
     let side: CGFloat
+    var plain = false   // ohne Symbol in der Mitte (großer Pausenring im Training, Zeit steht darüber)
     @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         let end = restEnd(node)
@@ -3750,12 +3751,14 @@ struct RestRing: View {
             let pct = left.map { 1 - max(0, $0) / total } ?? (node.num("pct") ?? 0)
             let c: Color = over ? Glow.ink : theme.day
             ZStack {
-                Circle().stroke(c.opacity(0.18), lineWidth: side * 0.11)
+                Circle().stroke(c.opacity(0.18), lineWidth: side * (plain ? 0.055 : 0.11))
                 Circle().trim(from: 0, to: max(0.001, min(1, pct)))
-                    .stroke(c, style: StrokeStyle(lineWidth: side * 0.11, lineCap: .round))
+                    .stroke(c, style: StrokeStyle(lineWidth: side * (plain ? 0.055 : 0.11), lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.25), value: pct)
-                Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
+                if !plain {
+                    Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
+                }
             }
             .padding(side * 0.06)
             .frame(width: side, height: side)

@@ -4555,6 +4555,15 @@ const GW = window.GW = {
     if (f === 'kg') { carryKg(s, sid, it, j, nv); clearTimeout(GW.carryT); GW.carryT = setTimeout(() => { liveSig = ''; try { liveTick(); } catch (e) { } }, 400); }
     s.updated = Date.now(); clearTimeout(GW.saveT); GW.saveT = setTimeout(() => { persist('session', sid); try { hcClear(); renderToday(); } catch (e) { } }, 500);
   },
+  // − / + neben der großen Zahl im Training (Jonas 2026-12-14): Schritt je Feld, kg in deinem Gewichtsschritt
+  step(i, j, k, dir) {
+    const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return;
+    const f = (fieldsFor(it.type)[k] || [])[0]; if (!f) return;
+    const x = ((s.ex || {})[it.ex] || [])[j], v = Object.assign({}, prefill(it, sid, j), x || {});
+    const st = f === 'kg' ? incOf(it.ex, it.inc) : f === 'sec' ? 5 : it.type === 'carry' ? 5 : 1;
+    const cur = num(v[f]), nv = Math.max(0, roundTo((cur == null ? 0 : cur) + (dir < 0 ? -st : st), st));
+    GW.val(i, j, k, String(Math.round(nv * 100) / 100));
+  },
   // Satz abhaken oder zurücknehmen; true = erledigt, false = Wert fehlt
   tick(i, j) {
     audioUnlock();

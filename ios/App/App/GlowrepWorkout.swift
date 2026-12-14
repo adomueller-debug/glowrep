@@ -145,14 +145,16 @@ struct LiveWorkout: View {
     @State private var showDone = false
     @State private var askEnd = false
     @State private var ticks = 0
+    @State private var allSets: Set<String> = []   // aktuelle Übung: alle Sätze als Tabelle zeigen
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let m = data.model {
-                        LiveClockCard(model: m)
-                        if let t = engine.timer { restPanel(t) }
+                        // Satz-Faden (Jonas 2026-12-14, Entwurf „ein Ding nach dem anderen“): ein Strich pro Satz
+                        SetThread(model: m)
+                        if let t = engine.timer { restPanel(t, m) }
                         if m.empty {
                             emptyState
                         } else if let cur = m.current {
@@ -161,7 +163,6 @@ struct LiveWorkout: View {
                             allDone(m)
                         }
                         upNext(m)
-                        if !m.empty { addButtons }
                         doneList(m)
                         if m.skipped > 0 {
                             Button { act("GW.unskip()") } label: {
@@ -201,7 +202,19 @@ struct LiveWorkout: View {
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(data.model?.title ?? "Training")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                if let m = data.model, engine.timer == nil, let cur = m.current { mainButton(cur) }
+            }
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        if let st = data.model?.start {
+                            Text(st, style: .timer).font(.headline).monospacedDigit()
+                        }
+                        Text(data.model?.title ?? "Training").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button { engine.liveOpen = false } label: { Image(systemName: "chevron.down").symbolA11y("chevron.down").fontWeight(.semibold) }
                         .accessibilityLabel("Dialog schließen, Training läuft weiter")
@@ -244,25 +257,30 @@ struct LiveWorkout: View {
 
     // MARK: Pause
 
-    @ViewBuilder private func restPanel(_ t: UINode) -> some View {
-        HStack(spacing: 14) {
-            RestRing(node: t, side: 54)
-            VStack(alignment: .leading, spacing: 2) {
-                RestLeft(node: t).scaledFont(size: 30, weight: .bold, design: .rounded)
-                Text(t.str("label") ?? "Pause").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                Text("Gewicht für den nächsten Satz jetzt eintragen").font(.caption).foregroundStyle(.tertiary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+    // Pause: großer Ring mit Restzeit, darunter schon der nächste Satz
+    @ViewBuilder private func restPanel(_ t: UINode, _ m: LWModel) -> some View {
+        VStack(spacing: 14) {
+            ZStack {
+                RestRing(node: t, side: 190, plain: true)
+                VStack(spacing: 2) {
+                    RestLeft(node: t).scaledFont(size: 52, weight: .semibold, design: .rounded)
+                    Text(t.str("label") ?? "Pause").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity)
             RestButtons(node: t)
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .padding(.vertical, 8)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 
     // MARK: Jetzt
 
     @ViewBuilder private func nowCard(_ it: LWItem, _ m: LWModel) -> some View {
+        if it.kind == "ex" { stage(it, m) } else { prepCard(it, m) }
+    }
+
+    @ViewBuilder private func prepCard(_ it: LWItem, _ m: LWModel) -> some View {
         let color = theme.day
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -297,14 +315,6 @@ struct LiveWorkout: View {
             if it.kind == "ex" {
                 sets(it)
             } else {
-                Button {
-                    act("GW.warm(\(it.index))")
-                    ticks += 1
-                } label: {
-                    Label("Erledigt", systemImage: "checkmark").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
-                }
-                .glowStyle(prominent: true)
-                .buttonBorderShape(.capsule)
                 HStack(spacing: 10) {
                     Button { open(it) } label: {
                         Label("Anleitung", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
@@ -318,11 +328,13 @@ struct LiveWorkout: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
                 if it.phase == "w", m.phase == "w" {
+                    // als echter Knopf erkennbar (KI-Tester: wirkte wie eine Textzeile)
                     Button { act("GW.endWarm()") } label: {
-                        Text("Aufwärmen beenden, weiter zum Training").font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+                        Label("Restliches Aufwärmen überspringen", systemImage: "forward.end").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .glowStyle(prominent: false)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
                 }
             }
         }
@@ -330,6 +342,125 @@ struct LiveWorkout: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(color.opacity(0.5), lineWidth: 1.5) }
         .id(it.id)
+    }
+
+    // Übung mit Sätzen: Bild, Name, „Satz 2 von 3“ und die zwei großen Werte mit − und + links und rechts
+    // (Jonas 2026-12-14, Variante B). Abhaken über den schwebenden Knopf „Satz fertig“ unten.
+    @ViewBuilder private func stage(_ it: LWItem, _ m: LWModel) -> some View {
+        let j = it.rows.firstIndex(where: { !$0.done })
+        VStack(alignment: .leading, spacing: 14) {
+            Button { open(it) } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    Group {
+                        if let img = data.thumbs[it.ex] {
+                            Image(uiImage: img).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional")
+                                .font(.system(size: 54)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 190)
+                    .clipped()
+                    Image(systemName: "play.fill").symbolA11y("play.fill").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                        .frame(width: 32, height: 32).background(.black.opacity(0.35), in: Circle()).padding(10)
+                }
+                .background(Color(red: 0.11, green: 0.13, blue: 0.19))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .zoomSource("\(it.kind)-\(it.index)", in: zoom)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Anleitung für \(it.name) ansehen")
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(it.name).font(.title2.weight(.bold)).lineLimit(2)
+                    Spacer(minLength: 8)
+                    Menu {
+                        Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
+                        Button { act("GW.add(\(it.index))") } label: { Label("Satz hinzufügen", systemImage: "plus") }
+                        Button { withAnimation(.snappy) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
+                            Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
+                        }
+                        Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+                        Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
+                    } label: {
+                        Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36).background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .accessibilityLabel("Aktionen für \(it.name)")
+                }
+                Text(j.map { "Satz \($0 + 1) von \(it.rows.count)" } ?? "Alle Sätze erledigt")
+                    .font(.headline).foregroundStyle(.secondary)
+                if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
+                    Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+
+            if allSets.contains(it.id) || j == nil {
+                sets(it)
+            } else if let j {
+                let r = it.rows[j]
+                VStack(spacing: 10) {
+                    ForEach(Array(it.fields.enumerated()), id: \.offset) { k, f in
+                        StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f),
+                                 step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
+                                 set: { text in engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))") })
+                    }
+                }
+                HStack(spacing: 14) {
+                    let prev = it.rows.prefix(j).filter(\.done)
+                    if let last = prev.last {
+                        Text("Satz \(j) ").foregroundStyle(.secondary) + Text(Self.setText(last, it.fields)).fontWeight(.semibold)
+                    }
+                    Text(it.sub).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .font(.subheadline)
+                .lineLimit(1)
+                .padding(.horizontal, 4)
+            }
+        }
+        .id(it.id)
+    }
+
+    // Schwebender Hauptknopf unten: „Satz fertig“ bzw. „Erledigt“ (Glas nur schwebend)
+    @ViewBuilder private func mainButton(_ it: LWItem) -> some View {
+        let j: Int? = it.kind == "ex" ? it.rows.firstIndex(where: { !$0.done }) : nil
+        if it.kind != "ex" || j != nil {
+            Button {
+                if it.kind == "ex", let j { act("GW.tick(\(it.index),\(j))") } else { act("GW.warm(\(it.index))") }
+                ticks += 1
+            } label: {
+                Label(it.kind == "ex" ? "Satz fertig" : "Erledigt", systemImage: "checkmark")
+                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+            }
+            .glowStyle(prominent: true, floating: true)
+            .buttonBorderShape(.capsule)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 640)
+        }
+    }
+
+    static func unitName(_ f: String) -> String {
+        switch f {
+        case "Wdh": return "Wiederholungen"
+        case "Sek": return "Sekunden"
+        case "Min": return "Minuten"
+        case "m": return "Meter"
+        default: return f
+        }
+    }
+
+    // „12 kg × 10“ aus den Werten eines Satzes
+    static func setText(_ r: LWRow, _ fields: [String]) -> String {
+        let parts = r.values.enumerated().map { k, v in
+            let f = fields.indices.contains(k) ? fields[k] : ""
+            return f == "kg" ? "\(v) kg" : f == "Wdh" ? v : "\(v) \(f)"
+        }
+        return parts.joined(separator: " × ")
     }
 
     // Leerer Plan: Training ohne Übungen gestartet
@@ -390,10 +521,6 @@ struct LiveWorkout: View {
                     Text("ca. \(Self.minutes(list.reduce(0) { $0 + $1.sec }))").font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 4)
-                if keys.count > 1 {
-                    Text("Tippe eine Übung an, um sie jetzt zu machen. Halte sie und leg sie auf eine andere: So entsteht ein Supersatz. Dazwischen ablegen sortiert nur um.")
-                        .font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 4)
-                }
                 ForEach(Array(Self.runs(list).enumerated()), id: \.element.first!.id) { n, part in
                     let prev = n > 0 ? Self.runs(list)[n - 1].first?.phase : m.current?.phase
                     if part[0].phase != prev {
@@ -449,12 +576,13 @@ struct LiveWorkout: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                         Text(subLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        if it.kind == "ex" { SetDashes(done: it.doneSets, total: it.sets).padding(.top, 3) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Jetzt machen")
+                .accessibilityHint("Jetzt machen. Halten und auf eine andere Übung ziehen: Supersatz oder umsortieren")
                 Menu {
                     Button { act("GW.focus('\(it.kind)',\(it.index))") } label: { Label("Jetzt machen", systemImage: "play.fill") }
                     if it.kind == "ex" {
@@ -683,6 +811,116 @@ struct LiveWorkout: View {
     private func act(_ js: String) {
         engine.js("(function(){try{\(js);}catch(e){}})()")
         data.schedule(engine, delay: 60_000_000)
+    }
+}
+
+// MARK: - Satz-Faden (Jonas 2026-12-14): ein Strich pro Satz, gruppiert nach Übung; erledigt gefüllt, der jetzige höher
+struct SetThread: View {
+    let model: LWModel
+
+    var body: some View {
+        let groups: [(done: Int, total: Int, cur: Bool)] = model.all.map { (min($0.doneSets, $0.sets), $0.sets, $0.id == model.cur) }
+        let ticks = groups.reduce(0) { $0 + $1.total }
+        let doneN = groups.reduce(0) { $0 + $1.done }
+        VStack(spacing: 6) {
+            Canvas { ctx, size in
+                guard ticks > 0 else { return }
+                let gaps = CGFloat(max(0, groups.count - 1))
+                // Breite pro Strich so, dass alles in eine Zeile passt
+                let unit = min(10, size.width / (CGFloat(ticks) * 1.75 + gaps * 1.5))
+                let w = max(2, unit), gap = unit * 0.75, ggap = unit * 1.5
+                var x = (size.width - (CGFloat(ticks) * w + CGFloat(ticks - groups.count) * gap + gaps * ggap)) / 2
+                for g in groups {
+                    for k in 0..<g.total {
+                        let now = g.cur && k == g.done
+                        let h: CGFloat = now ? size.height : size.height * 0.62
+                        let r = CGRect(x: x, y: (size.height - h) / 2, width: w, height: h)
+                        let c: Color = k < g.done || now ? Glow.ink : Color.secondary.opacity(0.3)
+                        ctx.fill(Path(roundedRect: r, cornerRadius: w / 2), with: .color(c))
+                        x += w + gap
+                    }
+                    x += ggap - gap
+                }
+            }
+            .frame(height: 22)
+            if model.left > 0 {
+                Text("Noch etwa \(LiveWorkout.minutes(model.left))").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(doneN) von \(ticks) Sätzen erledigt")
+    }
+}
+
+// Kleine Striche unter einer Übung: einer pro Satz
+struct SetDashes: View {
+    let done: Int
+    let total: Int
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<max(0, total), id: \.self) { k in
+                Capsule().fill(k < done ? Glow.ink : Color.secondary.opacity(0.3)).frame(width: 14, height: 3)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// Großer Wert mit − links und + rechts (Jonas 2026-12-14). Halten wiederholt; Tippen auf die Zahl öffnet die Tastatur.
+struct StepTile: View {
+    let value: String
+    let unit: String
+    let step: (Int) -> Void
+    let set: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            pm("minus", -1)
+            VStack(spacing: 0) {
+                TextField("–", text: $text)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.center)
+                    .scaledFont(size: 44, weight: .semibold, design: .rounded)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.5)
+                    .focused($focused)
+                    .accessibilityLabel("\(unit), \(value.isEmpty ? "leer" : value)")
+                Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            pm("plus", 1)
+        }
+        .padding(10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .onAppear { text = value }
+        .onChange(of: value) { _, v in if !focused { text = v } }
+        .onChange(of: text) { _, v in if focused, v != value { set(v) } }
+        .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value } }
+        .sensoryFeedback(.selection, trigger: value)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if focused {
+                    Spacer()
+                    Button("Fertig") { focused = false }.fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func pm(_ sf: String, _ dir: Int) -> some View {
+        Button { focused = false; step(dir) } label: {
+            Image(systemName: sf).symbolA11y(sf).font(.title2.weight(.medium))
+                .frame(width: 56, height: 56)
+                .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                .foregroundStyle(.primary)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .accessibilityLabel(dir < 0 ? "Weniger \(unit)" : "Mehr \(unit)")
     }
 }
 
