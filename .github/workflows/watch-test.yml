@@ -10,6 +10,8 @@ on:
     paths:
       - "ios/App/GlowrepWatch/**"
       - "ios/App/App/GlowrepWatch.swift"
+      - "ios/App/App/AppDelegate.swift"
+      - "index.html"
       - "ios/App/App.xcodeproj/**"
       - "scripts/watch/**"
       - ".github/workflows/watch-test.yml"
@@ -48,3 +50,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: watch-test, path: watch-test/, retention-days: 14 }
+
+  # iPhone-App mit eingebetteter Watch-App kompilieren (fängt Fehler in GlowrepWatch.swift/AppDelegate)
+  iphone-build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Neuestes Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: iPhone-App bauen (Simulator)
+        run: bash scripts/build/celado-ios.sh > build-ios.log 2>&1 || { grep -E "error:" build-ios.log | head -40; tail -30 build-ios.log; exit 1; }
