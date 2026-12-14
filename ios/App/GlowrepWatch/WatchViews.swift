@@ -12,7 +12,7 @@ struct WatchRootView: View {
         Group {
             if let s = workout.summary {
                 SummaryView(summary: s)
-            } else if workout.running || model.plan?.live == 1 {
+            } else if workout.running || (model.plan?.live == 1 && model.endedSid == nil) {
                 WorkoutPager()
             } else {
                 StartView()
@@ -495,6 +495,9 @@ struct ControlsView: View {
                 }
                 .font(.footnote.weight(.semibold))
                 .monospacedDigit()
+                if let problem = workout.problem {
+                    Text(problem).font(.caption2).foregroundStyle(Color.glowOrange)
+                }
                 if model.hasPlan {
                     Text("\(model.doneSets) von \(model.totalSets) Sätzen")
                         .font(.footnote)
@@ -527,7 +530,7 @@ struct ControlsView: View {
                         .tint(.glowOrange)
                         .accessibilityLabel(workout.paused ? "Fortsetzen" : "Pausieren")
                         Button {
-                            Task { await model.finishWorkout() }
+                            Task { await model.finishWorkout(tellPhone: true) }
                         } label: {
                             Image(systemName: "xmark").frame(maxWidth: .infinity)
                         }

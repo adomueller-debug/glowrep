@@ -190,6 +190,19 @@ enum WatchSelfTest {
         await snap("zusammenfassung")
         w.clearSummary()
 
+        // 8. Training auf der Uhr beenden: das iPhone erfährt es, die Uhr zeigt nicht wieder das laufende Training
+        m.receive(json: plan(live: 1, fin: nil, start: start))
+        await m.startWorkout(tellPhone: false)
+        if w.running {
+            await m.finishWorkout(tellPhone: true)
+            check("Beenden auf der Uhr ans iPhone", m.sentLog?.last?["action"] as? String == "end")
+            check("Uhr bleibt beendet, solange das iPhone noch läuft", m.endedSid != nil && !w.running)
+            await snap("beendet-auf-uhr")
+            w.clearSummary()
+        } else {
+            check("Beenden auf der Uhr", false, "Workout startet nicht")
+        }
+
         (m.autoDetect, m.autoLog, m.recognizeExercise, m.recordMotion) = saved
         m.sentLog = nil
         print("CELADO-TEST DONE \(ok)/\(all)")

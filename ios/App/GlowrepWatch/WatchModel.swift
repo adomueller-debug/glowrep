@@ -436,6 +436,7 @@ final class WatchModel: NSObject, ObservableObject {
         let localKeyChanged = plan?.sid != p.sid
         plan = p
         UserDefaults.standard.set(data, forKey: Self.planKey)
+        if p.live != 1 || p.sid != endedSid { endedSid = nil }
         if localKeyChanged { localDone = [:] }
         // Was das iPhone jetzt kennt, muss die Uhr nicht mehr selbst zählen
         for item in p.items where (localDone[item.ex] ?? 0) <= item.done { localDone[item.ex] = nil }
@@ -618,13 +619,22 @@ final class WatchModel: NSObject, ObservableObject {
 
     func startWorkout(tellPhone: Bool) async {
         guard !workout.running else { return }
+        endedSid = nil
         await workout.start()
         if tellPhone, workout.running {
             send(["id": UUID().uuidString, "action": "start", "ts": Date().timeIntervalSince1970 * 1000])
         }
     }
 
-    func finishWorkout() async {
+    /// Auf der Uhr beendetes Training: der Plan vom iPhone kann noch kurz „läuft“ sagen, bis das iPhone es auch beendet hat
+    @Published private(set) var endedSid: String?
+
+    /// tellPhone: auf der Uhr beendet, das iPhone beendet das Training dann auch
+    func finishWorkout(tellPhone: Bool = false) async {
+        if tellPhone {
+            endedSid = plan?.sid ?? ""
+            send(["id": UUID().uuidString, "action": "end", "sid": plan?.sid ?? "", "ts": Date().timeIntervalSince1970 * 1000])
+        }
         restOver(haptic: false)
         let sets = items.isEmpty ? localDone.values.reduce(0, +) : doneSets
         await workout.finish(sets: sets)

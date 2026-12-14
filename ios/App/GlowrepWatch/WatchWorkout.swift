@@ -72,7 +72,7 @@ final class WatchWorkout: NSObject, ObservableObject {
             averageHeartRate = 0
             energy = 0
         } catch {
-            problem = "Workout konnte nicht starten."
+            problem = "Workout konnte nicht starten: \(error.localizedDescription)"
             print("celado Watch Workout:", error)
         }
     }
@@ -82,8 +82,12 @@ final class WatchWorkout: NSObject, ObservableObject {
         if paused { s.resume() } else { s.pause() }
     }
 
+    private var finishing = false
+
     func finish(sets: Int = 0) async {
         guard let s = session, let b = builder else { return }
+        finishing = true
+        defer { finishing = false }
         let start = startDate ?? Date()
         s.end()
         do {
@@ -129,6 +133,22 @@ final class WatchWorkout: NSObject, ObservableObject {
 
     fileprivate func stateChanged(_ state: HKWorkoutSessionState) {
         paused = state == .paused
+        // Vom System beendet (z. B. anderes Workout gestartet): nicht weiter „läuft“ anzeigen
+        if state == .ended, running, session != nil, !finishing { builder?.discardWorkout(); reset() }
+    }
+
+    /// Workout konnte nicht laufen: Grund auf der Uhr zeigen statt still ohne Puls weiterzumachen
+    fileprivate func failed(_ text: String) {
+        problem = "Workout-Fehler: \(text)"
+        if session?.state != .running && session?.state != .paused { reset() }
+    }
+
+    private func reset() {
+        running = false
+        paused = false
+        session = nil
+        builder = nil
+        startDate = nil
     }
 }
 
@@ -140,6 +160,8 @@ extension WatchWorkout: HKWorkoutSessionDelegate {
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
         print("celado Watch Workout Fehler:", error)
+        let text = error.localizedDescription
+        Task { @MainActor in self.failed(text) }
     }
 }
 
