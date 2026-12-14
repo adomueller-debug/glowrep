@@ -200,7 +200,7 @@ struct PlanImportSheet: View {
                 }
                 if failed {
                     Label("Darin habe ich keine Übungen gefunden. Am besten klappt es mit einer Liste wie „Bankdrücken 4x8“, ein Tag pro Abschnitt.", systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.orange)
+                        .font(.footnote).foregroundStyle(.red)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("So klappt es am besten").font(.footnote.weight(.semibold))

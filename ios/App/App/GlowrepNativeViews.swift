@@ -552,7 +552,7 @@ struct SheetScreen: View {
                         if !bottom.isEmpty {
                             HStack(spacing: 10) {
                                 ForEach(Array(bottom.enumerated()), id: \.offset) { _, b in
-                                    GlowButton(node: b, full: !b.bool("icon"))
+                                    GlowButton(node: b, full: !b.bool("icon"), floating: true)
                                 }
                             }
                         }
@@ -1483,7 +1483,7 @@ struct RowView: View {
                         .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, s in
                         Text(s).font(i == 0 ? .subheadline : .footnote)
-                            .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     }
                 }
                 Spacer(minLength: 6)
@@ -1511,8 +1511,8 @@ struct RowView: View {
                 if let b = node.str("badge") {
                     Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
                         .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.15), in: Capsule())
-                        .foregroundStyle(.orange)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(Glow.ink)
                 }
                 if node.bool("sel") {
                     Image(systemName: "checkmark").symbolA11y("checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
@@ -1703,6 +1703,7 @@ struct FoldHead: View {
 struct GlowButton: View {
     let node: UINode
     var full = true
+    var floating = false
     @EnvironmentObject var engine: GlowrepEngine
 
     var body: some View {
@@ -1720,7 +1721,7 @@ struct GlowButton: View {
             }
             .padding(.vertical, 4)
         }
-        .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger")
+        .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger", floating: floating)
         .controlSize(.large)
         .tint(style == "danger" ? .red : Glow.ink)
         .disabled(node.bool("disabled"))
@@ -1729,12 +1730,15 @@ struct GlowButton: View {
 }
 
 extension View {
-    // Ab iOS 26 Liquid Glass, davor die normalen iOS-Buttons
+    // Knopf-Stil von celado (Apple-HIG-Prüfung 2026-12-14, Jonas: „Ja, beides bauen“):
+    // Liquid Glass nur für schwebende Teile (Pausen-Leiste, Knopfleiste unten im Sheet, Schließen über der 3D-Figur),
+    // HIG liquid-glass.md › „Don't use Liquid Glass in the content layer.“ Im Inhalt (Karten, Listen) schlichte
+    // System-Knöpfe: grau gefüllt (.bordered) bzw. Graphit gefüllt (.borderedProminent).
     // ink: der Knopf hat die Graphit-Farbe der App, die Schrift darauf ist die Gegenfarbe (hell: weiß, dunkel: fast schwarz).
     // Knöpfe mit eigener Farbe (Rot zum Löschen) übergeben ink: false und behalten weiße Schrift.
-    @ViewBuilder func glowStyle(prominent: Bool, ink: Bool = true) -> some View {
+    @ViewBuilder func glowStyle(prominent: Bool, ink: Bool = true, floating: Bool = false) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if floating, #available(iOS 26.0, *) {
             if prominent { self.buttonStyle(.glassProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.glass) }
         } else {
             if prominent { self.buttonStyle(.borderedProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.bordered) }
@@ -1756,7 +1760,7 @@ struct TextNode: View {
         case "head": Text(text).font(.headline)
         case "good": Label(text, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.subheadline)
         case "bad": Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline)
-        case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange).font(.subheadline)
+        case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red).font(.subheadline)
         case "info", "note":
             Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").symbolA11y("info.circle.fill").foregroundStyle(.secondary) }
                 .font(.subheadline)
@@ -1775,8 +1779,8 @@ struct GreetView: View {
                 HStack(spacing: 8) {
                     Text(tag).font(.caption.weight(.bold))
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Color.orange.opacity(0.18), in: Capsule())
-                        .foregroundStyle(.orange)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(Glow.ink)
                     if let m = node.str("meta") { Text(m).font(.caption).foregroundStyle(.secondary) }
                 }
             }
@@ -2215,7 +2219,7 @@ struct WeekView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if today { Circle().fill(Color.orange).frame(width: 5, height: 5).offset(y: -8) }
+                if today { Circle().fill(GlowTheme.shared.day).frame(width: 5, height: 5).offset(y: -8) }
             }
             .contentShape(Rectangle())
         }
@@ -2900,7 +2904,7 @@ struct TimerBar: View {
                     if held { held = false; return }
                     engine.tap(node.str("plus"))
                 }
-                .glowStyle(prominent: false).controlSize(.small)
+                .glowStyle(prominent: false, floating: true).controlSize(.small)
                 // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
                     held = true
@@ -2909,7 +2913,7 @@ struct TimerBar: View {
                     engine.js("GW.restSave()")
                 })
                 .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
-                Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
+                Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true, floating: true).controlSize(.small)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -2945,7 +2949,7 @@ struct CeleView: View {
     var body: some View {
         if let c = engine.cele {
             VStack(spacing: 6) {
-                Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(.orange)
+                Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(Glow.ink)
                 Text(c.title).font(.headline)
                 Text(c.value).font(.largeTitle.bold())
                 if !c.text.isEmpty { Text(c.text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
@@ -3537,7 +3541,7 @@ struct WoHead: View {
                     Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
-                if node.bool("pr") { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").foregroundStyle(.orange) }
+                if node.bool("pr") { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").foregroundStyle(Glow.ink) }
                 Image(systemName: "chevron.right").symbolA11y("chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
@@ -3587,8 +3591,9 @@ struct WoTableRow: View {
                 }
                 .padding(.horizontal, isPR ? 8 : 0)
                 .padding(.vertical, isPR ? 4 : 0)
-                .background(isPR ? Color.orange.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .foregroundStyle(isPR ? Color.orange : Color.primary)
+                .background(isPR ? Color(uiColor: .tertiarySystemFill) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(isPR ? Glow.ink : Color.primary)
+                .fontWeight(isPR ? .semibold : nil)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -3604,7 +3609,7 @@ struct LiveElapsed: View {
         let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
         Text(start, style: .timer)
             .monospacedDigit()
-            .foregroundStyle(.orange)
+            .foregroundStyle(GlowTheme.shared.day)
     }
 }
 
@@ -4516,6 +4521,7 @@ struct PlanGenRun: View {
 struct PlanGraph: View {
     let node: UINode
     @State private var reveal: CGFloat = 0
+    @ObservedObject private var theme = GlowTheme.shared
 
     private var down: Bool { node.bool("down") }
     private var weeks: Int { Int(node.num("weeks") ?? 7) }
@@ -4557,19 +4563,19 @@ struct PlanGraph: View {
                 Text(node.str("span") ?? "").font(.subheadline).foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
-                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(Color.orange).frame(width: 14, height: 4) }
+                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(theme.day).frame(width: 14, height: 4) }
                 Label { Text("Ohne Plan") } icon: { Capsule().stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 14, height: 4) }
             }
             .font(.caption).foregroundStyle(.secondary)
             Chart {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     AreaMark(x: .value("Woche", p.0), yStart: .value("Basis", down ? -0.08 : -0.08), yEnd: .value("Wert", p.1))
-                        .foregroundStyle(LinearGradient(colors: [Color.orange.opacity(0.28), Color.orange.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .foregroundStyle(LinearGradient(colors: [theme.day.opacity(0.28), theme.day.opacity(0)], startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.monotone)
                 }
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     LineMark(x: .value("Woche", p.0), y: .value("Wert", p.1), series: .value("Linie", "Plan"))
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(theme.day)
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                         .interpolationMethod(.monotone)
                 }
@@ -4581,23 +4587,23 @@ struct PlanGraph: View {
                 ForEach(Array(milestones.enumerated()), id: \.offset) { _, m in
                     PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
                         .symbolSize(60)
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(theme.day)
                         .annotation(position: .top, spacing: 4) {
                             Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                 }
                 PointMark(x: .value("Woche", Double(weeks)), y: .value("Wert", down ? 0.0 : 1.0))
                     .symbolSize(110)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(theme.day)
                     .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6) {
                         Text(node.str("end") ?? "")
                             .font(.caption.weight(.bold)).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.orange, in: Capsule())
+                            .background(theme.day, in: Capsule())
                     }
                 if down, let s = node.str("start") {
                     PointMark(x: .value("Woche", 0.0), y: .value("Wert", 1.0))
-                        .symbolSize(50).foregroundStyle(Color.orange)
+                        .symbolSize(50).foregroundStyle(theme.day)
                         .annotation(position: .bottom, alignment: .leading, spacing: 4) {
                             Text(s).font(.caption.weight(.semibold))
                         }
