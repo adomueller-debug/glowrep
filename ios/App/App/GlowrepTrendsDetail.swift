@@ -444,7 +444,7 @@ struct TrainingBars: View {
 struct TrainingTrendDetail: View {
     @EnvironmentObject var engine: GlowrepEngine
     @StateObject private var data = TrainingTrendData()
-    @State private var period = UserDefaults.standard.integer(forKey: TrendsPeriod.key) == 30 ? "30" : "7"
+    @State private var period: String = { let d = UserDefaults.standard.integer(forKey: TrendsPeriod.key); return [7, 30, 90, 365].contains(d) ? "\(d)" : "30" }()
     @AppStorage("glowrep.trends.metric") private var metric = "min"
     @State private var sel: String?
 
@@ -493,7 +493,7 @@ struct TrainingTrendDetail: View {
                         Divider()
                         HStack(spacing: 0) {
                             let n = data.total["n"] ?? 0
-                            TrendStat(value: "\(Int(n))", label: "Trainings")
+                            TrendStat(value: "\(Int(n))", label: Int(n) == 1 ? "Training" : "Trainings")
                             TrendStat(value: n > 0 ? TrendsBoard.fmt("min", (data.total["min"] ?? 0) / n) : "–", label: "Ø pro Training")
                             TrendStat(value: TrendsBoard.fmt("vol", data.total["vol"] ?? 0), label: "Volumen")
                             TrendStat(value: TrendsBoard.fmt("kcal", data.total["kcal"] ?? 0), label: "kcal")
@@ -518,7 +518,7 @@ struct TrainingTrendDetail: View {
                                         .background(Glow.ink, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(s.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                        Text("\(TrendFmt.weekdayShort(s.day)) · \(TrendsBoard.fmt("min", s.min)) · \(Int(s.sets)) Sätze")
+                                        Text("\(TrendFmt.weekdayShort(s.day)) · \(TrendsBoard.fmt("min", s.min)) · \(Int(s.sets)) \(Int(s.sets) == 1 ? "Satz" : "Sätze")")
                                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer(minLength: 6)
