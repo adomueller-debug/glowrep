@@ -21,7 +21,7 @@ extension GlowrepEngine {
     }
     // Profil ändern und speichern; die Web-App rechnet und synchronisiert danach selbst
     func saveProfile(_ js: String) {
-        self.js("(function(){try{\(js);persist('profile');if(S.tab==='today')renderToday();else if(S.tab==='setup')renderSetup();}catch(e){}})()")
+        self.js("(function(){try{\(js);persist('profile');if(S.tab==='today')renderToday();else if(S.tab==='setup')renderSetup();window.dataChanged&&dataChanged();}catch(e){}})()")
     }
     // Die Einführung blendet die Web-Ansicht ein; ihr Ende meldet die Web-App nicht von selbst
     func watchTour() {
