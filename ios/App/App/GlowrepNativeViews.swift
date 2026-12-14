@@ -1100,7 +1100,6 @@ struct ExerciseDragRow: ViewModifier {
     var perform: ((String) -> Void)? = nil   // Standard: an die Web-Logik (engine.tap)
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
-    @GestureState private var pressing = false
 
     func body(content: Content) -> some View {
         if let mv {
@@ -1137,34 +1136,7 @@ struct ExerciseDragRow: ViewModifier {
                 }
                 .animation(.snappy(duration: 0.18), value: hovering ? drag.zone : nil)
                 .animation(.snappy(duration: 0.18), value: lifted)
-                .simultaneousGesture(
-                    // länger halten, bevor die Übung „aufgenommen“ wird: Scrollen bleibt leicht (Jonas 2026-12-09)
-                    LongPressGesture(minimumDuration: 0.6, maximumDistance: 6)
-                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-                        .updating($pressing) { value, state, _ in
-                            if case .second(true, _) = value { state = true }
-                        }
-                        .onChanged { value in
-                            guard case .second(true, let d) = value else { return }
-                            if drag.source == nil { drag.begin(mv, label: label) }
-                            guard drag.source == mv else { return }
-                            if let d { drag.move(to: d.location, keys: keys) }
-                        }
-                        .onEnded { _ in
-                            guard drag.source == mv else { return }
-                            if let act = drag.finish(keys: keys) {
-                                if let perform { perform(act) } else { engine.tap(act) }
-                            }
-                        }
-                )
-                .onChange(of: pressing) { _, now in
-                    // Geste abgebrochen (z. B. Anruf, Finger verlässt den Bildschirm): Ziehen beenden ohne Änderung
-                    guard !now else { return }
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 80_000_000)
-                        if drag.source == mv { drag.reset() }
-                    }
-                }
+                .modifier(HoldDrag(began: { _ in pickUp(mv) }, changed: { p in moveTo(mv, p) }, ended: { ok in drop(mv, ok) }))
                 .accessibilityAction(named: "Supersatz mit nächster Übung") {
                     if let nx = Reorder.next(after: mv, keys: keys), let act = Reorder.linkAction(nx, onto: mv) {
                         if let perform { perform(act) } else { engine.tap(act) }
@@ -1172,6 +1144,65 @@ struct ExerciseDragRow: ViewModifier {
                 }
         } else {
             content
+        }
+    }
+
+    private func pickUp(_ mv: String) {
+        if drag.source == nil { drag.begin(mv, label: label) }
+    }
+
+    private func moveTo(_ mv: String, _ p: CGPoint) {
+        if drag.source == nil { drag.begin(mv, label: label) }
+        guard drag.source == mv else { return }
+        drag.move(to: p, keys: keys)
+    }
+
+    // ok = losgelassen (ablegen), sonst abgebrochen (z. B. Anruf): Ziehen ohne Änderung beenden
+    private func drop(_ mv: String, _ ok: Bool) {
+        guard drag.source == mv else { return }
+        if ok, let act = drag.finish(keys: keys) {
+            if let perform { perform(act) } else { engine.tap(act) }
+        } else if !ok {
+            drag.reset()
+        }
+    }
+}
+
+/// Halten (0,6 s) und dann ziehen. Ab iOS 18 als UIKit-Erkenner, damit Scrollen auf der Zeile frei bleibt (siehe HSwipe).
+struct HoldDrag: ViewModifier {
+    let began: (CGPoint) -> Void
+    let changed: (CGPoint) -> Void
+    let ended: (Bool) -> Void
+    @GestureState private var pressing = false
+    @State private var active = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.gesture(HoldDragRecognizer(began: began, changed: changed, ended: ended))
+        } else {
+            content
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.6, maximumDistance: 6)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                        .updating($pressing) { value, state, _ in
+                            if case .second(true, _) = value { state = true }
+                        }
+                        .onChanged { value in
+                            MainActor.assumeIsolated {
+                                guard case .second(true, let d) = value else { return }
+                                if !active { active = true; began(d?.location ?? .zero) }
+                                if let d { changed(d.location) }
+                            }
+                        }
+                        .onEnded { _ in MainActor.assumeIsolated { if active { active = false; ended(true) } } }
+                )
+                .onChange(of: pressing) { _, now in
+                    guard !now else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        if active { active = false; ended(false) }
+                    }
+                }
         }
     }
 }
@@ -4318,7 +4349,9 @@ struct BigValue: View {
                         .contentShape(Rectangle())
                         .onTapGesture { focused = true }
                         .accessibilityAddTraits(.isButton)
-                        .simultaneousGesture(drag)
+                        .modifier(HSwipe(minDistance: 8, ratio: 1.5,
+                                         changed: { dx, dy in valueDrag(dx, dy) },
+                                         ended: { _, _ in dragging = false; steps = 0 }))
                         .accessibilityLabel("\(shown) \(unit)")
                         .accessibilityAdjustableAction { dir in
                             MainActor.assumeIsolated {
@@ -4359,20 +4392,13 @@ struct BigValue: View {
         }
     }
 
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { g in
-                // Gesten-Rückrufe sind ab Xcode 26 nicht an den Main Actor gebunden, laufen aber auf dem Main Thread
-                MainActor.assumeIsolated {
-                    // Nur waagerecht: senkrecht bleibt Scrollen der Seite
-                    guard dragging || abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
-                    dragging = true
-                    let n = Int((g.translation.width / 24).rounded(.towardZero))
-                    while steps < n { steps += 1; engine.tap(node.str("inc")) }
-                    while steps > n { steps -= 1; engine.tap(node.str("dec")) }
-                }
-            }
-            .onEnded { _ in MainActor.assumeIsolated { dragging = false; steps = 0 } }
+    // Waagerecht über die große Zahl wischen = in Schritten ändern; senkrecht bleibt Scrollen der Seite
+    private func valueDrag(_ dx: CGFloat, _ dy: CGFloat) {
+        guard dragging || abs(dx) > abs(dy) * 1.5 else { return }
+        dragging = true
+        let n = Int((dx / 24).rounded(.towardZero))
+        while steps < n { steps += 1; engine.tap(node.str("inc")) }
+        while steps > n { steps -= 1; engine.tap(node.str("dec")) }
     }
 
     private func step(_ sf: String, _ act: String?) -> some View {

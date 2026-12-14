@@ -1067,31 +1067,8 @@ struct SwipeReveal: ViewModifier {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .opacity(offset < -4 ? 1 : 0)
             }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 14)
-                    .onChanged { v in
-                        if tracking == nil { tracking = abs(v.translation.width) > abs(v.translation.height) * 1.2 }
-                        guard tracking == true else { return }
-                        let base: CGFloat = open ? -total : 0
-                        offset = min(0, max(-total - 60, base + v.translation.width))
-                    }
-                    .onEnded { v in
-                        defer { tracking = nil }
-                        guard tracking == true else { return }
-                        let base: CGFloat = open ? -total : 0
-                        let end = base + v.predictedEndTranslation.width
-                        if end < -total - 120, let last = actions.last {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            close()
-                            last.run()
-                            return
-                        }
-                        withAnimation(.snappy) {
-                            open = end < -total / 2
-                            offset = open ? -total : 0
-                        }
-                    }
-            )
+            .modifier(HSwipe(minDistance: 14, changed: { dx, dy in swipeChanged(dx, dy, total) },
+                             ended: { dx, pred in swipeEnded(dx, pred, total) }))
             .simultaneousGesture(TapGesture().onEnded { if open { close() } })
             .accessibilityActions {
                 ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
@@ -1100,8 +1077,128 @@ struct SwipeReveal: ViewModifier {
             }
     }
 
+    private func swipeChanged(_ dx: CGFloat, _ dy: CGFloat, _ total: CGFloat) {
+        if tracking == nil { tracking = abs(dx) > abs(dy) * 1.2 }
+        guard tracking == true else { return }
+        let base: CGFloat = open ? -total : 0
+        offset = min(0, max(-total - 60, base + dx))
+    }
+
+    private func swipeEnded(_ dx: CGFloat, _ predicted: CGFloat, _ total: CGFloat) {
+        defer { tracking = nil }
+        guard tracking == true else { return }
+        let base: CGFloat = open ? -total : 0
+        let end = base + predicted
+        if end < -total - 120, let last = actions.last {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            close()
+            last.run()
+            return
+        }
+        withAnimation(.snappy) {
+            open = end < -total / 2
+            offset = open ? -total : 0
+        }
+    }
+
     private func close() {
         withAnimation(.snappy) { open = false; offset = 0 }
+    }
+}
+
+// MARK: - Gesten, die das Scrollen nicht blockieren (Jonas 2026-12-14: im Training hing das Scrollen)
+// Seit iOS 18 hält eine SwiftUI-DragGesture/LongPress-Geste auf einer Zeile in einer ScrollView das Scrollen fest,
+// sobald der Finger auf dieser Zeile startet (bekanntes Problem, Apple-Forum 760035). Ab iOS 18 laufen die Gesten
+// deshalb als UIKit-Erkenner: der waagerechte Wisch beginnt nur bei klar waagerechter Bewegung, das Halten-und-Ziehen
+// erst nach 0,6 s ohne Bewegung. Senkrecht gehört der Finger sofort der ScrollView. iOS 17 behält die alten Gesten.
+
+/// Waagerechtes Wischen. changed(dx, dy), ended(dx, vorhergesagtes dx)
+struct HSwipe: ViewModifier {
+    var minDistance: CGFloat = 10
+    var ratio: CGFloat = 1.2
+    let changed: (CGFloat, CGFloat) -> Void
+    let ended: (CGFloat, CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.gesture(HPanRecognizer(ratio: ratio, changed: changed, ended: ended))
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: minDistance)
+                    .onChanged { v in MainActor.assumeIsolated { changed(v.translation.width, v.translation.height) } }
+                    .onEnded { v in MainActor.assumeIsolated { ended(v.translation.width, v.predictedEndTranslation.width) } }
+            )
+        }
+    }
+}
+
+@available(iOS 18, *)
+struct HPanRecognizer: UIGestureRecognizerRepresentable {
+    var ratio: CGFloat
+    let changed: (CGFloat, CGFloat) -> Void
+    let ended: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(ratio: ratio) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.maximumNumberOfTouches = 1
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ r: UIPanGestureRecognizer, context: Context) {
+        let t = r.translation(in: r.view)
+        switch r.state {
+        case .began, .changed:
+            changed(t.x, t.y)
+        case .ended:
+            let v = r.velocity(in: r.view)
+            ended(t.x, t.x + v.x * 0.25)
+        case .cancelled, .failed:
+            ended(t.x, t.x)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let ratio: CGFloat
+        init(ratio: CGFloat) { self.ratio = ratio }
+        // nur bei klar waagerechter Bewegung starten, sonst scrollt die Seite
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let p = g as? UIPanGestureRecognizer else { return true }
+            let v = p.velocity(in: p.view)
+            return abs(v.x) > abs(v.y) * ratio
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+/// Halten, dann ziehen. Punkte in globalen Koordinaten; ended(true) = losgelassen, ended(false) = abgebrochen
+@available(iOS 18, *)
+struct HoldDragRecognizer: UIGestureRecognizerRepresentable {
+    var duration: Double = 0.6
+    let began: (CGPoint) -> Void
+    let changed: (CGPoint) -> Void
+    let ended: (Bool) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let g = UILongPressGestureRecognizer()
+        g.minimumPressDuration = duration
+        g.allowableMovement = 8
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) {
+        let p = context.converter.location(in: .global)
+        switch r.state {
+        case .began: began(p)
+        case .changed: changed(p)
+        case .ended: ended(true)
+        case .cancelled, .failed: ended(false)
+        default: break
+        }
     }
 }
 
