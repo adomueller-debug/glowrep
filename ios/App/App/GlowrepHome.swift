@@ -810,7 +810,7 @@ final class HomeTraining: ObservableObject {
           var tm=parseISO(cd);tm.setDate(tm.getDate()+1);var td=iso(tm),tk=dayKeyFor(td),tD=DAYS[tk],twd=tm.getDay();
           var items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps,a:i.adj?1:0};}):[];
           var da=d?dayAdj(cd,k):null;
-          return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
+          return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:tD.title,time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
@@ -822,6 +822,10 @@ final class HomeTraining: ObservableObject {
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         dayKey = o["key"] as? String
         title = o["title"] as? String
+        // Name aus dem Profil direkt übernehmen (Einstellungen zeigten nach der Einführung „?“, KI-Tester renate)
+        if let n = (o["name"] as? String)?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != GlowrepUser.name {
+            UserDefaults.standard.set(n, forKey: GlowrepUser.key)
+        }
         time = o["time"] as? String
         exercises = (o["items"] as? [[String: Any]] ?? []).map {
             HomeExercise(name: $0["n"] as? String ?? "", dose: $0["d"] as? String ?? "", cut: ($0["a"] as? NSNumber)?.intValue == 1)
@@ -1320,8 +1324,12 @@ struct TodayCard: View {
         }
         guard let t = t else {
             if train.dayKey == nil, let a = actRec(nil, "") { return a }
+            // Den Satz aus der Fitness-Seite nur nehmen, wenn er zum heutigen Tag passt: er kann noch vom Stand vor dem
+            // Einrichten sein („Heute steht Tag A an“ + „Ruhetag …“, KI-Tester aylin 14.12.2026)
+            let g = greet?.str("text")
+            let fits = g.map { $0.contains("Ruhetag") == (train.dayKey == nil) } ?? false
             return Rec(symbol: "dumbbell.fill", headline: train.dayKey == nil ? "Heute: Ruhetag" : "Heute steht \(tag) an",
-                       text: greet?.str("text") ?? "Verbinde Apple Health, dann passt celado das Training an deine Erholung an.", level: nil)
+                       text: fits ? (g ?? "") : "Verbinde Apple Health, dann passt celado das Training an deine Erholung an.", level: nil)
         }
         if train.dayKey == nil {
             if t.level == -1 { return Rec(symbol: t.symbol, headline: t.headline, text: t.advice, level: -1) }

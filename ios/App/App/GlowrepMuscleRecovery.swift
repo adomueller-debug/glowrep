@@ -38,7 +38,7 @@ struct MuscleGroupRecovery: Identifiable, Equatable {
     func overlay(_ sex: String) -> String { "mr_\(sex)_body_\(id)_\(level.rawValue)" }
 
     var when: String {
-        if level == .ready { return trained ? "bereit" : "länger frei" }
+        if level == .ready { return "bereit" }   // „länger frei“ verstand niemand (KI-Tester aylin)
         return "bereit in " + Self.duration(hours)
     }
 
