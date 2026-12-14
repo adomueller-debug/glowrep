@@ -39,12 +39,6 @@ struct SettingsScreen: View {
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var need: Double = 480
     @State private var sound = true
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    // Zwei Kacheln nebeneinander; bei Bedienungshilfen-Schrift eine pro Zeile, sonst stand nur „Kale…“, „Einfü…“ (KI-Tester renate)
-    private var tileColumns: [GridItem] {
-        typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-    }
 
     // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (z. B. Daten & Backup)?
     private var section: UINode? {
@@ -118,7 +112,7 @@ struct SettingsScreen: View {
                 .buttonStyle(.plain)
 
                 GlowSectionLabel(text: "Allgemein")
-                LazyVGrid(columns: tileColumns, spacing: 12) {
+                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                     NavigationLink { CalendarSettings() } label: {
                         SettingTile(symbol: "calendar", title: "Kalender", value: calValue.isEmpty ? "Termine" : calValue,
                                     sub: calSub.isEmpty ? "Tage und Uhrzeiten" : calSub, chevron: true, color: .red)
@@ -138,7 +132,7 @@ struct SettingsScreen: View {
                 }
 
                 GlowSectionLabel(text: "Gesundheit")
-                LazyVGrid(columns: tileColumns, spacing: 12) {
+                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                     SettingTile(symbol: "bed.double.fill", title: "Schlafbedarf", value: CoachMath.hm(need), sub: "pro Nacht", color: .indigo) {
                         HStack(spacing: 6) {
                             stepButton("minus") { need = max(360, need - 15) }
@@ -483,7 +477,7 @@ struct ProfileEditor: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Alter").font(.caption).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(age.map { "\($0)" } ?? "–").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(age.map { "\($0)" } ?? "–").scaledFont(size: 24, weight: .bold, design: .rounded).monospacedDigit()
                         Text("J.").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -521,7 +515,7 @@ struct ProfileEditor: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 TextField("–", text: text)
-                    .font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    .scaledFont(size: 24, weight: .bold, design: .rounded).monospacedDigit()
                     .keyboardType(.decimalPad)
                     .focused($field, equals: id)
                 Text("kg").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -652,7 +646,7 @@ struct ProfileEditor: View {
     private var dataCard: some View {
         GlowCard("Konto & Daten", symbol: "externaldrive.fill", color: .gray) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(count)").font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(count)").scaledFont(size: 30, weight: .bold, design: .rounded).monospacedDigit()
                 Text(count == 1 ? "gespeichertes Training" : "gespeicherte Trainings").font(.subheadline).foregroundStyle(.secondary)
             }
             if let r = dataRow {
@@ -1628,7 +1622,7 @@ struct PlanBoard: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 TextField("–", text: text)
-                    .font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+                    .scaledFont(size: 28, weight: .bold, design: .rounded).monospacedDigit()
                     .keyboardType(.decimalPad)
                     .focused($field, equals: id)
                     .onSubmit(saveWeights)
@@ -1802,7 +1796,7 @@ struct PlanBoard: View {
             } else if let last = d.pains.last {
                 let c: Color = last <= 2 ? .green : last <= 4 ? .orange : .red
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(last)").font(.system(size: 34, weight: .bold, design: .rounded)).foregroundStyle(c)
+                    Text("\(last)").scaledFont(size: 34, weight: .bold, design: .rounded).foregroundStyle(c)
                     Text("/ 10").font(.headline).foregroundStyle(.secondary)
                     Spacer()
                     Text("zuletzt \(d.lastPainDate)").font(.footnote).foregroundStyle(.secondary)
@@ -1895,7 +1889,7 @@ struct WarmPicker: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
+                LazyVGrid(columns: Glow.columns(3, spacing: 10), spacing: 12) {
                     ForEach(Self.options, id: \.0) { o in
                         let on = sel == o.0
                         Button { sel = o.0; save() } label: {
@@ -1993,7 +1987,7 @@ struct PlanWeekHeader: View {
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(value).scaledFont(size: 22, weight: .bold, design: .rounded).monospacedDigit()
             Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
@@ -2052,7 +2046,7 @@ struct WeightEntrySheet: View {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         TextField("–", text: $text)
-                            .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                            .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
                             .keyboardType(.decimalPad).focused($focused)
                         Text("kg").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                     }

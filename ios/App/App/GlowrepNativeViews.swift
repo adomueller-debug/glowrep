@@ -24,9 +24,10 @@ struct NativeRootView: View {
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, engine.gated ? 24 : 96) }
         .overlay { CeleView() }
-        // Sehr große Schrift (Bedienungshilfen) auf AX2 begrenzen: darüber brachen Titel, Kacheln und Knöpfe
-        // in Silben oder „…“ (KI-Tester renate, XXXL, 13.12.2026). AX2 ist immer noch deutlich größer als normal.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // Sehr große Schrift (Bedienungshilfen) auf AX3 begrenzen: darüber brachen Titel, Kacheln und Knöpfe
+        // in Silben oder „…“ (KI-Tester renate, XXXL, 13.12.2026). Seit der HIG-Prüfung (14.12.2026) rücken Kacheln
+        // bei großer Schrift untereinander (Glow.columns, Home-Kacheln), daher eine Stufe mehr als vorher (AX2).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .fullScreenCover(isPresented: Binding(get: { engine.tourShort != nil && !engine.gated },
                                               set: { if !$0 && engine.tourShort != nil { engine.tourDone() } })) {
             GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }
@@ -455,7 +456,7 @@ struct TodayHeader: View {
         // Feste Höhe je Zeile, damit die Liste die Texte nicht zusammendrückt (sonst wird „Heute“ abgeschnitten).
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(eyebrow.uppercased())
+                Text(eyebrow)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -552,7 +553,7 @@ struct SheetScreen: View {
                         if !bottom.isEmpty {
                             HStack(spacing: 10) {
                                 ForEach(Array(bottom.enumerated()), id: \.offset) { _, b in
-                                    GlowButton(node: b, full: !b.bool("icon"))
+                                    GlowButton(node: b, full: !b.bool("icon"), floating: true)
                                 }
                             }
                         }
@@ -1483,7 +1484,7 @@ struct RowView: View {
                         .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, s in
                         Text(s).font(i == 0 ? .subheadline : .footnote)
-                            .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     }
                 }
                 Spacer(minLength: 6)
@@ -1511,8 +1512,8 @@ struct RowView: View {
                 if let b = node.str("badge") {
                     Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
                         .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.15), in: Capsule())
-                        .foregroundStyle(.orange)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(Glow.ink)
                 }
                 if node.bool("sel") {
                     Image(systemName: "checkmark").symbolA11y("checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
@@ -1703,6 +1704,7 @@ struct FoldHead: View {
 struct GlowButton: View {
     let node: UINode
     var full = true
+    var floating = false
     @EnvironmentObject var engine: GlowrepEngine
 
     var body: some View {
@@ -1720,7 +1722,7 @@ struct GlowButton: View {
             }
             .padding(.vertical, 4)
         }
-        .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger")
+        .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger", floating: floating)
         .controlSize(.large)
         .tint(style == "danger" ? .red : Glow.ink)
         .disabled(node.bool("disabled"))
@@ -1729,12 +1731,15 @@ struct GlowButton: View {
 }
 
 extension View {
-    // Ab iOS 26 Liquid Glass, davor die normalen iOS-Buttons
+    // Knopf-Stil von celado (Apple-HIG-Prüfung 2026-12-14, Jonas: „Ja, beides bauen“):
+    // Liquid Glass nur für schwebende Teile (Pausen-Leiste, Knopfleiste unten im Sheet, Schließen über der 3D-Figur),
+    // HIG liquid-glass.md › „Don't use Liquid Glass in the content layer.“ Im Inhalt (Karten, Listen) schlichte
+    // System-Knöpfe: grau gefüllt (.bordered) bzw. Graphit gefüllt (.borderedProminent).
     // ink: der Knopf hat die Graphit-Farbe der App, die Schrift darauf ist die Gegenfarbe (hell: weiß, dunkel: fast schwarz).
     // Knöpfe mit eigener Farbe (Rot zum Löschen) übergeben ink: false und behalten weiße Schrift.
-    @ViewBuilder func glowStyle(prominent: Bool, ink: Bool = true) -> some View {
+    @ViewBuilder func glowStyle(prominent: Bool, ink: Bool = true, floating: Bool = false) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if floating, #available(iOS 26.0, *) {
             if prominent { self.buttonStyle(.glassProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.glass) }
         } else {
             if prominent { self.buttonStyle(.borderedProminent).foregroundStyle(ink ? Glow.onInk : .white) } else { self.buttonStyle(.bordered) }
@@ -1756,7 +1761,7 @@ struct TextNode: View {
         case "head": Text(text).font(.headline)
         case "good": Label(text, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.subheadline)
         case "bad": Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline)
-        case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange).font(.subheadline)
+        case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red).font(.subheadline)
         case "info", "note":
             Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").symbolA11y("info.circle.fill").foregroundStyle(.secondary) }
                 .font(.subheadline)
@@ -1775,8 +1780,8 @@ struct GreetView: View {
                 HStack(spacing: 8) {
                     Text(tag).font(.caption.weight(.bold))
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Color.orange.opacity(0.18), in: Capsule())
-                        .foregroundStyle(.orange)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(Glow.ink)
                     if let m = node.str("meta") { Text(m).font(.caption).foregroundStyle(.secondary) }
                 }
             }
@@ -1826,7 +1831,7 @@ struct RecoveryView: View {
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(m.enumerated()), id: \.offset) { _, x in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text((x.str("label") ?? "").uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(x.str("label") ?? "").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             Text(x.str("value") ?? "").font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                             Text(x.str("note") ?? "").font(.caption2).foregroundStyle(Self.tone(x.str("tone"))).lineLimit(2)
                         }
@@ -2215,7 +2220,7 @@ struct WeekView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if today { Circle().fill(Color.orange).frame(width: 5, height: 5).offset(y: -8) }
+                if today { Circle().fill(GlowTheme.shared.day).frame(width: 5, height: 5).offset(y: -8) }
             }
             .contentShape(Rectangle())
         }
@@ -2333,7 +2338,7 @@ struct StatsView: View {
     var body: some View {
         let all = Array(node.list("items").enumerated())
         VStack(spacing: 12) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                 ForEach(all.filter { !$0.element.bool("wide") }, id: \.offset) { e in
                     StatTile(item: e.element, tint: Self.tints[e.offset % Self.tints.count])
                 }
@@ -2351,7 +2356,7 @@ struct StatTile: View {
     var body: some View {
         let parts = (item.str("big") ?? "").split(separator: "/", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
         VStack(alignment: .leading, spacing: 4) {
-            Text((item.str("label") ?? "").uppercased())
+            Text(item.str("label") ?? "")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -2519,7 +2524,7 @@ struct TilesView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+        LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, t in
                 Button { engine.tap(t.str("act")) } label: {
                     VStack(alignment: .leading, spacing: 6) {
@@ -2900,7 +2905,7 @@ struct TimerBar: View {
                     if held { held = false; return }
                     engine.tap(node.str("plus"))
                 }
-                .glowStyle(prominent: false).controlSize(.small)
+                .glowStyle(prominent: false, floating: true).controlSize(.small)
                 // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
                     held = true
@@ -2909,7 +2914,7 @@ struct TimerBar: View {
                     engine.js("GW.restSave()")
                 })
                 .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
-                Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true).controlSize(.small)
+                Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true, floating: true).controlSize(.small)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -2945,7 +2950,7 @@ struct CeleView: View {
     var body: some View {
         if let c = engine.cele {
             VStack(spacing: 6) {
-                Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(.orange)
+                Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(Glow.ink)
                 Text(c.title).font(.headline)
                 Text(c.value).font(.largeTitle.bold())
                 if !c.text.isEmpty { Text(c.text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
@@ -3078,7 +3083,7 @@ struct SportGrid: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+        LazyVGrid(columns: Glow.columns(4, spacing: 10), spacing: 12) {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, it in
                 let on = it.bool("on")
                 Button { engine.tap(it.str("act")) } label: {
@@ -3537,7 +3542,7 @@ struct WoHead: View {
                     Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
-                if node.bool("pr") { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").foregroundStyle(.orange) }
+                if node.bool("pr") { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").foregroundStyle(Glow.ink) }
                 Image(systemName: "chevron.right").symbolA11y("chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
@@ -3587,8 +3592,9 @@ struct WoTableRow: View {
                 }
                 .padding(.horizontal, isPR ? 8 : 0)
                 .padding(.vertical, isPR ? 4 : 0)
-                .background(isPR ? Color.orange.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .foregroundStyle(isPR ? Color.orange : Color.primary)
+                .background(isPR ? Color(uiColor: .tertiarySystemFill) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(isPR ? Glow.ink : Color.primary)
+                .fontWeight(isPR ? .semibold : nil)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -3604,7 +3610,7 @@ struct LiveElapsed: View {
         let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
         Text(start, style: .timer)
             .monospacedDigit()
-            .foregroundStyle(.orange)
+            .foregroundStyle(GlowTheme.shared.day)
     }
 }
 
@@ -4070,7 +4076,7 @@ struct ExerciseLog: View {
                 HStack(alignment: .top, spacing: 4) {
                     ForEach(Array(fields.enumerated()), id: \.offset) { k, f in
                         if k > 0 {
-                            Text("×").font(.system(size: 28, weight: .light, design: .rounded)).foregroundStyle(.tertiary).padding(.top, 14)
+                            Text("×").scaledFont(size: 28, weight: .light, design: .rounded).foregroundStyle(.tertiary).padding(.top, 14)
                         }
                         let u = k < head.count ? head[k] : ""
                         // Gewichtsschritt sitzt zwischen − und + beim Gewicht: symmetrisch zur Einheit bei Wdh (Jonas 2026-12-09)
@@ -4260,11 +4266,11 @@ struct BigValue: View {
                     .focused($focused)
                     .opacity(focused ? 1 : 0)
                     .multilineTextAlignment(.center)
-                    .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
+                    .scaledFont(size: 52, weight: .heavy, design: .rounded).monospacedDigit()
                     .minimumScaleFactor(0.5)
                 if !focused {
                     Text(shown)
-                        .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
+                        .scaledFont(size: 52, weight: .heavy, design: .rounded).monospacedDigit()
                         .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(dragging ? theme.day : .primary))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .contentTransition(.numericText())
@@ -4379,6 +4385,8 @@ struct PlanGenRun: View {
     @State private var start = Date()
     @State private var stage = -1
     @State private var finished = false
+    @ObservedObject private var theme = GlowTheme.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Fact: Identifiable { let id: Int; let stage: Int; let text: String }
 
@@ -4445,13 +4453,13 @@ struct PlanGenRun: View {
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .lineLimit(1)
                                 .padding(.horizontal, 10).padding(.vertical, 6)
-                                .foregroundStyle(hot ? Color.orange : Color.primary)
-                                .background(hot ? Color.orange.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-                                .overlay(Capsule().strokeBorder(hot ? Color.orange.opacity(0.4) : Color.primary.opacity(0.08)))
+                                .foregroundStyle(hot ? Glow.onInk : Color.primary)
+                                .background(hot ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                                .overlay(Capsule().strokeBorder(hot ? Color.clear : Color.primary.opacity(0.08)))
                                 .opacity(!on ? 0.0 : done ? 0.42 : hot ? 1 : 0.9)
-                                .blur(radius: on ? 0 : 6)
-                                .scaleEffect(hot ? 1.06 : 1)
-                                .animation(.spring(duration: 0.5), value: s)
+                                .blur(radius: on || reduceMotion ? 0 : 6)
+                                .scaleEffect(hot && !reduceMotion ? 1.06 : 1)
+                                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.5), value: s)
                                 .position(x: w * pt.x / 100, y: h * pt.y / 100)
                         }
                         orb(progress: p, label: s < stages.count ? stages[s].1 : "", date: tl.date)
@@ -4482,33 +4490,31 @@ struct PlanGenRun: View {
         .onAppear { start = Date() }
     }
 
+    // „Plan wird erstellt“: ruhiger Graphit-Ring, der sich in der Tagesfarbe füllt (HIG-Prüfung 2026-12-14,
+    // vorher ein glühender oranger Ball mit Unschärfe, der nicht zur Graphit-Welt passte)
     private func orb(progress p: Double, label: String, date: Date) -> some View {
-        let phase = date.timeIntervalSinceReferenceDate
-        return ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [Color.orange.opacity(0.9), Color.orange.opacity(0.25)], center: .topLeading, startRadius: 4, endRadius: 160))
-                .blur(radius: 22).opacity(0.35)
-                .scaleEffect(1.12 + 0.04 * sin(phase * 1.3))
-            Circle()
-                .fill(RadialGradient(colors: [Color(red: 1, green: 0.78, blue: 0.55), Color.orange, Color(red: 0.85, green: 0.3, blue: 0.05)],
-                                     center: UnitPoint(x: 0.3, y: 0.25), startRadius: 2, endRadius: 120))
-                .scaleEffect(0.82 + 0.03 * sin(phase * 2.1))
-                .rotationEffect(.degrees(phase * 12))
-            Circle().stroke(Color.white.opacity(0.25), lineWidth: 6)
-            Circle().trim(from: 0, to: p)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+        ZStack {
+            Circle().fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+            Circle().stroke(Glow.ink.opacity(0.12), lineWidth: 10).padding(9)
+            Circle().trim(from: 0, to: max(0.001, p))
+                .stroke(theme.day, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .padding(9)
             VStack(spacing: 2) {
                 Text(label)
-                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .contentTransition(.opacity)
                 (Text("\(Int((p * 100).rounded()))").font(.system(size: 40, weight: .bold, design: .rounded))
                  + Text("%").font(.system(size: 20, weight: .bold, design: .rounded)))
-                    .foregroundStyle(.white).monospacedDigit()
+                    .foregroundStyle(Glow.ink).monospacedDigit()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 22)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((p * 100).rounded())) Prozent")
     }
 }
 
@@ -4516,6 +4522,7 @@ struct PlanGenRun: View {
 struct PlanGraph: View {
     let node: UINode
     @State private var reveal: CGFloat = 0
+    @ObservedObject private var theme = GlowTheme.shared
 
     private var down: Bool { node.bool("down") }
     private var weeks: Int { Int(node.num("weeks") ?? 7) }
@@ -4557,19 +4564,19 @@ struct PlanGraph: View {
                 Text(node.str("span") ?? "").font(.subheadline).foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
-                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(Color.orange).frame(width: 14, height: 4) }
+                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(theme.day).frame(width: 14, height: 4) }
                 Label { Text("Ohne Plan") } icon: { Capsule().stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 14, height: 4) }
             }
             .font(.caption).foregroundStyle(.secondary)
             Chart {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     AreaMark(x: .value("Woche", p.0), yStart: .value("Basis", down ? -0.08 : -0.08), yEnd: .value("Wert", p.1))
-                        .foregroundStyle(LinearGradient(colors: [Color.orange.opacity(0.28), Color.orange.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .foregroundStyle(LinearGradient(colors: [theme.day.opacity(0.28), theme.day.opacity(0)], startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.monotone)
                 }
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     LineMark(x: .value("Woche", p.0), y: .value("Wert", p.1), series: .value("Linie", "Plan"))
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(theme.day)
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                         .interpolationMethod(.monotone)
                 }
@@ -4581,23 +4588,23 @@ struct PlanGraph: View {
                 ForEach(Array(milestones.enumerated()), id: \.offset) { _, m in
                     PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
                         .symbolSize(60)
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(theme.day)
                         .annotation(position: .top, spacing: 4) {
                             Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                 }
                 PointMark(x: .value("Woche", Double(weeks)), y: .value("Wert", down ? 0.0 : 1.0))
                     .symbolSize(110)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(theme.day)
                     .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6) {
                         Text(node.str("end") ?? "")
                             .font(.caption.weight(.bold)).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.orange, in: Capsule())
+                            .background(theme.day, in: Capsule())
                     }
                 if down, let s = node.str("start") {
                     PointMark(x: .value("Woche", 0.0), y: .value("Wert", 1.0))
-                        .symbolSize(50).foregroundStyle(Color.orange)
+                        .symbolSize(50).foregroundStyle(theme.day)
                         .annotation(position: .bottom, alignment: .leading, spacing: 4) {
                             Text(s).font(.caption.weight(.semibold))
                         }
@@ -4826,6 +4833,7 @@ struct TourArt: View {
     let active: Bool
     @State private var on = false
     @State private var step = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var tabNS
 
     var body: some View {
@@ -4841,6 +4849,8 @@ struct TourArt: View {
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { on = false; step = 0 }
         guard active else { return }
+        // Bewegung reduzieren: Endzustand ruhig zeigen, keine Endlosschleife (HIG accessibility.md › Cognitive)
+        if reduceMotion { withTransaction(t) { on = true }; return }
         if kind == 0 {
             // Home -> Fitness -> Trends -> Plan, dann wieder von vorn
             while !Task.isCancelled {
@@ -4990,7 +5000,7 @@ struct TourArt: View {
         let items: [(String, String, String, Color, Double)] = [
             ("scalemass.fill", "Gewicht", "84 kg", .green, 0.45), ("calendar", "Plan", "4 Tage", .blue, 0.57),
             ("target", "Ziele", "3 / 9", .orange, 0.33), ("pills.fill", "Supps", "5 / 7", .purple, 0.71)]
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+        return LazyVGrid(columns: Glow.columns(2, spacing: 10), spacing: 10) {
             ForEach(items, id: \.1) { sym, name, val, c, v in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
