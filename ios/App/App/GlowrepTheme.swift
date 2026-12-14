@@ -8,6 +8,22 @@ import SwiftUI
 enum Glow {
     static let ink = GlowTone.graphite
     static let onInk = GlowTone.onGraphite
+    // Light Mode „Nebelblau“ (Jonas 2026-12-14): Graphit war im Hellen zu dunkel und bedrückend.
+    // Knöpfe und Symbole Nebelblau #4A6A8F, Symbol-Kacheln hell #E3EAF3, Schalter #5B82B0, Grund #F2F4F8.
+    // Der Dunkelmodus bleibt wie er war (Graphit hell, Schalter grün, Systemgrund).
+    static let soft = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.949, green: 0.949, blue: 0.969, alpha: 1)
+        : UIColor(red: 0.890, green: 0.918, blue: 0.953, alpha: 1) })  // #E3EAF3
+    static let onSoft = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.110, green: 0.110, blue: 0.118, alpha: 1)
+        : UIColor(red: 0.290, green: 0.416, blue: 0.561, alpha: 1) })  // #4A6A8F
+    static let toggle = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor.systemGreen
+        : UIColor(red: 0.357, green: 0.510, blue: 0.690, alpha: 1) })  // #5B82B0
+    static let bg = Color(uiBg)
+    static let uiBg = UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor.systemGroupedBackground.resolvedColor(with: $0)
+        : UIColor(red: 0.949, green: 0.957, blue: 0.973, alpha: 1) }  // #F2F4F8
 }
 
 @MainActor

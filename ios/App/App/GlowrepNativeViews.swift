@@ -117,7 +117,7 @@ struct HealthPrompt: View {
             .padding(.bottom, 12)
             .frame(maxWidth: 480)
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(Glow.bg.ignoresSafeArea())
         .interactiveDismissDisabled()
     }
 }
@@ -129,7 +129,7 @@ struct LoadingScreen: View {
     @State private var slow = false
     var body: some View {
         ZStack {
-            Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+            Glow.bg.ignoresSafeArea()
             if slow {
                 VStack(spacing: 14) {
                     Image(systemName: "wifi.exclamationmark").symbolA11y("wifi.exclamationmark").font(.system(size: 36)).foregroundStyle(.secondary)
@@ -576,7 +576,7 @@ struct SheetScreen: View {
     @ViewBuilder private func sheetBody(_ nodes: [UINode]) -> some View {
         if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "pain" }) {
             ScrollView { PainCheck(node: n).padding(16) }
-                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+                .background(Glow.bg.ignoresSafeArea())
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
             NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
         } else if ExerciseLog.isExercise(nodes) {
@@ -661,7 +661,7 @@ struct LoginScreen: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(Glow.bg.ignoresSafeArea())
     }
 }
 
@@ -1324,7 +1324,7 @@ struct NodeRow: View {
                     }
                 }
             }
-            .tint(.green)
+            .tint(Glow.toggle)
         case "select": SelectView(node: node)
         case "field": FieldView(node: node)
         case "stepper": StepperRow(node: node)
@@ -3487,7 +3487,7 @@ struct PlanEditSheet: View {
                     }
                     if let v = node.node("variant") { SelectView(node: v.with(["label": v.str("label") ?? "Gerät"])) }
                     if let link = node.node("link") {
-                        Toggle("Supersatz mit nächster Übung", isOn: Binding(get: { link.bool("on") }, set: { _ in engine.tap(link.str("act")) })).tint(.green)
+                        Toggle("Supersatz mit nächster Übung", isOn: Binding(get: { link.bool("on") }, set: { _ in engine.tap(link.str("act")) })).tint(Glow.toggle)
                     }
                 }
                 if let sg = node.node("sg") {
@@ -4511,7 +4511,7 @@ struct PlanGenRun: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { engine.js("window.pgFinish&&pgFinish()") }
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(Glow.bg.ignoresSafeArea())
         .onAppear { start = Date() }
     }
 
@@ -4845,7 +4845,7 @@ struct GlowrepTour: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(Glow.bg.ignoresSafeArea())
         .onChange(of: page) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
     }
 }
@@ -5042,7 +5042,7 @@ struct TourArt: View {
                     .frame(height: 5)
                 }
                 .padding(10)
-                .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Glow.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
     }

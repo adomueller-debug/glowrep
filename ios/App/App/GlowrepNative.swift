@@ -267,7 +267,7 @@ final class NativeRootController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Glow.uiBg
 
         bridgeVC.swiftUIMode = true
         bridgeVC.engine = engine
@@ -275,7 +275,7 @@ final class NativeRootController: UIViewController {
         embed(bridgeVC)
 
         host = UIHostingController(rootView: NativeRootView(engine: engine))
-        host.view.backgroundColor = .systemGroupedBackground
+        host.view.backgroundColor = Glow.uiBg
         embed(host)
 
         // Einführung, Apple-Health-Frage, 3D-Vollbild: dafür kurz die Web-Ansicht zeigen

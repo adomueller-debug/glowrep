@@ -191,7 +191,7 @@ struct LiveWorkout: View {
             .scrollDisabled(drag.active)
             .scrollDismissesKeyboard(.interactively)
             .overlay { DragGhost(drag: drag) }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(data.model?.title ?? "Training")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1220,7 +1220,7 @@ struct VariantPicker: View {
                 Text("Der Wechsel gilt für heute. Danach kannst du ihn für den Plan übernehmen.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(node.str("label") ?? "Variante")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
