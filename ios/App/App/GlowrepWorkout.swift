@@ -243,7 +243,7 @@ struct LiveWorkout: View {
             VStack(alignment: .leading, spacing: 2) {
                 RestLeft(node: t).font(.system(size: 30, weight: .bold, design: .rounded))
                 Text(t.str("label") ?? "Pause").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                Text("Gewicht für den nächsten Satz jetzt eintragen").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                Text("Gewicht für den nächsten Satz jetzt eintragen").font(.caption).foregroundStyle(.tertiary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             RestButtons(node: t)

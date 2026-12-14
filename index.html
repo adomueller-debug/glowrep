@@ -5469,7 +5469,8 @@ $('#shBot').addEventListener('click', e => {
 
 /* ---------- own plans for every user (friends): setup wizard + plan editor ---------- */
 // legacy = Jonas' original plan and texts; friends get their own plan from the wizard
-const legacy = () => S.profile.myPlan ? !!S.profile.myPlan.legacy : !S.profile.isNew;
+// ohne eigene Daten nie Jonas' Startplan/Supplements zeigen, auch nicht in den Sekunden vor dem ersten Sync
+const legacy = () => S.profile.myPlan ? !!S.profile.myPlan.legacy : !S.profile.isNew && !!hasData();
 const rehaOn = () => S.profile.reha != null ? !!S.profile.reha : legacy();
 const WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
 function applyPlan() {

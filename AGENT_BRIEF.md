@@ -24,10 +24,10 @@ Apple Health und Apple Watch gibt es im Simulator nicht: fehlende Gesundheitsdat
 Fehler, aber wie die App damit umgeht (leere Zustände, Erklärtexte) gehört zum Test.
 
 ## Anmelden
-- Meist bist du schon mit einem Testkonto angemeldet, wenn du startest. Abmelden nur, wenn dein
-  Auftrag es verlangt (danach kommst du nicht wieder rein).
-- Siehst du trotzdem den Anmeldebildschirm: registriere ein neues Konto („Neu hier? Konto anlegen“)
-  mit `celado-test+<persona>@example.com` und dem Passwort `Tester-<persona>-2026`. Verlangt die
+- Du startest meist auf dem Anmeldebildschirm. Registriere ein neues Konto („Neu hier? Konto anlegen“)
+  mit der E-Mail und dem Passwort aus deinem Auftrag (jeder Lauf ein frisches Konto, damit du die ganze
+  Einführung siehst). Stehen schon Werte in den Feldern, lösch sie vorher. Abmelden nur, wenn dein
+  Auftrag es verlangt. Verlangt die
   App eine Bestätigung per E-Mail, ist das ein Befund (blocker für diesen Lauf): schreib ihn auf
   und teste, was ohne Konto geht.
 - Fragt iOS nach Erlaubnis (Health, Mitteilungen, Standort), entscheide wie deine Persona.

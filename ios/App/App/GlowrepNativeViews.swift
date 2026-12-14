@@ -372,6 +372,10 @@ struct TabScreen: View {
                 .overlay(alignment: .top) {
                     if pinWeek, let w = week {
                         WeekView(node: w, compact: true)
+                            // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe,
+                            // die .bar-Fläche legte sich als Nebel über die Liste, die Tage standen in der Mitte
+                            // und nichts war mehr antippbar (KI-Tester renate/ben/lena/tim, „Fitness verschwommen“)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
                             .frame(maxWidth: 720)
                             .frame(maxWidth: .infinity)
@@ -2020,6 +2024,18 @@ private struct BandDay: Identifiable, Equatable {
     }
 }
 
+// Merkt, ob der Nutzer selbst wischt (iOS 18+: Scroll-Phase, iOS 17: Wisch-Geste)
+struct ScrollTouch: ViewModifier {
+    let on: () -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollPhaseChange { _, p in if p == .interacting { on() } }
+        } else {
+            content.simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in on() })
+        }
+    }
+}
+
 struct WeekView: View {
     let node: UINode
     var compact = false
@@ -2031,6 +2047,10 @@ struct WeekView: View {
     @State private var width: CGFloat = 360
     @State private var settle: Task<Void, Never>?
     @State private var loading = false
+    // Nur wenn DU wischst oder tippst, wählt das Band einen Tag. Sonst (Band lädt neu, zweite fixierte Leiste
+    // erscheint, Breite ändert sich) rastete es teils auf einen Nachbartag und wählte ihn: die beiden Leisten
+    // wählten sich dann gegenseitig um, Fitness wurde leer/verschwommen und hing (KI-Tester 2026-12-14)
+    @State private var touched = false
 
     private let pillW: CGFloat = 46
     private let gap: CGFloat = 6
@@ -2106,6 +2126,7 @@ struct WeekView: View {
         // frei mit Schwung, am Ende rastet genau ein Tag in der Mitte ein
         .scrollTargetBehavior(DaySnap(step: pillW + gap))
         .scrollPosition(id: $center, anchor: .center)
+        .modifier(ScrollTouch { touched = true })
         .mask {
             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
                                    .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
@@ -2129,7 +2150,8 @@ struct WeekView: View {
             settle = Task {
                 try? await Task.sleep(nanoseconds: 260_000_000)
                 guard !Task.isCancelled, center == c else { return }
-                if c != selDay { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
+                if c != selDay && touched { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
+                touched = false
                 // Rand in Sicht: Band um die Mitte neu aufbauen (die Position bleibt, die Tage sind dieselben)
                 if let i = band.firstIndex(where: { $0.id == c }), i < 21 || i > band.count - 22 { await load(around: c) }
             }
@@ -2151,6 +2173,7 @@ struct WeekView: View {
     }
 
     private func goToday() {
+        touched = true
         let t = todayDay
         if band.contains(where: { $0.id == t }) { withAnimation(.snappy(duration: 0.45)) { center = t } }
         else { Task { await load(around: t); withAnimation(.snappy(duration: 0.45)) { center = t } } }
@@ -2173,6 +2196,7 @@ struct WeekView: View {
     }
 
     private func select(_ id: String) {
+        touched = true
         withAnimation(.snappy(duration: 0.35)) { center = id }
     }
 
@@ -3723,6 +3747,7 @@ struct RestButtons: View {
                 engine.tap(node.str("plus"))
             } label: {
                 Text("+15").font((compact ? Font.caption : Font.subheadline).weight(.semibold)).monospacedDigit()
+                    .lineLimit(1).fixedSize()   // iPhone SE: stand sonst senkrecht gestapelt
                     .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .foregroundStyle(.primary)
