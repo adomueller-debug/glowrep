@@ -34,6 +34,8 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         Task { @MainActor in
             WatchModel.shared.dropOldPlan()
             WatchModel.shared.refreshValues()
+            // Freigabe für Puls und Workout gleich beim Öffnen (einmalig), nicht erst bei „Training starten“
+            if !WatchSelfTest.enabled, !WatchModel.shared.workout.running { await WatchModel.shared.workout.requestAuthorization() }
         }
     }
 

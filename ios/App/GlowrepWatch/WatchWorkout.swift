@@ -36,16 +36,32 @@ final class WatchWorkout: NSObject, ObservableObject {
         [HKObjectType.workoutType(), HKQuantityType(.activeEnergyBurned), HKQuantityType(.heartRate)]
     }
 
+    /// Startet gerade (wartet z. B. auf die Apple-Health-Freigabe)
+    @Published private(set) var starting = false
+    private var asking = false
+
+    /// Apple-Health-Freigabe nur abfragen, wenn sie noch fehlt. Schon beim Öffnen der App (WatchAppDelegate),
+    /// damit „Training starten“ nicht still auf die Abfrage wartet.
     func requestAuthorization() async {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+        guard HKHealthStore.isHealthDataAvailable(), !asking else { return }
+        asking = true
+        defer { asking = false }
+        if let status = try? await store.statusForAuthorizationRequest(toShare: shareTypes, read: readTypes), status == .unnecessary { return }
         do { try await store.requestAuthorization(toShare: shareTypes, read: readTypes) } catch {
             problem = "Apple Health ist nicht freigegeben."
         }
     }
 
     func start(configuration: HKWorkoutConfiguration? = nil) async {
-        guard !running, HKHealthStore.isHealthDataAvailable() else { return }
+        guard !running, !starting, HKHealthStore.isHealthDataAvailable() else { return }
+        starting = true
+        defer { starting = false }
+        problem = nil
         await requestAuthorization()
+        if store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingDenied {
+            problem = "Apple Health erlaubt celado keine Workouts. iPhone: Einstellungen > Apps > Health > Datenzugriff > celado."
+            return
+        }
         let config = configuration ?? {
             let c = HKWorkoutConfiguration()
             c.activityType = .traditionalStrengthTraining

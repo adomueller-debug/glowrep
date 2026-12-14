@@ -118,7 +118,7 @@ enum WatchSelfTest {
         await sleep(2)
         await snap("health-freigabe")
         let running = await wait(40) { w.running || w.problem != nil }
-        check("Workout läuft", w.running, w.problem ?? (running ? "" : "nach 40 s nicht gestartet"))
+        check("Workout läuft", w.running, w.problem ?? (running ? "" : "nach 40 s nicht gestartet (wartet auf Apple-Health-Freigabe: \(w.starting))"))
         check("Start ans iPhone gemeldet", (m.sentLog ?? []).contains { $0["action"] as? String == "start" })
         if w.running {
             let hr = await wait(30) { w.heartRate > 0 }
@@ -192,7 +192,8 @@ enum WatchSelfTest {
 
         // 8. Training auf der Uhr beenden: das iPhone erfährt es, die Uhr zeigt nicht wieder das laufende Training
         m.receive(json: plan(live: 1, fin: nil, start: start))
-        await m.startWorkout(tellPhone: false)
+        Task { await m.startWorkout(tellPhone: false) }
+        _ = await wait(20) { w.running || w.problem != nil }
         if w.running {
             await m.finishWorkout(tellPhone: true)
             check("Beenden auf der Uhr ans iPhone", m.sentLog?.last?["action"] as? String == "end")

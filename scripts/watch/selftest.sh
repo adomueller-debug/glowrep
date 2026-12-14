@@ -45,30 +45,37 @@ xcrun simctl privacy "$UDID" grant all "$BUNDLE" 2>/dev/null || true
 # Health-Abfrage: Knöpfe über AXe suchen und tippen (falls AXe da ist und Watch-Simulatoren kann)
 tap_allow() {
   command -v axe >/dev/null || { echo "(AXe fehlt, Health-Abfrage nicht getippt)"; return; }
-  for round in 1 2 3 4 5 6; do
+  for round in $(seq 1 12); do
     axe describe-ui --udid "$UDID" > "$OUT/ui-$round.json" 2>"$OUT/ui-$round.err" || { echo "AXe describe-ui: $(head -c 300 "$OUT/ui-$round.err")"; return; }
-    pt=$(python3 - "$OUT/ui-$round.json" <<'EOF'
+    pt=$(python3 - "$OUT/ui-$round.json" "$round" <<'EOF2'
 import json, re, sys
 try: tree = json.load(open(sys.argv[1]))
 except Exception: sys.exit()
-want = re.compile(r"^(Turn On All|Alle aktivieren|Allow|Erlauben|Next|Weiter|Review|Überprüfen|Done|Fertig)$", re.I)
+want = re.compile(r"^(Turn On All|Alle aktivieren|Allow|Erlauben|Next|Weiter|Review|Überprüfen|Done|Fertig|Continue|Fortfahren)$", re.I)
 def walk(n):
     if isinstance(n, list):
         for x in n: yield from walk(x)
     elif isinstance(n, dict):
         yield n
         for k in ("children", "AXChildren"): yield from walk(n.get(k) or [])
-for n in walk(tree):
-    lab = str(n.get("AXLabel") or n.get("title") or "")
+nodes = list(walk(tree))
+labels = [str(n.get("AXLabel") or n.get("title") or "").strip() for n in nodes]
+print("UI " + sys.argv[2] + ": " + " | ".join(l for l in labels if l)[:600], file=sys.stderr)
+for n, lab in zip(nodes, labels):
     f = n.get("frame") or {}
-    if want.match(lab.strip()) and f:
+    if want.match(lab) and f:
         print(f"{f['x'] + f['width'] / 2:.0f} {f['y'] + f['height'] / 2:.0f} {lab}"); break
-EOF
+EOF2
 )
-    [ -z "$pt" ] && { sleep 1; continue; }
+    if [ -z "$pt" ]; then
+      # Knopf vielleicht weiter unten: nach oben wischen
+      axe swipe --start-x 100 --start-y 180 --end-x 100 --end-y 40 --udid "$UDID" >/dev/null 2>&1 || true
+      sleep 1; continue
+    fi
     echo "Tippe: $pt"
     axe tap -x "$(echo "$pt" | cut -d' ' -f1)" -y "$(echo "$pt" | cut -d' ' -f2)" --udid "$UDID" || true
     sleep 1.5
+    case "$pt" in *Allow*|*Erlauben*|*Done*|*Fertig*) return ;; esac
   done
 }
 

@@ -60,12 +60,19 @@ struct StartView: View {
                 Button {
                     Task { await model.startWorkout(tellPhone: true) }
                 } label: {
-                    Label("Training starten", systemImage: "play.fill")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity)
+                    Group {
+                        if workout.starting {
+                            ProgressView()
+                        } else {
+                            Label("Training starten", systemImage: "play.fill")
+                        }
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.glowGreen)
+                .disabled(workout.starting)
                 if let problem = workout.problem {
                     Text(problem).font(.footnote).foregroundStyle(.glowOrange).multilineTextAlignment(.center)
                 }
@@ -542,9 +549,14 @@ struct ControlsView: View {
                     Button {
                         Task { await model.startWorkout(tellPhone: true) }
                     } label: {
-                        Label("Puls messen", systemImage: "heart.fill").frame(maxWidth: .infinity)
+                        if workout.starting {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else {
+                            Label("Workout starten", systemImage: "heart.fill").frame(maxWidth: .infinity)
+                        }
                     }
                     .tint(.glowHeart)
+                    .disabled(workout.starting)
                 }
             }
             .padding(.horizontal, 2)
