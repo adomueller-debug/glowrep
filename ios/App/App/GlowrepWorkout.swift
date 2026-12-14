@@ -196,7 +196,7 @@ struct LiveWorkout: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { engine.liveOpen = false } label: { Image(systemName: "chevron.down").fontWeight(.semibold) }
+                    Button { engine.liveOpen = false } label: { Image(systemName: "chevron.down").symbolA11y("chevron.down").fontWeight(.semibold) }
                         .accessibilityLabel("Dialog schließen, Training läuft weiter")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -207,7 +207,7 @@ struct LiveWorkout: View {
                         Divider()
                         Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
                     } label: {
-                        Image(systemName: "ellipsis").fontWeight(.semibold)
+                        Image(systemName: "ellipsis").symbolA11y("ellipsis").fontWeight(.semibold)
                     }
                     .accessibilityLabel("Weitere Aktionen")
                 }
@@ -263,7 +263,7 @@ struct LiveWorkout: View {
                 Spacer()
                 if let a = it.at {
                     HStack(spacing: 4) {
-                        Image(systemName: "stopwatch")
+                        Image(systemName: "stopwatch").symbolA11y("stopwatch")
                         Text(a, style: .timer).monospacedDigit()
                     }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -328,7 +328,7 @@ struct LiveWorkout: View {
     // Leerer Plan: Training ohne Übungen gestartet
     private var emptyState: some View {
         VStack(spacing: 14) {
-            Image(systemName: "figure.strengthtraining.traditional")
+            Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional")
                 .font(.system(size: 34, weight: .semibold)).foregroundStyle(theme.day)
                 .frame(width: 68, height: 68)
                 .background(theme.day.opacity(0.12), in: Circle())
@@ -353,7 +353,7 @@ struct LiveWorkout: View {
     // Alles abgehakt
     @ViewBuilder private func allDone(_ m: LWModel) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: "checkmark").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
+            Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
                 .frame(width: 64, height: 64).background(Color.green, in: Circle())
             Text("Alles erledigt").font(.title3.weight(.bold))
             Text("Noch etwas dranhängen oder das Training abschließen.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -416,7 +416,7 @@ struct LiveWorkout: View {
         let color = theme.day
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "link").font(.caption.weight(.bold)).foregroundStyle(color)
+                Image(systemName: "link").symbolA11y("link").font(.caption.weight(.bold)).foregroundStyle(color)
                 Text(part[0].groupName ?? "Supersatz").font(.subheadline.weight(.semibold))
                 Text("· im Wechsel").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
@@ -459,7 +459,7 @@ struct LiveWorkout: View {
                     Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                    Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 36, height: 36).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Aktionen für \(it.name)")
@@ -515,7 +515,7 @@ struct LiveWorkout: View {
                         Text("Erledigt").font(.title3.weight(.bold)).foregroundStyle(.primary)
                         Text("\(list.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
                         Spacer()
-                        Image(systemName: "chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .rotationEffect(.degrees(showDone ? 0 : -90))
                     }
                     .padding(.horizontal, 4)
@@ -533,7 +533,7 @@ struct LiveWorkout: View {
         let expanded = opened.contains(it.id)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.title3).foregroundStyle(.green)
                 Button {
                     guard it.kind == "ex" else { return }
                     withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } }
@@ -548,12 +548,12 @@ struct LiveWorkout: View {
                 .buttonStyle(.plain)
                 if it.kind == "warm" {
                     Button { act("GW.warm(\(it.index))") } label: {
-                        Image(systemName: "arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 36, height: 36)
+                        Image(systemName: "arrow.uturn.backward").symbolA11y("arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Wieder öffnen")
                 } else {
-                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
             }
@@ -575,9 +575,9 @@ struct LiveWorkout: View {
         Button { open(it) } label: {
             ZStack {
                 if let img = data.thumbs[it.ex] {
-                    Image(uiImage: img).resizable().scaledToFill()
+                    Image(uiImage: img).resizable().scaledToFill().accessibilityHidden(true)
                 } else {
-                    Image(systemName: it.kind == "warm" ? "flame" : "figure.strengthtraining.traditional").foregroundStyle(.secondary)
+                    Image(systemName: it.kind == "warm" ? "flame" : "figure.strengthtraining.traditional").symbolA11y(it.kind == "warm" ? "flame" : "figure.strengthtraining.traditional").foregroundStyle(.secondary)
                 }
             }
             .frame(width: side, height: side)
@@ -613,7 +613,7 @@ struct LiveWorkout: View {
             HStack(spacing: 8) {
                 Text("Satz").frame(width: 38)
                 ForEach(Array(it.fields.enumerated()), id: \.offset) { _, f in Text(f).frame(maxWidth: .infinity) }
-                Image(systemName: "checkmark").frame(width: 40)
+                Image(systemName: "checkmark").symbolA11y("checkmark").frame(width: 40)
             }
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(Array(it.rows.enumerated()), id: \.offset) { j, r in
@@ -630,7 +630,7 @@ struct LiveWorkout: View {
                         act("GW.tick(\(it.index),\(j))")
                         if !r.done { ticks += 1 }
                     } label: {
-                        Image(systemName: "checkmark").font(.headline)
+                        Image(systemName: "checkmark").symbolA11y("checkmark").font(.headline)
                             .frame(width: 40, height: 38)
                             .foregroundStyle(r.done ? Color.white : Color.secondary)
                             .background(r.done ? AnyShapeStyle(Color.green) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
@@ -657,7 +657,7 @@ struct LiveWorkout: View {
                     Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).frame(width: 28)
+                    Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.subheadline.weight(.semibold)).frame(width: 28)
                 }
                 .glowStyle(prominent: false)
                 .accessibilityLabel("Weitere Aktionen")
@@ -699,7 +699,7 @@ struct ProgressCheck: View {
                 }
                 if full {
                     Circle().fill(Color.green)
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
                 }
             }
             .frame(width: 30, height: 30)
@@ -821,7 +821,7 @@ struct PainCheck: View {
         let l = light
         VStack(spacing: 18) {
             VStack(spacing: 6) {
-                Image(systemName: "cross.case.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "cross.case.fill").symbolA11y("cross.case.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 56, height: 56).background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Text(node.str("q") ?? "Wie hat es sich angefühlt?").font(.title2.weight(.bold)).multilineTextAlignment(.center)
                 Text("Höchster Schmerz während oder direkt nach dem Training").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -837,11 +837,22 @@ struct PainCheck: View {
                     let c: Color = i <= 2 ? .green : i <= 4 ? .orange : .red
                     Button { withAnimation(.snappy) { value = i } } label: {
                         Text("\(i)").font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .foregroundStyle(value == i ? Color.white : c)
                             .background(value == i ? c : c.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                }
+            }
+            // VoiceOver: eine Skala zum Wischen nach oben/unten statt 11 einzelner Zahlen (HIG accessibility.md)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Schmerz von 0 bis 10")
+            .accessibilityValue("\(value), Ampel \(l.0)")
+            .accessibilityAdjustableAction { d in
+                switch d {
+                case .increment: if value < 10 { value += 1 }
+                case .decrement: if value > 0 { value -= 1 }
+                @unknown default: break
                 }
             }
             Text(l.2).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -872,7 +883,7 @@ struct SummaryHead: View {
         let fresh = node.bool("fresh")
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
-                Image(systemName: fresh ? "checkmark" : "figure.strengthtraining.traditional")
+                Image(systemName: fresh ? "checkmark" : "figure.strengthtraining.traditional").symbolA11y(fresh ? "checkmark" : "figure.strengthtraining.traditional")
                     .font(.system(size: 24, weight: .bold)).foregroundStyle(fresh ? Color.white : Glow.onInk)
                     .frame(width: 56, height: 56)
                     .background(fresh ? Color.green : Glow.ink, in: Circle())
@@ -937,7 +948,7 @@ struct SummaryHead: View {
 
     private func stat(_ sf: String, _ v: String, _ l: String) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+            Image(systemName: sf).symbolA11y(sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
             Text(v).font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
             Text(l).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
@@ -1034,7 +1045,7 @@ struct SwipeReveal: ViewModifier {
                             a.run()
                         } label: {
                             VStack(spacing: 3) {
-                                Image(systemName: a.symbol).font(.body.weight(.semibold))
+                                Image(systemName: a.symbol).symbolA11y(a.symbol).font(.body.weight(.semibold))
                                 Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1)
                             }
                             .foregroundStyle(.white)
@@ -1143,7 +1154,7 @@ struct SetKindMenu<Tile: View>: View {
                             Text(k.title)
                             Text(k.info)
                         } icon: {
-                            Image(systemName: k.code == cur ? "checkmark" : k.symbol)
+                            Image(systemName: k.code == cur ? "checkmark" : k.symbol).symbolA11y(k.code == cur ? "checkmark" : k.symbol)
                         }
                     }
                 }
@@ -1179,9 +1190,9 @@ struct VariantPicker: View {
                                 ZStack {
                                     Color(uiColor: .tertiarySystemFill)
                                     if let img = thumbs[v] {
-                                        Image(uiImage: img).resizable().scaledToFill()
+                                        Image(uiImage: img).resizable().scaledToFill().accessibilityHidden(true)
                                     } else {
-                                        Image(systemName: "figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary)
+                                        Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary)
                                     }
                                 }
                                 .frame(height: 112)
@@ -1191,7 +1202,7 @@ struct VariantPicker: View {
                                     Text(o.str("label") ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                                         .multilineTextAlignment(.leading).lineLimit(2)
                                     Spacer(minLength: 0)
-                                    if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                                    if on { Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green) }
                                 }
                             }
                             .padding(8)
@@ -1406,7 +1417,7 @@ struct InfoLine: View {
 
     private func row(_ sf: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 22)
+            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

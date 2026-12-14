@@ -136,7 +136,7 @@ struct InitialsButton: View {
         Button { engine.openSettings() } label: {
             ZStack {
                 if ini.isEmpty {
-                    Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .semibold))
+                    Image(systemName: "person.fill").symbolA11y("person.fill").font(.system(size: size * 0.42, weight: .semibold))
                 } else {
                     Text(ini).font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
                 }
@@ -638,7 +638,7 @@ struct TipsCard: View {
                     ForEach(Array(tips.enumerated()), id: \.element.id) { i, tip in
                         if i > 0 { Divider().padding(.vertical, 10) }
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: tip.symbol)
+                            Image(systemName: tip.symbol).symbolA11y(tip.symbol)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(tip.color)
                                 .frame(width: 36, height: 36)
@@ -1047,6 +1047,7 @@ struct EnergyCard: View {
         .animation(.smooth(duration: 0.35), value: sim)
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { info.toggle() } }
+        .accessibilityAddTraits(.isButton)
     }
 
     // „Training simulieren“: Menü mit Sportarten; aktiv zeigt es die Einheit als Chip und den Unterschied
@@ -1058,7 +1059,7 @@ struct EnergyCard: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: sim?.symbol ?? "dumbbell.fill")
+                    Image(systemName: sim?.symbol ?? "dumbbell.fill").symbolA11y(sim?.symbol ?? "dumbbell.fill")
                     if let s = sim, let it = simulated?.item {
                         Text("\(s.short) · \(s.minutes) min · \(it.start.formatted(date: .omitted, time: .shortened))")
                     } else {
@@ -1072,7 +1073,7 @@ struct EnergyCard: View {
             }
             if sim != nil {
                 Button { sim = nil } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                    Image(systemName: "xmark").symbolA11y("xmark").font(.caption.weight(.bold))
                         .frame(width: 32, height: 32)
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
@@ -1100,7 +1101,7 @@ struct EnergyCard: View {
                 Text("Vorschau")
             }
             Spacer(minLength: 0)
-            Image(systemName: info ? "chevron.up" : "info.circle").foregroundStyle(.secondary)
+            Image(systemName: info ? "chevron.up" : "info.circle").symbolA11y(info ? "chevron.up" : "info.circle").foregroundStyle(.secondary)
         }
         .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         .lineLimit(1).minimumScaleFactor(0.8)
@@ -1121,7 +1122,7 @@ struct EnergyCard: View {
                     .foregroundStyle(Self.violet.opacity(0.16))
                     .cornerRadius(6)
                     .annotation(position: .overlay, alignment: .topLeading) {
-                        Image(systemName: "moon.zzz.fill").font(.caption2).foregroundStyle(violetText).padding(5)
+                        Image(systemName: "moon.zzz.fill").symbolA11y("moon.zzz.fill").font(.caption2).foregroundStyle(violetText).padding(5)
                     }
             }
             ForEach(plan.items) { w in
@@ -1129,7 +1130,7 @@ struct EnergyCard: View {
                     .foregroundStyle(Color.orange.opacity(w.done ? 0.3 : 0.13))
                     .cornerRadius(6)
                     .annotation(position: .overlay, alignment: .top) {
-                        Image(systemName: w.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(Color.orange).padding(.top, 5)
+                        Image(systemName: w.symbol).symbolA11y(w.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(Color.orange).padding(.top, 5)
                     }
             }
             if let it = simulated?.item {
@@ -1137,7 +1138,7 @@ struct EnergyCard: View {
                     .foregroundStyle(simColor.opacity(0.16))
                     .cornerRadius(6)
                     .annotation(position: .overlay, alignment: .top) {
-                        Image(systemName: it.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(simColor).padding(.top, 5)
+                        Image(systemName: it.symbol).symbolA11y(it.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(simColor).padding(.top, 5)
                     }
             }
             RuleMark(x: .value("jetzt", Date()))
@@ -1177,7 +1178,7 @@ struct EnergyCard: View {
         .chartYAxis {
             AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
                 AxisGridLine().foregroundStyle(Color.primary.opacity(0.1))
-                AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)").font(.system(size: 9)).foregroundStyle(Color.gray) } }
+                AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)").font(.caption2).foregroundStyle(Color.gray) } }
             }
         }
         .chartXAxis {
@@ -1186,7 +1187,7 @@ struct EnergyCard: View {
                 AxisValueLabel {
                     if let d = v.as(Date.self) {
                         let h = Calendar.current.component(.hour, from: d)
-                        Text(h == 0 && d > Date() ? "24" : "\(h)").font(.system(size: 10)).foregroundStyle(Color.gray)
+                        Text(h == 0 && d > Date() ? "24" : "\(h)").font(.caption2).foregroundStyle(Color.gray)
                     }
                 }
             }
@@ -1369,7 +1370,7 @@ struct TodayCard: View {
         HomeCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Image(systemName: r.symbol).foregroundStyle(r.night ? Color.indigo : theme.day)
+                    Image(systemName: r.symbol).symbolA11y(r.symbol).foregroundStyle(r.night ? Color.indigo : theme.day)
                         .contentTransition(.symbolEffect(.replace))
                     Text(r.headline).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1467,7 +1468,7 @@ struct AdjustRow: View {
     var body: some View {
         let on = active == level
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: on ? "checkmark.circle.fill" : level == 0 ? "arrow.down.circle" : "arrow.up.circle")
+            Image(systemName: on ? "checkmark.circle.fill" : level == 0 ? "arrow.down.circle" : "arrow.up.circle").symbolA11y(on ? "checkmark.circle.fill" : level == 0 ? "arrow.down.circle" : "arrow.up.circle")
                 .font(.title3).foregroundStyle(theme.day)
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 1) {
@@ -1531,7 +1532,7 @@ struct FeelCard: View {
             HomeCard {
                 if let f = t.feel, !editing {
                     HStack(spacing: 8) {
-                        Image(systemName: "face.smiling").foregroundStyle(.secondary)
+                        Image(systemName: "face.smiling").symbolA11y("face.smiling").foregroundStyle(.secondary)
                         Text("Befinden heute: ").foregroundColor(.secondary) + Text(f.title).fontWeight(.semibold)
                         Spacer()
                         if f == .sick { PauseMenu(week: week, label: "Pause").controlSize(.small) }
@@ -1692,14 +1693,14 @@ struct RhythmCard: View {
         ZStack {
             if d.pause {
                 Circle().fill(Color(uiColor: .tertiarySystemFill))
-                Image(systemName: "pause.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                Image(systemName: "pause.fill").symbolA11y("pause.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
             } else if d.train && (d.done || d.act) {
                 Circle().fill(Glow.ink)
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Glow.onInk)
+                Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Glow.onInk)
             } else if !d.train {
                 // Ruhetag, Yoga oder eigene Sportart: gehört zum Plan, zählt wie erledigt
                 Circle().fill(Glow.ink.opacity(d.act ? 0.3 : d.future ? 0.06 : 0.14))
-                Image(systemName: d.yoga ? "figure.yoga" : d.sport.map { HomeAct(name: "", sport: $0, minutes: 0, intensity: 1, done: false).symbol } ?? "moon.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                Image(systemName: d.yoga ? "figure.yoga" : d.sport.map { HomeAct(name: "", sport: $0, minutes: 0, intensity: 1, done: false).symbol } ?? "moon.fill").accessibilityHidden(true).font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
             } else {
                 Circle().strokeBorder(Glow.ink.opacity(d.future || d.today ? 0.45 : 0.2), style: StrokeStyle(lineWidth: 1.5, dash: d.future || d.today ? [] : [2, 3]))
             }
@@ -1718,7 +1719,7 @@ struct HealthPrimer: View {
     var body: some View {
         HomeCard {
             VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "heart.text.square.fill").font(.system(size: 30)).foregroundStyle(Glow.ink)
+                Image(systemName: "heart.text.square.fill").symbolA11y("heart.text.square.fill").font(.system(size: 30)).foregroundStyle(Glow.ink)
                 Text("Schlaf, Erholung und Belastung").font(.title3.bold())
                 Text("Damit celado dir jeden Morgen sagt, wie viel heute drin ist, liest die App einige Werte aus Apple Health. Gleich fragt Apple, welche du freigeben willst.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -1740,7 +1741,7 @@ struct HealthPrimer: View {
 
     private func row(_ sf: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 24)
+            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -1875,7 +1876,7 @@ struct SuppCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Button { withAnimation(.snappy) { open.toggle() } } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "pills.fill").foregroundStyle(.secondary)
+                            Image(systemName: "pills.fill").symbolA11y("pills.fill").foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("Heute einnehmen").font(.headline)
                                 if !open { Text(summary).font(.footnote).foregroundStyle(.secondary) }
@@ -1885,7 +1886,7 @@ struct SuppCard: View {
                                 Text("\(done)/\(supps.items.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
                                     .foregroundStyle(done == supps.items.count ? Color.green : Color.secondary)
                             }
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                                 .rotationEffect(.degrees(open ? 90 : 0))
                         }
                         .contentShape(Rectangle())
@@ -1915,7 +1916,7 @@ struct SuppCard: View {
                                             if !x.dose.isEmpty { Text(x.dose).font(.caption).foregroundStyle(.secondary) }
                                         }
                                         Spacer()
-                                        Image(systemName: x.taken ? "checkmark.circle.fill" : "circle")
+                                        Image(systemName: x.taken ? "checkmark.circle.fill" : "circle").symbolA11y(x.taken ? "checkmark.circle.fill" : "circle")
                                             .font(.title2)
                                             .foregroundStyle(x.taken ? Color.green : Color(uiColor: .tertiaryLabel))
                                             .contentTransition(.symbolEffect(.replace))
@@ -2070,6 +2071,7 @@ struct TrendsBoard: View {
             trainingTile
                 .contentShape(Rectangle())
                 .onTapGesture { openTrend(.training) }
+                .accessibilityAddTraits(.isButton)
             MuscleRecoveryCard()
             if data.muscles.contains(where: { $0.1 > 0 }) {
                 Button { openTrend(.balance) } label: { muscleTile }.buttonStyle(TilePress())
@@ -2089,14 +2091,14 @@ struct TrendsBoard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(Self.metrics.first { $0.0 == metric }?.1 ?? "").font(.headline)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     Spacer()
                     Menu {
                         Picker("Wert", selection: $metric) {
                             ForEach(Self.metrics, id: \.0) { m in Text(m.1).tag(m.0) }
                         }
                     } label: {
-                        HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down") }.font(.subheadline)
+                        HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down") }.font(.subheadline)
                     }
                 }
                 Text(Self.fmt(metric, data.total[metric] ?? 0)).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
@@ -2145,7 +2147,7 @@ struct TrendsBoard: View {
                 HStack {
                     Text("Muskelbalance").font(.headline)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 ForEach(data.muscles, id: \.0) { m in
                     HStack(spacing: 10) {
@@ -2177,7 +2179,7 @@ struct TrendsBoard: View {
                 HStack {
                     Text("Ziel & Gewicht").font(.headline)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 HStack(spacing: 16) {
                     ZStack {
@@ -2229,7 +2231,7 @@ struct TrendsBoard: View {
                         Text("Stärkste Steigerungen").font(.headline)
                         Spacer()
                         Text("Alle").font(.subheadline).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     if data.gains.isEmpty {
                         Text("In diesem Zeitraum noch keine Steigerung. Tippe hier, um alle Übungen mit ihrem Verlauf zu sehen.")
@@ -2311,7 +2313,7 @@ struct TrendTile: View {
                     if let a = avg(pts) {
                         Text("Ø \(Int(a.rounded()))").font(.title3.weight(.bold)).monospacedDigit()
                     }
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 if pts.isEmpty {
                     Text(kind == .strain ? "Noch keine Pulsdaten der Apple Watch." : "Noch keine Daten in diesem Zeitraum.")
@@ -2350,7 +2352,7 @@ struct TrendTile: View {
                         let d = dl.0, label = dl.1
                         let good = kind == .strain ? 0 : (d > 0 ? 1 : d < 0 ? -1 : 0)
                         HStack(spacing: 4) {
-                            Image(systemName: d > 0 ? "arrow.up.right" : d < 0 ? "arrow.down.right" : "arrow.right")
+                            Image(systemName: d > 0 ? "arrow.up.right" : d < 0 ? "arrow.down.right" : "arrow.right").symbolA11y(d > 0 ? "arrow.up.right" : d < 0 ? "arrow.down.right" : "arrow.right")
                             Text("\(d > 0 ? "+" : d < 0 ? "−" : "±")\(abs(d)) \(label)")
                         }
                         .font(.footnote.weight(.semibold))
@@ -2471,7 +2473,7 @@ struct SundayCheckCard: View {
         HomeCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    Image(systemName: "checklist").font(.headline).foregroundStyle(.white)
+                    Image(systemName: "checklist").symbolA11y("checklist").font(.headline).foregroundStyle(.white)
                         .frame(width: 34, height: 34).background(Color.teal, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Sonntags-Check").font(.headline)
@@ -2581,7 +2583,7 @@ struct WeekReviewCard: View {
                         engine.js("(function(){try{localStorage.setItem('glowrep.rev',\(jsString(week.reviewWeek)));}catch(e){S.revHidden=\(jsString(week.reviewWeek));}renderToday();})()")
                         withAnimation { week.reviewHidden = true }
                     } label: {
-                        Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 14, height: 14)
+                        Image(systemName: "xmark").symbolA11y("xmark").font(.caption.weight(.bold)).frame(width: 14, height: 14)
                     }
                     .tint(.secondary)
                     .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
@@ -2638,7 +2640,7 @@ struct WeekReviewCard: View {
 
     private func line(_ sym: String, _ c: Color, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: sym).foregroundStyle(c)
+            Image(systemName: sym).symbolA11y(sym).foregroundStyle(c)
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }
     }

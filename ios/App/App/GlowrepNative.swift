@@ -380,8 +380,9 @@ struct ExerciseStage: View {
                     Color(uiColor: .systemBackground).ignoresSafeArea()
                     StageView(exercise: exercise, active: true).ignoresSafeArea()
                     Button { stage.full = false } label: {
-                        Image(systemName: "xmark").font(.headline).frame(width: 22, height: 22)
+                        Image(systemName: "xmark").symbolA11y("xmark").font(.headline).frame(width: 28, height: 28)
                     }
+                    .accessibilityLabel("Schließen")
                     .glowStyle(prominent: false)
                     .buttonBorderShape(.circle)
                     .padding(.trailing, 16).padding(.top, 8)

@@ -216,7 +216,7 @@ struct PlanImportSheet: View {
     private func tile(_ sf: String, _ t: String, _ sub: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: sf).font(.title2).foregroundStyle(Glow.ink)
+                Image(systemName: sf).symbolA11y(sf).font(.title2).foregroundStyle(Glow.ink)
                 Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
                 Text(sub).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
             }
@@ -270,7 +270,7 @@ struct PlanImportSheet: View {
         let it = days[di].items[ii]
         Button { picking = (di, ii) } label: {
             HStack(spacing: 10) {
-                Image(systemName: it.ex == nil ? "questionmark.circle.fill" : it.unsure ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                Image(systemName: it.ex == nil ? "questionmark.circle.fill" : it.unsure ? "exclamationmark.circle.fill" : "checkmark.circle.fill").symbolA11y(it.ex == nil ? "questionmark.circle.fill" : it.unsure ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                     .foregroundStyle(.white, it.ex == nil ? Color.gray : it.unsure ? Color.orange : Color.green)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
