@@ -1,0 +1,938 @@
+import CoreLocation
+import SwiftUI
+import UserNotifications
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+// MARK: - Home „Jetzt dran“ (Jonas 2026-12-15)
+// Home zeigt immer nur die eine Sache, die jetzt dran ist: ein Satz wie von einem Coach, ein Knopf,
+// darunter der Weg zum Ziel. Keine Energie-Prozente, keine Kachelwand.
+// Vorrang: Pause > Training läuft > Im Studio > Belohnung > Woche geschafft > Bewegung erkannt
+//          > Abend/Nacht > Supplemente > Training heute > Sportart > Ruhetag.
+// Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
+
+enum NowKind: String {
+    case pause, live, gym, reward, done, week, walk, bed, night, supps, training, open, act, actDone, rest
+}
+
+struct NowMoment: Equatable {
+    var kind: NowKind
+    var label: String
+    var lead: String           // kurzer erster Satz (schwarz)
+    var rest: String           // Rest (grau)
+    var meta: String? = nil
+    var action: String? = nil
+    var secondary: String? = nil
+    var chips: [String] = []
+    var night = false
+    var key: String { kind.rawValue + "|" + lead + "|" + rest }
+}
+
+struct NowWeg: Equatable {
+    var frac: Double
+    var start: String
+    var now: String?
+    var goal: String
+    var note: String?
+}
+
+struct NowBest: Equatable {
+    var name: String
+    var value: Double
+    var unit: String
+    var delta: Double
+}
+
+struct NowSession: Equatable {
+    var sid: String
+    var title: String
+    var minutes: Int
+    var sets: Int
+    var volume: Double
+    var best: NowBest?
+}
+
+struct NowStep: Identifiable {
+    let id: String
+    var done: Bool
+    var current: Bool
+}
+
+// MARK: - Zustand: Weg, heutiges Training, schon gesehene Momente
+
+@MainActor
+final class NowState: ObservableObject {
+    @Published var weg: NowWeg?
+    @Published var session: NowSession?
+    @Published var weekKg: Double?
+    @Published var goal = ""
+    @Published private(set) var seen: [String]
+
+    private static let seenKey = "glowrep.now.seen"
+    static let planKey = "glowrep.now.plan"      // Spiegel fürs Studio im Hintergrund: Tag, Titel, gestartet
+    static let walksKey = "glowrep.now.walks"    // erkannte Bewegung: Startzeit → „Spaziergang“, „Mit Hund“, „Rad“
+
+    init() { seen = UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [] }
+
+    func isSeen(_ id: String) -> Bool { seen.contains(id) }
+
+    func ack(_ id: String) {
+        guard !seen.contains(id) else { return }
+        seen = Array((seen + [id]).suffix(80))
+        UserDefaults.standard.set(seen, forKey: Self.seenKey)
+    }
+
+    func load(_ engine: GlowrepEngine) async {
+        let expr = """
+        (function(){var td=today(),wk=monday(td),bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}),before=null;
+          bw.forEach(function(x){if(x.d<wk)before=x.kg;});
+          var bs=num(S.profile.bwStart),bn=bwNow(),bg=bwGoalVal(),pl=S.profile.plan||{},wi=weekInfo(td),o=overall(),fin=null;
+          Object.keys(S.sessions).forEach(function(id){var s=S.sessions[id];if(s&&s.date===td&&s.finished&&(!fin||s.finished>S.sessions[fin].finished))fin=id;});
+          var ses=null;
+          if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
+            ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
+              best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg'}:null};}
+          return {bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:wi&&!wi.pre?wi.w:null,pct:o.pct,ses:ses,
+            wkKg:(before!=null&&bn!=null)?bn-before:null};})()
+        """
+        guard let o = await engine.json(expr) as? [String: Any] else { return }
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+        goal = o["goal"] as? String ?? ""
+        weekKg = n(o["wkKg"])
+        let span = max(1, Int(n(o["span"]) ?? 13)), w = n(o["w"]).map { Int($0) }
+        let left = w.map { max(0, span - $0 + 1) }
+        let note: String? = left.map { $0 <= 0 ? nil : $0 == 1 ? "letzte Woche" : "noch \($0) Wochen" } ?? nil
+        if let bs = n(o["bs"]), let bg = n(o["bg"]), abs(bs - bg) > 0.1 {
+            let bn = n(o["bn"]) ?? bs
+            let f = min(1, max(0, (bs - bn) / (bs - bg)))
+            weg = NowWeg(frac: f, start: Self.kg(bs), now: abs(bn - bs) >= 0.1 ? Self.kg(bn) : nil, goal: Self.kg(bg),
+                         note: f >= 1 ? "Ziel erreicht" : note)
+        } else if let p = n(o["pct"]) {
+            weg = NowWeg(frac: min(1, max(0, p)), start: "Start", now: nil, goal: "Ziel", note: note)
+        } else if let w = w {
+            weg = NowWeg(frac: min(1, Double(w - 1) / Double(span)), start: "Woche 1", now: "Woche \(w)", goal: "Woche \(span)", note: note)
+        } else {
+            weg = nil
+        }
+        if let s = o["ses"] as? [String: Any], let sid = s["sid"] as? String {
+            let b = s["best"] as? [String: Any]
+            session = NowSession(sid: sid, title: s["title"] as? String ?? "Training", minutes: Int(n(s["min"]) ?? 0),
+                                 sets: Int(n(s["sets"]) ?? 0), volume: n(s["vol"]) ?? 0,
+                                 best: b.map { NowBest(name: $0["n"] as? String ?? "", value: n($0["v"]) ?? 0, unit: $0["u"] as? String ?? "kg", delta: n($0["d"]) ?? 0) })
+        } else {
+            session = nil
+        }
+    }
+
+    // Fürs Studio im Hintergrund: was heute ansteht (die Region-Meldung kommt auch bei geschlossener App)
+    static func mirror(_ train: HomeTraining) {
+        var d: [String: Any] = ["day": GlowrepShared.day(Date()), "started": train.started != nil || train.finished != nil]
+        if train.dayKey != nil { d["title"] = train.title ?? "Dein Training" }
+        UserDefaults.standard.set(d, forKey: planKey)
+    }
+
+    static func kg(_ v: Double) -> String { num(v) + " kg" }
+
+    static func num(_ v: Double, digits: Int = 1) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.numberStyle = .decimal
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = digits
+        return f.string(from: NSNumber(value: v)) ?? String(format: "%.1f", v)
+    }
+}
+
+// MARK: - Auswahl: welcher Moment ist jetzt dran (feste Regeln)
+
+@MainActor
+enum NowEngine {
+    struct Bed { var wind: Date; var bed: Date; var wake: Date; var need: Double }
+
+    static func bed(_ now: Date) -> Bed {
+        let d = UserDefaults.standard, cal = Calendar.current
+        let wake = d.object(forKey: SleepPlan.wakeKey) as? Int ?? 420, wind = d.object(forKey: SleepPlan.windKey) as? Int ?? 30
+        let need = SleepPlan.tonight().total
+        var w = cal.date(bySettingHour: wake / 60, minute: wake % 60, second: 0, of: now) ?? now
+        if w <= now { w = cal.date(byAdding: .day, value: 1, to: w) ?? w }
+        let b = w.addingTimeInterval(-need * 60)
+        return Bed(wind: b.addingTimeInterval(-Double(wind) * 60), bed: b, wake: w, need: need)
+    }
+
+    static func and(_ n: [String]) -> String { n.count > 1 ? n.dropLast().joined(separator: ", ") + " und " + n.last! : n.first ?? "" }
+
+    static func greeting(_ now: Date) -> String {
+        let h = Calendar.current.component(.hour, from: now)
+        return h < 11 ? "Guten Morgen" : h < 18 ? "Heute" : "Guten Abend"
+    }
+
+    private static let words = ["", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben"]
+
+    // Erkannte Bewegung von der Uhr (Apple Health): Gehen, Wandern, Rad, Laufen in den letzten 3 Stunden, ab 10 min
+    static func walk(_ t: CoachToday?, now: Date, state: NowState) -> CoachWorkout? {
+        (t?.workouts ?? []).filter {
+            ["Gehen", "Wandern", "Rad", "Laufen"].contains($0.name) && $0.end > now.addingTimeInterval(-3 * 3600)
+                && $0.end.timeIntervalSince($0.start) >= 600 && !state.isSeen(walkID($0))
+        }.max { $0.end < $1.end }
+    }
+
+    static func walkID(_ w: CoachWorkout) -> String { "walk|\(Int(w.start.timeIntervalSince1970))" }
+
+    static func dueSupps(_ items: [HomeSupp], now: Date) -> [HomeSupp] {
+        let soon = now.addingTimeInterval(20 * 60)
+        return items.filter { x in
+            guard !x.taken, let at = GlowrepShared.date(GlowrepShared.day(now), time: x.time) else { return false }
+            return at <= soon
+        }
+    }
+
+    static func weekDone(_ week: HomeWeek) -> Bool {
+        let planned = week.days.filter { ($0.train || $0.yoga || $0.act) && !$0.pause }
+        return !planned.isEmpty && planned.allSatisfy(\.done)
+    }
+
+    static func pick(now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp], week: HomeWeek,
+                     state: NowState, inStudio: Bool, studioSaved: Bool) -> NowMoment {
+        let h = Calendar.current.component(.hour, from: now)
+        let title = train.title ?? "Dein Training"
+        let running = train.started != nil && train.finished == nil
+        let planned = train.dayKey != nil && train.started == nil && train.finished == nil
+
+        if let p = t?.pause {
+            let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
+            return NowMoment(kind: .pause, label: "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
+                             rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
+        }
+        if running {
+            let m = max(1, Int(now.timeIntervalSince(train.started ?? now) / 60))
+            return NowMoment(kind: .live, label: "Training läuft", lead: "\(title) läuft.",
+                             rest: "Seit \(m) Minuten. Mach bei der nächsten Übung weiter.",
+                             action: "Weiter trainieren", secondary: studioSaved ? nil : "Studio hier merken")
+        }
+        if inStudio && planned {
+            let first = train.exercises.first.map { " Los geht es mit \($0.name)." } ?? ""
+            return NowMoment(kind: .gym, label: "Im Studio", lead: "Du bist im Studio.", rest: "\(title) ist bereit." + first,
+                             meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
+        }
+        if let s = state.session, !state.isSeen("r|" + s.sid) {
+            return NowMoment(kind: .reward, label: s.best != nil ? "Neuer Bestwert" : "Geschafft", lead: "\(s.title) geschafft.",
+                             rest: "Gut gemacht.", action: "Zusammenfassung")
+        }
+        if weekDone(week), !week.week.isEmpty, !state.isSeen("w|" + week.week) {
+            let n = week.days.filter { $0.train && !$0.pause }.count
+            let yoga = week.days.contains { $0.yoga || ($0.act && $0.sport == "yoga") }
+            var rest = n <= 0 ? "Alles erledigt, was geplant war" : n == 1 ? "Dein Training ist erledigt" : "Alle \(n < words.count ? words[n] : String(n)) Trainings"
+            if yoga { rest += " und Yoga" }
+            if let kg = state.weekKg, abs(kg) >= 0.1, (kg < 0) == (state.goal != "muscle") {
+                rest += ", dazu \(NowState.num(abs(kg))) kg \(kg < 0 ? "leichter" : "schwerer")."
+            } else {
+                rest += "."
+            }
+            return NowMoment(kind: .week, label: "Woche \(Calendar(identifier: .iso8601).component(.weekOfYear, from: now))",
+                             lead: "Woche geschafft.", rest: rest, action: "Wochenrückblick")
+        }
+        if let w = walk(t, now: now, state: state) {
+            let mins = Int(w.end.timeIntervalSince(w.start) / 60)
+            let what = w.name == "Rad" ? "eine Radfahrt" : w.name == "Laufen" ? "einen Lauf" : "einen Spaziergang"
+            return NowMoment(kind: .walk, label: "Bewegung erkannt", lead: "\(mins) Minuten unterwegs.",
+                             rest: "Deine Uhr hat \(what) erkannt. Was war es?",
+                             chips: w.name == "Laufen" ? ["Lauf", "Spaziergang", "Mit Hund"] : ["Spaziergang", "Mit Hund", "Rad"])
+        }
+        // Abend und Nacht: ab 15 min vor dem Abschalten bis zum Aufwachen
+        if h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) {
+            let b = bed(now)
+            if now >= b.wind.addingTimeInterval(-900) {
+                let early = h < 12
+                let next = early ? train.title : train.nextTitle
+                let tomorrow = next.map { " \(early ? "Heute" : "Morgen") wartet \($0)." } ?? ""
+                if now < b.bed {
+                    return NowMoment(kind: .bed, label: "Gute Nacht", lead: "Um \(CoachMath.clock(b.bed)) ins Bett.",
+                                     rest: "Dann schläfst du \(CoachMath.hm(b.need)) bis \(CoachMath.clock(b.wake))." + tomorrow,
+                                     meta: "Licht dimmen, Handy weg, Zimmer kühl.", night: true)
+                }
+                let left = b.wake.timeIntervalSince(now) / 60
+                return NowMoment(kind: .night, label: "Gute Nacht", lead: "Zeit zu schlafen.",
+                                 rest: "Bis \(CoachMath.clock(b.wake)) bleiben noch \(CoachMath.hm(left))." + tomorrow, night: true)
+            }
+        }
+        let due = dueSupps(supps, now: now)
+        if !due.isEmpty {
+            let names = and(due.map(\.name))
+            let dose = due.count == 1 && !due[0].dose.isEmpty ? " \(due[0].dose)" : ""
+            return NowMoment(kind: .supps, label: h < 11 ? "Guten Morgen" : "Supplemente",
+                             lead: due.count == 1 ? "\(due[0].name) ist dran." : "\(due.count < words.count ? words[due.count].capitalized : String(due.count)) Supplemente sind dran.",
+                             rest: due.count == 1 ? "Zeit für\(dose.isEmpty ? " die Einnahme" : dose)." : names + ".",
+                             action: "Genommen")
+        }
+        if planned {
+            if let time = train.time, let at = GlowrepShared.date(GlowrepShared.day(now), time: time), now > at.addingTimeInterval(5400),
+               (t?.level ?? 0) >= 0 {
+                let mins = bed(now).wind.timeIntervalSince(now) / 60
+                return NowMoment(kind: .open, label: "Noch offen", lead: "\(title) wartet noch.",
+                                 rest: mins >= 75 ? "Bis zum Abschalten um \(CoachMath.clock(bed(now).wind)) passt eine kompakte Einheit rein."
+                                                  : "Heute wird es knapp. Schieb es lieber auf morgen, Schlaf bringt dir mehr.",
+                                 action: "Training starten")
+            }
+            let rest: String
+            switch t?.level {
+            case 2?: rest = "Du bist gut erholt. Leg heute ruhig etwas drauf."
+            case 1?: rest = "Deine Werte passen. Trainier wie geplant."
+            case 0?: rest = "Dein Körper ist noch müde. Nimm heute etwas weniger Gewicht."
+            case -1?: return NowMoment(kind: .training, label: greeting(now), lead: "Heute lieber Pause.",
+                                       rest: t?.advice ?? "Dein Körper braucht Ruhe.", action: "Training ansehen")
+            default: rest = train.time.map { "Um \($0) Uhr steht es im Plan." } ?? "Es steht heute im Plan."
+            }
+            var meta: [String] = []
+            if !train.exercises.isEmpty { meta.append("\(train.exercises.count) Übungen") }
+            if let time = train.time { meta.append("\(time) Uhr") }
+            return NowMoment(kind: .training, label: greeting(now), lead: "Heute \(title).", rest: rest,
+                             meta: meta.isEmpty ? nil : meta.joined(separator: ", "), action: "Training starten")
+        }
+        if train.finished != nil, let s = state.session {
+            return NowMoment(kind: .done, label: "Geschafft", lead: "\(s.title) erledigt.",
+                             rest: "Iss genug Eiweiß und geh früh ins Bett. Morgen bist du wieder voll da.", action: "Zusammenfassung")
+        }
+        if !train.acts.isEmpty {
+            let open = train.acts.filter { !$0.done }
+            if open.isEmpty {
+                return NowMoment(kind: .actDone, label: "Geschafft", lead: "\(and(train.acts.map(\.name))) geschafft.",
+                                 rest: "Für den Rest des Tages reicht lockere Bewegung.")
+            }
+            let easy = (open.map(\.intensity).max() ?? 1) == 1
+            let l = t?.level ?? 1
+            let rest = easy ? "Locker, das zählt als aktive Erholung."
+                : l >= 2 ? "Du bist gut erholt, gib ruhig Gas."
+                : l == 1 ? "Deine Erholung passt, geh es wie gewohnt an."
+                : "Dein Körper ist noch nicht ganz erholt. Mach es heute lockerer."
+            return NowMoment(kind: .act, label: greeting(now), lead: "Heute \(and(open.map(\.name))).", rest: rest)
+        }
+        let l = t?.level ?? 1
+        return NowMoment(kind: .rest, label: "Ruhetag", lead: "Heute ist Ruhetag.",
+                         rest: l >= 1 ? "Ein Spaziergang hält dich locker in Bewegung." : "Dein Körper holt auf. Geh heute früh ins Bett.",
+                         meta: train.nextTitle.map { "Morgen: \($0)" + (train.nextTime.map { " um \($0) Uhr" } ?? "") })
+    }
+
+    // Die Momente des Tages als feine Striche oben (erledigt, jetzt, später)
+    static func steps(_ m: NowMoment, train: HomeTraining, supps: [HomeSupp]) -> [NowStep] {
+        var s: [NowStep] = []
+        if !supps.isEmpty { s.append(NowStep(id: "supps", done: supps.allSatisfy(\.taken), current: m.kind == .supps)) }
+        if train.dayKey != nil {
+            s.append(NowStep(id: "train", done: train.finished != nil,
+                             current: [.live, .gym, .training, .open, .reward, .done].contains(m.kind)))
+        } else if !train.acts.isEmpty {
+            s.append(NowStep(id: "act", done: train.acts.allSatisfy(\.done), current: [.act, .actDone].contains(m.kind)))
+        }
+        s.append(NowStep(id: "night", done: false, current: m.night))
+        return s
+    }
+}
+
+// MARK: - Ansicht
+
+struct NowHome: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @ObservedObject var train: HomeTraining
+    @ObservedObject var supps: HomeSupps
+    @ObservedObject var week: HomeWeek
+    @ObservedObject var state: NowState
+    var minHeight: CGFloat = 560
+    @ObservedObject private var studio = NowStudio.shared
+    @ObservedObject private var phrase = NowPhrase.shared
+    @ObservedObject private var theme = GlowTheme.shared
+    @State private var review = false
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let m = NowEngine.pick(now: ctx.date, t: coach.today, train: train, supps: supps.items, week: week,
+                                   state: state, inStudio: studio.inside, studioSaved: studio.saved)
+            content(m, steps: NowEngine.steps(m, train: train, supps: supps.items))
+                .task(id: m.key) { await phrase.refine(m) }
+        }
+        .sheet(isPresented: $review) {
+            NavigationStack {
+                ScrollView { WeekReviewCard(week: week).padding(16) }
+                    .background(Glow.bg.ignoresSafeArea())
+                    .navigationTitle("Wochenrückblick").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { review = false } } }
+            }
+            .environmentObject(engine)
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    @ViewBuilder private func content(_ m: NowMoment, steps: [NowStep]) -> some View {
+        let color = m.night ? Color.indigo : theme.day
+        VStack(alignment: .leading, spacing: 0) {
+            NowSteps(steps: steps, color: color)
+                .padding(.bottom, 26)
+            Group {
+                if m.kind == .reward, let s = state.session {
+                    NowRewardView(session: s, color: color) { act(m) } close: { state.ack("r|" + s.sid) }
+                } else {
+                    moment(m, color: color)
+                }
+            }
+            .id(m.kind.rawValue)
+            .transition(.opacity)
+            if let w = state.weg, m.kind != .reward {
+                NowWegView(weg: w, color: color, big: m.kind == .rest)
+                    .padding(.top, 26)
+            }
+        }
+        .animation(.smooth(duration: 0.45), value: m.kind)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: minHeight, alignment: .top)
+    }
+
+    @ViewBuilder private func moment(_ m: NowMoment, color: Color) -> some View {
+        let line = phrase.line(m)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                NowMark(color: color)
+                Text(m.label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            NowSentence(lead: line.0, rest: line.1)
+                .padding(.top, 18)
+            if let meta = m.meta {
+                Text(meta).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
+            }
+            if !m.chips.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(m.chips, id: \.self) { c in
+                        Button(c) { chip(c) }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Glow.onSoft)
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(Glow.soft, in: Capsule())
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 20)
+            }
+            Spacer(minLength: 28)
+            if let a = m.action {
+                Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
+            }
+            if let s = m.secondary {
+                Button(s) { studio.remember() }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            } else if m.kind == .gym {
+                Button("Nicht im Studio") { studio.leave() }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+    }
+
+    private func act(_ m: NowMoment) {
+        switch m.kind {
+        case .pause:
+            Task { await week.setPause(nil, engine) }
+        case .reward, .done:
+            if let s = state.session {
+                state.ack("r|" + s.sid)
+                engine.js("(function(){try{openSummary(\(jsString(s.sid)));showSheet();}catch(e){}})()")
+            }
+        case .week:
+            state.ack("w|" + week.week)
+            review = true
+        case .supps:
+            let due = NowEngine.dueSupps(supps.items, now: Date())
+            Task { for x in due { await supps.toggle(x, engine) } }
+        default:
+            engine.show("today")
+        }
+    }
+
+    private func chip(_ c: String) {
+        guard let w = NowEngine.walk(coach.today, now: Date(), state: state) else { return }
+        var d = UserDefaults.standard.dictionary(forKey: NowState.walksKey) as? [String: String] ?? [:]
+        d[String(Int(w.start.timeIntervalSince1970))] = c
+        UserDefaults.standard.set(d, forKey: NowState.walksKey)
+        withAnimation(.smooth) { state.ack(NowEngine.walkID(w)) }
+    }
+}
+
+// Satz in zwei Stufen: erster Teil kräftig, Rest grau. Blendet beim Öffnen weich ein.
+struct NowSentence: View {
+    let lead: String
+    let rest: String
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 31
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var on = false
+
+    var body: some View {
+        var a = AttributedString(lead)
+        a.foregroundColor = Color.primary
+        var b = AttributedString(rest.isEmpty ? "" : " " + rest)
+        b.foregroundColor = Color.secondary
+        return Text(a + b)
+            .font(.system(size: size, weight: .semibold))
+            .tracking(-0.4)
+            .lineSpacing(1)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentTransition(.opacity)
+            .animation(.smooth, value: lead + rest)
+            .opacity(on ? 1 : 0)
+            .blur(radius: on ? 0 : 8)
+            .offset(y: on ? 0 : 10)
+            .onAppear {
+                if still { on = true } else { withAnimation(.smooth(duration: 0.7).delay(0.25)) { on = true } }
+            }
+    }
+}
+
+// Marke als Moment-Zeichen: Herzschlag zeichnet sich, dann springt der Funke auf
+struct NowMark: View {
+    var color: Color
+    var width: CGFloat = 30
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var drawn = false
+    @State private var spark = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            NowBeat().trim(from: 0, to: drawn ? 1 : 0)
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .frame(width: width, height: width * 0.55)
+            NowSpark().fill(color)
+                .frame(width: width * 0.32, height: width * 0.32)
+                .scaleEffect(spark ? 1 : 0.01)
+                .rotationEffect(.degrees(spark ? 0 : -90))
+        }
+        .accessibilityHidden(true)
+        .onAppear {
+            if still { drawn = true; spark = true; return }
+            withAnimation(.easeOut(duration: 0.6)) { drawn = true }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.55).delay(0.5)) { spark = true }
+        }
+    }
+}
+
+struct NowBeat: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let pts: [(CGFloat, CGFloat)] = [(0, 0.5), (0.3, 0.5), (0.42, 0.08), (0.58, 0.92), (0.7, 0.5), (1, 0.5)]
+        p.move(to: CGPoint(x: r.minX + pts[0].0 * r.width, y: r.minY + pts[0].1 * r.height))
+        for q in pts.dropFirst() { p.addLine(to: CGPoint(x: r.minX + q.0 * r.width, y: r.minY + q.1 * r.height)) }
+        return p
+    }
+}
+
+// Vierzackiger Funke mit leicht eingezogenen Seiten
+struct NowSpark: Shape {
+    func path(in r: CGRect) -> Path {
+        let c = CGPoint(x: r.midX, y: r.midY), R = min(r.width, r.height) / 2, k = R * 0.18
+        var p = Path()
+        p.move(to: CGPoint(x: c.x, y: c.y - R))
+        p.addQuadCurve(to: CGPoint(x: c.x + R, y: c.y), control: CGPoint(x: c.x + k, y: c.y - k))
+        p.addQuadCurve(to: CGPoint(x: c.x, y: c.y + R), control: CGPoint(x: c.x + k, y: c.y + k))
+        p.addQuadCurve(to: CGPoint(x: c.x - R, y: c.y), control: CGPoint(x: c.x - k, y: c.y + k))
+        p.addQuadCurve(to: CGPoint(x: c.x, y: c.y - R), control: CGPoint(x: c.x - k, y: c.y - k))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct NowSteps: View {
+    let steps: [NowStep]
+    let color: Color
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(steps) { s in
+                Capsule()
+                    .fill(s.current ? color : s.done ? Color.primary.opacity(0.55) : Color.primary.opacity(0.12))
+                    .frame(height: 3)
+            }
+        }
+        .animation(.smooth, value: steps.map { "\($0.done)\($0.current)" })
+        .accessibilityHidden(true)
+    }
+}
+
+struct NowPrimaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(Glow.onInk)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Glow.ink, in: Capsule())
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Dein Weg: eine Kurve vom Start zum Ziel, durchgezogen bis heute, gepunktet danach
+
+struct NowWegCurve: Shape {
+    static func point(_ t: Double, in s: CGSize) -> CGPoint {
+        let p0 = CGPoint(x: 0.03 * s.width, y: 0.82 * s.height), p1 = CGPoint(x: 0.38 * s.width, y: 0.82 * s.height)
+        let p2 = CGPoint(x: 0.58 * s.width, y: 0.2 * s.height), p3 = CGPoint(x: 0.97 * s.width, y: 0.16 * s.height)
+        let u = 1 - t
+        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+        return CGPoint(x: a * p0.x + b * p1.x + c * p2.x + d * p3.x, y: a * p0.y + b * p1.y + c * p2.y + d * p3.y)
+    }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let s = r.size
+        p.move(to: Self.point(0, in: s))
+        p.addCurve(to: Self.point(1, in: s),
+                   control1: CGPoint(x: 0.38 * s.width, y: 0.82 * s.height), control2: CGPoint(x: 0.58 * s.width, y: 0.2 * s.height))
+        return p
+    }
+}
+
+// Funke, der beim Öffnen auf der Kurve bis „heute“ gleitet
+private struct NowGlide: View, Animatable {
+    var t: Double
+    let size: CGSize
+    let color: Color
+    var animatableData: Double { get { t } set { t = newValue } }
+    var body: some View {
+        NowSpark().fill(color).frame(width: 15, height: 15)
+            .position(NowWegCurve.point(t, in: size))
+    }
+}
+
+struct NowWegView: View {
+    let weg: NowWeg
+    let color: Color
+    var big = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var t: Double = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Dein Weg").font(.subheadline.weight(.semibold))
+                Spacer()
+                if let n = weg.note { Text(n).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            GeometryReader { g in
+                let s = g.size
+                ZStack(alignment: .topLeading) {
+                    NowWegCurve().trim(from: max(0, t - 0.01), to: 1)
+                        .stroke(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 6]))
+                    NowWegCurve().trim(from: 0, to: t)
+                        .stroke(Glow.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    Circle().fill(Glow.ink).frame(width: 7, height: 7).position(NowWegCurve.point(0, in: s))
+                    Circle().stroke(Glow.ink, lineWidth: 2).frame(width: 12, height: 12).position(NowWegCurve.point(1, in: s))
+                    NowGlide(t: t, size: s, color: color)
+                }
+            }
+            .frame(height: big ? 110 : 60)
+            HStack {
+                Text(weg.start)
+                Spacer()
+                if let n = weg.now { Text(n).fontWeight(.semibold).foregroundStyle(.primary) }
+                Spacer()
+                Text(weg.goal)
+            }
+            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Dein Weg: \(Int((weg.frac * 100).rounded())) Prozent geschafft" + (weg.note.map { ", \($0)" } ?? ""))
+        .onAppear {
+            if still { t = weg.frac } else { withAnimation(.easeInOut(duration: 1.2).delay(0.35)) { t = weg.frac } }
+        }
+        .onChange(of: weg.frac) { _, f in withAnimation(.smooth(duration: 0.8)) { t = f } }
+    }
+}
+
+// MARK: - Belohnung nach dem Training: Funken-Explosion, rollende Zahl, Eckdaten
+
+struct NowRewardView: View {
+    let session: NowSession
+    let color: Color
+    let summary: () -> Void
+    let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var burst = false
+    @State private var value: Double
+
+    init(session: NowSession, color: Color, summary: @escaping () -> Void, close: @escaping () -> Void) {
+        self.session = session
+        self.color = color
+        self.summary = summary
+        self.close = close
+        _value = State(initialValue: session.best.map { $0.value - $0.delta } ?? 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                NowMark(color: color)
+                Text(session.best != nil ? "Neuer Bestwert" : "Geschafft").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Schließen")
+            }
+            ZStack {
+                Circle().stroke(color, lineWidth: 2)
+                    .scaleEffect(burst ? 1.5 : 0.4).opacity(burst ? 0 : 0.8)
+                ForEach(0..<8, id: \.self) { i in
+                    Capsule().fill(color).frame(width: 3, height: i % 2 == 0 ? 16 : 10)
+                        .offset(y: burst ? -46 : -12)
+                        .opacity(burst ? 0 : 1)
+                        .rotationEffect(.degrees(Double(i) * 45))
+                }
+                NowSpark().fill(color).frame(width: 34, height: 34)
+                    .scaleEffect(burst ? 1 : 0.2)
+            }
+            .frame(width: 96, height: 96)
+            .padding(.top, 14)
+            .accessibilityHidden(true)
+            if let b = session.best {
+                Text(b.name).font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 10)
+                Text(NowState.num(value) + " " + b.unit)
+                    .font(.system(size: 64, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: value))
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                Text("\(NowState.num(b.delta)) \(b.unit) mehr als dein bisher Bestes.")
+                    .font(.body).foregroundStyle(.secondary)
+            } else {
+                NowSentence(lead: "\(session.title) geschafft.", rest: "Gut gemacht. Iss genug Eiweiß und geh früh ins Bett.")
+                    .padding(.top, 14)
+            }
+            HStack(spacing: 0) {
+                fact("\(session.minutes) min", "Dauer")
+                fact("\(session.sets)", "Sätze")
+                if session.volume > 0 { fact(NowState.num(session.volume, digits: 0), "kg bewegt") }
+            }
+            .padding(.top, 24)
+            Spacer(minLength: 28)
+            Button("Zusammenfassung", action: summary).buttonStyle(NowPrimaryStyle())
+        }
+        .sensoryFeedback(.success, trigger: burst)
+        .onAppear {
+            guard let b = session.best else { withAnimation(still ? nil : .spring(response: 0.5, dampingFraction: 0.6).delay(0.2)) { burst = true }; return }
+            if still { burst = true; value = b.value; return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.6).delay(0.2)) { burst = true }
+            withAnimation(.smooth(duration: 1.1).delay(0.45)) { value = b.value }
+        }
+    }
+
+    private func fact(_ v: String, _ l: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(v).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(l).font(.footnote).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Studio-Erkennung: Ort merken, beim Betreten Mitteilung (Geofence 120 m)
+
+@MainActor
+final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
+    static let shared = NowStudio()
+    @Published private(set) var saved: Bool
+    @Published private(set) var inside: Bool
+
+    private let manager = CLLocationManager()
+    private var saving = false
+    private static let placeKey = "glowrep.now.studio"      // [Breite, Länge]
+    private static let insideKey = "glowrep.now.inStudio"   // Zeitpunkt des Betretens
+    private static let regionID = "celado.studio"
+
+    private override init() {
+        let d = UserDefaults.standard
+        saved = d.array(forKey: Self.placeKey) != nil
+        let ts = d.double(forKey: Self.insideKey)
+        inside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600
+        super.init()
+        manager.delegate = self
+    }
+
+    // Früh beim App-Start (AppDelegate): iOS weckt die App beim Betreten des Studios im Hintergrund
+    func start() {
+        guard saved, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        if let r = manager.monitoredRegions.first(where: { $0.identifier == Self.regionID }) { manager.requestState(for: r) }
+    }
+
+    // Während eines Trainings: „Studio hier merken“
+    func remember() {
+        saving = true
+        switch manager.authorizationStatus {
+        case .notDetermined: manager.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
+        default:
+            saving = false
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        }
+    }
+
+    func leave() { setInside(false) }
+
+    func forget() {
+        for r in manager.monitoredRegions where r.identifier == Self.regionID { manager.stopMonitoring(for: r) }
+        UserDefaults.standard.removeObject(forKey: Self.placeKey)
+        saved = false
+        setInside(false)
+    }
+
+    private func setInside(_ on: Bool) {
+        inside = on
+        if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.insideKey) }
+        else { UserDefaults.standard.removeObject(forKey: Self.insideKey) }
+    }
+
+    private func save(_ c: CLLocationCoordinate2D) {
+        saving = false
+        UserDefaults.standard.set([c.latitude, c.longitude], forKey: Self.placeKey)
+        saved = true
+        let r = CLCircularRegion(center: c, radius: 120, identifier: Self.regionID)
+        r.notifyOnEntry = true
+        r.notifyOnExit = true
+        manager.startMonitoring(for: r)
+        // Fürs Erkennen bei geschlossener App braucht iOS „Immer“; Mitteilungen fürs „Du bist im Studio“
+        manager.requestAlwaysAuthorization()
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+    }
+
+    private func entered() {
+        let was = inside
+        setInside(true)
+        guard !was, UIApplication.shared.applicationState != .active,
+              let p = UserDefaults.standard.dictionary(forKey: NowState.planKey),
+              p["day"] as? String == GlowrepShared.day(Date()), let title = p["title"] as? String,
+              (p["started"] as? Bool) != true else { return }
+        let c = UNMutableNotificationContent()
+        c.title = "Du bist im Studio"
+        c.body = "\(title) ist bereit. Tippe, um zu starten."
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "glowrep.studio", content: c, trigger: nil))
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        let st = m.authorizationStatus
+        Task { @MainActor in
+            if self.saving, st == .authorizedWhenInUse || st == .authorizedAlways { self.manager.requestLocation() }
+            else if self.saving, st == .denied || st == .restricted { self.saving = false }
+        }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let c = locations.last?.coordinate else { return }
+        let lat = c.latitude, lon = c.longitude
+        Task { @MainActor in
+            if self.saving { self.save(CLLocationCoordinate2D(latitude: lat, longitude: lon)) }
+        }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in self.saving = false }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didEnterRegion region: CLRegion) {
+        guard region.identifier == "celado.studio" else { return }
+        Task { @MainActor in self.entered() }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didExitRegion region: CLRegion) {
+        guard region.identifier == "celado.studio" else { return }
+        Task { @MainActor in self.setInside(false) }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
+        guard region.identifier == "celado.studio" else { return }
+        let on = state == .inside
+        Task { @MainActor in
+            if on { if !self.inside { self.setInside(true) } } else if state == .outside { self.setInside(false) }
+        }
+    }
+}
+
+// MARK: - Sätze von Apples Modell auf dem Gerät (ab iOS 26, Apple Intelligence)
+// Die Regeln entscheiden, was gesagt wird. Das Modell formuliert nur neu. Antworten mit fremden Zahlen
+// oder zu langen Sätzen werden verworfen, dann bleibt der Regel-Satz. Ältere iPhones: immer Regel-Satz.
+
+@MainActor
+final class NowPhrase: ObservableObject {
+    static let shared = NowPhrase()
+    @Published private(set) var lines: [String: [String]]
+    private var busy: Set<String> = []
+    private static let key = "glowrep.now.ai"
+    static let offKey = "glowrep.now.aiOff"
+
+    private init() {
+        let today = GlowrepShared.day(Date())
+        let all = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+        lines = all.filter { $0.key.hasPrefix(today) }
+    }
+
+    private func id(_ m: NowMoment) -> String { GlowrepShared.day(Date()) + "|" + m.key }
+
+    func line(_ m: NowMoment) -> (String, String) {
+        if let l = lines[id(m)], l.count == 2 { return (l[0], l[1]) }
+        return (m.lead, m.rest)
+    }
+
+    func refine(_ m: NowMoment) async {
+        let k = id(m)
+        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward else { return }
+        busy.insert(k)
+        defer { busy.remove(k) }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), let r = await NowModel.phrase(m), Self.valid(r, m) {
+            lines[k] = [r.0, r.1]
+            UserDefaults.standard.set(lines, forKey: Self.key)
+        }
+        #endif
+    }
+
+    static func numbers(_ s: String) -> Set<String> {
+        var out = Set<String>(), cur = ""
+        for ch in s {
+            if ch.isNumber { cur.append(ch) } else if !cur.isEmpty { out.insert(cur); cur = "" }
+        }
+        if !cur.isEmpty { out.insert(cur) }
+        return out
+    }
+
+    static func valid(_ r: (String, String), _ m: NowMoment) -> Bool {
+        let lead = r.0.trimmingCharacters(in: .whitespacesAndNewlines), rest = r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lead.isEmpty, lead.count <= 44, rest.count <= 130, !(lead + rest).contains("!") else { return false }
+        let known = numbers(m.lead + " " + m.rest + " " + (m.meta ?? ""))
+        return numbers(lead + " " + rest).isSubset(of: known)
+    }
+}
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, *)
+@Generable
+struct NowLine {
+    @Guide(description: "Kurzer erster Satz, höchstens sechs Wörter, endet mit einem Punkt.")
+    var lead: String
+    @Guide(description: "Ein oder zwei kurze Sätze, zusammen höchstens 18 Wörter.")
+    var rest: String
+}
+
+@available(iOS 26.0, *)
+enum NowModel {
+    static func phrase(_ m: NowMoment) async -> (String, String)? {
+        guard case .available = SystemLanguageModel.default.availability else { return nil }
+        let session = LanguageModelSession(instructions: """
+        Du bist der ruhige Coach der Fitness-App celado. Du formulierst einen vorgegebenen Hinweis neu: freundlich, \
+        direkt, in Du-Form, auf Deutsch, ohne Ausrufezeichen, ohne Emojis, ohne Fachbegriffe. Erfinde keine Fakten. \
+        Übernimm Zahlen, Uhrzeiten und Namen genau so wie vorgegeben und füge keine neuen hinzu.
+        """)
+        let prompt = "Moment: \(m.label)\nHinweis: \(m.lead) \(m.rest)" + (m.meta.map { "\nZusatz: \($0)" } ?? "")
+        do {
+            let r = try await session.respond(to: prompt, generating: NowLine.self)
+            return (r.content.lead.trimmingCharacters(in: .whitespacesAndNewlines), r.content.rest.trimmingCharacters(in: .whitespacesAndNewlines))
+        } catch {
+            return nil
+        }
+    }
+}
+#endif

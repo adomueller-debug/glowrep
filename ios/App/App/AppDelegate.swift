@@ -12,6 +12,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         GlowrepReminders.shared.setup()
         // Apple Watch: Sätze von der Uhr auch empfangen, wenn iOS die App im Hintergrund weckt (GlowrepWatch.swift)
         GlowrepWatchLink.shared.start()
+        // Studio-Erkennung: iOS weckt die App beim Betreten des gemerkten Studios (GlowrepNow.swift)
+        NowStudio.shared.start()
         return true
     }
 

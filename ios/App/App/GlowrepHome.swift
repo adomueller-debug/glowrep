@@ -179,15 +179,13 @@ struct HomeScreen: View {
     @StateObject private var supps = HomeSupps()
     @StateObject private var week = HomeWeek()
     @AppStorage(GlowrepUser.key) private var name = ""
-    @State private var scrollY: CGFloat = 0
+    @StateObject private var now = NowState()
+    @State private var viewH: CGFloat = 700
     @State private var calendar = false
     @State private var route: HealthRoute?
     @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
     @Namespace private var zoom
 
-    @State private var tilesBottom: CGFloat = 190
-    // 0 = großer Kopf sichtbar, 1 = die drei Kacheln sind weggescrollt, kleine Leiste oben voll da
-    private var collapse: CGFloat { min(1, max(0, (scrollY - (tilesBottom - 95)) / 45)) }
 
     private var greet: UINode? {
         NodePrune.find(engine.screen(for: "today")?.list("nodes") ?? []) { $0.t == "greet" }
@@ -213,60 +211,28 @@ struct HomeScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    // Oben die Energiekurve des Tages (mit „Training simulieren“), darunter die drei Werte als Kacheln
-                    let plan = coach.today?.energy.map { EnergyPlan.make($0, train: train, night: coach.today?.night, workouts: coach.today?.workouts ?? []) }
-                    // Puls-Faden (Jonas 2026-12-14): eine Linie trägt den Tag, ersetzt Energie-Karte und Kacheln.
-                    // Ohne Energie-Daten (noch nichts aus Apple Health) bleiben die drei Kacheln.
-                    Group {
-                        if let t = coach.today, let e = t.energy, let plan = plan {
-                            PulseThread(t: t, energy: e, plan: plan, train: train)
-                        } else {
-                            tiles
-                        }
-                    }
-                    .opacity(1 - collapse)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("homeScroll")).maxY } action: { tilesBottom = $0 + scrollY }
-                    // Tageskarte wechselt mit Tageszeit und Stand (Jonas 2026-12-09):
-                    // Empfehlung + Training, Training läuft/geschafft/noch offen, Ruhetag, abends „Bereit machen fürs Bett“, nachts „Gute Nacht“
-                    // Befinden mit einem Tipp: nur wenn die Werte auffällig sind (oder immer, je nach Einstellung)
+                    // „Jetzt dran“ (Jonas 2026-12-15): der erste Bildschirm zeigt nur die eine Sache, die jetzt dran ist,
+                    // als Satz mit einem Knopf, darunter den Weg zum Ziel. Ersetzt Puls-Faden, Kacheln, Tageskarte und Körper.
+                    NowHome(train: train, supps: supps, week: week, state: now, minHeight: max(460, viewH - 96))
+                    // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
                     if let t = coach.today { FeelCard(t: t, week: week) }
-                    TodayCard(t: coach.today, plan: plan, train: train, greet: greet, week: week)
-                    // Körper-Bühne: Muskel-Erholung an der 3D-Figur (Jonas 2026-12-14)
-                    BodyStage()
-                    // Dein Rhythmus: Belastungs-Korridor der letzten 14 Tage und diese Woche (Ruhetage zählen mit)
-                    if coach.today != nil || !week.days.isEmpty { RhythmCard(t: coach.today, week: week) }
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
                     SuppCard(supps: supps)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
-                    } else if let t = coach.today {
-                        if !t.vitals.isEmpty { VitalsGrid(vitals: t.vitals, updated: t.updated) }
-                        if !t.tips.isEmpty { TipsCard(tips: t.tips) }
-                        Text("Berechnet aus deinen Apple-Health-Daten, direkt auf dem iPhone. Kein medizinischer Rat.")
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-                    } else if coach.loading {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
-                    } else {
+                    } else if coach.today == nil && !coach.loading {
                         HealthPrimer()
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
-                .onGeometryChange(for: CGFloat.self) { -$0.frame(in: .named("homeScroll")).minY } action: { scrollY = $0 }
             }
-            .coordinateSpace(name: "homeScroll")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewH = $0 }
             .readableWidth()
-            .overlay(alignment: .top) {
-                TopBar()
-                    .opacity(collapse)
-                    .offset(y: -8 * (1 - collapse))
-                    .allowsHitTesting(collapse > 0.6)
-            }
             .background(Glow.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine) }
+            .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine); await now.load(engine) }
             .navigationDestination(for: CoachKind.self) { kind in
                 ScoreDetail(kind: kind, day: coach.today?.carryDay).environmentObject(engine)
                     .zoomTarget("ring-\(kind)", in: zoom)
@@ -281,20 +247,20 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
         .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
         .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         // Blatt zu (Einrichtung, Ziel-Assistent, Plan bearbeitet): Plan und Rhythmus sofort neu laden.
         // Sonst zeigte Home nach dem Einrichten bis zum Neustart den alten Plan (KI-Tester 2026-12-13).
         .onChange(of: engine.sheet == nil) { _, closed in
-            if closed { Task { await train.load(engine, force: true); await week.load(engine) } }
+            if closed { Task { await train.load(engine, force: true); await week.load(engine); await now.load(engine) } }
         }
         .onChange(of: engine.dataRev) { _, _ in
-            Task { await train.load(engine, force: true); await supps.load(engine); await week.load(engine) }
+            Task { await train.load(engine, force: true); await supps.load(engine); await week.load(engine); await now.load(engine) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine) }
+            Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine) }
             // Neue Messung der Waage aus Apple Health übernehmen (aktuelles Gewicht für Plan und Trends)
             Task { try? await Task.sleep(for: .seconds(2)); await GlowrepHealth.shared.syncWeights(engine) }
         }
@@ -306,20 +272,16 @@ struct HomeScreen: View {
                 await train.load(engine)
             }
         }
+        // Fürs Studio im Hintergrund merken, was heute ansteht
+        .onChange(of: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { _, _ in NowState.mirror(train) }
     }
 
+    // Kopf: nur Datum (Kalender) und Einstellungen. Die Begrüßung steckt im Moment („Guten Morgen“, „Gute Nacht“).
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                // Der Punkt vor dem Datum zeigt die Tagesfarbe (Erholung), dieselbe Farbe wie die Tab-Leiste
-                // Datum antippen: Kalender mit allen Tagen (Ringe je Tag), ein Tag öffnet seine Detailseite
-                HStack(spacing: 6) {
-                    DayDot(size: 7)
-                    DateChevron(text: dateLine) { calendar = true }
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(hello)
-                    .font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 6) {
+                DayDot(size: 7)
+                DateChevron(text: dateLine) { calendar = true }
                     .fixedSize(horizontal: false, vertical: true)
             }
             .layoutPriority(1)
