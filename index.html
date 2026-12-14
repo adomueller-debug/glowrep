@@ -2634,6 +2634,7 @@ function ref(kind, id) {
 }
 function persist(kind, id) {
   saveLocal(); pendMark(kind + ':' + (id || ''), 1);
+  if (kind === 'profile') { clearTimeout(DB.chgT); DB.chgT = setTimeout(dataChanged, 600); }
   if (kind === 'profile' && S.profile.cal && S.profile.cal.token) { clearTimeout(DB.calT); DB.calT = setTimeout(() => syncCalDoc(), 800); }
   if (!DB.ready && DB.db && !DB.readonly) { DB.early = DB.early || {}; DB.early[kind + ':' + (id || '')] = { kind, id, body: JSON.parse(JSON.stringify(kind === 'session' ? S.sessions[id] || null : kind === 'baselines' ? S.baselines : S.profile)) }; }
   if (!DB.ready || DB.readonly) { if (!DB.db || DB.readonly) savedPing(false); return; }
@@ -6008,7 +6009,7 @@ function actLine(ac, when) {
 }
 function actSection(d) {
   const ac = actsFor(d);
-  const rows = ac.map(a => `<div class="act-r"><button class="act-b" data-actedit="${esc(a.id)}"><span class="act-ic" aria-hidden="true">${actIc(a)}</span><span class="row-txt"><span class="row-name">${esc(actName(a))}</span><span class="row-meta">${actDur(a)} · ${intPill(a.int)}${actWeekly(a) ? ' · jede Woche' : ''}</span></span></button><button class="check ${actDone(d, a.id) ? 'on' : ''}" data-actdone="${esc(a.id)}" aria-label="${esc(actName(a))} erledigt">${CHK}</button></div>`).join('');
+  const rows = ac.map(a => `<div class="act-r"><button class="act-b" data-actedit="${esc(a.id)}"><span class="act-ic" aria-hidden="true">${actIc(a)}</span><span class="row-txt"><span class="row-name">${esc(actName(a))}</span><span class="row-meta">${calT('a:' + a.id) ? calT('a:' + a.id) + ' · ' : ''}${actDur(a)} · ${intPill(a.int)}${actWeekly(a) ? ' · jede Woche' : ''}</span></span></button><button class="check ${actDone(d, a.id) ? 'on' : ''}" data-actdone="${esc(a.id)}" aria-label="${esc(actName(a))} erledigt">${CHK}</button></div>`).join('');
   return `<h2>${ac.length ? 'Weitere Sportarten' : 'Andere Sportart'}</h2><div class="card list act-l">${rows}<button class="add-row" id="actAdd"><span class="add-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="add-t">Sportart eintragen${ac.length ? '' : '<small>Fußball, Padel, Joggen, Rad … mit Dauer und Intensität</small>'}</span></button></div>`;
 }
 function dayDelBtn(key) { return `<button class="btn ghost bad-t" id="dayDel">${key === 'Y' ? 'Yoga' : 'Training'} von diesem Tag entfernen</button>`; }
@@ -6017,7 +6018,7 @@ function dayDelBtn(key) { return `<button class="btn ghost bad-t" id="dayDel">${
 const AS = {};
 function openAct(id, mode) {
   const a = id && actList().find(x => x.id === id), d = curDate();
-  Object.assign(AS, { mode: mode || 'day', id: a ? a.id : null, date: d, sp: a ? a.sp : null, n: a ? a.n || '' : '', min: a ? +a.min : 60, int: a ? +a.int : 2, wk: a ? actWeekly(a) : mode === 'plan', wd: a && actWeekly(a) ? a.wd : mode === 'plan' ? 2 : parseISO(d).getDay(), touched: !!a, del: false });
+  Object.assign(AS, { mode: mode || 'day', id: a ? a.id : null, date: d, sp: a ? a.sp : null, n: a ? a.n || '' : '', min: a ? +a.min : 60, int: a ? +a.int : 2, wk: a ? actWeekly(a) : mode === 'plan', wd: a && actWeekly(a) ? a.wd : mode === 'plan' ? 2 : parseISO(d).getDay(), touched: !!a, del: false, t: a ? calT('a:' + a.id) : null });
   SH.warm = null; SH.idx = null; SH.pick = false; stopAnim(); renderAct(); showSheet();
 }
 function renderAct() {
@@ -6030,6 +6031,8 @@ function renderAct() {
   h += `<h1 class="ex-name">${a.id ? 'Sportart bearbeiten' : 'Was machst du?'}</h1><div class="sp-grid" role="group" aria-label="Sportart">${SPORTS.map(([k, n, ic]) => `<button class="sp" data-asp="${k}" aria-pressed="${a.sp === k}"><span aria-hidden="true">${ic}</span><b>${n}</b></button>`).join('')}</div>`;
   if (a.sp === 'andere') h += `<input class="inp as-name" id="asName" placeholder="Welche Sportart? Z. B. Surfen" maxlength="30" value="${esc(a.n)}" autocomplete="off">`;
   h += `<div class="as-sec"><div class="as-h">Dauer</div><div class="card as-dur"><button class="icon-btn" data-adur="-15" aria-label="15 Minuten weniger">−</button><b class="num">${fmtMin(a.min * 60)}</b><button class="icon-btn" data-adur="15" aria-label="15 Minuten mehr">+</button></div><div class="as-q">${[30, 45, 60, 90, 120].map(m => `<button class="chip-t" data-amin="${m}" aria-pressed="${a.min === m}">${durTxt(m)}</button>`).join('')}</div></div>`;
+  { const T = calTimes(), wd = a.mode === 'plan' || a.wk ? a.wd : parseISO(a.date).getDay(), hm = a.t || (wd === 0 || wd === 6 ? T.we : T.wk);
+    h += `<div class="as-sec"><div class="as-h">Uhrzeit</div><div class="card as-dur"><button class="icon-btn" data-atime="-15" aria-label="15 Minuten früher">−</button><b class="num">${hm}</b><button class="icon-btn" data-atime="15" aria-label="15 Minuten später">+</button></div><div class="as-q">${['07:00', '12:00', '17:00', '18:30', '20:00'].map(x => `<button class="chip-t" data-ahm="${x}" aria-pressed="${hm === x}">${x}</button>`).join('')}</div></div>`; }
   h += `<div class="as-sec"><div class="as-h">Intensität</div><div class="opts">${[1, 2, 3].map(i => `<button class="opt" data-aint="${i}" aria-pressed="${a.int === i}"><b class="int-t"><i class="int-d i${i}"></i>${INT[i][0]}</b><span class="cap" style="display:block;margin-top:2px;font-weight:400">${INT[i][1]}</span></button>`).join('')}</div></div>`;
   if (a.mode === 'plan') h += `<div class="as-sec"><div class="as-h">Wochentag</div><div class="seg" style="grid-template-columns:repeat(7,1fr)">${WD_ORDER.map(w => `<button data-awd="${w}" aria-pressed="${a.wd === w}"><b>${WD[w].slice(0, 2)}</b></button>`).join('')}</div></div>`;
   else h += `<label class="tgl card pad as-wk"><span><span class="row-name">Jede Woche am ${WD[parseISO(a.date).getDay()]}</span><span class="cap" style="display:block;margin-top:2px">Kommt automatisch in deinen Wochenplan und Kalender.</span></span><input type="checkbox" id="asWk" ${a.wk ? 'checked' : ''}><i></i></label>`;
@@ -6049,16 +6052,17 @@ function saveAct() {
   const base = { sp: a.sp, min: clamp(Math.round(a.min), 5, 600), int: a.int };
   if (a.sp === 'andere') base.n = a.n;
   const L = actList().map(x => Object.assign({}, x)), old = a.id && L.find(x => x.id === a.id), dt = a.date;
-  const nid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const nid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), id2 = nid(); let tid = old ? old.id : id2;
   if (a.mode === 'plan') {
-    if (old) Object.assign(old, base, { wd: a.wd }); else L.push(Object.assign({ id: nid(), wd: a.wd, from: today() }, base));
+    if (old) Object.assign(old, base, { wd: a.wd }); else L.push(Object.assign({ id: id2, wd: a.wd, from: today() }, base));
   } else if (!old) {
-    L.push(Object.assign({ id: nid() }, base, a.wk ? { wd: parseISO(dt).getDay(), from: dt } : { d: dt }));
+    L.push(Object.assign({ id: id2 }, base, a.wk ? { wd: parseISO(dt).getDay(), from: dt } : { d: dt }));
   } else if (actWeekly(old) && !a.wk) { // weekly -> only this day: series ends before this day
     if (old.from && old.from >= dt) L.splice(L.indexOf(old), 1); else old.to = addDays(dt, -1);
-    L.push(Object.assign({ id: nid(), d: dt }, base));
+    L.push(Object.assign({ id: id2, d: dt }, base)); tid = id2;
   } else if (!actWeekly(old) && a.wk) { delete old.d; Object.assign(old, base, { wd: parseISO(dt).getDay(), from: dt }); }
   else { Object.assign(old, base); if (old.sp !== 'andere') delete old.n; }
+  if (a.t) { const c = S.profile.cal = Object.assign({}, S.profile.cal); c.t = Object.assign({}, c.t, { ['a:' + tid]: a.t }); }
   hideSheet(); actsSave(L, a.id ? 'Gespeichert' : `${a.sp === 'andere' ? a.n : SPORT[a.sp][1]} eingetragen${a.wk || a.mode === 'plan' ? ', jede Woche' : ''}`);
 }
 function delAct(scope) {
@@ -6200,7 +6204,7 @@ window.GW_PLAN = {
     const L = weekDates(off), td = today();
     return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? (k === 'Y' ? 'Yoga' : (DAYS[k] && DAYS[k].title) || '') : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0,
-        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actName) }; });
+        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) }; });
   },
   // fester Wochenplan (jede Woche)
   base() {
@@ -6374,7 +6378,7 @@ window.GW_IMPORT = {
 /* weekly activities in the plan editor */
 function actPlanHTML() {
   const L = actList().filter(a => actWeekly(a) && (!a.to || a.to >= today())).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd));
-  return `<div class="pe-sub">Weitere Sportarten</div><div class="card list act-l">${L.map(a => `<button class="act-b pe-act" data-actplan="${esc(a.id)}"><span class="act-ic" aria-hidden="true">${actIc(a)}</span><span class="row-txt"><span class="row-name">${esc(actName(a))}</span><span class="row-meta">${WD[a.wd]} · ${actDur(a)} · ${intPill(a.int)}</span></span>${CHEV_R}</button>`).join('')}<button class="add-row" id="actPlanAdd"><span class="add-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="add-t">Sportart zum Wochenplan<small>Feste Termine neben dem Gym, z. B. Fußballtraining am Dienstag</small></span></button></div>`;
+  return `<div class="pe-sub">Weitere Sportarten</div><div class="card list act-l">${L.map(a => `<button class="act-b pe-act" data-actplan="${esc(a.id)}"><span class="act-ic" aria-hidden="true">${actIc(a)}</span><span class="row-txt"><span class="row-name">${esc(actName(a))}</span><span class="row-meta">${WD[a.wd]} · ${calT('a:' + a.id) ? calT('a:' + a.id) + ' · ' : ''}${actDur(a)} · ${intPill(a.int)}</span></span>${CHEV_R}</button>`).join('')}<button class="add-row" id="actPlanAdd"><span class="add-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="add-t">Sportart zum Wochenplan<small>Feste Termine neben dem Gym, z. B. Fußballtraining am Dienstag</small></span></button></div>`;
 }
 
 $('#app').addEventListener('click', e => {
@@ -6390,6 +6394,7 @@ $('#sheet').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.asp) { const k = t.dataset.asp, sp = SPORT[k], n = $('#asName'); if (n) AS.n = n.value; AS.sp = k; if (!AS.touched) { AS.min = sp[3]; AS.int = sp[4]; } renderAct(); if (k === 'andere') { const x = $('#asName'); if (x && !AS.n) x.focus(); } return; }
   if (t.dataset.adur) { AS.min = clamp(AS.min + +t.dataset.adur, 15, 600); AS.touched = true; syncActName(); renderAct(); return; }
+  if (t.dataset.atime || t.dataset.ahm) { const T = calTimes(), wd = AS.mode === 'plan' || AS.wk ? AS.wd : parseISO(AS.date).getDay(), cur = AS.t || (wd === 0 || wd === 6 ? T.we : T.wk), [h, m] = cur.split(':').map(Number), x = t.dataset.ahm ? null : clamp(h * 60 + m + +t.dataset.atime, 300, 1425); AS.t = t.dataset.ahm || String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); renderAct(); return; }
   if (t.dataset.amin) { AS.min = +t.dataset.amin; AS.touched = true; syncActName(); renderAct(); return; }
   if (t.dataset.aint) { AS.int = +t.dataset.aint; AS.touched = true; syncActName(); renderAct(); return; }
   if (t.dataset.awd) { AS.wd = +t.dataset.awd; syncActName(); renderAct(); return; }
