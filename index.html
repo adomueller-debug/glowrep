@@ -2226,6 +2226,94 @@ function prepPickList(q) {
   return h || '<div class="cap" style="padding:16px">Keine Treffer</div>';
 }
 function openAddPrep(g) { SH.pick = true; SH.addMode = true; SH.prepAdd = g; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
+// Übungssuche in Alltagssprache: „etwas für den unteren Rücken ohne Geräte“.
+// Wort-Erkennung auf allen Geräten, auf iPhones mit Apple Intelligence versteht Apples Modell die Beschreibung (GlowrepAI.swift).
+// Beides liefert nur Muskelgruppen und Geräte, die Übungen kommen immer aus dem eigenen Katalog.
+const SMART_SYN = [[/brust|bankdr/, 'c', 'Brust'], [/rucken|\blat\b|kreuz|ruder|klimm/, 'c', 'Rücken'], [/schulter|nacken/, 'c', 'Schultern'],
+  [/bizeps|oberarm vorn/, 'c', 'Bizeps'], [/trizeps|oberarm hint/, 'c', 'Trizeps'], [/\bbein|oberschenkel|knie|quad|squat|kniebeug/, 'c', 'Beine'],
+  [/\bpo\b|gesass|hintern|glute|hufte/, 'c', 'Po'], [/bauch|core|rumpf|sixpack/, 'c', 'Bauch'], [/wade/, 'c', 'Waden'], [/cardio|ausdauer|kondition/, 'c', 'Cardio'],
+  [/ohne gerat|ohne equipment|zu ?hause|daheim|korpergewicht|eigengewicht|ohne hantel/, 'e', 'Körpergewicht'], [/kurzhantel/, 'e', 'Kurzhantel'],
+  [/langhantel/, 'e', 'Langhantel'], [/maschine/, 'e', 'Maschine'], [/kabel|seilzug/, 'e', 'Kabel'], [/kettlebell/, 'e', 'Kettlebell']];
+function smartRules(q) {
+  const nq = normQ(q), out = { cats: [], eq: [] };
+  SMART_SYN.forEach(([re, k, v]) => { const L = k === 'c' ? out.cats : out.eq; if (re.test(nq) && !L.includes(v)) L.push(v); });
+  return out;
+}
+function smartIds(w) {
+  const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id));
+  const bw = id => eqOf(id) === 'Körpergewicht' || (!eqOf(id) && (TRACK[id] || {}).type === 'bw');
+  return all.filter(id => (!w.cats.length || catsOf(id).some(c => w.cats.includes(c)))
+    && (!w.eq.length || w.eq.some(e => e === 'Körpergewicht' ? bw(id) : eqOf(id) === e)))
+    .sort((a, b) => (catsOf(b).filter(c => w.cats.includes(c)).length - catsOf(a).filter(c => w.cats.includes(c)).length) || EX[a].n.localeCompare(EX[b].n, 'de'));
+}
+let smartT = 0;
+function smartPick(q) {
+  clearTimeout(smartT);
+  const words = normQ(q).trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2 || (SH.prepAdd && SH.addMode)) { SH.smart = null; return; }
+  smartT = setTimeout(async () => {
+    let w = smartRules(q), label = 'Passt zu deiner Beschreibung';
+    try {
+      if (window.glowrepAsk) {
+        const r = await window.glowrepAsk.postMessage({ type: 'extra', action: 'aiPick', q, cats: PICK_CATS, eq: [...new Set(Object.values(EQ).concat('Körpergewicht'))] });
+        if (r && ((r.cats || []).length || (r.eq || []).length)) w = { cats: r.cats || [], eq: r.eq || [] };
+      }
+    } catch (e) { }
+    if (SH.pickQ !== q) return;
+    if (!w.cats.length && !w.eq.length) { SH.smart = null; return; }
+    SH.smart = { q, ids: smartIds(w), label: label + ': ' + w.cats.concat(w.eq).join(', ') };
+    const L = $('#pickList'); if (L) L.innerHTML = pickList(q);
+  }, 450);
+}
+// Training per Sprache (Jonas 2026-12-15): „Bankdrücken 3 mal 8 mit 60 Kilo, dann Rudern 3 mal 10 mit 50“.
+// voiceParse ist die Wort-Erkennung für alle Geräte; auf iPhones mit Apple Intelligence liefert Apples Modell die Felder (ai).
+// voiceResolve ordnet die Übung dem eigenen Katalog zu (heutiger Plan zuerst) und verwirft Unplausibles.
+const VOICE_NUM = { ein: 1, eins: 1, eine: 1, einen: 1, zwei: 2, drei: 3, vier: 4, funf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwolf: 12,
+  dreizehn: 13, vierzehn: 14, funfzehn: 15, sechzehn: 16, achtzehn: 18, zwanzig: 20, funfundzwanzig: 25, dreissig: 30, vierzig: 40, funfzig: 50, sechzig: 60, siebzig: 70, achtzig: 80, neunzig: 90, hundert: 100 };
+const VOICE_FILL = /\b(ich|habe|hab|hatte|gemacht|geschafft|trag|trage|ein|eingetragen|bitte|mit|bei|je|jeweils|und|dann|noch|satze?|satz|wiederholungen?|wdh|reps|kilo(gramm)?|kg|mal|sekunden|sek|minuten|min|danach|ausserdem|celado|heute|auf|von|zu|zum|den|die|das|der|dem)\b/g;
+function voiceNums(t) { return normQ(t).replace(/(\d),(\d)/g, '$1.$2').replace(/[a-z]+/g, w => VOICE_NUM[w] != null ? String(VOICE_NUM[w]) : w); }
+function voiceParse(text) {
+  const segs = voiceNums(text).split(/\s*(?:[;\n]|\bund dann\b|\bdanach\b|\bausserdem\b|,?\s+dann\s+|\s+und\s+(?=[a-z]{4,}))\s*/).filter(x => /[a-z]{3,}/.test(x));
+  return segs.map(seg => {
+    const o = { name: '', sets: null, reps: null, kg: null, sec: null };
+    let m = /(\d+)\s*(?:x|×|mal)\s*(\d+)/.exec(seg); if (m) { o.sets = +m[1]; o.reps = +m[2]; }
+    if ((m = /(\d+(?:\.\d+)?)\s*(?:kg|kilo)/.exec(seg))) o.kg = +m[1];
+    if (o.sets == null && (m = /(\d+)\s*satz/.exec(seg))) o.sets = +m[1];
+    if (o.reps == null && (m = /(?:je|jeweils)\s*(\d+)|(\d+)\s*(?:wiederholung|wdh|reps)/.exec(seg))) o.reps = +(m[1] || m[2]);
+    if ((m = /(\d+)\s*(?:sek|sekunden|s\b)/.exec(seg))) o.sec = +m[1];
+    if ((m = /(\d+)\s*(?:min|minuten)/.exec(seg))) o.sec = +m[1] * 60;
+    // „mit 60“ ohne Einheit: Gewicht
+    if (o.kg == null && (m = /\b(?:mit|bei)\s*(\d+(?:\.\d+)?)\b(?!\s*(?:x|mal|satz|wdh|wiederh|sek|min))/.exec(seg))) o.kg = +m[1];
+    o.name = seg.replace(/\d+(?:\.\d+)?/g, ' ').replace(/[x×]/g, ' ').replace(VOICE_FILL, ' ').replace(/\s+/g, ' ').trim();
+    return o;
+  }).filter(o => o.name);
+}
+function voiceMatch(name) {
+  const q = normQ(name).split(/\s+/).filter(w => w.length >= 3); if (!q.length) return null;
+  const td = today(), key = dayKeyFor(td), plan = new Set(key in DAYS ? dayItems(key, td).map((_, i) => (itemFor(key, i, td) || {}).ex).filter(Boolean) : []);
+  let best = null, bs = 0;
+  Object.keys(EX).forEach(id => {
+    if (!TRACK[id] || PREP_IDS.has(id)) return;
+    const n = normQ(EX[id].n), words = n.split(/[\s-]+/);
+    let sc = 0; q.forEach(w => { if (words.some(x => x === w)) sc += 2; else if (n.includes(w) || words.some(x => x.length >= 4 && w.includes(x))) sc += 1; });
+    if (!sc) return;
+    sc += plan.has(id) ? 1.5 : 0; sc -= words.length * 0.05;
+    if (sc > bs) { bs = sc; best = id; }
+  });
+  return best;
+}
+function voiceResolve(text, ai) {
+  const raw = Array.isArray(ai) && ai.length ? ai.map(x => ({ name: x.uebung || '', sets: x.saetze || null, reps: x.wdh || null, kg: x.kg || null, sec: x.sek || null })) : voiceParse(text || '');
+  const lim = (v, a, b) => v != null && isFinite(v) && v >= a && v <= b ? Math.round(v * 4) / 4 : null;
+  return raw.map(o => {
+    const ex = voiceMatch(o.name); if (!ex) return { said: o.name, ex: null };
+    const t = (TRACK[ex] || {}).type || 'w';
+    const r = { said: o.name, ex, n: EX[ex].n, type: t, sets: Math.round(lim(o.sets, 1, 10) || 1), reps: lim(o.reps, 1, 100), kg: t === 'w' || t === 'carry' ? lim(o.kg, 0.5, 400) : null, sec: t === 'iso' ? lim(o.sec, 1, 900) : null };
+    if (r.reps != null) r.reps = Math.round(r.reps);
+    r.text = r.sets + ' × ' + (t === 'iso' ? (r.sec ? r.sec + ' s' : '…') : (r.reps || '…')) + (r.kg ? ', ' + String(r.kg).replace('.', ',') + ' kg' : '');
+    return r;
+  });
+}
 function pickList(q) {
   if (SH.prepAdd && SH.addMode) return prepPickList(q);
   const add = !!SH.addMode || !!SH.lib, base = add ? null : dayItems(SH.day)[SH.idx].ex, cur = add ? null : itemFor(SH.day, SH.idx, curDate()).ex;
@@ -2236,6 +2324,9 @@ function pickList(q) {
   const row = id => SH.lib ? `<button class="pick-r" data-libex="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq))}</span><span class="cap">${esc(famRowCap(id, !nq))}</span></span><span class="chev">${CHEV_R}</span></button>` : add ? `<button class="pick-r" ${inDay.has(id) ? 'disabled aria-disabled="true"' : `data-addex="${id}"`}><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span><span class="cap">${esc(famRowCap(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span></span>${inDay.has(id) ? '<span class="chip">Im Training</span>' : '<span class="pick-plus" aria-hidden="true">+</span>'}</button>` : `<button class="pick-r ${id === cur ? 'on' : ''}" data-swap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}${id === base && !(dayItems(SH.day)[SH.idx] || {}).added ? ' <span class="cap">· Plan</span>' : ''}</span><span class="cap">${esc(famRowCap(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span></span>${id === cur ? '<span class="chip acc">Aktiv</span>' : ''}</button>`;
   const dn = id => famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)), byName = (a, b) => (b === base) - (a === base) || dn(a).localeCompare(dn(b), 'de');
   let h = '';
+  // Suche in Alltagssprache (Jonas 2026-12-15): passende Übungen aus dem eigenen Katalog oben
+  const sm = SH.smart && SH.smart.q === q ? SH.smart.ids.filter(id => EX[id] && all.includes(id)) : [];
+  if (nq && sm.length) h += `<div class="pick-g">${esc(SH.smart.label)}</div>` + sm.slice(0, 12).map(row).join('');
   if (cat === 'sim' && !nq && !add) {
     const keep = new Set([cur, base]), bf = FAM_OF[base];
     const sim = famCollapse(all.filter(id => simScore(base, id) > 0 || id === cur), keep).concat(bf == null ? [] : all.filter(id => FAM_OF[id] === bf && id !== base && id !== cur)).filter((x, i, A) => A.indexOf(x) === i);
@@ -5469,7 +5560,7 @@ $('#sheet').addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'kwL' || el.id === 'kwR') { const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.kw = Object.assign({}, s.kw, { [el.id === 'kwL' ? 'l' : 'r']: num(el.value) }); persist('session', sid); }
 });
-$('#sheet').addEventListener('input', e => { if (e.target.id === 'painR') painUI(+e.target.value); if (e.target.id === 'pickQ') { SH.pickQ = e.target.value; $('#pickList').innerHTML = pickList(SH.pickQ); } });
+$('#sheet').addEventListener('input', e => { if (e.target.id === 'painR') painUI(+e.target.value); if (e.target.id === 'pickQ') { SH.pickQ = e.target.value; $('#pickList').innerHTML = pickList(SH.pickQ); smartPick(SH.pickQ); } });
 $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shClose2') { hideSheet(); return; }
@@ -7843,6 +7934,20 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     }, 250);
   }
   N.watchPush = () => { last = ''; push(); };
+
+  // Sätze per Sprache oder Siri (Jonas 2026-12-15): wie Sätze von der Uhr eintragen. list: [{ex, sets, reps, kg, sec}]
+  N.voiceLog = list => {
+    const L = window.GW && GW.live && GW.live(), sid = (L && L.sid) || todaySid(true); let n = 0;
+    (list || []).forEach(x => {
+      if (!x || !EX[x.ex]) return;
+      applyAdd({ ex: x.ex, sid, ts: Date.now() });
+      const k = Math.max(1, Math.min(10, +x.sets || 1));
+      for (let i = 0; i < k; i++) { applySet({ sid, ex: x.ex, ts: Date.now() + i, kg: x.kg, reps: x.reps, sec: x.sec }); n++; }
+    });
+    if (S.tab === 'today') renderToday();
+    liveSig = ''; liveTick();
+    return n;
+  };
 
   // Satz von der Uhr eintragen. m: {id, sid, ex, ts, kg?, reps?, sec?, min?}
   // Training von heute (ohne Plan an diesem Tag: freies Training anlegen). Für Nachrichten der Uhr ohne sid.

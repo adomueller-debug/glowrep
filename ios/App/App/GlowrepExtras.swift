@@ -48,6 +48,9 @@ enum GlowrepExtras {
         case "watchDone": return GlowrepWatchLink.shared.remove(ids: body["ids"] as? [String] ?? [])
         case "watchLaunch": return await GlowrepWatchLink.shared.launchWatchWorkout()
         case "watchStatus": return GlowrepWatchLink.shared.status
+        // Apples Modell auf dem Gerät (GlowrepAI.swift)
+        case "aiOn": return CeladoAI.available
+        case "aiPick": return await CeladoAI.pick(body)
         default: return false
         }
     }

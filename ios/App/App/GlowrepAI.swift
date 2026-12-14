@@ -1,0 +1,116 @@
+import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+// MARK: - Apples Modell auf dem Gerät (Jonas 2026-12-15)
+// Grundsatz: Das Modell versteht nur Sprache und füllt feste Felder aus. Rechnen, Entscheiden und Speichern
+// macht die App selbst, und alles wird gegen den eigenen Katalog geprüft. Ohne Apple Intelligence
+// (ältere iPhones, iOS < 26) übernimmt eine einfache Wort-Erkennung in der Web-App (smartPick, voiceParse).
+// Die Web-App fragt über glowrepAsk {type: "extra", action: "ai…"} an (GlowrepExtras.handle).
+
+enum CeladoAI {
+    static var available: Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            if case .available = SystemLanguageModel.default.availability { return true }
+        }
+        #endif
+        return false
+    }
+
+    // Kommagetrennte Antwort des Modells auf die erlaubten Werte begrenzen (Groß-/Kleinschreibung egal)
+    static func keep(_ raw: String, in allowed: [String]) -> [String] {
+        let parts = raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        return allowed.filter { a in parts.contains(a.lowercased()) }
+    }
+
+    // MARK: Übungssuche in Alltagssprache
+    // „etwas für den unteren Rücken ohne Geräte“ → {cats: ["Rücken"], eq: ["Körpergewicht"]}. Die Web-App filtert dann ihren Katalog.
+    static func pick(_ body: [String: Any]) async -> Any {
+        let q = (body["q"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cats = body["cats"] as? [String] ?? [], eq = body["eq"] as? [String] ?? []
+        guard !q.isEmpty, q.count <= 200, available else { return false }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let session = LanguageModelSession(instructions: """
+            Du hilfst in einer Fitness-App, Übungen zu finden. Du liest, was die Person sucht, und ordnest es festen \
+            Listen zu. Antworte nur mit Werten aus den Listen. Wenn etwas nicht erwähnt wird, lass das Feld leer.
+            """)
+            let prompt = """
+            Suche: \(q)
+            Muskelgruppen (Liste): \(cats.joined(separator: ", "))
+            Geräte (Liste): \(eq.joined(separator: ", "))
+            Ohne Geräte, zu Hause oder mit eigenem Körpergewicht bedeutet Körpergewicht.
+            """
+            do {
+                let r = try await session.respond(to: prompt, generating: AIPickWish.self)
+                return ["cats": keep(r.content.muskeln, in: cats), "eq": keep(r.content.geraete, in: eq)]
+            } catch {
+                return false
+            }
+        }
+        #endif
+        return false
+    }
+}
+
+extension CeladoAI {
+    // MARK: Training per Sprache
+    // „Bankdrücken 3 mal 8 mit 60 Kilo, dann Rudern …“ → [{uebung, saetze, wdh, kg, sek}]. Zuordnung zum Katalog
+    // und Plausibilität prüft die Web-App (voiceResolve). nil = Modell nicht da, dann Wort-Erkennung.
+    static func voice(_ text: String) async -> [[String: Any]]? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 600, available else { return nil }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let session = LanguageModelSession(instructions: """
+            Du liest, was eine Person nach dem Krafttraining sagt, und schreibst jede genannte Übung als Eintrag auf.             Übernimm Zahlen genau so, wie sie gesagt wurden. Erfinde nichts. Unbekannte Zahlen sind 0.             „3 mal 8“ heißt 3 Sätze mit je 8 Wiederholungen. Gewicht in Kilogramm, Haltezeit in Sekunden.
+            """)
+            do {
+                let r = try await session.respond(to: t, generating: AIVoiceLog.self)
+                return r.content.eintraege.prefix(8).map {
+                    ["uebung": $0.uebung, "saetze": $0.saetze, "wdh": $0.wiederholungen, "kg": $0.kilogramm, "sek": $0.sekunden]
+                }
+            } catch {
+                return nil
+            }
+        }
+        #endif
+        return nil
+    }
+}
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, *)
+@Generable
+struct AIVoiceEntry {
+    @Guide(description: "Name der Übung, so wie gesagt")
+    var uebung: String
+    @Guide(description: "Anzahl Sätze, 0 wenn nicht gesagt")
+    var saetze: Int
+    @Guide(description: "Wiederholungen pro Satz, 0 wenn nicht gesagt")
+    var wiederholungen: Int
+    @Guide(description: "Gewicht in Kilogramm, 0 wenn nicht gesagt")
+    var kilogramm: Double
+    @Guide(description: "Haltezeit in Sekunden, 0 wenn nicht gesagt")
+    var sekunden: Int
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct AIVoiceLog {
+    @Guide(description: "Ein Eintrag pro genannter Übung")
+    var eintraege: [AIVoiceEntry]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct AIPickWish {
+    @Guide(description: "Gesuchte Muskelgruppen, kommagetrennt, nur Werte aus der Liste der Muskelgruppen. Leer, wenn keine genannt.")
+    var muskeln: String
+    @Guide(description: "Gewünschte Geräte, kommagetrennt, nur Werte aus der Liste der Geräte. Leer, wenn egal.")
+    var geraete: String
+}
+#endif

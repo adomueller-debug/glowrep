@@ -66,6 +66,10 @@
 	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor. Die Termine werden nur auf dem iPhone gelesen und nirgends gespeichert.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Damit du Sätze per Sprache eintragen kannst, zum Beispiel „Bankdrücken 3 mal 8 mit 60 Kilo“.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>celado wandelt deine Sprache auf dem iPhone in Text um, um Sätze einzutragen.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>celado merkt sich den Ort deines Studios, damit dein Training bereitsteht, sobald du dort bist. Dein Standort verlässt das iPhone nicht.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

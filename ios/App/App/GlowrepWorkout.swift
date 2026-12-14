@@ -146,6 +146,7 @@ struct LiveWorkout: View {
     @State private var askEnd = false
     @State private var ticks = 0
     @State private var allSets: Set<String> = []   // aktuelle Übung: alle Sätze als Tabelle zeigen
+    @ObservedObject private var voice = VoiceLog.shared
 
     var body: some View {
         NavigationStack {
@@ -204,6 +205,10 @@ struct LiveWorkout: View {
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
                 if let m = data.model, engine.timer == nil, let cur = m.current { mainButton(cur) }
+            }
+            // Training per Sprache (Mikrofon neben „Satz fertig“ oder Siri während des Trainings)
+            .sheet(isPresented: Binding(get: { voice.open && engine.liveOpen }, set: { if !$0 { voice.open = false } })) {
+                VoiceLogSheet().environmentObject(engine)
             }
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -438,6 +443,7 @@ struct LiveWorkout: View {
             }
             .glowStyle(prominent: true, floating: true)
             .buttonBorderShape(.capsule)
+            .modifier(VoiceMicBeside())
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
             .frame(maxWidth: 640)
@@ -1767,6 +1773,16 @@ struct InfoLine: View {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+// Mikrofon rechts neben dem Hauptknopf (Training per Sprache, GlowrepVoice.swift)
+struct VoiceMicBeside: ViewModifier {
+    func body(content: Content) -> some View {
+        HStack(spacing: 10) {
+            content
+            VoiceMicButton()
         }
     }
 }
