@@ -383,7 +383,7 @@ struct ExerciseStage: View {
                         Image(systemName: "xmark").symbolA11y("xmark").font(.headline).frame(width: 28, height: 28)
                     }
                     .accessibilityLabel("Schließen")
-                    .glowStyle(prominent: false)
+                    .glowStyle(prominent: false, floating: true)
                     .buttonBorderShape(.circle)
                     .padding(.trailing, 16).padding(.top, 8)
                 }
