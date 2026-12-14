@@ -144,15 +144,15 @@ struct MuscleRecoveryCard: View {
                     Text("Muskel-Erholung").font(.headline)
                     Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     Spacer(minLength: 4)
-                    if data.anyTrained {
-                        HStack(spacing: 8) {
-                            legend(.fresh, "frisch")
-                            legend(.recovering, "erholt sich")
-                            legend(.ready, "bereit")
-                        }
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                }
+                // Legende in eigener Zeile: neben dem Titel wurde „erholt sich“ zu „erholt…“ gekürzt (KI-Tester)
+                if data.anyTrained {
+                    HStack(spacing: 14) {
+                        legend(.fresh, "frisch trainiert")
+                        legend(.recovering, "erholt sich")
+                        legend(.ready, "bereit")
                     }
+                    .padding(.top, -6)
                 }
                 if !data.loaded {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)

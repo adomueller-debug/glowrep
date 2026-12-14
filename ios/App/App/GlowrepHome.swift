@@ -2121,8 +2121,11 @@ struct TrendsBoard: View {
                             ForEach(Self.metrics, id: \.0) { m in Text(m.1).tag(m.0) }
                         }
                     } label: {
-                        HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down").symbolA11y("chevron.up.chevron.down") }.font(.subheadline)
+                        HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true) }.font(.subheadline)
                     }
+                    // VoiceOver las „Wert, auf- und abwärtszeigende Chevrons“ (KI-Tester aylin)
+                    .accessibilityLabel("Wert wählen")
+                    .accessibilityValue(Self.metrics.first { $0.0 == metric }?.1 ?? "")
                 }
                 Text(Self.fmt(metric, data.total[metric] ?? 0)).scaledFont(size: 30, weight: .bold, design: .rounded).monospacedDigit()
                 if vals.contains(where: { $0 > 0 }) {
@@ -2132,7 +2135,7 @@ struct TrendsBoard: View {
                 }
                 Divider()
                 HStack(spacing: 0) {
-                    stat("\(Int(data.total["n"] ?? 0))", "Trainings")
+                    stat("\(Int(data.total["n"] ?? 0))", Int(data.total["n"] ?? 0) == 1 ? "Training" : "Trainings")
                     stat(Self.fmt("min", data.total["min"] ?? 0), "Zeit")
                     stat(Self.fmt("vol", data.total["vol"] ?? 0), "Volumen")
                     stat(Self.fmt("kcal", data.total["kcal"] ?? 0), "kcal")
