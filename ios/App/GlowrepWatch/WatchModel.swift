@@ -321,7 +321,7 @@ final class WatchModel: NSObject, ObservableObject {
     /// Übungsarten mit Wiederholungen, bei denen die Erkennung Sinn ergibt (nicht Halten, nicht Cardio)
     var detectable: Bool { guard let t = current?.t else { return false }; return t == "w" || t == "bw" || t == "carry" }
 
-    fileprivate func detected(_ set: DetectedSet) {
+    func detected(_ set: DetectedSet) {
         lastDetected = set
         moving = false
         motion.label(["kind": "detected", "start": set.start, "end": set.end, "reps": set.reps,
@@ -430,7 +430,7 @@ final class WatchModel: NSObject, ObservableObject {
         }
     }
 
-    fileprivate func receive(json: String) {
+    func receive(json: String) {
         guard let data = json.data(using: .utf8), let p = try? JSONDecoder().decode(WatchPlan.self, from: data) else { return }
         let wasLive = plan?.live == 1 && plan?.sid == p.sid
         let localKeyChanged = plan?.sid != p.sid
@@ -632,7 +632,11 @@ final class WatchModel: NSObject, ObservableObject {
 
     // MARK: Senden
 
+    /// Selbsttest (WatchSelfTest.swift): gesendete Nachrichten mitschreiben
+    var sentLog: [[String: Any]]?
+
     private func send(_ msg: [String: Any]) {
+        sentLog?.append(msg)
         guard WCSession.isSupported() else { return }
         let s = WCSession.default
         guard s.activationState == .activated else { return }

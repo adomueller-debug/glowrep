@@ -23,7 +23,11 @@ struct GlowrepWatchApp: App {
 
 final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     func applicationDidFinishLaunching() {
-        Task { @MainActor in WatchModel.shared.activate() }
+        Task { @MainActor in
+            WatchModel.shared.activate()
+            // Nur im Simulator-Test (Startargument -celadoSelfTest)
+            if WatchSelfTest.enabled { await WatchSelfTest.run() }
+        }
     }
 
     func applicationDidBecomeActive() {
