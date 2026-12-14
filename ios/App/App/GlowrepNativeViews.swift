@@ -4758,7 +4758,7 @@ struct TourTabPreview: View {
         let days = ["M", "D", "M", "D", "F", "S", "S"]
         let train: Set<Int> = [0, 2, 4, 6]
         return VStack(spacing: 12) {
-            Text("4 Trainingstage").font(.headline)
+            Text("Deine Trainingstage").font(.headline)   // Beispielbild, nicht die echte Zahl (KI-Tester aylin)
             HStack(spacing: 7) {
                 ForEach(days.indices, id: \.self) { i in
                     let on = train.contains(i)
