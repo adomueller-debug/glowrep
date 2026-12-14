@@ -9,7 +9,7 @@ import Charts
 // eine Seite öffnen. Das navigationDestination dafür sitzt am Tab (GlowrepNativeViews.swift).
 
 enum TrendRoute: Hashable, Identifiable {
-    case health(CoachKind), training, muscles, balance, goal, progress
+    case health(CoachKind), training, muscles, balance, goal, progress, vitals
     var id: String {
         switch self {
         case .health(let k): return "health-\(k.rawValue)"
@@ -18,6 +18,7 @@ enum TrendRoute: Hashable, Identifiable {
         case .balance: return "balance"
         case .goal: return "goal"
         case .progress: return "progress"
+        case .vitals: return "vitals"
         }
     }
 }
@@ -44,7 +45,28 @@ struct TrendRouteView: View {
         case .balance: MuscleBalanceDetail()
         case .goal: GoalWeightDetail()
         case .progress: ProgressOverview()
+        case .vitals: VitalsTrendPage()
         }
+    }
+}
+
+// MARK: - Körperwerte (früher auf Home): Kacheln mit Normalbereich, Tipp öffnet die Erklärung
+
+struct VitalsTrendPage: View {
+    @ObservedObject private var coach = GlowrepCoach.shared
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let t = coach.today, !t.vitals.isEmpty {
+                    VitalsGrid(vitals: t.vitals, updated: t.updated)
+                } else {
+                    Text("Noch keine Körperwerte. Mit der Apple Watch erscheinen hier Ruhepuls, HRV, Atemfrequenz und mehr.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .padding(16)
+        }
+        .trendPage("Körperwerte")
     }
 }
 

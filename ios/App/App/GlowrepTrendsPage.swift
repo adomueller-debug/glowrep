@@ -52,7 +52,7 @@ final class TrendsPageData: ObservableObject {
             exs.push({ref:ref,pts:inR.map(function(x){return [x.date,val(x)];})});});
           var kr=days.map(function(d){var s=0,n=0;exs.forEach(function(e){var ref=e.ref,best=ref;e.pts.forEach(function(q){if(q[0]<=d){if(ref==null){ref=q[1];best=q[1];}if(q[1]>best)best=q[1];}});if(ref&&ref>0){s+=best/ref;n++;}});return [d,n?s/n*100:100];});
           var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=(S.profile.actDone||{})[dt],pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
-            cp.push(dt>td?'f':gym[dt]?'k':(act&&Object.keys(act).length)?'y':(pl&&dt<td)?'x':'');}
+            cp.push(dt>td?'f':gym[dt]?'k':(act&&Object.keys(act).length)?'y':pauseOn(dt)?'p':(pl&&dt<td)?'x':'');}
           var dn=0,nd=0,wk=monday(from);for(;wk<=td;wk=addDays(wk,7)){var c=weekCount(wk),need=weekNeed(wk);
             if(wk===monday(td)){var so=0;for(var j=0;j<7;j++){var q=addDays(wk,j);if(q<=td&&(dayKeyFor(q) in DAYS)&&!pauseOn(q))so++;}need=Math.min(need,Math.max(so,c));}
             dn+=Math.min(c,need);nd+=need;}
@@ -103,6 +103,7 @@ struct TrendsPage: View {
     @AppStorage("glowrep.trends.hero") private var hero = 0
     @StateObject private var data = TrendsPageData()
     @StateObject private var muscles = MuscleRecoveryData()
+    @StateObject private var week = HomeWeek()          // Wochenrückblick (Sonntag/Montag), vom Home umgezogen
     @Environment(\.openTrend) private var openTrend
 
     private var days: Int { TrendsSpan.valid(storedDays) }
@@ -124,7 +125,7 @@ struct TrendsPage: View {
         }
         .padding(.bottom, 8)
         .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
-            if engine.ready { await data.load(engine, days: days); await muscles.load(engine) }
+            if engine.ready { await data.load(engine, days: days); await muscles.load(engine); await week.load(engine) }
         }
     }
 
@@ -132,13 +133,16 @@ struct TrendsPage: View {
 
     @State private var heroID: Int?
 
-    private static let heroTitles = ["Kraft", "Rhythmus", "Vergleich"]
+    private static let heroTitles = ["Kraft", "Rhythmus", "Vergleich", "Deine Woche"]
+
+    // Sonntag und Montag steht der Wochenrückblick als erste Karte vorn (3), sonst nur Kraft, Rhythmus, Vergleich
+    private var cards: [Int] { week.showReview ? [3, 0, 1, 2] : [0, 1, 2] }
 
     private var carousel: some View {
         VStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
-                    ForEach(0..<3, id: \.self) { i in
+                    ForEach(cards, id: \.self) { i in
                         heroCard(i)
                             .containerRelativeFrame(.horizontal) { w, _ in max(200, w - 64) }
                             .id(i)
@@ -149,13 +153,14 @@ struct TrendsPage: View {
             .contentMargins(.horizontal, 32, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $heroID)
-            .frame(height: Glow.largeText ? 440 : 345)
+            .frame(height: Glow.largeText ? 460 : 360)
             .padding(.horizontal, -20)          // Karten bis an den Bildschirmrand, damit die Nachbarn herausschauen
-            .onAppear { if heroID == nil { heroID = hero } }
-            .onChange(of: heroID) { _, v in if let v { hero = v } }
+            .onAppear { if heroID == nil { heroID = week.showReview ? 3 : (cards.contains(hero) ? hero : 0) } }
+            .onChange(of: heroID) { _, v in if let v, v < 3 { hero = v } }
+            .onChange(of: week.showReview) { _, on in if on { heroID = 3 } }
             .sensoryFeedback(.selection, trigger: heroID)
             HStack(spacing: 6) {
-                ForEach(0..<3, id: \.self) { i in
+                ForEach(cards, id: \.self) { i in
                     Circle().fill((heroID ?? hero) == i ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary)).frame(width: 6, height: 6)
                 }
             }
@@ -170,6 +175,7 @@ struct TrendsPage: View {
             switch i {
             case 0: strengthHero
             case 1: rhythmHero
+            case 3: reviewHero
             default: compareHero
             }
         }
@@ -269,6 +275,10 @@ struct TrendsPage: View {
                     .frame(maxHeight: .infinity)
                     .accessibilityHidden(true)
                 }
+                if let st = loadStatus {
+                    Text(st).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 16) {
                     legend("Training") { RoundedRectangle(cornerRadius: 3).fill(Glow.ink) }
                     legend("Sportart") { RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.35)) }
@@ -281,12 +291,24 @@ struct TrendsPage: View {
         .buttonStyle(TilePress())
     }
 
+    // Belastungs-Korridor aus „Dein Rhythmus“ (früher Home): 7-Tage-Last im Bereich deiner 4-Wochen-Last
+    private var loadStatus: String? {
+        if coach.today?.pause != nil { return "Pause: dein Rhythmus ruht, die Serie bleibt." }
+        guard let last = coach.today?.path.last else { return nil }
+        switch last.state {
+        case 1: return "Belastung höher als gewohnt. Ein ruhiger Tag hält dich im Rhythmus."
+        case -1: return "Belastung unter deinem gewohnten Bereich. Du hast Luft nach oben."
+        default: return "Belastung im gewohnten Bereich."
+        }
+    }
+
     @ViewBuilder private func cell(_ c: String) -> some View {
         let r = RoundedRectangle(cornerRadius: 4, style: .continuous)
         switch c {
         case "k": r.fill(Glow.ink).aspectRatio(1, contentMode: .fit)
         case "y": r.fill(Glow.ink.opacity(0.35)).aspectRatio(1, contentMode: .fit)
         case "x": r.strokeBorder(Color.secondary.opacity(0.8), lineWidth: 1.5).aspectRatio(1, contentMode: .fit)
+        case "p": r.fill(Glow.ink.opacity(0.12)).overlay(Image(systemName: "pause.fill").font(.system(size: 6, weight: .bold)).foregroundStyle(.secondary).accessibilityHidden(true)).aspectRatio(1, contentMode: .fit)
         case "f": r.fill(Color.clear).aspectRatio(1, contentMode: .fit)
         default: r.fill(Color(uiColor: .tertiarySystemFill)).aspectRatio(1, contentMode: .fit)
         }
@@ -406,6 +428,64 @@ struct TrendsPage: View {
         .padding(.top, 6)
     }
 
+    // MARK: Wochenrückblick (Sonntag und Montag), vom Home umgezogen
+
+    private func pct(_ a: Double, _ b: Double) -> Int? { b > 0 ? Int(((a / b - 1) * 100).rounded()) : nil }
+
+    private var reviewSentence: String {
+        if week.streak >= 2 { return "\(week.streak) Wochen in Folge im Plan." }
+        if week.cur.t >= week.perWeek { return "Alle Trainings der Woche geschafft." }
+        return "\(week.cur.t) von \(week.perWeek) Trainings. Jede Woche ist ein neuer Anfang."
+    }
+
+    private var reviewHero: some View {
+        let base: (t: Double, s: Double, v: Double) = week.avg4 ?? (t: Double(week.prev.t), s: Double(week.prev.s), v: week.prev.v)
+        let t = coach.today
+        func avg(_ pts: [CoachPoint], _ from: String) -> Int? {
+            let to = CoachMath.addDays(from, 7)
+            let v = pts.filter { $0.day >= from && $0.day < to }.map(\.value)
+            return v.isEmpty ? nil : Int((Double(v.reduce(0, +)) / Double(v.count)).rounded())
+        }
+        let sl = t.flatMap { avg($0.sleep.long, week.reviewWeek) }, rc = t.flatMap { avg($0.recovery.long, week.reviewWeek) }
+        return VStack(alignment: .leading, spacing: 12) {
+            say(reviewSentence)
+            Text(week.label).font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                reviewTile("\(week.cur.t)", "Trainings", pct(Double(week.cur.t), base.t))
+                reviewTile("\(week.cur.s)", "Sätze", pct(Double(week.cur.s), base.s))
+                reviewTile(TrendsBoard.fmt("vol", week.cur.v), "Volumen", pct(week.cur.v, base.v))
+            }
+            if sl != nil || rc != nil {
+                HStack(spacing: 8) {
+                    if let sl { reviewTile("Ø \(sl)", "Schlaf", nil) }
+                    if let rc { reviewTile("Ø \(rc)", "Erholung", nil) }
+                }
+            }
+            if let top = week.top {
+                Text("Größter Sprung: \(top.0) +\(ProfileEditor.fmt(top.1)) \(top.2)").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Text(week.avg4 != nil ? "Verglichen mit deinem Schnitt der letzten 4 Wochen" : "Verglichen mit der Vorwoche")
+                .font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.top, 6)
+    }
+
+    private func reviewTile(_ v: String, _ l: String, _ d: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(v).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 4) {
+                Text(l).font(.caption).foregroundStyle(.secondary)
+                if let d, abs(d) >= 1 {
+                    Text("\(d > 0 ? "+" : "−")\(abs(d)) %").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
     // MARK: Liste unter dem Bild
 
     private func row<T: View>(_ title: String, _ sub: String?, _ route: TrendRoute, @ViewBuilder trailing: () -> T) -> some View {
@@ -466,6 +546,16 @@ struct TrendsPage: View {
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(k.title) \(v)")
                         }
+                    }
+                }
+            }
+            if let v = coach.today?.vitals, !v.isEmpty {
+                Divider().padding(.leading, 16)
+                let off = v.filter { !$0.ok }
+                row("Körperwerte", off.isEmpty ? "Ruhepuls, HRV und mehr" : "\(off.map(\.name).prefix(2).joined(separator: " und ")) \(off.count == 1 ? "weicht" : "weichen") ab", .vitals) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(v.count - off.count)").font(.headline).monospacedDigit()
+                        Text("von \(v.count) normal").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }
