@@ -2226,6 +2226,175 @@ function prepPickList(q) {
   return h || '<div class="cap" style="padding:16px">Keine Treffer</div>';
 }
 function openAddPrep(g) { SH.pick = true; SH.addMode = true; SH.prepAdd = g; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
+// Übungssuche in Alltagssprache: „etwas für den unteren Rücken ohne Geräte“.
+// Wort-Erkennung auf allen Geräten, auf iPhones mit Apple Intelligence versteht Apples Modell die Beschreibung (GlowrepAI.swift).
+// Beides liefert nur Muskelgruppen und Geräte, die Übungen kommen immer aus dem eigenen Katalog.
+const SMART_SYN = [[/brust|bankdr/, 'c', 'Brust'], [/rucken|\blat\b|kreuz|ruder|klimm/, 'c', 'Rücken'], [/schulter|nacken/, 'c', 'Schultern'],
+  [/bizeps|oberarm vorn/, 'c', 'Bizeps'], [/trizeps|oberarm hint/, 'c', 'Trizeps'], [/\bbein|oberschenkel|knie|quad|squat|kniebeug/, 'c', 'Beine'],
+  [/\bpo\b|gesass|hintern|glute|hufte/, 'c', 'Po'], [/bauch|core|rumpf|sixpack/, 'c', 'Bauch'], [/wade/, 'c', 'Waden'], [/cardio|ausdauer|kondition/, 'c', 'Cardio'],
+  [/ohne gerat|ohne equipment|zu ?hause|daheim|korpergewicht|eigengewicht|ohne hantel/, 'e', 'Körpergewicht'], [/kurzhantel/, 'e', 'Kurzhantel'],
+  [/langhantel/, 'e', 'Langhantel'], [/maschine/, 'e', 'Maschine'], [/kabel|seilzug/, 'e', 'Kabel'], [/kettlebell/, 'e', 'Kettlebell']];
+function smartRules(q) {
+  const nq = normQ(q), out = { cats: [], eq: [] };
+  SMART_SYN.forEach(([re, k, v]) => { const L = k === 'c' ? out.cats : out.eq; if (re.test(nq) && !L.includes(v)) L.push(v); });
+  return out;
+}
+function smartIds(w) {
+  const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id));
+  const bw = id => eqOf(id) === 'Körpergewicht' || (!eqOf(id) && (TRACK[id] || {}).type === 'bw');
+  return all.filter(id => (!w.cats.length || catsOf(id).some(c => w.cats.includes(c)))
+    && (!w.eq.length || w.eq.some(e => e === 'Körpergewicht' ? bw(id) : eqOf(id) === e)))
+    .sort((a, b) => (catsOf(b).filter(c => w.cats.includes(c)).length - catsOf(a).filter(c => w.cats.includes(c)).length) || EX[a].n.localeCompare(EX[b].n, 'de'));
+}
+let smartT = 0;
+function smartPick(q) {
+  clearTimeout(smartT);
+  const words = normQ(q).trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2 || (SH.prepAdd && SH.addMode)) { SH.smart = null; return; }
+  smartT = setTimeout(async () => {
+    let w = smartRules(q), label = 'Passt zu deiner Beschreibung';
+    try {
+      if (window.glowrepAsk) {
+        const r = await window.glowrepAsk.postMessage({ type: 'extra', action: 'aiPick', q, cats: PICK_CATS, eq: [...new Set(Object.values(EQ).concat('Körpergewicht'))] });
+        if (r && ((r.cats || []).length || (r.eq || []).length)) w = { cats: r.cats || [], eq: r.eq || [] };
+      }
+    } catch (e) { }
+    if (SH.pickQ !== q) return;
+    if (!w.cats.length && !w.eq.length) { SH.smart = null; return; }
+    SH.smart = { q, ids: smartIds(w), label: label + ': ' + w.cats.concat(w.eq).join(', ') };
+    const L = $('#pickList'); if (L) L.innerHTML = pickList(q);
+  }, 450);
+}
+// Training per Sprache (Jonas 2026-12-15): „Bankdrücken 3 mal 8 mit 60 Kilo, dann Rudern 3 mal 10 mit 50“.
+// voiceParse ist die Wort-Erkennung für alle Geräte; auf iPhones mit Apple Intelligence liefert Apples Modell die Felder (ai).
+// voiceResolve ordnet die Übung dem eigenen Katalog zu (heutiger Plan zuerst) und verwirft Unplausibles.
+const VOICE_NUM = { ein: 1, eins: 1, eine: 1, einen: 1, zwei: 2, drei: 3, vier: 4, funf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwolf: 12,
+  dreizehn: 13, vierzehn: 14, funfzehn: 15, sechzehn: 16, achtzehn: 18, zwanzig: 20, funfundzwanzig: 25, dreissig: 30, vierzig: 40, funfzig: 50, sechzig: 60, siebzig: 70, achtzig: 80, neunzig: 90, hundert: 100 };
+const VOICE_FILL = /\b(ich|habe|hab|hatte|gemacht|geschafft|trag|trage|ein|eingetragen|bitte|mit|bei|je|jeweils|und|dann|noch|satze?|satz|wiederholungen?|wdh|reps|kilo(gramm)?|kg|mal|sekunden|sek|minuten|min|danach|ausserdem|celado|heute|auf|von|zu|zum|den|die|das|der|dem)\b/g;
+function voiceNums(t) { return normQ(t).replace(/(\d),(\d)/g, '$1.$2').replace(/[a-z]+/g, w => VOICE_NUM[w] != null ? String(VOICE_NUM[w]) : w); }
+function voiceParse(text) {
+  const segs = voiceNums(text).split(/\s*(?:[;\n]|\bund dann\b|\bdanach\b|\bausserdem\b|,?\s+dann\s+|\s+und\s+(?=[a-z]{4,}))\s*/).filter(x => /[a-z]{3,}/.test(x));
+  return segs.map(seg => {
+    const o = { name: '', sets: null, reps: null, kg: null, sec: null };
+    let m = /(\d+)\s*(?:x|×|mal)\s*(\d+)/.exec(seg); if (m) { o.sets = +m[1]; o.reps = +m[2]; }
+    if ((m = /(\d+(?:\.\d+)?)\s*(?:kg|kilo)/.exec(seg))) o.kg = +m[1];
+    if (o.sets == null && (m = /(\d+)\s*satz/.exec(seg))) o.sets = +m[1];
+    if (o.reps == null && (m = /(?:je|jeweils)\s*(\d+)|(\d+)\s*(?:wiederholung|wdh|reps)/.exec(seg))) o.reps = +(m[1] || m[2]);
+    if ((m = /(\d+)\s*(?:sek|sekunden|s\b)/.exec(seg))) o.sec = +m[1];
+    if ((m = /(\d+)\s*(?:min|minuten)/.exec(seg))) o.sec = +m[1] * 60;
+    // „mit 60“ ohne Einheit: Gewicht
+    if (o.kg == null && (m = /\b(?:mit|bei)\s*(\d+(?:\.\d+)?)\b(?!\s*(?:x|mal|satz|wdh|wiederh|sek|min))/.exec(seg))) o.kg = +m[1];
+    o.name = seg.replace(/\d+(?:\.\d+)?/g, ' ').replace(/[x×]/g, ' ').replace(VOICE_FILL, ' ').replace(/\s+/g, ' ').trim();
+    return o;
+  }).filter(o => o.name);
+}
+function voiceMatch(name) {
+  const q = normQ(name).split(/\s+/).filter(w => w.length >= 3); if (!q.length) return null;
+  const td = today(), key = dayKeyFor(td), plan = new Set(key in DAYS ? dayItems(key, td).map((_, i) => (itemFor(key, i, td) || {}).ex).filter(Boolean) : []);
+  let best = null, bs = 0;
+  Object.keys(EX).forEach(id => {
+    if (!TRACK[id] || PREP_IDS.has(id)) return;
+    const n = normQ(EX[id].n), words = n.split(/[\s-]+/);
+    let sc = 0; q.forEach(w => { if (words.some(x => x === w)) sc += 2; else if (n.includes(w) || words.some(x => x.length >= 4 && w.includes(x))) sc += 1; });
+    if (!sc) return;
+    sc += plan.has(id) ? 1.5 : 0; sc -= words.length * 0.05;
+    if (sc > bs) { bs = sc; best = id; }
+  });
+  return best;
+}
+function voiceResolve(text, ai) {
+  const raw = Array.isArray(ai) && ai.length ? ai.map(x => ({ name: x.uebung || '', sets: x.saetze || null, reps: x.wdh || null, kg: x.kg || null, sec: x.sek || null })) : voiceParse(text || '');
+  const lim = (v, a, b) => v != null && isFinite(v) && v >= a && v <= b ? Math.round(v * 4) / 4 : null;
+  return raw.map(o => {
+    const ex = voiceMatch(o.name); if (!ex) return { said: o.name, ex: null };
+    const t = (TRACK[ex] || {}).type || 'w';
+    const r = { said: o.name, ex, n: EX[ex].n, type: t, sets: Math.round(lim(o.sets, 1, 10) || 1), reps: lim(o.reps, 1, 100), kg: t === 'w' || t === 'carry' ? lim(o.kg, 0.5, 400) : null, sec: t === 'iso' ? lim(o.sec, 1, 900) : null };
+    if (r.reps != null) r.reps = Math.round(r.reps);
+    r.text = r.sets + ' × ' + (t === 'iso' ? (r.sec ? r.sec + ' s' : '…') : (r.reps || '…')) + (r.kg ? ', ' + String(r.kg).replace('.', ',') + ' kg' : '');
+    return r;
+  });
+}
+// Beschwerden in eigenen Worten (Jonas 2026-12-15): „Schulter zwickt beim Drücken“ → Bereich, Reha-Übungen,
+// schonendere Varianten für heute. Nur Vorschläge, übernommen wird erst nach einem Tipp. Warnzeichen → ärztlich abklären.
+const PAIN_SYN = [['upback', /oberer rucken|zwischen den schulterblattern|brustwirbel/], ['back', /unterer rucken|kreuz|lendenwirbel|\blws\b|ischias|hexenschuss|rucken unten/],
+  ['neck', /nacken|halswirbel|\bhws\b|\bhals\b/], ['shoulder', /schulter/], ['patella', /patellasehne|unter der kniescheibe/], ['knee', /\bknie/],
+  ['groin', /leiste|adduktor|schambein/], ['hipflex', /huftbeuger/], ['hip', /hufte|gesass|\bpo\b/], ['ham', /oberschenkel hinten|beinbeuger|hamstring/],
+  ['quad', /oberschenkel vorne|quadrizeps/], ['calf', /wade|achilles/], ['ankle', /sprunggelenk|knochel|umgeknickt/], ['foot', /\bfuss|ferse|fusssohle/],
+  ['shin', /schienbein/], ['elbowm', /(ellbogen|ellenbogen) innen|golferarm/], ['elbowl', /(ellbogen|ellenbogen) aussen|tennisarm/], ['wrist', /handgelenk/],
+  ['hand', /finger|\bhand\b/], ['chest', /\bbrust/], ['abs', /bauch/], ['biceps', /bizeps/], ['triceps', /trizeps/]];
+const PAIN_RED = /unfall|gesturzt|sturz|taub|kribbel|eingeschlafen|geschwollen|schwellung|bluterguss|stechend|sehr stark|unertraglich|nachts|fieber|kraftverlust|keine kraft|kann (es |den arm |das bein )?nicht|lahm|brustschmerz|atemnot|ausstrahl|blut/;
+const PAIN_MUS = { shoulder: ['delt', 'rdelt', 'chest'], back: ['erector'], upback: ['upback', 'lat'], neck: ['upback'], knee: ['quad', 'adduct'], patella: ['quad'], quad: ['quad'],
+  groin: ['adduct'], hip: ['glute'], hipflex: ['quad', 'abs'], ham: ['ham'], calf: ['calf'], ankle: ['calf'], foot: ['calf'], shin: ['calf'], elbowl: ['fore', 'bi'], elbowm: ['fore', 'tri'],
+  wrist: ['fore'], hand: ['fore'], chest: ['chest'], abs: ['abs', 'oblique'], biceps: ['bi'], triceps: ['tri'] };
+function painRules(text) {
+  const n = normQ(text), out = [];
+  PAIN_SYN.forEach(([k, re]) => { if (re.test(n) && !out.includes(k) && REHA[k]) out.push(k); });
+  if (!out.some(k => k === 'elbowl' || k === 'elbowm') && /ellbogen|ellenbogen/.test(n)) out.push('elbowl');
+  if (!out.some(k => k === 'back' || k === 'upback') && /\brucken/.test(n)) out.push('back');
+  return { keys: out, red: PAIN_RED.test(n) };
+}
+function painAreas() { return Object.keys(REHA).filter(k => k !== 'r').map(k => [k, REHA[k].t]); }
+function painResolve(text, ai) {
+  const r = painRules(text || '');
+  const keys = [...new Set(((ai && ai.keys) || []).concat(r.keys))].filter(k => REHA[k] && k !== 'r').slice(0, 3);
+  const red = r.red || !!(ai && ai.red), lv = rehaLvl(), have = Array.isArray(S.profile.rehaAreas) ? S.profile.rehaAreas : [];
+  const td = today(), key = dayKeyFor(td), mus = new Set([].concat(...keys.map(k => PAIN_MUS[k] || [])));
+  const load = [];
+  if (key in DAYS && mus.size) dayItems(key, td).forEach((_, i) => {
+    const it = itemFor(key, i, td); if (!it || !EX[it.ex] || !TRACK[it.ex]) return;
+    const m = musOf(it.ex); if (!m || !m[0].some(x => mus.has(x))) return;
+    const all = Object.keys(EX).filter(id => TRACK[id] && id !== it.ex && !PREP_IDS.has(id) && simScore(it.ex, id) >= 2);
+    const soft = id => ['Maschine', 'Kabel'].includes(eqOf(id)) ? 0 : 1;
+    const alt = all.sort((a, b) => soft(a) - soft(b) || simScore(it.ex, b) - simScore(it.ex, a))[0] || null;
+    load.push({ i, ex: it.ex, n: EX[it.ex].n, alt, altN: alt ? EX[alt].n : null, slot: i < (DAYS[key].items || []).length });
+  });
+  return { red, note: REHA_NOTE, areas: keys.map(k => ({ k, t: REHA[k].t, on: have.includes(k) && !!S.profile.reha,
+    reha: REHA[k].items.filter(x => EX[x.ex] && (!x.st || x.st.includes(lv))).filter((x, j, A) => A.findIndex(y => y.ex === x.ex) === j).slice(0, 3).map(x => ({ n: EX[x.ex].n, dose: x.dose })) })), load };
+}
+function painAddArea(k) {
+  if (!REHA[k]) return false;
+  const cur = Array.isArray(S.profile.rehaAreas) ? S.profile.rehaAreas.slice() : (S.profile.reha ? rehaAreas().slice() : []);
+  if (!cur.includes(k)) cur.push(k);
+  S.profile.rehaAreas = cur; S.profile.reha = true; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 1;
+  syncCopen(); persist('profile'); if (S.tab === 'today') renderToday(); window.dataChanged && dataChanged(); return true;
+}
+function painSwap(i, id) {
+  const td = today(), key = dayKeyFor(td); if (!(key in DAYS) || !EX[id] || i >= DAYS[key].items.length) return false;
+  const sid = sidFor(td, key), s = sess(sid, key, td, true);
+  s.sw = Object.assign({}, s.sw, { [slotKey(key, i)]: id }); s.updated = Date.now(); persist('session', sid);
+  if (typeof hcClear === 'function') hcClear(); if (S.tab === 'today') renderToday(); window.dataChanged && dataChanged(); return true;
+}
+// Fragen an die eigenen Daten (Jonas 2026-12-15): Werkzeuge für Apples Modell. Sie liefern nur echte Zahlen
+// aus den Trainings; das Modell formuliert die Antwort, die App prüft, dass keine neuen Zahlen dazukommen.
+const askKg = v => String(Math.round(v * 10) / 10).replace('.', ',');
+function askEx(name) {
+  const id = voiceMatch(name || ''); if (!id) return { text: 'Keine Übung mit diesem Namen gefunden.' };
+  const t = TRACK[id].type, u = t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg', h = exHistory(id);
+  if (!h.length) return { text: EX[id].n + ': noch keine Trainings eingetragen.', name: EX[id].n };
+  const pts = h.map(x => ({ d: x.date, v: metricOf(x.best, t) })).filter(x => x.v != null), last = pts.slice(-12);
+  const best = pts.reduce((a, b) => b.v > a.v ? b : a, pts[0]), first = pts[0], now = pts[pts.length - 1];
+  const line = x => x.d + ': ' + askKg(x.v) + ' ' + u;
+  return { name: EX[id].n, unit: u, series: last, text: EX[id].n + ' (' + pts.length + ' Trainings). Erstes: ' + line(first) + '. Letztes: ' + line(now) + '. Bestes: ' + line(best) + '. Verlauf: ' + last.map(line).join('; ') };
+}
+function askBw() {
+  const b = (S.profile.bw || []).slice().sort((a, c) => a.d < c.d ? -1 : 1).filter(x => x.kg != null), g = bwGoalVal(), st = num(S.profile.bwStart);
+  if (!b.length) return { text: 'Noch kein Gewicht eingetragen.' };
+  const last = b.slice(-16).map(x => ({ d: x.d, v: +x.kg }));
+  return { name: 'Körpergewicht', unit: 'kg', series: last, text: 'Gewicht. Start: ' + (st != null ? askKg(st) + ' kg' : 'unbekannt') + '. Ziel: ' + (g != null ? askKg(g) + ' kg' : 'keins') + '. Messungen: ' + last.map(x => x.d + ' ' + askKg(x.v) + ' kg').join('; ') };
+}
+function askRange(p) {
+  const td = today(), from = p === 'jahr' ? addDays(td, -364) : p === 'monat' ? addDays(td, -29) : monday(td);
+  return { from, to: addDays(td, 1), label: p === 'jahr' ? 'letzte 12 Monate' : p === 'monat' ? 'letzte 30 Tage' : 'diese Woche' };
+}
+function askStats(p) {
+  const r = askRange(p), c = rangeStats(r.from, r.to);
+  return { text: 'Zeitraum ' + r.label + ' (' + r.from + ' bis ' + today() + '): ' + c.trainings + ' Trainings, ' + c.sets + ' Sätze, ' + askKg(c.vol) + ' kg bewegt.' };
+}
+function askRecords(p) {
+  const r = askRange(p), L = recordsList().filter(x => x.date >= r.from && x.date < r.to).sort((a, b) => b.d - a.d).slice(0, 8);
+  if (!L.length) return { text: 'Keine neuen Bestwerte im Zeitraum ' + r.label + '.' };
+  return { text: 'Bestwerte ' + r.label + ': ' + L.map(x => (EX[x.ex] ? EX[x.ex].n : x.ex) + ' ' + askKg(x.v) + (x.t === 'iso' ? ' s' : x.t === 'bw' ? ' Wdh.' : ' kg') + ' am ' + x.date + ' (plus ' + askKg(x.d) + ')').join('; ') };
+}
 function pickList(q) {
   if (SH.prepAdd && SH.addMode) return prepPickList(q);
   const add = !!SH.addMode || !!SH.lib, base = add ? null : dayItems(SH.day)[SH.idx].ex, cur = add ? null : itemFor(SH.day, SH.idx, curDate()).ex;
@@ -2236,6 +2405,9 @@ function pickList(q) {
   const row = id => SH.lib ? `<button class="pick-r" data-libex="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq))}</span><span class="cap">${esc(famRowCap(id, !nq))}</span></span><span class="chev">${CHEV_R}</span></button>` : add ? `<button class="pick-r" ${inDay.has(id) ? 'disabled aria-disabled="true"' : `data-addex="${id}"`}><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span><span class="cap">${esc(famRowCap(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span></span>${inDay.has(id) ? '<span class="chip">Im Training</span>' : '<span class="pick-plus" aria-hidden="true">+</span>'}</button>` : `<button class="pick-r ${id === cur ? 'on' : ''}" data-swap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}${id === base && !(dayItems(SH.day)[SH.idx] || {}).added ? ' <span class="cap">· Plan</span>' : ''}</span><span class="cap">${esc(famRowCap(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span></span>${id === cur ? '<span class="chip acc">Aktiv</span>' : ''}</button>`;
   const dn = id => famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)), byName = (a, b) => (b === base) - (a === base) || dn(a).localeCompare(dn(b), 'de');
   let h = '';
+  // Suche in Alltagssprache (Jonas 2026-12-15): passende Übungen aus dem eigenen Katalog oben
+  const sm = SH.smart && SH.smart.q === q ? SH.smart.ids.filter(id => EX[id] && all.includes(id)) : [];
+  if (nq && sm.length) h += `<div class="pick-g">${esc(SH.smart.label)}</div>` + sm.slice(0, 12).map(row).join('');
   if (cat === 'sim' && !nq && !add) {
     const keep = new Set([cur, base]), bf = FAM_OF[base];
     const sim = famCollapse(all.filter(id => simScore(base, id) > 0 || id === cur), keep).concat(bf == null ? [] : all.filter(id => FAM_OF[id] === bf && id !== base && id !== cur)).filter((x, i, A) => A.indexOf(x) === i);
@@ -5469,7 +5641,7 @@ $('#sheet').addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'kwL' || el.id === 'kwR') { const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.kw = Object.assign({}, s.kw, { [el.id === 'kwL' ? 'l' : 'r']: num(el.value) }); persist('session', sid); }
 });
-$('#sheet').addEventListener('input', e => { if (e.target.id === 'painR') painUI(+e.target.value); if (e.target.id === 'pickQ') { SH.pickQ = e.target.value; $('#pickList').innerHTML = pickList(SH.pickQ); } });
+$('#sheet').addEventListener('input', e => { if (e.target.id === 'painR') painUI(+e.target.value); if (e.target.id === 'pickQ') { SH.pickQ = e.target.value; $('#pickList').innerHTML = pickList(SH.pickQ); smartPick(SH.pickQ); } });
 $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shClose2') { hideSheet(); return; }
@@ -7843,6 +8015,20 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     }, 250);
   }
   N.watchPush = () => { last = ''; push(); };
+
+  // Sätze per Sprache oder Siri (Jonas 2026-12-15): wie Sätze von der Uhr eintragen. list: [{ex, sets, reps, kg, sec}]
+  N.voiceLog = list => {
+    const L = window.GW && GW.live && GW.live(), sid = (L && L.sid) || todaySid(true); let n = 0;
+    (list || []).forEach(x => {
+      if (!x || !EX[x.ex]) return;
+      applyAdd({ ex: x.ex, sid, ts: Date.now() });
+      const k = Math.max(1, Math.min(10, +x.sets || 1));
+      for (let i = 0; i < k; i++) { applySet({ sid, ex: x.ex, ts: Date.now() + i, kg: x.kg, reps: x.reps, sec: x.sec }); n++; }
+    });
+    if (S.tab === 'today') renderToday();
+    liveSig = ''; liveTick();
+    return n;
+  };
 
   // Satz von der Uhr eintragen. m: {id, sid, ex, ts, kg?, reps?, sec?, min?}
   // Training von heute (ohne Plan an diesem Tag: freies Training anlegen). Für Nachrichten der Uhr ohne sid.

@@ -48,6 +48,9 @@ enum GlowrepExtras {
         case "watchDone": return GlowrepWatchLink.shared.remove(ids: body["ids"] as? [String] ?? [])
         case "watchLaunch": return await GlowrepWatchLink.shared.launchWatchWorkout()
         case "watchStatus": return GlowrepWatchLink.shared.status
+        // Apples Modell auf dem Gerät (GlowrepAI.swift)
+        case "aiOn": return CeladoAI.available
+        case "aiPick": return await CeladoAI.pick(body)
         default: return false
         }
     }
@@ -122,7 +125,7 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
         var byTime: [String: [(id: String, n: String, dose: String)]] = [:]
         for s in supps { for t in Set(s.times) { byTime[t, default: []].append((id: s.id, n: s.n, dose: s.dose)) } }
         let times = byTime.keys.sorted()
-        let days = max(1, min(14, 60 / max(1, times.count)))
+        let days = max(1, min(14, 54 / max(1, times.count)))   // 6 Plätze bleiben für Training/Bett (NowNotes)
         let now = Date(), cal = Calendar.current
         for offset in 0..<days {
             guard let dayDate = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }

@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 
 struct NativeRootView: View {
     @ObservedObject var engine: GlowrepEngine
+    @ObservedObject private var voice = VoiceLog.shared
 
     var body: some View {
         ZStack {
@@ -35,6 +36,11 @@ struct NativeRootView: View {
         .fullScreenCover(isPresented: Binding(get: { engine.healthAsk && !engine.gated },
                                               set: { if !$0 && engine.healthAsk { engine.healthAnswer(false) } })) {
             HealthPrompt().environmentObject(engine)
+        }
+        // Siri „Trag in celado ein“ außerhalb des Trainings (im Training zeigt LiveWorkout das Blatt)
+        .sheet(isPresented: Binding(get: { voice.open && !engine.liveOpen && engine.ready && !engine.gated },
+                                    set: { if !$0 { voice.open = false } })) {
+            VoiceLogSheet().environmentObject(engine)
         }
         .environmentObject(engine)
         .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
