@@ -271,6 +271,9 @@ struct TabScreen: View {
                 if n.t == "card" && NodePrune.mentions(n, ["Sonntags-Check", "Wochenrückblick"]) { return true }
                 if n.t == "section" && n.list("items").contains(where: { $0.t == "row" && $0.str("title") == "Supplements" }) { return true }
                 if n.t == "row", n.str("title") == "Sportart eintragen" { addAct = n.str("act"); return true }
+                // Entwurf Fitness (Jonas 2026-12-14): „Training läuft“ steht im Tageskopf, „Training starten“ schwebt unten
+                if n.t == "liveCard" { return true }
+                if n.t == "button", n.str("label") == "Training starten" { return true }
                 if n.t == "button", n.str("label") == "Training verschieben" { moveAct = n.str("act"); return true }
                 if n.t == "button", let l = n.str("label"), l.hasSuffix("von diesem Tag entfernen") {
                     delAct = n.str("act"); delLabel = l.hasPrefix("Yoga") ? "Yoga entfernen" : "Training entfernen"; return true
@@ -286,16 +289,25 @@ struct TabScreen: View {
             if let d = delAct { pills.append(["label": three ? "Entfernen" : delLabel, "sf": "trash", "act": d, "bad": true]) }
             let tail: [UINode] = pills.isEmpty ? [] : [UINode(["t": "pills", "items": pills])]
             return pruned.compactMap { n -> UINode? in
+                // Bedienhinweis zum Ziehen nicht dauerhaft auf der Seite (steht in der Bedienungshilfe der Zeilen)
+                if n.t == "text", let t = n.str("text"), let r = t.range(of: "Halte eine Übung") {
+                    let rest = String(t[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    return rest.isEmpty ? nil : n.with(["text": rest])
+                }
                 guard n.t == "greet" else { return n }
                 if n.str("tag") == "Freies Training" {
                     let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
                     return UINode(["t": "row", "title": "Freies Training", "sub": sub, "ic": "figure.mixed.cardio", "icTint": "green", "info": true])
                 }
+                // Trainingstag: großer Tageskopf mit Satz-Faden statt Zeile mit Symbol und Erklärtext
+                if let tag = n.str("tag"), tag.hasPrefix("Tag ") {
+                    return Self.dayHero(title: planFocus.title(String(tag.dropFirst(4))), meta: n.str("meta"), all: all)
+                }
                 guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
                 let key = String(tag.dropFirst(4))
                 let f = planFocus.look(key)
                 let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
-                return UINode(["t": "row", "title": "\(tag) · \(planFocus.title(key))", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
+                return UINode(["t": "row", "title": planFocus.title(key), "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
             } + tail
         case "progress" where back == nil:
             // alles Wichtige steht jetzt in den nativen Kacheln oben
@@ -342,6 +354,24 @@ struct TabScreen: View {
         }
     }
 
+    // Tageskopf im Fitness-Tab: Trainingsart groß, darunter Übungen + Dauer (oder „Läuft seit …“) und der Satz-Faden
+    static func dayHero(title: String, meta: String?, all: [UINode]) -> UINode {
+        let rings = NodePrune.collect(all) { $0.node("ring") != nil }.compactMap { $0.node("ring") }
+        let thread: [[String: Any]] = rings.map { ["d": Int($0.num("d") ?? 0), "n": max(1, Int($0.num("n") ?? 1))] }
+        var o: [String: Any] = ["t": "dayhero", "title": title, "thread": thread]
+        let dur = (meta ?? "").components(separatedBy: " · ").first?.replacingOccurrences(of: "ca. ", with: "etwa ") ?? ""
+        let count = rings.count == 1 ? "1 Übung" : "\(rings.count) Übungen"
+        if let live = NodePrune.find(all, { $0.t == "liveCard" }) {
+            let start = Date(timeIntervalSince1970: (live.num("start") ?? 0) / 1000)
+            o["meta"] = "Läuft seit \(start.formatted(date: .omitted, time: .shortened)) Uhr"
+            if let sub = live.str("sub") { o["sub"] = sub.replacingOccurrences(of: " · noch ca. ", with: ", noch etwa ") }
+            if let a = live.str("open") { o["act"] = a }
+        } else {
+            o["meta"] = [rings.isEmpty ? nil : count, dur.isEmpty ? nil : dur].compactMap { $0 }.joined(separator: ", ")
+        }
+        return UINode(o)
+    }
+
     private var tabTitle: String { GlowrepTabBarController.tabs.first { $0.id == tabID }?.title ?? "" }
 
     @ViewBuilder private var webTab: some View {
@@ -361,7 +391,7 @@ struct TabScreen: View {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
                              TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [],
-                                      sub: tabID == "today" ? nil : screen?.str("eyebrow"))
+                                      sub: tabID == "today" || tabID == "progress" ? nil : screen?.str("eyebrow"))
                              if let w = week {
                                  WeekView(node: w) { y in
                                      let p = y < 0
@@ -371,8 +401,8 @@ struct TabScreen: View {
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
                              // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
                              if tabID == "progress" {
-                                 HealthTrends()
-                                 TrendsBoard(recovery: NodePrune.find(screen?.list("nodes") ?? []) { $0.t == "recovery" })
+                                 // Neue Trends-Seite: Antwort als Satz + Kraft/Rhythmus/Vergleich + ruhige Liste (GlowrepTrendsPage.swift)
+                                 TrendsPage()
                              }
                          }))
                 .coordinateSpace(.named("fitList"))
@@ -395,6 +425,19 @@ struct TabScreen: View {
                 }
                 .clipped()
                 }
+                    .safeAreaInset(edge: .bottom) {
+                        // Ein einziger schwebender Knopf (Entwurf Fitness, Jonas 2026-12-14)
+                        if tabID == "today", let a = NodePrune.find(screen?.list("nodes") ?? [], { $0.t == "button" && $0.str("label") == "Training starten" })?.str("act") {
+                            Button { engine.tap(a) } label: {
+                                Label("Training starten", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                            }
+                            .glowStyle(prominent: true, floating: true)
+                            .buttonBorderShape(.capsule)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
+                            .frame(maxWidth: 560)
+                        }
+                    }
                     .toolbar(.hidden, for: .navigationBar)
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .navigationDestination(for: CoachKind.self) { kind in
@@ -683,7 +726,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["dayhero", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -1100,7 +1143,6 @@ struct ExerciseDragRow: ViewModifier {
     var perform: ((String) -> Void)? = nil   // Standard: an die Web-Logik (engine.tap)
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
-    @GestureState private var pressing = false
 
     func body(content: Content) -> some View {
         if let mv {
@@ -1137,34 +1179,7 @@ struct ExerciseDragRow: ViewModifier {
                 }
                 .animation(.snappy(duration: 0.18), value: hovering ? drag.zone : nil)
                 .animation(.snappy(duration: 0.18), value: lifted)
-                .simultaneousGesture(
-                    // länger halten, bevor die Übung „aufgenommen“ wird: Scrollen bleibt leicht (Jonas 2026-12-09)
-                    LongPressGesture(minimumDuration: 0.6, maximumDistance: 6)
-                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-                        .updating($pressing) { value, state, _ in
-                            if case .second(true, _) = value { state = true }
-                        }
-                        .onChanged { value in
-                            guard case .second(true, let d) = value else { return }
-                            if drag.source == nil { drag.begin(mv, label: label) }
-                            guard drag.source == mv else { return }
-                            if let d { drag.move(to: d.location, keys: keys) }
-                        }
-                        .onEnded { _ in
-                            guard drag.source == mv else { return }
-                            if let act = drag.finish(keys: keys) {
-                                if let perform { perform(act) } else { engine.tap(act) }
-                            }
-                        }
-                )
-                .onChange(of: pressing) { _, now in
-                    // Geste abgebrochen (z. B. Anruf, Finger verlässt den Bildschirm): Ziehen beenden ohne Änderung
-                    guard !now else { return }
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 80_000_000)
-                        if drag.source == mv { drag.reset() }
-                    }
-                }
+                .modifier(HoldDrag(began: { _ in pickUp(mv) }, changed: { p in moveTo(mv, p) }, ended: { ok in drop(mv, ok) }))
                 .accessibilityAction(named: "Supersatz mit nächster Übung") {
                     if let nx = Reorder.next(after: mv, keys: keys), let act = Reorder.linkAction(nx, onto: mv) {
                         if let perform { perform(act) } else { engine.tap(act) }
@@ -1172,6 +1187,65 @@ struct ExerciseDragRow: ViewModifier {
                 }
         } else {
             content
+        }
+    }
+
+    private func pickUp(_ mv: String) {
+        if drag.source == nil { drag.begin(mv, label: label) }
+    }
+
+    private func moveTo(_ mv: String, _ p: CGPoint) {
+        if drag.source == nil { drag.begin(mv, label: label) }
+        guard drag.source == mv else { return }
+        drag.move(to: p, keys: keys)
+    }
+
+    // ok = losgelassen (ablegen), sonst abgebrochen (z. B. Anruf): Ziehen ohne Änderung beenden
+    private func drop(_ mv: String, _ ok: Bool) {
+        guard drag.source == mv else { return }
+        if ok, let act = drag.finish(keys: keys) {
+            if let perform { perform(act) } else { engine.tap(act) }
+        } else if !ok {
+            drag.reset()
+        }
+    }
+}
+
+/// Halten (0,6 s) und dann ziehen. Ab iOS 18 als UIKit-Erkenner, damit Scrollen auf der Zeile frei bleibt (siehe HSwipe).
+struct HoldDrag: ViewModifier {
+    let began: (CGPoint) -> Void
+    let changed: (CGPoint) -> Void
+    let ended: (Bool) -> Void
+    @GestureState private var pressing = false
+    @State private var active = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.gesture(HoldDragRecognizer(began: began, changed: changed, ended: ended))
+        } else {
+            content
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.6, maximumDistance: 6)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                        .updating($pressing) { value, state, _ in
+                            if case .second(true, _) = value { state = true }
+                        }
+                        .onChanged { value in
+                            MainActor.assumeIsolated {
+                                guard case .second(true, let d) = value else { return }
+                                if !active { active = true; began(d?.location ?? .zero) }
+                                if let d { changed(d.location) }
+                            }
+                        }
+                        .onEnded { _ in MainActor.assumeIsolated { if active { active = false; ended(true) } } }
+                )
+                .onChange(of: pressing) { _, now in
+                    guard !now else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        if active { active = false; ended(false) }
+                    }
+                }
         }
     }
 }
@@ -1304,6 +1378,7 @@ struct NodeRow: View {
             .padding(.vertical, 6)
         case "dur": DurView(node: node)
         case "liveCard": LiveCard(node: node)
+        case "dayhero": DayHero(node: node)
         case "stats": StatsView(node: node)
         case "trend": TrendCard(node: node)
         case "woHead": WoHead(node: node)
@@ -1966,7 +2041,7 @@ final class PlanFocus: ObservableObject {
     nonisolated static let shared = PlanFocus()
     @Published var byKey: [String: DayFocus] = [:]
     @Published var emph: [String: [DayFocus]] = [:]
-    @Published var names: [String: String] = [:]   // Plantitel („Ganzkörper A“), überall gleich (Jonas 2026-12-14)
+    @Published var names: [String: String] = [:]   // dayName(k) aus der Web-App: Art des Trainings, ohne A/B/C (Jonas 2026-12-14)
     private var loadedAt = Date.distantPast
     nonisolated init() {}
 
@@ -1983,7 +2058,7 @@ final class PlanFocus: ObservableObject {
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { return }
         byKey = o.mapValues { DayFocus.from($0) }
         emph = o.mapValues { DayFocus.emphasis($0) }
-        if let t = await engine.evaluate("(function(){try{var o={};Object.keys(DAYS).forEach(function(k){o[k]=(DAYS[k].title||'').trim();});return JSON.stringify(o);}catch(e){return '';}})()"),
+        if let t = await engine.evaluate("(function(){try{var o={};Object.keys(DAYS).forEach(function(k){o[k]=dayName(k);});return JSON.stringify(o);}catch(e){return '';}})()"),
            let d = t.data(using: .utf8), let n = (try? JSONSerialization.jsonObject(with: d)) as? [String: String] {
             names = n.filter { !$0.value.isEmpty }
         }
@@ -2224,22 +2299,19 @@ struct WeekView: View {
                 Text(d.str("d") ?? "")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
+                // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
+                // Haken = erledigt, Ruhetag ohne Zeichen. Die Bedeutung steht zusätzlich in der Bedienungshilfe.
                 ZStack {
-                    if f == .rest {
-                        Circle().strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
-                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    } else {
-                        Circle().fill(f.color.opacity(0.16))
-                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(f.color)
+                    if d.bool("logged") && f != .rest {
+                        Circle().fill(Glow.ink).frame(width: 15, height: 15)
+                        Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(Glow.onInk)
+                    } else if f == .yoga || f == .activity {
+                        Circle().strokeBorder(Glow.ink, lineWidth: 1.5).frame(width: 8, height: 8)
+                    } else if f != .rest {
+                        Circle().fill(Glow.ink).frame(width: 7, height: 7)
                     }
                 }
-                .frame(width: 32, height: 32)
-                .overlay(alignment: .bottomTrailing) {
-                    if d.bool("logged") {
-                        Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.white, .green)
-                            .offset(x: 3, y: 3)
-                    }
-                }
+                .frame(width: 16, height: 16)
             }
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity)
@@ -2261,7 +2333,53 @@ struct WeekView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f.title)")
+        .accessibilityLabel("\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f.title)\(d.bool("logged") ? ", erledigt" : "")")
+    }
+}
+
+// Tageskopf Fitness (Jonas 2026-12-14): Trainingsart groß, eine Zeile darunter, Satz-Faden (ein Strich pro Satz)
+struct DayHero: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    var body: some View {
+        if let a = node.str("act") {
+            Button { engine.tap(a) } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityHint("Training öffnen")
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        let groups = node.list("thread").map { (Int($0.num("d") ?? 0), Int($0.num("n") ?? 1)) }
+        let total = groups.reduce(0) { $0 + max(1, $1.1) }
+        let w: CGFloat = total > 30 ? 3 : total > 20 ? 4 : 5   // viele Sätze: schmalere Striche, alles bleibt in einer Zeile
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(node.str("title") ?? "")
+                .scaledFont(size: 38, weight: .bold)
+                .foregroundStyle(.primary)
+                .lineLimit(2).minimumScaleFactor(0.7)
+            if let m = node.str("meta"), !m.isEmpty { Text(m).font(.body).foregroundStyle(.secondary) }
+            if let s = node.str("sub"), !s.isEmpty { Text(s).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+            if !groups.isEmpty {
+                HStack(spacing: w * 1.8) {
+                    ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                        HStack(spacing: w * 0.8) {
+                            ForEach(0..<max(1, g.1), id: \.self) { k in
+                                Capsule().fill(k < g.0 ? Glow.ink : Color.secondary.opacity(0.3)).frame(width: w, height: 20)
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(groups.reduce(0) { $0 + min($1.0, $1.1) }) von \(groups.reduce(0) { $0 + $1.1 }) Sätzen erledigt")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 }
 
@@ -3362,14 +3480,14 @@ struct PlanDayHeader: View {
                         .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
-                            Text("Tag " + key).font(.title3.weight(.bold)).foregroundStyle(.primary)
+                            Text(planFocus.title(key)).font(.title3.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
                             if toggle != nil {
                                 Image(systemName: "chevron.down").symbolA11y("chevron.down")
                                     .font(.footnote.weight(.bold)).foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(open ? 0 : -90))
                             }
                         }
-                        Text(open || n == 0 ? planFocus.title(key) : "\(planFocus.title(key)) · \(n) \(n == 1 ? "Übung" : "Übungen")")
+                        Text(n == 0 ? "Noch keine Übungen" : "\(n) \(n == 1 ? "Übung" : "Übungen")")
                             .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
@@ -3709,6 +3827,7 @@ private func restEnd(_ node: UINode) -> Date? {
 struct RestRing: View {
     let node: UINode
     let side: CGFloat
+    var plain = false   // ohne Symbol in der Mitte (großer Pausenring im Training, Zeit steht darüber)
     @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         let end = restEnd(node)
@@ -3719,12 +3838,14 @@ struct RestRing: View {
             let pct = left.map { 1 - max(0, $0) / total } ?? (node.num("pct") ?? 0)
             let c: Color = over ? Glow.ink : theme.day
             ZStack {
-                Circle().stroke(c.opacity(0.18), lineWidth: side * 0.11)
+                Circle().stroke(c.opacity(0.18), lineWidth: side * (plain ? 0.055 : 0.11))
                 Circle().trim(from: 0, to: max(0.001, min(1, pct)))
-                    .stroke(c, style: StrokeStyle(lineWidth: side * 0.11, lineCap: .round))
+                    .stroke(c, style: StrokeStyle(lineWidth: side * (plain ? 0.055 : 0.11), lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.25), value: pct)
-                Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
+                if !plain {
+                    Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
+                }
             }
             .padding(side * 0.06)
             .frame(width: side, height: side)
@@ -4213,7 +4334,7 @@ struct ExerciseLog: View {
                 HStack(spacing: 12) {
                     // Satz-Art als Auswahl mit Erklärung, im Feld steht das Kürzel (AW, D, V)
                     if r.str("wact") != nil {
-                        SetKindMenu(label: r.str("i") ?? "") { k in engine.js("GW.setKind(\(i),'\(k)')") } tile: {
+                        SetKindMenu(label: r.str("i") ?? "", first: i == 0) { k in engine.js("GW.setKind(\(i),'\(k)')") } tile: {
                             SetKindTile(label: r.str("i") ?? "", done: done, side: 30)
                         }
                     } else {
@@ -4318,7 +4439,9 @@ struct BigValue: View {
                         .contentShape(Rectangle())
                         .onTapGesture { focused = true }
                         .accessibilityAddTraits(.isButton)
-                        .simultaneousGesture(drag)
+                        .modifier(HSwipe(minDistance: 8, ratio: 1.5,
+                                         changed: { dx, dy in valueDrag(dx, dy) },
+                                         ended: { _, _ in dragging = false; steps = 0 }))
                         .accessibilityLabel("\(shown) \(unit)")
                         .accessibilityAdjustableAction { dir in
                             MainActor.assumeIsolated {
@@ -4359,20 +4482,13 @@ struct BigValue: View {
         }
     }
 
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { g in
-                // Gesten-Rückrufe sind ab Xcode 26 nicht an den Main Actor gebunden, laufen aber auf dem Main Thread
-                MainActor.assumeIsolated {
-                    // Nur waagerecht: senkrecht bleibt Scrollen der Seite
-                    guard dragging || abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
-                    dragging = true
-                    let n = Int((g.translation.width / 24).rounded(.towardZero))
-                    while steps < n { steps += 1; engine.tap(node.str("inc")) }
-                    while steps > n { steps -= 1; engine.tap(node.str("dec")) }
-                }
-            }
-            .onEnded { _ in MainActor.assumeIsolated { dragging = false; steps = 0 } }
+    // Waagerecht über die große Zahl wischen = in Schritten ändern; senkrecht bleibt Scrollen der Seite
+    private func valueDrag(_ dx: CGFloat, _ dy: CGFloat) {
+        guard dragging || abs(dx) > abs(dy) * 1.5 else { return }
+        dragging = true
+        let n = Int((dx / 24).rounded(.towardZero))
+        while steps < n { steps += 1; engine.tap(node.str("inc")) }
+        while steps > n { steps -= 1; engine.tap(node.str("dec")) }
     }
 
     private func step(_ sf: String, _ act: String?) -> some View {

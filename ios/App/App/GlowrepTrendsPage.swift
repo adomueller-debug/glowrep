@@ -1,0 +1,566 @@
+import SwiftUI
+import Charts
+
+// MARK: - Trends-Seite (neu, Jonas 2026-12-14)
+// Eine Frage: „Komme ich voran?“. Oben die Antwort als Satz mit EINEM Bild, umschaltbar zwischen
+// Kraft (Kraftkurve), Rhythmus (12 Wochen als Feld-Raster) und Vergleich (damals und heute als Linien),
+// als drei Karten nebeneinander zum Wischen.
+// Darunter eine ruhige Liste, die in die bestehenden Detailseiten führt (GlowrepTrendsDetail.swift),
+// und die neuesten Bestwerte. Neue Nutzer sehen statt Nullen eine Einladung.
+// Entwurf: Projektdateien celado/trends-neu/.
+
+struct TrendsRecord: Identifiable {
+    let id: String
+    let name: String
+    let value: Double
+    let delta: Double
+    let unit: String
+    let day: String
+}
+
+@MainActor
+final class TrendsPageData: ObservableObject {
+    @Published var sessions = 0                       // alle Trainings mit erledigten Sätzen
+    @Published var strength: [(Date, Double)] = []    // Kraftindex, 100 = Stand zu Beginn des Zeitraums
+    @Published var carpet: [String] = []              // 84 Tage ab Montag vor 11 Wochen: k Training, y Sportart, x ausgelassen, f Zukunft, "" frei
+    @Published var streak = 0
+    @Published var done = 0
+    @Published var need = 0
+    @Published var weeks: [(Int, Int)] = []           // letzte 4 Wochen: erledigt, geplant
+    @Published var weightStart: Double?
+    @Published var weightNow: Double?
+    @Published var weightGoal: Double?
+    @Published var records: [TrendsRecord] = []
+    @Published var loaded = false
+
+    var strengthPct: Double? {
+        guard strength.count >= 2, let last = strength.last?.1 else { return nil }
+        return last - 100
+    }
+
+    func load(_ engine: GlowrepEngine, days: Int) async {
+        let js = """
+        (function(p){try{
+          var R=trRange(p),from=R.from,to=R.to,td=today();
+          var has=function(s){return s.day&&s.day!=='Y'&&Object.keys(s.ex||{}).some(function(k){return doneSets(s,k).length;});};
+          var all=sessionsSorted().filter(function(x){return has(x[1]);}),gym={};all.forEach(function(x){gym[x[1].date]=1;});
+          var step=p==='365'?7:p==='90'?3:1,days=[];for(var d=from;d<=to;d=addDays(d,step))days.push(d);if(days[days.length-1]!==to)days.push(to);
+          var exs=[];Object.keys(TRACK).forEach(function(ex){var t=TRACK[ex].type;if(t==='cardio'||!EX[ex])return;var h=exHistory(ex);if(!h.length)return;
+            var val=function(x){return (t==='w'||t==='carry')?(x.best.e||x.best.kg||0):(metricOf(x.best,t)||0);};
+            var bef=h.filter(function(x){return x.date<from;}),inR=h.filter(function(x){return x.date>=from&&x.date<=to;});
+            var ref=bef.length?Math.max.apply(null,bef.map(val)):null;if(!inR.length&&ref==null)return;
+            exs.push({ref:ref,pts:inR.map(function(x){return [x.date,val(x)];})});});
+          var kr=days.map(function(d){var s=0,n=0;exs.forEach(function(e){var ref=e.ref,best=ref;e.pts.forEach(function(q){if(q[0]<=d){if(ref==null){ref=q[1];best=q[1];}if(q[1]>best)best=q[1];}});if(ref&&ref>0){s+=best/ref;n++;}});return [d,n?s/n*100:100];});
+          var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=(S.profile.actDone||{})[dt],pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
+            cp.push(dt>td?'f':gym[dt]?'k':(act&&Object.keys(act).length)?'y':(pl&&dt<td)?'x':'');}
+          var dn=0,nd=0,wk=monday(from);for(;wk<=td;wk=addDays(wk,7)){var c=weekCount(wk),need=weekNeed(wk);
+            if(wk===monday(td)){var so=0;for(var j=0;j<7;j++){var q=addDays(wk,j);if(q<=td&&(dayKeyFor(q) in DAYS)&&!pauseOn(q))so++;}need=Math.min(need,Math.max(so,c));}
+            dn+=Math.min(c,need);nd+=need;}
+          var ws=[];for(var k=3;k>=0;k--){var a=addDays(monday(td),-7*k);ws.push([weekCount(a),weekNeed(a)]);}
+          var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}),b0=null,b1=null;
+          bw.forEach(function(x){if(x.d<=from)b0=+x.kg;b1=+x.kg;});if(b0==null){var f=bw.find(function(x){return x.d>=from;});b0=f?+f.kg:null;}
+          var rc=recordsList().filter(function(r){return r.date>=from&&r.date<=to&&EX[r.ex];}).sort(function(a,b){return a.date<b.date?1:-1;}).filter(function(r,i,a){return a.findIndex(function(q){return q.ex===r.ex;})===i;}).slice(0,3)
+            .map(function(r){return {ex:r.ex,n:EX[r.ex].n,v:r.v,d:r.d,u:r.t==='iso'?'s':r.t==='bw'?'Wdh.':'kg',day:r.date};});
+          return JSON.stringify({n:all.length,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,b0:b0,b1:b1,goal:bwGoalVal(),rc:rc});
+        }catch(e){return '';}})(\(jsString(String(days))))
+        """
+        guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { loaded = true; return }
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+        sessions = Int(n(o["n"]) ?? 0)
+        strength = (o["kr"] as? [[Any]] ?? []).compactMap { a in
+            guard let day = a.first as? String, let date = GlowrepShared.date(day, time: "12:00"), let v = n(a.count > 1 ? a[1] : nil) else { return nil }
+            return (date, v)
+        }
+        carpet = (o["cp"] as? [Any] ?? []).map { $0 as? String ?? "" }
+        streak = Int(n(o["st"]) ?? 0)
+        done = Int(n(o["dn"]) ?? 0)
+        need = Int(n(o["nd"]) ?? 0)
+        weeks = (o["ws"] as? [[Any]] ?? []).map { (Int(n($0.first) ?? 0), Int(n($0.count > 1 ? $0[1] : nil) ?? 0)) }
+        weightStart = n(o["b0"]); weightNow = n(o["b1"]); weightGoal = n(o["goal"])
+        records = (o["rc"] as? [[String: Any]] ?? []).enumerated().map { i, r in
+            TrendsRecord(id: "\(r["ex"] as? String ?? "")-\(i)", name: r["n"] as? String ?? "", value: n(r["v"]) ?? 0,
+                         delta: n(r["d"]) ?? 0, unit: r["u"] as? String ?? "", day: r["day"] as? String ?? "")
+        }
+        loaded = true
+    }
+}
+
+// Zeitraum für die ganze Seite und die Detailseiten: 7, 30, 90 oder 365 Tage
+enum TrendsSpan {
+    static let all: [(Int, String)] = [(7, "Woche"), (30, "Monat"), (90, "3 Monate"), (365, "Jahr")]
+    static func valid(_ d: Int) -> Int { all.contains { $0.0 == d } ? d : 30 }
+    // „als vor …“
+    static func ago(_ d: Int) -> String {
+        switch d { case 7: return "einer Woche"; case 90: return "drei Monaten"; case 365: return "einem Jahr"; default: return "einem Monat" }
+    }
+}
+
+struct TrendsPage: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @AppStorage(TrendsPeriod.key) private var storedDays = 30
+    @AppStorage("glowrep.trends.hero") private var hero = 0
+    @StateObject private var data = TrendsPageData()
+    @StateObject private var muscles = MuscleRecoveryData()
+    @Environment(\.openTrend) private var openTrend
+
+    private var days: Int { TrendsSpan.valid(storedDays) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if data.loaded && data.sessions < 2 {
+                empty
+            } else {
+                Picker("Zeitraum", selection: Binding(get: { days }, set: { storedDays = $0 })) {
+                    ForEach(TrendsSpan.all, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                .pickerStyle(.segmented)
+                .sensoryFeedback(.selection, trigger: storedDays)
+                carousel.padding(.top, 18)
+                overview.padding(.top, 18)
+                if !data.records.isEmpty { bests.padding(.top, 26) }
+            }
+        }
+        .padding(.bottom, 8)
+        .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
+            if engine.ready { await data.load(engine, days: days); await muscles.load(engine) }
+        }
+    }
+
+    // MARK: Drei Karten nebeneinander: wischen, links und rechts schaut die Nachbarkarte heraus (Jonas 2026-12-14)
+
+    @State private var heroID: Int?
+
+    private static let heroTitles = ["Kraft", "Rhythmus", "Vergleich"]
+
+    private var carousel: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(0..<3, id: \.self) { i in
+                        heroCard(i)
+                            .containerRelativeFrame(.horizontal) { w, _ in max(200, w - 64) }
+                            .id(i)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, 32, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $heroID)
+            .frame(height: Glow.largeText ? 440 : 345)
+            .padding(.horizontal, -20)          // Karten bis an den Bildschirmrand, damit die Nachbarn herausschauen
+            .onAppear { if heroID == nil { heroID = hero } }
+            .onChange(of: heroID) { _, v in if let v { hero = v } }
+            .sensoryFeedback(.selection, trigger: heroID)
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill((heroID ?? hero) == i ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary)).frame(width: 6, height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func heroCard(_ i: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Self.heroTitles[i]).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            switch i {
+            case 0: strengthHero
+            case 1: rhythmHero
+            default: compareHero
+            }
+        }
+        .padding(18)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private func say(_ t: String) -> some View {
+        Text(t).scaledFont(size: 22, weight: .bold).tracking(-0.3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: Kraft
+
+    private var strengthSentence: String {
+        guard let p = data.strengthPct else { return "Deine Kraftkurve entsteht gerade." }
+        let r = Int(p.rounded())
+        if r >= 1 { return "Du bist \(r) % stärker als vor \(TrendsSpan.ago(days))." }
+        if r <= -1 { return "\(abs(r)) % weniger Kraft als vor \(TrendsSpan.ago(days))." }
+        return "Du hältst deine Kraft von vor \(TrendsSpan.ago(days))."
+    }
+
+    private var strengthHero: some View {
+        Button { openTrend(.progress) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                say(strengthSentence)
+                let pts = data.strength
+                if pts.count >= 2 {
+                    let lo = min(98, (pts.map(\.1).min() ?? 100) - 1), hi = max(102, (pts.map(\.1).max() ?? 100) + 1)
+                    Chart {
+                        RuleMark(y: .value("Start", 100))
+                            .foregroundStyle(Color.secondary.opacity(0.5))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                        ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                            AreaMark(x: .value("Tag", p.0), yStart: .value("Basis", lo), yEnd: .value("Kraft", p.1))
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(Glow.ink.opacity(0.08))
+                            LineMark(x: .value("Tag", p.0), y: .value("Kraft", p.1))
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                                .foregroundStyle(Glow.ink)
+                        }
+                        if let last = pts.last {
+                            PointMark(x: .value("Tag", last.0), y: .value("Kraft", last.1))
+                                .symbolSize(70).foregroundStyle(Glow.ink)
+                        }
+                    }
+                    .chartYScale(domain: lo...hi)
+                    .chartYAxis(.hidden)
+                    .chartXAxis(.hidden)
+                    .frame(maxHeight: .infinity)
+                    .accessibilityHidden(true)
+                    HStack {
+                        Text(TrendFmt.short(GlowrepShared.day(pts.first!.0)))
+                        Spacer()
+                        Text("Heute")
+                    }
+                    .font(.caption2).foregroundStyle(.tertiary)
+                }
+                Text("Aus deinen besten Sätzen aller Übungen. Gestrichelt: der Stand vor \(TrendsSpan.ago(days)).")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TilePress())
+    }
+
+    // MARK: Rhythmus
+
+    private static let numberWords = ["", "Eine", "Zwei", "Drei", "Vier", "Fünf", "Sechs", "Sieben", "Acht", "Neun", "Zehn", "Elf", "Zwölf"]
+
+    private var rhythmSentence: String {
+        let s = data.streak
+        if s >= 2 { return "\(s < Self.numberWords.count ? Self.numberWords[s] : "\(s)") Wochen in Folge nach Plan trainiert." }
+        if s == 1 { return "Diese Woche läuft nach Plan." }
+        if data.need > 0 { return "\(data.done) von \(data.need) geplanten Trainings geschafft." }
+        return "Jede Spalte ist eine Woche."
+    }
+
+    private var rhythmHero: some View {
+        Button { openTrend(.training) } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                say(rhythmSentence)
+                let cells = data.carpet
+                if cells.count == 84 {
+                    HStack(spacing: 4) {
+                        ForEach(0..<12, id: \.self) { w in
+                            VStack(spacing: 4) {
+                                ForEach(0..<7, id: \.self) { d in cell(cells[w * 7 + d]) }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .accessibilityHidden(true)
+                }
+                HStack(spacing: 16) {
+                    legend("Training") { RoundedRectangle(cornerRadius: 3).fill(Glow.ink) }
+                    legend("Sportart") { RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.35)) }
+                    legend("ausgelassen") { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.secondary, lineWidth: 1.5) }
+                }
+            }
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TilePress())
+    }
+
+    @ViewBuilder private func cell(_ c: String) -> some View {
+        let r = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        switch c {
+        case "k": r.fill(Glow.ink).aspectRatio(1, contentMode: .fit)
+        case "y": r.fill(Glow.ink.opacity(0.35)).aspectRatio(1, contentMode: .fit)
+        case "x": r.strokeBorder(Color.secondary.opacity(0.8), lineWidth: 1.5).aspectRatio(1, contentMode: .fit)
+        case "f": r.fill(Color.clear).aspectRatio(1, contentMode: .fit)
+        default: r.fill(Color(uiColor: .tertiarySystemFill)).aspectRatio(1, contentMode: .fit)
+        }
+    }
+
+    private func legend<S: View>(_ t: String, @ViewBuilder _ shape: () -> S) -> some View {
+        HStack(spacing: 6) {
+            shape().frame(width: 10, height: 10)
+            Text(t).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: Vergleich: damals und heute als Linien
+
+    private struct Slope: Identifiable {
+        let id: String
+        let name: String
+        let from: String
+        let to: String
+        let change: Double      // relative Änderung, steuert die Neigung
+        let color: Color
+    }
+
+    private func healthAvg(_ kind: CoachKind, first: Bool) -> Double? {
+        guard let all = TopBar.score(coach.today, kind)?.long, !all.isEmpty else { return nil }
+        let today = GlowrepShared.day(Date())
+        let start = CoachMath.addDays(today, -(days - 1))
+        let pts = all.filter { $0.day >= start }
+        guard pts.count >= 4 else { return nil }
+        let k = max(2, min(7, pts.count / 3))
+        let part = first ? Array(pts.prefix(k)) : Array(pts.suffix(k))
+        return Double(part.map(\.value).reduce(0, +)) / Double(part.count)
+    }
+
+    private var slopes: [Slope] {
+        var out: [Slope] = []
+        if let p = data.strengthPct {
+            out.append(Slope(id: "kraft", name: "Kraft", from: "100", to: "\(Int((100 + p).rounded()))", change: p / 100, color: Glow.ink))
+        }
+        if let a = data.weightStart, let b = data.weightNow, a > 0 {
+            out.append(Slope(id: "kg", name: "Gewicht", from: "\(ProfileEditor.fmt(a)) kg", to: "\(ProfileEditor.fmt(b)) kg", change: (b - a) / a * 4, color: Glow.ink))
+        }
+        if let a = healthAvg(.recovery, first: true), let b = healthAvg(.recovery, first: false) {
+            out.append(Slope(id: "rec", name: "Erholung", from: "\(Int(a.rounded()))", to: "\(Int(b.rounded()))", change: (b - a) / 100,
+                             color: CoachColors.colors(.recovery, nil).last ?? .green))
+        }
+        return out
+    }
+
+    private var compareSentence: String {
+        let s = slopes
+        if s.isEmpty { return "Für den Vergleich fehlen noch Messwerte." }
+        let good = s.filter { $0.id == "kg" ? weightGood($0.change) : $0.change > 0.005 }.count
+        if good == s.count { return s.count == 1 ? "Seit \(sinceWord) geht es in die richtige Richtung." : "Seit \(sinceWord) zeigt alles in die richtige Richtung." }
+        if good == 0 { return "Seit \(sinceWord) ist noch nichts in Bewegung." }
+        return "Seit \(sinceWord): \(good) von \(s.count) Werten in die richtige Richtung."
+    }
+
+    private var sinceWord: String {
+        switch days { case 7: return "einer Woche"; case 90: return "drei Monaten"; case 365: return "einem Jahr"; default: return "einem Monat" }
+    }
+
+    // Gewicht: richtig ist die Richtung zum Ziel
+    private func weightGood(_ change: Double) -> Bool {
+        guard let g = data.weightGoal, let a = data.weightStart else { return false }
+        return g < a ? change < -0.002 : g > a ? change > 0.002 : abs(change) < 0.01
+    }
+
+    private var compareHero: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            say(compareSentence)
+            let s = slopes
+            if !s.isEmpty {
+                GeometryReader { g in
+                    let lane = g.size.height / CGFloat(s.count)
+                    let x0: CGFloat = 74, x1 = g.size.width - 100
+                    ZStack(alignment: .topLeading) {
+                        Path { p in p.move(to: CGPoint(x: x0, y: 0)); p.addLine(to: CGPoint(x: x0, y: g.size.height)) }
+                            .stroke(Color(uiColor: .separator), lineWidth: 1)
+                        Path { p in p.move(to: CGPoint(x: x1, y: 0)); p.addLine(to: CGPoint(x: x1, y: g.size.height)) }
+                            .stroke(Color(uiColor: .separator), lineWidth: 1)
+                        ForEach(Array(s.enumerated()), id: \.element.id) { i, l in
+                            let mid = lane * (CGFloat(i) + 0.5)
+                            let tilt = max(-lane * 0.38, min(lane * 0.38, CGFloat(l.change) * lane * 4))
+                            let y0 = mid + tilt, y1 = mid - tilt
+                            Path { p in p.move(to: CGPoint(x: x0, y: y0)); p.addLine(to: CGPoint(x: x1, y: y1)) }
+                                .stroke(l.color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                            Circle().strokeBorder(l.color, lineWidth: 2).background(Circle().fill(Glow.bg))
+                                .frame(width: 9, height: 9).position(x: x0, y: y0)
+                            Circle().fill(l.color).frame(width: 10, height: 10).position(x: x1, y: y1)
+                            Text(l.from).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                                .frame(width: x0 - 12, alignment: .trailing).position(x: (x0 - 12) / 2, y: y0)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(l.to).font(.headline).monospacedDigit()
+                                Text(l.name).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(width: g.size.width - x1 - 12, alignment: .leading)
+                            .position(x: x1 + 12 + (g.size.width - x1 - 12) / 2, y: y1 + 6)
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(s.map { "\($0.name) von \($0.from) auf \($0.to)" }.joined(separator: ", "))
+                HStack {
+                    Text("vor \(sinceWord)").frame(width: 130, alignment: .leading)
+                    Spacer()
+                    Text("heute").frame(width: 100, alignment: .leading)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Trag dein Gewicht ein oder trainiere ein paar Mal, dann erscheinen hier Kraft, Gewicht und Erholung im Vergleich.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    // MARK: Liste unter dem Bild
+
+    private func row<T: View>(_ title: String, _ sub: String?, _ route: TrendRoute, @ViewBuilder trailing: () -> T) -> some View {
+        Button { openTrend(route) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold))
+                    if let sub { Text(sub).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 8)
+                trailing()
+                Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 13).padding(.horizontal, 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var healthAverages: [(CoachKind, Int)] {
+        guard let t = coach.today else { return [] }
+        let start = CoachMath.addDays(GlowrepShared.day(Date()), -(days - 1))
+        return CoachKind.allCases.compactMap { k in
+            let pts = (TopBar.score(t, k)?.long ?? []).filter { $0.day >= start }
+            guard !pts.isEmpty else { return nil }
+            return (k, Int((Double(pts.map(\.value).reduce(0, +)) / Double(pts.count)).rounded()))
+        }
+    }
+
+    private var overview: some View {
+        VStack(spacing: 0) {
+            row("Regelmäßigkeit", data.need > 0 ? "\(data.done) von \(data.need) geplanten Trainings" : "Trainings im Zeitraum", .training) {
+                weekBars
+            }
+            if let w = data.weightNow {
+                Divider().padding(.leading, 16)
+                row("Körpergewicht", weightSub, .goal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(ProfileEditor.fmt(w)).font(.headline).monospacedDigit()
+                        Text("kg").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            let h = healthAverages
+            if !h.isEmpty {
+                Divider().padding(.leading, 16)
+                row("Gesundheit", "Schnitt im Zeitraum", .health(.recovery)) {
+                    HStack(spacing: 10) {
+                        ForEach(h, id: \.0) { item in
+                            let k = item.0, v = item.1
+                            VStack(spacing: 1) {
+                                Text("\(v)").font(.headline).monospacedDigit()
+                                HStack(spacing: 3) {
+                                    Circle().fill(CoachColors.colors(k, nil).last ?? .gray).frame(width: 6, height: 6)
+                                    Text(k == .recovery ? "Erhol." : k == .strain ? "Belast." : "Schlaf").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(k.title) \(v)")
+                        }
+                    }
+                }
+            }
+            if muscles.anyTrained {
+                Divider().padding(.leading, 16)
+                let ready = muscles.groups.filter { $0.level == .ready }.count
+                let busy = muscles.groups.filter { $0.level != .ready }.sorted { $0.pct < $1.pct }.prefix(2).map(\.name)
+                row("Muskeln", busy.isEmpty ? "Alle Muskeln sind erholt" : "\(busy.joined(separator: " und ")) \(busy.count == 1 ? "erholt" : "erholen") sich noch", .muscles) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(ready)").font(.headline).monospacedDigit()
+                        Text("von \(muscles.groups.count) bereit").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var weightSub: String? {
+        guard let w = data.weightNow, let g = data.weightGoal else { return nil }
+        let d = abs(w - g)
+        if d < 0.3 { return "Ziel \(ProfileEditor.fmt(g)) kg erreicht" }
+        return "noch \(ProfileEditor.fmt((d * 10).rounded() / 10)) kg bis \(ProfileEditor.fmt(g)) kg"
+    }
+
+    private var weekBars: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            ForEach(Array(data.weeks.enumerated()), id: \.offset) { _, w in
+                let need = max(1, w.1)
+                let f = min(1, CGFloat(w.0) / CGFloat(need))
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(w.0 >= w.1 && w.1 > 0 ? Glow.ink : Color.secondary.opacity(0.45))
+                    .frame(width: 9, height: max(3, 26 * f))
+            }
+        }
+        .frame(height: 26, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Neue Bestwerte
+
+    private var bests: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HomeSectionTitle(text: "Neue Bestwerte")
+            VStack(spacing: 0) {
+                ForEach(data.records) { r in
+                    row(r.name, "am \(TrendFmt.date(r.day, "d. MMMM"))", .progress) {
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text("\(ProfileEditor.fmt(r.value)) \(r.unit)").font(.subheadline.weight(.bold)).monospacedDigit()
+                            Text("+\(ProfileEditor.fmt(r.delta)) \(r.unit)").font(.caption.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }
+                    Divider().padding(.leading, 16)
+                }
+                row("Alle Übungen", "Verlauf jeder Übung", .progress) { EmptyView() }
+            }
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    // MARK: Neue Nutzer: Einladung statt Nullen
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            say(data.sessions == 1 ? "Dein erster Trend entsteht nach dem nächsten Training." : "Dein erster Trend entsteht nach dem zweiten Training.")
+            Canvas { ctx, size in
+                var p = Path()
+                let n = 6
+                for i in 0..<n {
+                    let x = size.width * CGFloat(i) / CGFloat(n - 1)
+                    let y = size.height * (0.85 - 0.5 * pow(CGFloat(i) / CGFloat(n - 1), 1.1))
+                    i == 0 ? p.move(to: CGPoint(x: x, y: y)) : p.addLine(to: CGPoint(x: x, y: y))
+                }
+                ctx.stroke(p, with: .color(.secondary.opacity(0.6)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 6]))
+            }
+            .frame(height: 90)
+            .accessibilityHidden(true)
+            Text("Hier siehst du dann, wie deine Kraft wächst, wie regelmäßig du trainierst und wie sich dein Gewicht entwickelt.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(data.sessions == 1 ? "Zum nächsten Training" : "Zum Training") { engine.show("today") }
+                .glowStyle(prominent: true)
+                .controlSize(.large)
+                .padding(.top, 4)
+            if let w = data.weightNow {
+                row("Körpergewicht", data.weightGoal.map { "Ziel \(ProfileEditor.fmt($0)) kg" }, .goal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(ProfileEditor.fmt(w)).font(.headline).monospacedDigit()
+                        Text("kg").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.top, 14)
+            }
+        }
+        .padding(.top, 14)
+    }
+}
