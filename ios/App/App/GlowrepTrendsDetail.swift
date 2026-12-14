@@ -444,7 +444,7 @@ struct TrainingBars: View {
 struct TrainingTrendDetail: View {
     @EnvironmentObject var engine: GlowrepEngine
     @StateObject private var data = TrainingTrendData()
-    @State private var period = UserDefaults.standard.integer(forKey: TrendsPeriod.key) == 30 ? "30" : "7"
+    @State private var period: String = { let d = UserDefaults.standard.integer(forKey: TrendsPeriod.key); return [7, 30, 90, 365].contains(d) ? "\(d)" : "30" }()
     @AppStorage("glowrep.trends.metric") private var metric = "min"
     @State private var sel: String?
 

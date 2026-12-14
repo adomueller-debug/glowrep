@@ -361,7 +361,7 @@ struct TabScreen: View {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
                              TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [],
-                                      sub: tabID == "today" ? nil : screen?.str("eyebrow"))
+                                      sub: tabID == "today" || tabID == "progress" ? nil : screen?.str("eyebrow"))
                              if let w = week {
                                  WeekView(node: w) { y in
                                      let p = y < 0
@@ -371,8 +371,8 @@ struct TabScreen: View {
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
                              // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
                              if tabID == "progress" {
-                                 HealthTrends()
-                                 TrendsBoard(recovery: NodePrune.find(screen?.list("nodes") ?? []) { $0.t == "recovery" })
+                                 // Neue Trends-Seite: Antwort als Satz + Kraft/Rhythmus/Vergleich + ruhige Liste (GlowrepTrendsPage.swift)
+                                 TrendsPage()
                              }
                          }))
                 .coordinateSpace(.named("fitList"))
