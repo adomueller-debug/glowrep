@@ -625,7 +625,7 @@ struct LiveWorkout: View {
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(Array(it.rows.enumerated()), id: \.offset) { j, r in
                 HStack(spacing: 8) {
-                    SetKindMenu(label: r.lab) { k in act("GW.setKind(\(j),'\(k)',\(it.index))") } tile: {
+                    SetKindMenu(label: r.lab, first: j == 0) { k in act("GW.setKind(\(j),'\(k)',\(it.index))") } tile: {
                         SetKindTile(label: r.lab, done: r.done, side: 38)
                     }
                     ForEach(Array(r.values.enumerated()), id: \.offset) { k, v in
@@ -1149,13 +1149,14 @@ struct SetKindTile: View {
 
 struct SetKindMenu<Tile: View>: View {
     let label: String
+    var first: Bool = true      // Aufwärmsatz nur als erster Satz (Jonas 2026-12-14)
     let pick: (String) -> Void
     @ViewBuilder let tile: () -> Tile
     var body: some View {
         let cur = SetKind.code(for: label)
         Menu {
             Section("Satz-Art") {
-                ForEach(SetKind.all, id: \.code) { k in
+                ForEach(SetKind.all.filter { first || $0.code != "w" || $0.code == cur }, id: \.code) { k in
                     Button { pick(k.code) } label: {
                         Label {
                             Text(k.title)

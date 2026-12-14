@@ -373,7 +373,7 @@ final class TrainingTrendData: ObservableObject {
           ['min','vol','sets','kcal'].forEach(function(m){var t=trendData(p,m);o.td[m]={v:t.vals,a:t.avg};o.lab=t.labels;});
           if(p==='7'||p==='30'){for(var d=R.from;d<=R.to;d=addDays(d,1))o.bs.push(d);}else if(p==='90'){var w=monday(R.from);while(w<=R.to){o.bs.push(w);w=addDays(w,7);}}else{var t0=parseISO(R.to);for(var k=11;k>=0;k--)o.bs.push(iso(new Date(t0.getFullYear(),t0.getMonth()-k,1)));}
           function add(a,r){a.n++;a.min+=r.min;a.kcal+=r.kcal;a.vol+=r.vol;a.sets+=r.sets;}
-          trSessions(R.from,R.to).forEach(function(x){var s=x[1],r=trSess(s),D=DAYS[s.day]||{};add(o.tot,r);o.list.push([s.date,D.title||('Tag '+s.day),s.day,r.min,r.sets,r.vol,r.kcal]);});
+          trSessions(R.from,R.to).forEach(function(x){var s=x[1],r=trSess(s),D=DAYS[s.day]||{};add(o.tot,r);o.list.push([s.date,dayName(s.day),s.day,r.min,r.sets,r.vol,r.kcal]);});
           if(p==='7'||p==='30'){o.prev={n:0,min:0,kcal:0,vol:0,sets:0};trSessions(addDays(R.from,-n),addDays(R.from,-1)).forEach(function(x){add(o.prev,trSess(x[1]));});}
           o.list.reverse();return JSON.stringify(o);
         }catch(e){return '';}})(\(jsString(period)))
