@@ -2364,6 +2364,37 @@ function painSwap(i, id) {
   s.sw = Object.assign({}, s.sw, { [slotKey(key, i)]: id }); s.updated = Date.now(); persist('session', sid);
   if (typeof hcClear === 'function') hcClear(); if (S.tab === 'today') renderToday(); window.dataChanged && dataChanged(); return true;
 }
+// Fragen an die eigenen Daten (Jonas 2026-12-15): Werkzeuge für Apples Modell. Sie liefern nur echte Zahlen
+// aus den Trainings; das Modell formuliert die Antwort, die App prüft, dass keine neuen Zahlen dazukommen.
+const askKg = v => String(Math.round(v * 10) / 10).replace('.', ',');
+function askEx(name) {
+  const id = voiceMatch(name || ''); if (!id) return { text: 'Keine Übung mit diesem Namen gefunden.' };
+  const t = TRACK[id].type, u = t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg', h = exHistory(id);
+  if (!h.length) return { text: EX[id].n + ': noch keine Trainings eingetragen.', name: EX[id].n };
+  const pts = h.map(x => ({ d: x.date, v: metricOf(x.best, t) })).filter(x => x.v != null), last = pts.slice(-12);
+  const best = pts.reduce((a, b) => b.v > a.v ? b : a, pts[0]), first = pts[0], now = pts[pts.length - 1];
+  const line = x => x.d + ': ' + askKg(x.v) + ' ' + u;
+  return { name: EX[id].n, unit: u, series: last, text: EX[id].n + ' (' + pts.length + ' Trainings). Erstes: ' + line(first) + '. Letztes: ' + line(now) + '. Bestes: ' + line(best) + '. Verlauf: ' + last.map(line).join('; ') };
+}
+function askBw() {
+  const b = (S.profile.bw || []).slice().sort((a, c) => a.d < c.d ? -1 : 1).filter(x => x.kg != null), g = bwGoalVal(), st = num(S.profile.bwStart);
+  if (!b.length) return { text: 'Noch kein Gewicht eingetragen.' };
+  const last = b.slice(-16).map(x => ({ d: x.d, v: +x.kg }));
+  return { name: 'Körpergewicht', unit: 'kg', series: last, text: 'Gewicht. Start: ' + (st != null ? askKg(st) + ' kg' : 'unbekannt') + '. Ziel: ' + (g != null ? askKg(g) + ' kg' : 'keins') + '. Messungen: ' + last.map(x => x.d + ' ' + askKg(x.v) + ' kg').join('; ') };
+}
+function askRange(p) {
+  const td = today(), from = p === 'jahr' ? addDays(td, -364) : p === 'monat' ? addDays(td, -29) : monday(td);
+  return { from, to: addDays(td, 1), label: p === 'jahr' ? 'letzte 12 Monate' : p === 'monat' ? 'letzte 30 Tage' : 'diese Woche' };
+}
+function askStats(p) {
+  const r = askRange(p), c = rangeStats(r.from, r.to);
+  return { text: 'Zeitraum ' + r.label + ' (' + r.from + ' bis ' + today() + '): ' + c.trainings + ' Trainings, ' + c.sets + ' Sätze, ' + askKg(c.vol) + ' kg bewegt.' };
+}
+function askRecords(p) {
+  const r = askRange(p), L = recordsList().filter(x => x.date >= r.from && x.date < r.to).sort((a, b) => b.d - a.d).slice(0, 8);
+  if (!L.length) return { text: 'Keine neuen Bestwerte im Zeitraum ' + r.label + '.' };
+  return { text: 'Bestwerte ' + r.label + ': ' + L.map(x => (EX[x.ex] ? EX[x.ex].n : x.ex) + ' ' + askKg(x.v) + (x.t === 'iso' ? ' s' : x.t === 'bw' ? ' Wdh.' : ' kg') + ' am ' + x.date + ' (plus ' + askKg(x.d) + ')').join('; ') };
+}
 function pickList(q) {
   if (SH.prepAdd && SH.addMode) return prepPickList(q);
   const add = !!SH.addMode || !!SH.lib, base = add ? null : dayItems(SH.day)[SH.idx].ex, cur = add ? null : itemFor(SH.day, SH.idx, curDate()).ex;

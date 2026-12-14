@@ -890,12 +890,19 @@ final class NowPhrase: ObservableObject {
         #endif
     }
 
+    // Ziffernfolgen ohne führende Nullen („03“ und „3“ gelten als gleich)
     static func numbers(_ s: String) -> Set<String> {
         var out = Set<String>(), cur = ""
-        for ch in s {
-            if ch.isNumber { cur.append(ch) } else if !cur.isEmpty { out.insert(cur); cur = "" }
+        func flush() {
+            guard !cur.isEmpty else { return }
+            let t = String(cur.drop(while: { $0 == "0" }))
+            out.insert(t.isEmpty ? "0" : t)
+            cur = ""
         }
-        if !cur.isEmpty { out.insert(cur) }
+        for ch in s {
+            if ch.isASCII && ch.isNumber { cur.append(ch) } else { flush() }
+        }
+        flush()
         return out
     }
 

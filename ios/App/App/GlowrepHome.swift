@@ -219,6 +219,8 @@ struct HomeScreen: View {
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
                     SuppCard(supps: supps)
+                    // Fragen an deine Daten (nur mit Apple Intelligence, GlowrepAsk.swift)
+                    AskRow()
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
                     } else if coach.today == nil && !coach.loading {

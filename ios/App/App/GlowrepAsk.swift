@@ -1,0 +1,264 @@
+import Charts
+import SwiftUI
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+// MARK: - Fragen an deine Daten (Jonas 2026-12-15)
+// „Wie hat sich meine Kniebeuge seit Oktober entwickelt?“ Apples Modell ruft Werkzeuge auf, die echte Zahlen aus
+// der Web-App holen (askEx, askBw, askStats, askRecords). Die Antwort wird nur gezeigt, wenn alle Zahlen darin auch
+// in diesen Daten vorkommen; sonst zeigt die App die Daten selbst. Nur mit Apple Intelligence.
+
+struct AskPoint: Identifiable { let id = UUID(); let date: Date; let v: Double }
+
+@MainActor
+final class AskData: ObservableObject {
+    static let shared = AskData()
+    weak var engine: GlowrepEngine?
+    @Published var series: [AskPoint] = []
+    @Published var seriesName = ""
+    @Published var unit = ""
+    private(set) var facts: [String] = []
+
+    func reset() { series = []; seriesName = ""; unit = ""; facts = [] }
+
+    // Werkzeug ruft die Web-App; Text geht ans Modell, eine Reihe (falls da) in die Grafik
+    func run(_ expr: String) async -> String {
+        guard let e = engine, let o = await e.json(expr) as? [String: Any] else { return "Keine Daten." }
+        let text = o["text"] as? String ?? "Keine Daten."
+        facts.append(text)
+        if let s = o["series"] as? [[String: Any]], !s.isEmpty {
+            series = s.compactMap { p in
+                guard let d = p["d"] as? String, let date = GlowrepShared.date(d, time: "12:00"), let v = (p["v"] as? NSNumber)?.doubleValue else { return nil }
+                return AskPoint(date: date, v: v)
+            }
+            seriesName = o["name"] as? String ?? ""
+            unit = o["unit"] as? String ?? ""
+        }
+        return text
+    }
+
+    // Zahlen der Antwort müssen in Frage oder Daten vorkommen (Zahlen als Ziffernfolgen, 81,4 → 81 und 4)
+    func trusted(_ answer: String, question: String) -> Bool {
+        let known = NowPhrase.numbers(question + " " + facts.joined(separator: " "))
+        return NowPhrase.numbers(answer).isSubset(of: known)
+    }
+}
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, *)
+struct AskExTool: Tool {
+    let name = "uebungsverlauf"
+    let description = "Liefert den Verlauf einer Kraftübung: bestes Gewicht oder beste Wiederholungen pro Training mit Datum."
+    @Generable struct Arguments {
+        @Guide(description: "Name der Übung, zum Beispiel Kniebeuge oder Bankdrücken")
+        var uebung: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        await AskData.shared.run("askEx(\(jsString(arguments.uebung)))")
+    }
+}
+
+@available(iOS 26.0, *)
+struct AskBwTool: Tool {
+    let name = "koerpergewicht"
+    let description = "Liefert Start-, Ziel- und gemessenes Körpergewicht mit Datum."
+    @Generable struct Arguments {
+        @Guide(description: "Immer leer lassen")
+        var hinweis: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        await AskData.shared.run("askBw()")
+    }
+}
+
+@available(iOS 26.0, *)
+struct AskStatsTool: Tool {
+    let name = "trainingsumfang"
+    let description = "Liefert Anzahl Trainings, Sätze und bewegte Kilogramm in einem Zeitraum."
+    @Generable struct Arguments {
+        @Guide(description: "Zeitraum", .anyOf(["woche", "monat", "jahr"]))
+        var zeitraum: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        await AskData.shared.run("askStats(\(jsString(arguments.zeitraum)))")
+    }
+}
+
+@available(iOS 26.0, *)
+struct AskRecordsTool: Tool {
+    let name = "bestwerte"
+    let description = "Liefert neue Bestwerte (persönliche Rekorde) in einem Zeitraum."
+    @Generable struct Arguments {
+        @Guide(description: "Zeitraum", .anyOf(["woche", "monat", "jahr"]))
+        var zeitraum: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        await AskData.shared.run("askRecords(\(jsString(arguments.zeitraum)))")
+    }
+}
+
+@available(iOS 26.0, *)
+enum AskModel {
+    static func answer(_ q: String) async -> String? {
+        guard case .available = SystemLanguageModel.default.availability else { return nil }
+        let today = GlowrepShared.day(Date())
+        let session = LanguageModelSession(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool()], instructions: """
+        Du bist der ruhige Coach der Fitness-App celado und beantwortest Fragen zu den eigenen Trainingsdaten. \
+        Hol dir die Zahlen immer über die Werkzeuge. Nenn nur Zahlen, die ein Werkzeug geliefert hat, und rechne nicht selbst. \
+        Antworte auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. \
+        Wenn die Werkzeuge keine passenden Daten liefern, sag das ehrlich. Keine medizinischen Ratschläge.
+        """)
+        do {
+            let r = try await session.respond(to: "Heute ist \(today). Frage: \(q)")
+            return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            return nil
+        }
+    }
+}
+#endif
+
+struct AskSheet: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var data = AskData.shared
+    @ObservedObject private var theme = GlowTheme.shared
+    @State private var question = ""
+    @State private var asked = ""
+    @State private var answer: String?
+    @State private var plain = false
+    @State private var busy = false
+    @FocusState private var focus: Bool
+
+    private let ideas = ["Wie entwickelt sich meine Kniebeuge?", "Wie viel habe ich diesen Monat trainiert?",
+                         "Wie hat sich mein Gewicht verändert?", "Welche Bestwerte hatte ich diese Woche?"]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if busy {
+                        HStack(spacing: 10) { ProgressView(); Text("Schaue in deine Daten …").foregroundStyle(.secondary) }
+                    } else if let a = answer {
+                        result(a)
+                    } else {
+                        Text("Frag nach deinen Trainings, Bestwerten oder deinem Gewicht.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(ideas, id: \.self) { i in
+                                Button(i) { question = i; Task { await ask() } }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Glow.onSoft)
+                                    .padding(.horizontal, 14).frame(minHeight: 40)
+                                    .background(Glow.soft, in: Capsule())
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .navigationTitle("Frag celado")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 10) {
+                    TextField("Deine Frage", text: $question, axis: .vertical)
+                        .lineLimit(1...3)
+                        .focused($focus)
+                        .submitLabel(.send)
+                        .onSubmit { Task { await ask() } }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                    Button { Task { await ask() } } label: {
+                        Image(systemName: "arrow.up").font(.headline).frame(width: 30, height: 30)
+                    }
+                    .glowStyle(prominent: true)
+                    .buttonBorderShape(.circle)
+                    .disabled(busy || question.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Fragen")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.bar)
+            }
+        }
+        .onAppear { AskData.shared.engine = engine }
+    }
+
+    @ViewBuilder private func result(_ a: String) -> some View {
+        Text(asked).font(.subheadline).foregroundStyle(.secondary)
+        Text(a).font(.system(.title3, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+        if plain {
+            Text("Das sind die Zahlen aus deinen Trainings. Eine Zusammenfassung war mir zu unsicher.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if data.series.count >= 2 {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(data.seriesName).font(.subheadline.weight(.semibold))
+                Chart(data.series) { p in
+                    LineMark(x: .value("Datum", p.date), y: .value(data.unit, p.v))
+                        .foregroundStyle(Glow.ink).interpolationMethod(.monotone)
+                    PointMark(x: .value("Datum", p.date), y: .value(data.unit, p.v))
+                        .foregroundStyle(p.id == data.series.last?.id ? theme.day : Glow.ink).symbolSize(p.id == data.series.last?.id ? 60 : 18)
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 160)
+                .accessibilityLabel("Verlauf \(data.seriesName)")
+            }
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        Button("Neue Frage") { withAnimation(.smooth) { answer = nil; question = ""; focus = true } }
+            .font(.subheadline.weight(.semibold))
+    }
+
+    private func ask() async {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !busy else { return }
+        focus = false
+        busy = true
+        asked = q
+        data.reset()
+        var out: String?
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) { out = await AskModel.answer(q) }
+        #endif
+        busy = false
+        if let o = out, !o.isEmpty, data.trusted(o, question: q) {
+            plain = false
+            withAnimation(.smooth) { answer = o }
+        } else if let f = data.facts.last {
+            plain = true
+            withAnimation(.smooth) { answer = f }
+        } else {
+            plain = false
+            withAnimation(.smooth) { answer = "Dazu habe ich in deinen Daten nichts gefunden. Frag zum Beispiel nach einer Übung, deinem Gewicht oder deinen Bestwerten." }
+        }
+        question = ""
+    }
+}
+
+// Schmale Zeile ganz unten auf Home (nur mit Apple Intelligence)
+struct AskRow: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var open = false
+    var body: some View {
+        if CeladoAI.available {
+            Button { open = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "text.magnifyingglass").foregroundStyle(Glow.ink)
+                    Text("Frag celado").font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Spacer()
+                    Text("zu deinen Daten").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 52)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $open) { AskSheet().environmentObject(engine) }
+        }
+    }
+}
