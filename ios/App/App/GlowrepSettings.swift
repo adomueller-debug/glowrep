@@ -736,7 +736,7 @@ struct ProfileEditor: View {
           var acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'';
           return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:String(S.profile.exp||P.exp||''),
             focus:S.profile.focus||'',warm:S.profile.warm||'erg',mob:S.profile.mob!==false,reha:rehaOn(),areas:rehaAreas(),lvl:String(rehaLvl()),
-            days:Object.keys(DAYS).filter(function(k){return DAYS[k].items&&DAYS[k].items.length;}).map(function(k){return [DAYS[k].wd,k,DAYS[k].title];}),
+            days:Object.keys(DAYS).filter(function(k){return DAYS[k].items&&DAYS[k].items.length;}).map(function(k){return [DAYS[k].wd,k,dayName(k)];}),
             sports:actList().map(function(a){return [actName(a),a.wd!=null?WD[a.wd]:a.d];}),
             email:acc,n:Object.keys(S.sessions).length,
             opts:{goal:q('goal'),span:q('span'),rate:q('rate'),exp:LVL.map(function(x){return [x[0],x[1]];}),focus:FOCUS.map(function(x){return [x[0],x[1]];}),
@@ -1131,7 +1131,7 @@ struct CalendarSettings: View {
     private func load() async {
         let expr = """
         (function(){var T=calTimes();return {wk:T.wk,we:T.we,on:!!(S.profile.cal&&S.profile.cal.on),ok:!!calSubOK(),
-          ev:calEvents().map(function(e){var id=e.act?'a:'+e.act:'k:'+e.k;return {id:id,wd:e.wd,title:e.act?e.lbl:'Tag '+e.k+' · '+((DAYS[e.k]||{}).title||''),mn:e.mn,own:!!calT(id),t:e.start.slice(9,11)+':'+e.start.slice(11,13)};})};})()
+          ev:calEvents().map(function(e){var id=e.act?'a:'+e.act:'k:'+e.k;return {id:id,wd:e.wd,title:e.act?e.lbl:dayName(e.k),mn:e.mn,own:!!calT(id),t:e.start.slice(9,11)+':'+e.start.slice(11,13)};})};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         loaded = false
@@ -2285,7 +2285,7 @@ struct PlanWeekBoard: View {
         return "Am \(dayName(a.to)) ist schon \(label(a.to))"
     }
 
-    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : "Tag \(d.key ?? "")" }
+    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : PlanFocus.shared.title(d.key ?? "") }
     private func dayName(_ d: PlanDay) -> String { CalendarSettings.days[d.wd] }
 
     @ViewBuilder private func row(_ day: PlanDay) -> some View {
@@ -2313,7 +2313,7 @@ struct PlanWeekBoard: View {
                     }
                     .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(k == "Y" ? "Yoga" : "Tag \(k) · \(planFocus.title(k))").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(k == "Y" ? "Yoga" : planFocus.title(k)).font(.subheadline.weight(.semibold)).lineLimit(1)
                         if let c = c {
                             Button { clash = day } label: {
                                 Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
@@ -2469,7 +2469,7 @@ private struct TimeSheet: View {
             VStack(spacing: 8) {
                 DatePicker("Uhrzeit", selection: $t, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel).labelsHidden()
-                Text(base ? "Gilt jede Woche für \(day.key == "Y" ? "Yoga" : "Tag \(day.key ?? "")")." : "Gilt nur am \(CalendarSettings.days[day.wd]), \(day.d ?? 0).")
+                Text(base ? "Gilt jede Woche für \(day.key == "Y" ? "Yoga" : PlanFocus.shared.title(day.key ?? ""))." : "Gilt nur am \(CalendarSettings.days[day.wd]), \(day.d ?? 0).")
                     .font(.footnote).foregroundStyle(.secondary)
                 if !base && day.own {
                     Button("Zurück auf die übliche Zeit") { save(nil); dismiss() }.font(.footnote.weight(.semibold))

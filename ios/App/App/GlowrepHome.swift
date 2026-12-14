@@ -817,9 +817,9 @@ final class HomeTraining: ObservableObject {
           var tm=parseISO(cd);tm.setDate(tm.getDate()+1);var td=iso(tm),tk=dayKeyFor(td),tD=DAYS[tk],twd=tm.getDay();
           var items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps,a:i.adj?1:0};}):[];
           var da=d?dayAdj(cd,k):null;
-          return JSON.stringify({key:d?k:null,title:d?d.title:null,items:items,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k):null,items:items,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
-            next:tD?{key:tk,title:tD.title,time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
+            next:tD?{key:tk,title:dayName(tk),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
             nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
             acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id)};})});
@@ -901,7 +901,7 @@ struct EnergyPlan {
 
         // Krafttraining aus dem Plan
         if let key = train.dayKey {
-            let label = "Tag \(key)"
+            let label = PlanFocus.shared.title(key)
             if let s = train.started, let f = train.finished {
                 if !recorded(s, f) { p.items.append(EnergyItem(start: s, end: f, label: label, symbol: "dumbbell.fill", done: true)) }
             } else {
@@ -1289,7 +1289,7 @@ struct TodayCard: View {
         var tomorrow = ""
         if let k = early ? train.dayKey : train.nextKey {
             let title = early ? train.title : train.nextTitle, time = early ? train.time : train.nextTime
-            tomorrow = (early ? " Heute" : " Morgen") + " steht Tag \(k)" + (title.map { " (\($0))" } ?? "") + (time.map { " um \($0) Uhr" } ?? "") + " an."
+            tomorrow = (early ? " Heute" : " Morgen") + " steht " + (title ?? PlanFocus.shared.title(k)) + (time.map { " um \($0) Uhr" } ?? "") + " an."
         } else {
             let a = early ? train.acts.map(\.name) : train.nextActs
             if !a.isEmpty { tomorrow = (early ? " Heute" : " Morgen") + " steht \(Self.and(a)) an." }
@@ -1317,7 +1317,7 @@ struct TodayCard: View {
             let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
             return Rec(symbol: p.symbol, headline: t?.headline ?? "Pause", text: (t?.advice ?? "") + (days > 1 ? " Tag \(days) der Pause." : ""), level: nil)
         }
-        let tag = train.dayKey.map { "Tag \($0)" } ?? "dein Training"
+        let tag = train.dayKey.map { PlanFocus.shared.title($0) } ?? "dein Training"
         if train.started != nil && train.finished == nil {
             let m = Int(now.timeIntervalSince(train.started ?? now) / 60)
             return Rec(symbol: "figure.strengthtraining.traditional", headline: "Training läuft",

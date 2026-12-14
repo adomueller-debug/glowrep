@@ -307,7 +307,7 @@ struct TabScreen: View {
                 let key = String(tag.dropFirst(4))
                 let f = planFocus.look(key)
                 let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
-                return UINode(["t": "row", "title": "\(tag) · \(planFocus.title(key))", "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
+                return UINode(["t": "row", "title": planFocus.title(key), "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
             } + tail
         case "progress" where back == nil:
             // alles Wichtige steht jetzt in den nativen Kacheln oben
@@ -2041,7 +2041,7 @@ final class PlanFocus: ObservableObject {
     nonisolated static let shared = PlanFocus()
     @Published var byKey: [String: DayFocus] = [:]
     @Published var emph: [String: [DayFocus]] = [:]
-    @Published var names: [String: String] = [:]   // Plantitel („Ganzkörper A“), überall gleich (Jonas 2026-12-14)
+    @Published var names: [String: String] = [:]   // dayName(k) aus der Web-App: Art des Trainings, ohne A/B/C (Jonas 2026-12-14)
     private var loadedAt = Date.distantPast
     nonisolated init() {}
 
@@ -2058,7 +2058,7 @@ final class PlanFocus: ObservableObject {
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { return }
         byKey = o.mapValues { DayFocus.from($0) }
         emph = o.mapValues { DayFocus.emphasis($0) }
-        if let t = await engine.evaluate("(function(){try{var o={};Object.keys(DAYS).forEach(function(k){o[k]=(DAYS[k].title||'').trim();});return JSON.stringify(o);}catch(e){return '';}})()"),
+        if let t = await engine.evaluate("(function(){try{var o={};Object.keys(DAYS).forEach(function(k){o[k]=dayName(k);});return JSON.stringify(o);}catch(e){return '';}})()"),
            let d = t.data(using: .utf8), let n = (try? JSONSerialization.jsonObject(with: d)) as? [String: String] {
             names = n.filter { !$0.value.isEmpty }
         }
@@ -3480,14 +3480,14 @@ struct PlanDayHeader: View {
                         .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
-                            Text("Tag " + key).font(.title3.weight(.bold)).foregroundStyle(.primary)
+                            Text(planFocus.title(key)).font(.title3.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
                             if toggle != nil {
                                 Image(systemName: "chevron.down").symbolA11y("chevron.down")
                                     .font(.footnote.weight(.bold)).foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(open ? 0 : -90))
                             }
                         }
-                        Text(open || n == 0 ? planFocus.title(key) : "\(planFocus.title(key)) · \(n) \(n == 1 ? "Übung" : "Übungen")")
+                        Text(n == 0 ? "Noch keine Übungen" : "\(n) \(n == 1 ? "Übung" : "Übungen")")
                             .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
@@ -4334,7 +4334,7 @@ struct ExerciseLog: View {
                 HStack(spacing: 12) {
                     // Satz-Art als Auswahl mit Erklärung, im Feld steht das Kürzel (AW, D, V)
                     if r.str("wact") != nil {
-                        SetKindMenu(label: r.str("i") ?? "") { k in engine.js("GW.setKind(\(i),'\(k)')") } tile: {
+                        SetKindMenu(label: r.str("i") ?? "", first: i == 0) { k in engine.js("GW.setKind(\(i),'\(k)')") } tile: {
                             SetKindTile(label: r.str("i") ?? "", done: done, side: 30)
                         }
                     } else {
