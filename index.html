@@ -2721,6 +2721,8 @@ function syncText() {
 let HC = {};
 const hcClear = () => { HC = {}; };
 function sessionsSorted() { if (HC.ss) return HC.ss; return HC.ss = Object.entries(S.sessions).filter(([, s]) => s && s.date).sort((a, b) => a[1].date < b[1].date ? -1 : a[1].date > b[1].date ? 1 : (a[1].created || 0) - (b[1].created || 0)); }
+// Aufwärmsätze kommen zu den geplanten Sätzen dazu, sie ersetzen keinen Arbeitssatz (Jonas 2026-12-14)
+function setN(it, arr) { arr = arr || []; return Math.max(it.sets + arr.filter(x => x && x.w).length, arr.length); }
 function doneSets(sess, ex) { return ((sess.ex || {})[ex] || []).filter(x => x && x.d && !x.w); }
 function bestOf(sets, type) {
   if (!sets.length) return null;
@@ -2997,7 +2999,7 @@ function prefill(it, sid, i) {
 // Gewicht eines Satzes geändert: in alle späteren, noch offenen Sätze übernehmen (auch nachträglich in der Pause)
 function carryKg(s, sid, it, j, kg) {
   if (kg == null || !s || !s.ex || !s.ex[it.ex] || (s.ex[it.ex][j] && s.ex[it.ex][j].w)) return;
-  const arr = s.ex[it.ex], n = Math.max(it.sets, arr.length);
+  const arr = s.ex[it.ex], n = setN(it, arr);
   for (let k = j + 1; k < n; k++) {
     const x = arr[k]; if (x && x.d) continue; if (x && x.w) continue;
     if (x) x.kg = kg;
@@ -3076,7 +3078,7 @@ function renderSheet() {
     const it = itemFor(key, SH.idx, curDate()), ex = EX[it.ex], sid = sidFor(d, key), s = S.sessions[sid];
     const t = it.type, fl = fieldsFor(t);
     const sets = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0;
-    const n = Math.max(it.sets, sets);
+    const n = setN(it, s && s.ex && s.ex[it.ex]);
     h += `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">${dayTag(key)} · ${dayOrder(key, curDate(), S.sessions[sidFor(curDate(), key)]).indexOf(SH.idx) + 1}/${dayItems(key).length}</span><span style="width:44px"></span></div>`;
     // Trainingsmodus: Figur kompakt, gleich darunter Titel, Ziel und Sätze; Variante, Muskeln, Notiz und Anleitung folgen unter den Sätzen
     h += `<div class="stage stage-ex" id="stage">${ex.view === 'front' && !ex.noGround ? '<span class="view-tag">Vorderansicht</span>' : ex.noGround ? '<span class="view-tag">Ansicht von oben</span>' : ''}${figSVG(it.ex, 0)}${musStripHTML(it.ex)}<span class="ztag" id="ztag"></span></div>`;
@@ -3861,7 +3863,7 @@ function skipEx(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d,
 /* ---------- delete a single set (swipe left on a set in the exercise sheet) ---------- */
 function delSet(i) {
   const key = SH.day, idx = SH.idx, d = curDate(), sid = sidFor(d, key), it = itemFor(key, idx, d), s = sess(sid, key, d, true);
-  const arr = (s.ex && s.ex[it.ex]) || [], n = Math.max(it.sets, arr.length);
+  const arr = (s.ex && s.ex[it.ex]) || [], n = setN(it, arr);
   if (n <= 1) { toast('Mindestens ein Satz bleibt'); renderSheet(); return; }
   const prev = { arr: dclone(arr), nset: s.nset ? Object.assign({}, s.nset) : undefined, draft: Object.assign({}, SH.draft) };
   s.ex = Object.assign({}, s.ex); const na = arr.slice(); if (i < na.length) na.splice(i, 1); s.ex[it.ex] = na;
@@ -4490,7 +4492,7 @@ const GW = window.GW = {
   sel() { const key = curDayKey(), d = curDate(); if (!(key in DAYS)) return null; const sid = sidFor(d, key); return { sid, s: sess(sid, key, d, true), key, d }; },
   item(L, i) {
     const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it || !EX[it.ex]) return null;
-    const arr = (s.ex || {})[it.ex] || [], n = Math.max(it.sets, arr.length), fl = fieldsFor(it.type);
+    const arr = (s.ex || {})[it.ex] || [], n = setN(it, arr), fl = fieldsFor(it.type);
     const lab = setLabels(Array.from({ length: n }, (_, j) => arr[j] || null));
     const rows = Array.from({ length: n }, (_, j) => { const x = arr[j], v = prefill(it, sid, j) || {}; return { lab: lab[j], d: !!(x && x.d), w: !!(x && x.w), v: fl.map(([f]) => v[f] == null ? '' : fmt(v[f], 2)) }; });
     return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: it.type === 'cardio' ? String(it.reps) : `${it.sets} × ${it.reps} ${unitOf(it.type)}${it.side ? ' pro Seite' : ''}`, fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null };
@@ -4588,10 +4590,10 @@ const GW = window.GW = {
     if (j < 0) { openEx(L.key, i); return; }
     if (!GW.tick(i, j)) openEx(L.key, i);
   },
-  add(i) { const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return; const n = Math.max(it.sets, s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n }); GW.touch(L); },
+  add(i) { const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return; const n = Math.max(it.sets, ((s.ex && s.ex[it.ex]) || []).filter(x => !(x && x.w)).length) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n }); GW.touch(L); },
   del(i, j) {
     const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return;
-    const arr = (s.ex && s.ex[it.ex]) || [], n = Math.max(it.sets, arr.length);
+    const arr = (s.ex && s.ex[it.ex]) || [], n = setN(it, arr);
     if (n <= 1) { toast('Mindestens ein Satz bleibt'); return; }
     s.ex = Object.assign({}, s.ex); const na = arr.slice(); if (j < na.length) na.splice(j, 1); s.ex[it.ex] = na;
     s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n - 1 }); SH.draft = {}; GW.touch(L);
@@ -5412,7 +5414,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = PW(ss)[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; renderSheet(); renderToday(); return; }
   if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim(); if (!n) return; const fb = (SH.pickCat && SH.pickCat !== 'all' && SH.pickCat !== 'sim' && Object.keys(EX).find(x => TRACK[x] && !PREP_IDS.has(x) && catsOf(x).includes(SH.pickCat))) || 'gobletsq'; const base = SH.addMode ? fb : dayItems(SH.day)[SH.idx].ex, bt = TRACK[base] || {}; const id = 'c_' + normQ(n).replace(/[^a-z0-9]+/g, '').slice(0, 24) + '_' + Date.now().toString(36).slice(-3); S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, like: base, g: groupOf(base), type: bt.type === 'cardio' ? 'cardio' : bt.type === 'iso' ? 'iso' : 'w', side: bt.side ? 1 : 0 } }); persist('profile'); regCustoms(); const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (SH.addMode) { s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday(); openEx(key, dayItems(key, d).length - 1); toast('Eigene Übung angelegt und hinzugefügt'); return; } s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: id }); persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0; renderSheet(); toast('Eigene Übung angelegt'); return; }
   if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; renderSheet(); return; }
-  if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()), key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); const n = Math.max(it.sets, s.ex && s.ex[it.ex] ? s.ex[it.ex].length : 0) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, SH.idx)]: n }); persist('session', sid); renderSheet(); return; }
+  if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()), key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); const n = Math.max(it.sets, ((s.ex && s.ex[it.ex]) || []).filter(x => !(x && x.w)).length) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, SH.idx)]: n }); persist('session', sid); renderSheet(); return; }
   if (t.dataset.sdel != null) { delSet(+t.dataset.sdel); return; }
 });
 $('#sheet').addEventListener('input', e => {
@@ -5988,7 +5990,7 @@ $('#shBot').addEventListener('click', e => {
 // profile.actDone = { 'YYYY-MM-DD': { id: 1 } }; profile.ovr[date] = 'R' means: training removed for that day
 const SPORTS = [['fussball', 'Fußball', '⚽', 90, 2], ['padel', 'Padel', '🎾', 90, 2], ['joggen', 'Joggen', '🏃', 30, 1], ['rad', 'Radfahren', '🚴', 60, 1], ['schwimmen', 'Schwimmen', '🏊', 45, 2], ['tennis', 'Tennis', '🎾', 90, 2], ['basketball', 'Basketball', '🏀', 90, 2], ['volleyball', 'Volleyball', '🏐', 90, 2], ['handball', 'Handball', '🤾', 90, 3], ['hockey', 'Hockey', '🏑', 90, 3], ['badminton', 'Badminton', '🏸', 60, 2], ['tischtennis', 'Tischtennis', '🏓', 60, 2], ['klettern', 'Klettern', '🧗', 90, 2], ['wandern', 'Wandern', '🥾', 120, 1], ['spazieren', 'Spazieren', '🚶', 45, 1], ['yoga', 'Yoga', '🧘', 60, 1], ['kampfsport', 'Kampfsport', '🥊', 90, 3], ['tanzen', 'Tanzen', '💃', 60, 2], ['rudern', 'Rudern', '🚣', 45, 2], ['ski', 'Ski', '⛷️', 180, 2], ['hiit', 'HIIT', '🔥', 30, 3], ['andere', 'Andere', '✨', 60, 2]];
 const SPORT = {}; SPORTS.forEach(x => SPORT[x[0]] = x);
-const INT = { 1: ['Locker', 'Du kannst dich dabei gut unterhalten. Zum Beispiel Auslaufen, lockeres Joggen oder Radfahren.'], 2: ['Intensiv', 'Fordernd, aber gleichmäßig. Zum Beispiel Fußballtraining oder Padel.'], 3: ['High Intensity', 'Am Limit, mit Sprints oder Intervallen. Zum Beispiel ein Spiel oder HIIT.'] };
+const INT = { 1: ['Locker', 'Du kannst dich dabei gut unterhalten. Zum Beispiel Auslaufen, lockeres Joggen oder Radfahren.'], 2: ['Intensiv', 'Fordernd, aber gleichmäßig. Zum Beispiel Fußballtraining oder Padel.'], 3: ['Sehr intensiv', 'Am Limit, mit Sprints oder Intervallen. Zum Beispiel ein Spiel oder HIIT.'] };
 const CHK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const actList = () => Array.isArray(S.profile.acts) ? S.profile.acts.filter(a => a && SPORT[a.sp]) : [];
 const actWeekly = a => a.wd != null;

@@ -1960,6 +1960,7 @@ final class PlanFocus: ObservableObject {
     nonisolated static let shared = PlanFocus()
     @Published var byKey: [String: DayFocus] = [:]
     @Published var emph: [String: [DayFocus]] = [:]
+    @Published var names: [String: String] = [:]   // Plantitel („Ganzkörper A“), überall gleich (Jonas 2026-12-14)
     private var loadedAt = Date.distantPast
     nonisolated init() {}
 
@@ -1976,10 +1977,15 @@ final class PlanFocus: ObservableObject {
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { return }
         byKey = o.mapValues { DayFocus.from($0) }
         emph = o.mapValues { DayFocus.emphasis($0) }
+        if let t = await engine.evaluate("(function(){try{var o={};Object.keys(DAYS).forEach(function(k){o[k]=(DAYS[k].title||'').trim();});return JSON.stringify(o);}catch(e){return '';}})()"),
+           let d = t.data(using: .utf8), let n = (try? JSONSerialization.jsonObject(with: d)) as? [String: String] {
+            names = n.filter { !$0.value.isEmpty }
+        }
     }
 
     // „Ganzkörper · Rücken & Beine“ bzw. „Beine“
     func title(_ key: String) -> String {
+        if let n = names[key] { return n }
         let f = byKey[key] ?? .full
         guard f == .full, let e = emph[key], !e.isEmpty else { return f.title }
         return "Ganzkörper · " + e.map(\.title).joined(separator: " & ")
@@ -4614,14 +4620,14 @@ struct PlanGraph: View {
                     PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
                         .symbolSize(60)
                         .foregroundStyle(theme.day)
-                        .annotation(position: .top, spacing: 4) {
+                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                 }
                 PointMark(x: .value("Woche", Double(weeks)), y: .value("Wert", down ? 0.0 : 1.0))
                     .symbolSize(110)
                     .foregroundStyle(theme.day)
-                    .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6) {
+                    .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                         Text(node.str("end") ?? "")
                             .font(.caption.weight(.bold)).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -4630,7 +4636,7 @@ struct PlanGraph: View {
                 if down, let s = node.str("start") {
                     PointMark(x: .value("Woche", 0.0), y: .value("Wert", 1.0))
                         .symbolSize(50).foregroundStyle(theme.day)
-                        .annotation(position: .bottom, alignment: .leading, spacing: 4) {
+                        .annotation(position: .bottom, alignment: .leading, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(s).font(.caption.weight(.semibold))
                         }
                 }
