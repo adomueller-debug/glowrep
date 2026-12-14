@@ -328,7 +328,8 @@ struct HomeScreen: View {
         return HStack(alignment: .top, spacing: 8) {
             ForEach(CoachKind.allCases, id: \.self) { kind in
                 NavigationLink(value: kind) {
-                    ScoreTile(kind: kind, score: score(t, kind), band: kind == .strain ? t?.strainTarget : nil)
+                    ScoreTile(kind: kind, score: score(t, kind), band: kind == .strain ? t?.strainTarget : nil,
+                              empty: coach.loading ? "" : "Noch keine Daten")
                         .zoomSource("ring-\(kind)", in: zoom)
                 }
                 .buttonStyle(TilePress())
@@ -359,13 +360,15 @@ struct ScoreTile: View {
     let kind: CoachKind
     let score: CoachScore?
     var band: ClosedRange<Int>? = nil
+    var empty = ""   // Zeile, wenn es keinen Wert gibt (z. B. „Noch keine Daten“)
 
     static func color(_ kind: CoachKind) -> Color { CoachColors.colors(kind, nil).last ?? Glow.ink }
 
     var body: some View {
         let c = Self.color(kind)
         let v = score?.value
-        let sub = score?.sub ?? ""
+        // Ohne Wert stand nur „–“ ohne Erklärung (KI-Tester aylin, renate): leere Kachel sagt, warum
+        let sub = score?.sub ?? empty
         VStack(alignment: .leading, spacing: 2) {
             Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 1) {
@@ -1765,9 +1768,11 @@ struct TopBar: View {
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d. MMM"
         return HStack(spacing: 0) {
+            // „13. Dez“ stand bei großer Schrift als „13. D…“ da (KI-Tester 13.12.): Spalte wächst mit, statt zu kürzen
             DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
                 .foregroundStyle(.primary)
-                .frame(width: 70, alignment: .leading)
+                .fixedSize()
+                .frame(minWidth: 70, alignment: .leading)
             Spacer(minLength: 0)
             HStack(spacing: 6) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
@@ -1787,7 +1792,7 @@ struct TopBar: View {
                 }
             }
             Spacer(minLength: 0)
-            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(width: 70)
+            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(minWidth: 70)
         }
         .padding(.horizontal, 20)
         .padding(.top, 2)

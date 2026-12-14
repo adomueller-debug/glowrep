@@ -3703,7 +3703,8 @@ function renderGA() {
   let bot = '';
   if (GA.step < steps.length) {
     const q = steps[GA.step];
-    h += `<div class="eyebrow">${q.text || q.times || q.supps || q.cal ? 'Einrichtung' : 'Ziel-Assistent'}</div><h1 class="ex-name">${esc(q.q)}</h1>`;
+    // Kein Etikett „Einrichtung“/„Ziel-Assistent“ über der Frage: sagte Neulingen nichts (KI-Tester 13.12.), Schritt x von y steht im Kopf
+    h += `<h1 class="ex-name">${esc(q.q)}</h1>`;
     if (q.text || q.times || q.supps || q.cal) h += gaExtraHTML(q);
     else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" data-unit="kg" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
     else h += `<div class="opts">${q.o.map(([v, l]) => `<button class="opt" data-ga="${v}" aria-pressed="${GA.a[q.k] === v}">${esc(l)}</button>`).join('')}</div>`;
@@ -3711,7 +3712,7 @@ function renderGA() {
   } else {
     const a = GA.a, bwg = bwGoalFrom(a);
     const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' };
-    h += `<div class="eyebrow">Ziel-Assistent</div><h1 class="ex-name">Deine Ziele für ${a.span === '7' ? 'die nächsten 7 Wochen' : a.span === '13' ? '3 Monate' : '6 Monate'}</h1>`;
+    h += `<h1 class="ex-name">Deine Ziele für ${a.span === '7' ? 'die nächsten 7 Wochen' : a.span === '13' ? '3 Monate' : '6 Monate'}</h1>`;
     h += `<div class="hint"><div><b>${names[a.goal]}.</b> ${a.pain === '5' ? `Bei Schmerz 5+ bleiben die Beinziele auf dem Startwert, bis ${rehaLegacy() ? 'die Leiste' : rehaPlace()} ruhiger ist.` : a.pain === '3' ? 'Bei Schmerz 3–4 steigen die Beinziele nur halb so schnell.' : 'Kaum Beschwerden, also normale Steigerung.'} Grundlage: ca. ${a.goal === 'strength' ? '1–2' : '0,5–1,5'} % mehr Gewicht pro Woche, je nach Übung.</div></div>`;
     h += `<div class="card">`;
     if (bwg != null) h += `<div class="prow"><span class="thumb" style="display:grid;place-items:center;font-size:20px">⚖︎</span><div><div class="row-name" style="font-size:15px">Körpergewicht</div><div class="pv">Jetzt <b>${fmt(num(a.bw))} kg</b></div></div><div class="delta up">${fmt(bwg)} kg</div></div>`;
@@ -4007,7 +4008,7 @@ const SS_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
 // iPhone-App: kurzer Hinweis, bis man den ersten Supersatz per Ziehen gebaut hat
 // Hinweise unter „Training“ als ein kompakter Absatz statt zwei loser Zeilen (Jonas 2026-12-08)
 function trainHint(first, ss) {
-  const t = [first ? 'Neue Übungen: Dein erster Satz wird zum Startwert.' : '', ss ? 'Übung halten und auf eine andere ziehen = Supersatz, dazwischen ablegen = umsortieren.' : ''].filter(Boolean);
+  const t = [first ? 'Neue Übungen: Dein erster Satz wird zum Startwert.' : '', ss ? 'Halte eine Übung und leg sie auf eine andere: So entsteht ein Supersatz. Dazwischen ablegen sortiert nur um.' : ''].filter(Boolean);
   return t.length ? `<div class="cap train-hint">${t.join(' ')}</div>` : '';
 }
 function ssHint(key, d, s) {

@@ -39,6 +39,12 @@ struct SettingsScreen: View {
     @AppStorage(GlowrepUser.key) private var name = ""
     @State private var need: Double = 480
     @State private var sound = true
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    // Zwei Kacheln nebeneinander; bei Bedienungshilfen-Schrift eine pro Zeile, sonst stand nur „Kale…“, „Einfü…“ (KI-Tester renate)
+    private var tileColumns: [GridItem] {
+        typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    }
 
     // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (z. B. Daten & Backup)?
     private var section: UINode? {
@@ -112,7 +118,7 @@ struct SettingsScreen: View {
                 .buttonStyle(.plain)
 
                 GlowSectionLabel(text: "Allgemein")
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: tileColumns, spacing: 12) {
                     NavigationLink { CalendarSettings() } label: {
                         SettingTile(symbol: "calendar", title: "Kalender", value: calValue.isEmpty ? "Termine" : calValue,
                                     sub: calSub.isEmpty ? "Tage und Uhrzeiten" : calSub, chevron: true, color: .red)
@@ -132,7 +138,7 @@ struct SettingsScreen: View {
                 }
 
                 GlowSectionLabel(text: "Gesundheit")
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: tileColumns, spacing: 12) {
                     SettingTile(symbol: "bed.double.fill", title: "Schlafbedarf", value: CoachMath.hm(need), sub: "pro Nacht", color: .indigo) {
                         HStack(spacing: 6) {
                             stepButton("minus") { need = max(360, need - 15) }
@@ -1557,9 +1563,15 @@ struct PlanBoard: View {
                 Button {
                     Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
                 } label: {
-                    Label("Gewicht aus Apple Health übernehmen", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                    // Text in Graphit wie jeder Knopf, nur das Herz in Health-Rosa (Rot heißt in celado „Warnung“)
+                    Label {
+                        Text("Gewicht aus Apple Health übernehmen")
+                    } icon: {
+                        Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.pink)
+                    }
+                    .font(.footnote.weight(.semibold))
                 }
-                .tint(.pink)
+                .tint(.primary)
                 .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
             }
             if d.series.count >= 2 {
