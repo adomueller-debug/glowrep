@@ -2377,7 +2377,9 @@ struct PlanWeekBoard: View {
     @State private var dragID: String?
     @State private var dragOff: CGSize = .zero
     @State private var frames: [String: CGRect] = [:]
-    @GestureState private var pressing = false
+    @State private var dragStart: CGPoint = .zero
+    @State private var menuFor: PlanDay?          // Antippen: Menü zum Verschieben (Ziehen ist nicht für jeden auffindbar)
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var base: Bool { mode == 2 }
 
@@ -2422,15 +2424,23 @@ struct PlanWeekBoard: View {
         }
         .sensoryFeedback(.selection, trigger: target)
         .sensoryFeedback(.impact(weight: .medium), trigger: dragID) { _, new in new != nil }
-        .onChange(of: pressing) { _, now in
-            // Geste abgebrochen: Training zurücklegen, nichts ändern
-            guard !now, dragID != nil else { return }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                if dragID != nil { withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil } }
-            }
-        }
         .onChange(of: importer.done) { Task { await load() } }
+        .confirmationDialog(menuFor.map { "\(label($0)) · \(dayName($0))" } ?? "", isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }), titleVisibility: .visible, presenting: menuFor) { day in
+            ForEach(days.filter { $0.id != day.id && !$0.locked }) { to in
+                Button(to.key == nil ? "Auf \(dayLabel(to)) verschieben" : "Mit \(dayLabel(to)) tauschen (\(label(to)))") {
+                    // erst das Menü schließen lassen, dann ggf. die Rückfrage zeigen
+                    Task { try? await Task.sleep(nanoseconds: 350_000_000); drop(day, on: to) }
+                }
+            }
+            if day.time != nil { Button("Uhrzeit ändern") { timeFor = day } }
+            if compact, let open { Button("Trainingsplan öffnen") { open() } }
+            Button("Abbrechen", role: .cancel) {}
+        }
+    }
+
+    private func dayLabel(_ d: PlanDay) -> String {
+        if let n = d.d { return "\(CalendarSettings.days[d.wd]), \(n)." }
+        return CalendarSettings.days[d.wd]
     }
 
     private var askTitle: String {
@@ -2514,11 +2524,21 @@ struct PlanWeekBoard: View {
                         } else {
                             Text(meta(day)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
+                        // große Schrift: Uhrzeit unter dem Namen statt daneben, damit der Name Platz hat
+                        if typeSize.isAccessibilitySize, !day.logged, !day.past, let t = day.time {
+                            Button { timeFor = day } label: {
+                                Text(t).font(.footnote.weight(.semibold).monospacedDigit())
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(Glow.ink.opacity(0.12), in: Capsule()).foregroundStyle(Glow.ink)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Uhrzeit \(t) ändern")
+                        }
                     }
                     Spacer(minLength: 4)
                     if day.logged {
                         Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.white, .green)
-                    } else if let t = day.time, !day.past {
+                    } else if let t = day.time, !day.past, !typeSize.isAccessibilitySize {
                         Button { timeFor = day } label: {
                             Text(t).font(.footnote.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 8).padding(.vertical, 5)
@@ -2537,8 +2557,10 @@ struct PlanWeekBoard: View {
                 .scaleEffect(dragID == day.id ? 1.03 : 1)
                 .shadow(color: .black.opacity(dragID == day.id ? 0.18 : 0), radius: 12, x: 0, y: 6)
                 .offset(dragID == day.id ? dragOff : .zero)
-                .simultaneousGesture(longDrag(day), including: day.locked ? .subviews : .all)
-                .onTapGesture { if compact, dragID == nil { open?() } }
+                // Halten und ziehen als UIKit-Geste (HoldDrag): ab iOS 18 blockiert die SwiftUI-Geste sonst das Scrollen
+                .modifier(HoldDrag(began: { p in pickUp(day, p) }, changed: { p in dragTo(day, p) }, ended: { ok in release(day, ok) }))
+                .onTapGesture { if dragID == nil { if day.locked { if compact { open?() } } else { menuFor = day } } }
+                .accessibilityAction(named: "Verschieben") { if !day.locked { menuFor = day } }
                 .accessibilityAction(named: "Trainingsplan öffnen") { open?() }
             } else {
                 // Ruhetag schmal und leise; die gestrichelte Ablagefläche erscheint erst beim Ziehen
@@ -2567,29 +2589,27 @@ struct PlanWeekBoard: View {
         }
     }
 
-    // Halten (kurz), dann ziehen: nur dieses eine Training hebt sich ab und folgt dem Finger
-    private func longDrag(_ day: PlanDay) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.4, maximumDistance: 8)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-            .updating($pressing) { v, state, _ in
-                if case .second(true, _) = v { state = true }
-            }
-            .onChanged { v in
-                guard case .second(true, let d) = v else { return }
-                if dragID == nil { withAnimation(.snappy(duration: 0.2)) { dragID = day.id } }
-                guard dragID == day.id, let d else { return }
-                dragOff = d.translation
-                let hit = frames.first { $0.key != day.id && $0.value.contains(d.location) }?.key
-                let ok = hit.flatMap { h in days.first { $0.id == h } }.map { !$0.locked } ?? false
-                let t = ok ? hit : nil
-                if t != target { target = t }
-            }
-            .onEnded { _ in
-                guard dragID == day.id else { return }
-                let t = target
-                withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil }
-                if let t, let to = days.first(where: { $0.id == t }) { drop(day, on: to) }
-            }
+    // Halten, dann ziehen: nur dieses eine Training hebt sich ab und folgt dem Finger
+    private func pickUp(_ day: PlanDay, _ p: CGPoint) {
+        guard !day.locked, dragID == nil else { return }
+        dragStart = p
+        withAnimation(.snappy(duration: 0.2)) { dragID = day.id }
+    }
+
+    private func dragTo(_ day: PlanDay, _ p: CGPoint) {
+        guard dragID == day.id else { return }
+        dragOff = CGSize(width: p.x - dragStart.x, height: p.y - dragStart.y)
+        let hit = frames.first { $0.key != day.id && $0.value.contains(p) }?.key
+        let ok = hit.flatMap { h in days.first { $0.id == h } }.map { !$0.locked } ?? false
+        let t = ok ? hit : nil
+        if t != target { target = t }
+    }
+
+    private func release(_ day: PlanDay, _ ok: Bool) {
+        guard dragID == day.id else { return }
+        let t = target
+        withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil }
+        if ok, let t, let to = days.first(where: { $0.id == t }) { drop(day, on: to) }
     }
 
     // „Oberkörper · Arme & Schultern“ → Titel „Oberkörper“, Rest steht in der Zeile darunter
