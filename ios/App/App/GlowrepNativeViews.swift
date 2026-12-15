@@ -315,6 +315,8 @@ struct TabScreen: View {
     @State private var headTop: CGFloat?      // Lage des Seitenkopfs vor dem Scrollen
     @State private var barOn = false           // Kopfleiste mit Hintergrund und Linie erst beim Scrollen
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
+    @AppStorage(TrendsPeriod.key) private var trendDays = 30
+    @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
 
     var body: some View {
         if tabID == "home" {
@@ -484,6 +486,40 @@ struct TabScreen: View {
 
     private var tabTitle: String { GlowrepTabBarController.tabs.first { $0.id == tabID }?.title ?? "" }
 
+    // Seitenkopf je Tab: Fitness = Woche im Plan, Trends = gewählter Zeitraum, Plan = Weg bis zum Ziel
+    private func pageHead(week: UINode?) -> (String, String?) {
+        switch tabID {
+        case "today":
+            guard let w = week, let sub = w.str("sub"), !sub.isEmpty else { return (week?.str("title") ?? tabTitle, nil) }
+            // „Woche 3 von 13“ groß, „Diese Woche“ klein darunter; vor dem Planstart bleibt „Diese Woche“ groß
+            if sub.hasPrefix("Woche") { return (sub, w.str("title")) }
+            return (w.str("title") ?? tabTitle, sub)
+        case "progress":
+            switch TrendsSpan.valid(trendDays) {
+            case 7: return ("Deine Woche", nil)
+            case 90: return ("Deine 3 Monate", nil)
+            case 365: return ("Dein Jahr", nil)
+            default: return ("Dein Monat", nil)
+            }
+        case "setup":
+            return planHead ?? ("Dein Plan", nil)
+        default:
+            return (tabTitle, nil)
+        }
+    }
+
+    private func loadPlanHead() async {
+        let o = await engine.json("(function(){var P=S.profile.plan||{},g=goalWeek(today()),sp=+P.span||0,kg=bwGoalVal();return {left:g.pre||!sp?null:sp-g.w+1,kg:kg==null?null:+kg};})()") as? [String: Any]
+        let left = (o?["left"] as? NSNumber)?.intValue
+        let kg = (o?["kg"] as? NSNumber)?.doubleValue
+        let kgText = kg.map { "bis " + ($0.truncatingRemainder(dividingBy: 1) == 0 ? String(Int($0)) : String(format: "%.1f", $0).replacingOccurrences(of: ".", with: ",")) + "\u{00A0}kg" }
+        if let l = left {
+            planHead = (l <= 0 ? "Plan geschafft" : l == 1 ? "Noch 1 Woche" : "Noch \(l) Wochen", kgText)
+        } else {
+            planHead = ("Dein Plan", kgText)
+        }
+    }
+
     @ViewBuilder private var webTab: some View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
@@ -500,10 +536,12 @@ struct TabScreen: View {
                 TopBar(scrolled: barOn)
                 NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
-                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [],
-                                      sub: tabID == "today" || tabID == "progress" ? nil : screen?.str("eyebrow"))
+                             // Entwurf A (Jonas 2026-12-16): der Titel sagt, wo du stehst, statt den Tab-Namen
+                             // zu wiederholen, den die Tab-Leiste schon zeigt
+                             let head = pageHead(week: week)
+                             TabTitle(title: head.0, toolbar: screen?.list("toolbar") ?? [], sub: head.1)
                              if let w = week {
-                                 WeekView(node: w) { y in
+                                 WeekView(node: w, showHeader: false) { y in
                                      let p = y < 0
                                      if p != pinWeek { withAnimation(.snappy(duration: 0.22)) { pinWeek = p } }
                                  }
@@ -556,6 +594,7 @@ struct TabScreen: View {
                     }
                     .toolbar(.hidden, for: .navigationBar)
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
+                    .task(id: "\(engine.ready)|\(engine.dataRev)|\(engine.app?.str("title") ?? "")") { if engine.ready && tabID == "setup" { await loadPlanHead() } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
                     }
@@ -597,7 +636,7 @@ struct TabTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.largeTitle.bold()).lineLimit(1)
+                Text(title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
@@ -2298,6 +2337,7 @@ struct ScrollTouch: ViewModifier {
 struct WeekView: View {
     let node: UINode
     var compact = false
+    var showHeader = true
     var onPillsY: ((CGFloat) -> Void)? = nil
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
@@ -2317,9 +2357,10 @@ struct WeekView: View {
     // 1–2 Tage weiter und „Zu heute“ landete woanders (Jonas 2026-12-15, Video). Jetzt ändern sich nur Zeichen, nie die Reihenfolge.
     private static let span = 180
 
-    init(node: UINode, compact: Bool = false, onPillsY: ((CGFloat) -> Void)? = nil) {
+    init(node: UINode, compact: Bool = false, showHeader: Bool = true, onPillsY: ((CGFloat) -> Void)? = nil) {
         self.node = node
         self.compact = compact
+        self.showHeader = showHeader
         self.onPillsY = onPillsY
     }
 
@@ -2342,7 +2383,7 @@ struct WeekView: View {
 
     var body: some View {
         VStack(spacing: compact ? 0 : 6) {
-            if !compact { header }
+            if !compact && showHeader { header }
             strip
         }
         .padding(.vertical, compact ? 0 : 4)
