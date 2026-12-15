@@ -2371,15 +2371,17 @@ struct PlanWeekBoard: View {
                     }
                     .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(k == "Y" ? "Yoga" : planFocus.title(k)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        // Nie abschneiden (Jonas 2026-12-15): Trainingsart als Titel, Schwerpunkt („Arme & Schultern“) in die zweite Zeile,
+                        // beide dürfen umbrechen statt mit „…“ zu enden
+                        Text(k == "Y" ? "Yoga" : head(k)).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         if let c = c {
                             Button { clash = day } label: {
                                 Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption.weight(.semibold)).foregroundStyle(.orange).lineLimit(1)
+                                    .font(.caption.weight(.semibold)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                             }
                             .buttonStyle(.plain)
                         } else {
-                            Text(meta(day)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(meta(day)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Spacer(minLength: 4)
@@ -2459,10 +2461,22 @@ struct PlanWeekBoard: View {
             }
     }
 
+    // „Oberkörper · Arme & Schultern“ → Titel „Oberkörper“, Rest steht in der Zeile darunter
+    private func head(_ k: String) -> String {
+        let t = planFocus.title(k)
+        return t.components(separatedBy: " · ").first ?? t
+    }
+    private func sub(_ k: String?) -> String? {
+        guard let k, k != "Y" else { return nil }
+        let parts = planFocus.title(k).components(separatedBy: " · ")
+        return parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
+    }
+
     private func meta(_ d: PlanDay) -> String {
         var p: [String] = []
+        if let s = sub(d.key) { p.append(s) }
         if d.key != "Y", d.n > 0 { p.append("\(d.n) Übungen") }
-        p.append("ca. \(d.min) min")
+        p.append("\(d.min) min")
         if let m = d.moved { p.append("verschoben von \(m)") }
         if d.own { p.append("eigene Zeit") }
         return p.joined(separator: " · ")
