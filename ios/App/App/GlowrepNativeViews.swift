@@ -269,7 +269,14 @@ struct TabScreen: View {
             // „Sportart eintragen“ und „Training entfernen“ werden zwei kleine Glas-Buttons nebeneinander ganz unten
             // „Training verschieben“ (auf einen anderen Tag, Jonas 2026-12-08) kommt als dritter Glas-Button dazu
             var addAct: String?, delAct: String?, moveAct: String?, delLabel = "Training entfernen"
+            // Ruhetag, verschobenes oder entferntes Training, Yoga: gleicher ruhiger Tageskopf wie am Trainingstag
+            // statt alter Karte mit Symbol und großen Knöpfen (Jonas 2026-12-15, Bild 7). Die Knöpfe wandern als Textzeilen in den Kopf.
+            let restDay = NodePrune.find(all) { Self.restCard($0) != nil } != nil
+            var heroActs: [[String: Any]] = []
             let pruned = NodePrune.prune(all) { n in
+                if restDay, n.t == "button", let l = n.str("label"), Self.heroButtons.contains(l) {
+                    heroActs.append(["label": l, "act": n.str("act") ?? ""]); return true
+                }
                 if n.t == "ring" || n.t == "recovery" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
                 // Die Wochenleiste steht jetzt ganz oben direkt unter dem Titel (webTab)
                 if n.t == "week" { return true }
@@ -299,6 +306,15 @@ struct TabScreen: View {
                 if n.t == "text", let t = n.str("text"), let r = t.range(of: "Halte eine Übung") {
                     let rest = String(t[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
                     return rest.isEmpty ? nil : n.with(["text": rest])
+                }
+                if let r = Self.restCard(n) {
+                    let own: [[String: Any]] = r.section.list("items").filter { $0.t == "button" }.map { b -> [String: Any] in
+                        ["label": b.str("label") ?? "", "act": b.str("act") ?? ""]
+                    }
+                    let free: [[String: Any]] = heroActs.filter { ($0["label"] as? String) == "Freies Training starten" }
+                    let other: [[String: Any]] = heroActs.filter { ($0["label"] as? String) != "Freies Training starten" }
+                    let acts: [[String: Any]] = free + own + other
+                    return UINode(["t": "dayhero", "title": r.title, "meta": r.meta, "acts": acts])
                 }
                 guard n.t == "greet" else { return n }
                 if n.str("tag") == "Freies Training" {
@@ -357,6 +373,28 @@ struct TabScreen: View {
             }
             return [UINode(["t": "planWeek"])] + all.map(acts)
         default: return all
+        }
+    }
+
+    static let heroButtons: Set<String> = ["Verschiebung rückgängig", "Training wiederherstellen", "Freies Training starten"]
+
+    // Alte Ruhetag-Karten aus der Web-Engine (index.html renderToday, „card rest“) als Tageskopf: Titel + ein Satz
+    static func restCard(_ n: UINode) -> (section: UINode, title: String, meta: String)? {
+        guard n.t == "section", let row = n.list("items").first, row.t == "row", let t = row.str("title") else { return nil }
+        let subs = (row.raw["sub"] as? [String]) ?? [(row.raw["sub"] as? String) ?? ""]
+        let text = subs.joined(separator: " ")
+        func strip(_ s: String) -> String {
+            s.replacingOccurrences(of: " Der Tag ist frei.", with: "").replacingOccurrences(of: "Der Tag ist frei.", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        switch t {
+        case "Training verschoben": return (n, "Ruhetag", strip(text))
+        case "Frei": return (n, "Ruhetag", "Der Tag wurde getauscht.")
+        case "Training entfernt": return (n, "Ruhetag", "Das Training ist für diesen Tag entfernt.")
+        case "Frei oder locker aktiv": return (n, "Ruhetag", text.isEmpty ? "Spaziergang, Rad oder Schwimmen, ganz nach Lust." : text)
+        case "Rad oder Crosstrainer locker": return (n, t, text)
+        case "Yogakurs, 60 min": return (n, "Yoga", "Kurs, 60 min. " + text)
+        default: return nil
         }
     }
 
@@ -2249,7 +2287,7 @@ struct WeekView: View {
             .scrollTargetLayout()
             // Rand links und rechts je eine halbe Breite: so kann jeder Tag genau in die Mitte rücken
             .padding(.horizontal, max(0, (width - pillW) / 2))
-            .padding(.top, compact ? 10 : 14)
+            .padding(.top, compact ? 4 : 6)
             .padding(.bottom, compact ? 6 : 8)
         }
         // frei mit Schwung, am Ende rastet genau ein Tag in der Mitte ein
@@ -2261,13 +2299,8 @@ struct WeekView: View {
                                    .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
                            startPoint: .leading, endPoint: .trailing)
         }
-        // Markierung in der Mitte: hier rastet der gewählte Tag ein
-        .overlay(alignment: .top) {
-            Image(systemName: "arrowtriangle.down.fill").symbolA11y("arrowtriangle.down.fill")
-                .font(.system(size: 7, weight: .bold)).foregroundStyle(Color.orange)
-                .padding(.top, compact ? 0 : 2)
-                .allowsHitTesting(false)
-        }
+        // Kein Pfeil und kein Punkt über den Tagen mehr (Jonas 2026-12-15, Bild 7: orangener Pfeil schnitt den Rahmen).
+        // Gewählter Tag = Rahmen, heute = Zahl in Graphit/Nebelblau.
         .overlay(alignment: todayIsLeft ? .leading : .trailing) { todayArrow }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("fitList")).minY } action: { y in onPillsY?(y) }
@@ -2339,6 +2372,7 @@ struct WeekView: View {
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 Text(d.str("d") ?? "")
                     .font(.headline.monospacedDigit())
+                    .fontWeight(today ? .heavy : nil)
                     .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
                 // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
                 // Haken = erledigt, Ruhetag ohne Zeichen. Die Bedeutung steht zusätzlich in der Bedienungshilfe.
@@ -2368,13 +2402,10 @@ struct WeekView: View {
                         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 1.5))
                 }
             }
-            .overlay(alignment: .top) {
-                if today { Circle().fill(GlowTheme.shared.day).frame(width: 5, height: 5).offset(y: -8) }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f.title)\(d.bool("logged") ? ", erledigt" : "")")
+        .accessibilityLabel("\(today ? "Heute, " : "")\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f.title)\(d.bool("logged") ? ", erledigt" : "")")
     }
 }
 
@@ -2403,6 +2434,21 @@ struct DayHero: View {
                 .lineLimit(2).minimumScaleFactor(0.7)
             if let m = node.str("meta"), !m.isEmpty { Text(m).font(.body).foregroundStyle(.secondary) }
             if let s = node.str("sub"), !s.isEmpty { Text(s).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+            // Ruhetag: Aktionen als ruhige Textzeilen statt großer Knöpfe
+            let acts = node.list("acts").filter { !($0.str("act") ?? "").isEmpty }
+            if !acts.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(acts.enumerated()), id: \.offset) { _, a in
+                        Button { engine.tap(a.str("act")) } label: {
+                            Text(a.str("label") ?? "").font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                .tapArea()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 10)
+            }
             if !groups.isEmpty {
                 HStack(spacing: w * 1.8) {
                     ForEach(Array(groups.enumerated()), id: \.offset) { _, g in

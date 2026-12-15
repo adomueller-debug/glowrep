@@ -1424,6 +1424,7 @@ final class PlanBoardData: ObservableObject {
     @Published var pains: [Int] = []
     @Published var lastPainDate = ""
     @Published var copen = 1
+    @Published var planWeek = 0     // „Woche X“ aus der Web-Engine (goalWeek), gleich wie im Fitness-Tab und auf Home
     @Published var planStart: Date?   // Beginn des Ziel-Zeitraums (S.profile.plan.date)
     @Published var weeks = 0          // Länge des Ziel-Zeitraums in Wochen
     @Published var loaded = false
@@ -1440,7 +1441,7 @@ final class PlanBoardData: ObservableObject {
           return {bw:num(bwNow()),bwFrom:bl&&bl.src||'',bwWhen:bwWhen,goalW:num(bwGoalVal()),start:num(S.profile.bwStart),series:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-10).map(function(x){return +x.kg;}),
             trend:(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).slice(-40).map(function(x){return [x.d,+x.kg];}),
             goal:g?g[1]:'',until:until,pct:ov.pct,done:ov.done,n:ov.n,days:days,reha:rehaOn(),areas:rehaAreas().map(function(a){return REHA[a].t;}),groin:hasGroin(),
-            pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1,pdate:P.date||'',span:+P.span||0};})()
+            pains:pain.slice(-10).map(function(x){return x[1];}),last:pain.length?shortDate(pain[pain.length-1][0]):'',copen:S.profile.copen||1,pdate:P.date||'',span:+P.span||0,pweek:(function(){var g=goalWeek(today());return g.pre?0:g.w;})()};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
@@ -1469,6 +1470,7 @@ final class PlanBoardData: ObservableObject {
         copen = Int(n(o["copen"]) ?? 1)
         planStart = (o["pdate"] as? String).flatMap { iso.date(from: $0) }
         weeks = Int(n(o["span"]) ?? 0)
+        planWeek = Int(n(o["pweek"]) ?? 0)
         loaded = true
     }
 }
@@ -1671,9 +1673,8 @@ struct PlanBoard: View {
     }
 
     private var weekNow: Int? {
-        guard let s = d.planStart, d.weeks > 0 else { return nil }
-        let w = Int(floor(Date().timeIntervalSince(s) / (7 * 86400))) + 1
-        return min(max(w, 1), d.weeks)
+        guard d.planStart != nil, d.weeks > 0 else { return nil }
+        return min(max(d.planWeek, 1), d.weeks)
     }
     private var planEnd: Date? { d.planStart.map { $0.addingTimeInterval(Double(d.weeks) * 7 * 86400) } }
     private func kg(_ v: Double?) -> String { v.map { "\(ProfileEditor.fmt($0)) kg" } ?? "–" }
