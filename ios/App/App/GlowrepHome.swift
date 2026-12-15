@@ -315,14 +315,6 @@ struct HomeScreen: View {
                 }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 12)
-                HStack(spacing: 4) {
-                    ForEach(top.steps) { st in
-                        Capsule()
-                            .fill(st.current ? c : st.done ? Color.primary.opacity(0.55) : Color.primary.opacity(0.15))
-                            .frame(width: 18, height: 3)
-                    }
-                }
-                .accessibilityHidden(true)
             }
             .padding(.horizontal, 20)
             .frame(height: 50)
@@ -1735,7 +1727,15 @@ struct RhythmCard: View {
         return s
     }
 
-    @ViewBuilder private func dot(_ d: WeekPlanDay) -> some View {
+    private func dot(_ d: WeekPlanDay) -> some View { WeekDayDot(d: d) }
+}
+
+// Ein Tag der Woche als Punkt (auch auf Home in der Wochenleiste)
+struct WeekDayDot: View {
+    let d: WeekPlanDay
+    @ObservedObject private var theme = GlowTheme.shared
+
+    var body: some View {
         let size: CGFloat = 22
         ZStack {
             if d.pause {
@@ -1757,6 +1757,7 @@ struct RhythmCard: View {
         .accessibilityLabel(d.label + (d.pause ? ", Pause" : d.train ? (d.done || d.act ? ", Training erledigt" : ", Training geplant") : d.yoga || d.sport != nil ? (d.act || d.done ? ", Sport erledigt" : ", Sport geplant") : ", Ruhetag"))
     }
 }
+
 
 // MARK: - Erst erklären, dann fragen (Apple Health)
 // Vor dem Fenster von Apple: was celado liest, wofür, und dass alles auf dem iPhone bleibt.
