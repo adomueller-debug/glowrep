@@ -240,9 +240,7 @@ struct HomeScreen: View {
                     if let t = coach.today { FeelCard(t: t, week: week) }
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
-                    SuppCard(supps: supps)
-                    // Fragen an deine Daten (nur mit Apple Intelligence, GlowrepAsk.swift)
-                    AskRow()
+                    // Supplemente stehen in „Dein Tag“ und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
                     } else if coach.today == nil && !coach.loading {
@@ -1915,111 +1913,6 @@ final class HomeSupps: ObservableObject {
     private static func json(_ s: String) -> String? { jsString(s) }
 }
 
-struct SuppCard: View {
-    @ObservedObject var supps: HomeSupps
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var busy = false
-    @State private var manage = false
-    @AppStorage("glowrep.home.suppOpen") private var open = true
-
-    private var summary: String {
-        let left = supps.items.filter { !$0.taken }
-        if supps.items.isEmpty { return "Noch nichts angelegt" }
-        if left.isEmpty { return "Alles genommen" }
-        if left.contains(where: \.late) { return "\(left.filter(\.late).count) offen, Zeit ist vorbei" }
-        return "Nächste: \(left[0].time) Uhr"
-    }
-
-    var body: some View {
-        if supps.loaded {
-            let done = supps.items.filter(\.taken).count
-            HomeCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button { withAnimation(.snappy) { open.toggle() } } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "pills.fill").symbolA11y("pills.fill").foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Heute einnehmen").font(.headline)
-                                if !open { Text(summary).font(.footnote).foregroundStyle(.secondary) }
-                            }
-                            Spacer()
-                            if !supps.items.isEmpty {
-                                Text("\(done)/\(supps.items.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                                    .foregroundStyle(done == supps.items.count ? Color.green : Color.secondary)
-                            }
-                            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(open ? 90 : 0))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if !open {
-                        EmptyView()
-                    } else if supps.items.isEmpty {
-                        Text("Lege deine Supplements mit Uhrzeit an, dann hakst du sie hier jeden Tag ab.")
-                            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(supps.items.enumerated()), id: \.element.key) { i, x in
-                                if i > 0 { Divider() }
-                                Button {
-                                    guard !busy else { return }
-                                    busy = true
-                                    Task { await supps.toggle(x, engine); busy = false }
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Text(x.time).font(.subheadline.weight(.semibold)).monospacedDigit()
-                                            .foregroundStyle(x.late ? Color.orange : Color.secondary)
-                                            .frame(width: 46, alignment: .leading)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(x.name).font(.body).strikethrough(x.taken, color: .secondary)
-                                                .foregroundStyle(x.taken ? Color.secondary : Color.primary)
-                                            if !x.dose.isEmpty { Text(x.dose).font(.caption).foregroundStyle(.secondary) }
-                                        }
-                                        Spacer()
-                                        Image(systemName: x.taken ? "checkmark.circle.fill" : "circle").symbolA11y(x.taken ? "checkmark.circle.fill" : "circle")
-                                            .font(.title2)
-                                            .foregroundStyle(x.taken ? Color.green : Color(uiColor: .tertiaryLabel))
-                                            .contentTransition(.symbolEffect(.replace))
-                                    }
-                                    .padding(.vertical, 7)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .sensoryFeedback(.success, trigger: x.taken)
-                            }
-                        }
-                    }
-                    if open {
-                        HStack(spacing: 10) {
-                            let left = supps.items.count - done
-                            if left >= 2 {
-                                Button { Task { busy = true; await supps.takeAll(engine); busy = false } } label: {
-                                    Label("Alle \(left) abhaken", systemImage: "checkmark").font(.subheadline.weight(.semibold))
-                                }
-                                .glowStyle(prominent: true)
-                            }
-                            Spacer()
-                            Button(supps.items.isEmpty ? "Einrichten" : "Verwalten") { manage = true }
-                                .font(.subheadline.weight(.semibold))
-                                .glowStyle(prominent: false)
-                        }
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                        .padding(.top, 2)
-                    }
-                }
-            }
-            .sheet(isPresented: $manage, onDismiss: { Task { await supps.load(engine) } }) {
-                NavigationStack {
-                    SuppEditor()
-                        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { manage = false }.fontWeight(.semibold) } }
-                }
-                .environmentObject(engine)
-            }
-        }
-    }
-}
 
 // MARK: - Trends: Verlauf von Schlaf, Erholung und Belastung (7 oder 30 Tage)
 

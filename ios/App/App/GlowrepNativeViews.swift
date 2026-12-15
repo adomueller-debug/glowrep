@@ -163,14 +163,32 @@ struct MainTabs: View {
     @ObservedObject private var theme = GlowTheme.shared
     @Namespace private var zoom
 
+    @State private var askOpen = false
+
+    // Frag celado (Jonas 2026-12-15, Entwurf A): ein leerer Platz in der Mitte der Tab-Leiste, darüber ein runder Knopf.
+    // Tippt man den Platz selbst an, öffnet sich ebenfalls Frag celado (der Tab wird nie ausgewählt).
+    private static let askSlot = "ask"
+    private var slots: [GlowrepTabBarController.Tab] {
+        var t = GlowrepTabBarController.nativeTabs
+        if CeladoAI.available { t.insert(.init(id: Self.askSlot, title: "", symbol: ""), at: min(2, t.count)) }
+        return t
+    }
+
     // Der gewählte Tab leuchtet in der Tagesfarbe, der Inhalt bleibt Graphit
     private var tabView: some View {
-        TabView(selection: Binding(get: { engine.shown }, set: { engine.show($0) })) {
-            ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
-                TabScreen(tabID: tab.id)
-                    .tint(Glow.ink)
-                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                    .tag(tab.id)
+        TabView(selection: Binding(get: { engine.shown }, set: { id in if id == Self.askSlot { askOpen = true } else { engine.show(id) } })) {
+            ForEach(slots, id: \.id) { tab in
+                if tab.id == Self.askSlot {
+                    Color.clear
+                        .tabItem { Label { Text("") } icon: { Image(uiImage: UIImage()) } }
+                        .tag(tab.id)
+                        .accessibilityHidden(true)
+                } else {
+                    TabScreen(tabID: tab.id)
+                        .tint(Glow.ink)
+                        .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                        .tag(tab.id)
+                }
             }
         }
         .tint(theme.day)
@@ -208,9 +226,30 @@ struct MainTabs: View {
         engine.sheet == nil && ((engine.live == nil && engine.timer != nil) || (!usesAccessory && engine.live != nil))
     }
 
+    // Kreis nur, wenn die Leiste ruhig steht: kein Blatt, kein laufendes Training, keine Pausen-Leiste
+    private var askShown: Bool { CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
+
     var body: some View {
         tabs
         .contentMargins(.bottom, barShown ? 80 : 0, for: .scrollContent)
+        .overlay(alignment: .bottom) {
+            if askShown {
+                AskFab { askOpen = true }
+                    .padding(.bottom, 44)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+        .animation(.smooth, value: askShown)
+        .background {
+            // eigenes Blatt (mehrere .sheet an einer Ansicht stören sich): erst halbhoch, hochziehbar
+            Color.clear.sheet(isPresented: $askOpen) {
+                AskSheet(tab: engine.shown)
+                    .environmentObject(engine)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
         .overlay(alignment: .bottom) {
             // Läuft ein Training, steckt die Satzpause in der Live-Leiste unten (kein extra schwebender Bereich)
             if engine.sheet == nil, engine.live == nil, let timer = engine.timer {

@@ -139,6 +139,7 @@ enum AskModel {
 #endif
 
 struct AskSheet: View {
+    var tab = "home"   // Tab, auf dem Frag celado geöffnet wurde: Vorschläge passen dazu
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var data = AskData.shared
@@ -162,8 +163,9 @@ struct AskSheet: View {
                     } else if let a = answer {
                         result(a)
                     } else {
-                        Text("Frag nach deinen Trainings, Bestwerten oder deinem Gewicht.")
+                        Text(context)
                             .font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(ideas, id: \.self) { i in
                                 Button(i.q) { question = i.q; Task { await ask(direct: i.expr) } }
@@ -208,9 +210,18 @@ struct AskSheet: View {
         .task { await loadIdeas() }
     }
 
+    private var context: String {
+        switch tab {
+        case "today": return "Du bist gerade bei Fitness. Diese Fragen passen dazu:"
+        case "progress": return "Du bist gerade bei Trends. Diese Fragen passen dazu:"
+        case "setup": return "Du bist gerade im Plan. Diese Fragen passen dazu:"
+        default: return "Frag nach deinen Trainings, Bestwerten oder deinem Gewicht:"
+        }
+    }
+
     private func loadIdeas() async {
         AskData.shared.engine = engine
-        guard let list = await engine.json("askIdeas()") as? [[String: Any]] else { return }
+        guard let list = await engine.json("askIdeas(\(jsString(tab)))") as? [[String: Any]] else { return }
         ideas = list.compactMap { o in
             guard let q = o["q"] as? String, let k = o["k"] as? String else { return nil }
             let a = o["a"] as? String ?? ""
@@ -280,24 +291,21 @@ struct AskSheet: View {
     }
 }
 
-// Schmale Zeile ganz unten auf Home (nur mit Apple Intelligence)
-struct AskRow: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var open = false
+// Runder Knopf über der Tab-Leiste, mittig zwischen Fitness und Trends (Jonas 2026-12-15, Entwurf A)
+struct AskFab: View {
+    let action: () -> Void
     var body: some View {
-        if CeladoAI.available {
-            Button { open = true } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "text.magnifyingglass").foregroundStyle(Glow.ink)
-                    Text("Frag celado").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                    Spacer()
-                    Text("zu deinen Daten").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 16).frame(minHeight: 52)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .sheet(isPresented: $open) { AskSheet().environmentObject(engine) }
+        Button(action: action) {
+            NowSpark().fill(Color.white)
+                .frame(width: 22, height: 22)
+                .frame(width: 56, height: 56)
+                .background(Glow.ink, in: Circle())
+                .overlay(Circle().stroke(Glow.bg, lineWidth: 4))
+                .shadow(color: Glow.ink.opacity(0.35), radius: 10, y: 6)
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Frag celado")
+        .accessibilityHint("Fragen zu deinen Trainingsdaten")
     }
 }

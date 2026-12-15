@@ -331,18 +331,19 @@ enum NowEngine {
         }
         let l = t?.level ?? 1
         return NowMoment(kind: .rest, label: "Ruhetag", lead: "Heute ist Ruhetag.",
-                         rest: l >= 1 ? "Ein Spaziergang hält dich locker in Bewegung." : "Dein Körper holt auf. Geh heute früh ins Bett.",
-                         meta: train.nextTitle.map { "Morgen: \($0)" + (train.nextTime.map { " um \($0) Uhr" } ?? "") })
+                         rest: l >= 1 ? "Ein Spaziergang hält dich locker in Bewegung." : "Dein Körper holt auf. Geh heute früh ins Bett.")
     }
 
     // Der Tag als Liste: Supplemente je Uhrzeit, Training oder Sportart, Schlafengehen
-    static func day(_ m: NowMoment, now: Date, train: HomeTraining, supps: [HomeSupp]) -> [NowDayRow] {
+    static func day(_ m: NowMoment, now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp]) -> [NowDayRow] {
         var rows: [(String, NowDayRow)] = []
         let byTime = Dictionary(grouping: supps, by: \.time)
         for (time, xs) in byTime {
             let due = !xs.allSatisfy(\.taken) && m.kind == .supps && dueSupps(xs, now: now).count > 0
+            let taken = xs.filter(\.taken).count
             rows.append((time, NowDayRow(id: "s" + time, time: time, title: xs.count == 1 ? xs[0].name : "\(xs.count) Supplemente",
-                                         sub: xs.count == 1 ? (xs[0].dose.isEmpty ? nil : xs[0].dose) : and(xs.map(\.name)),
+                                         sub: (xs.count > 1 && taken > 0 && taken < xs.count ? "\(taken) von \(xs.count) genommen · " : "")
+                                            + (xs.count == 1 ? (xs[0].dose.isEmpty ? "Antippen zum Abhaken" : xs[0].dose) : and(xs.map(\.name))),
                                          symbol: "pills", done: xs.allSatisfy(\.taken), current: due)))
         }
         if train.dayKey != nil {
@@ -360,8 +361,14 @@ enum NowEngine {
         let b = bed(now)
         let night = Calendar.current.component(.hour, from: now) < 5
         // Nach Mitternacht steht der Schlaf oben, der Rest gehört zum neuen Tag
+        // Hinweis aus deinen Werten: wie lang die letzte Nacht war, im Vergleich zu heute
+        var bedSub = "\(CoachMath.hm(b.need)) Schlaf bis \(CoachMath.clock(b.wake))"
+        if !night, let n = t?.night, n.asleep >= 60 {
+            let diff = b.need - n.asleep
+            bedSub = "Letzte Nacht \(CoachMath.hm(n.asleep)). " + (diff >= 20 ? "Heute \(CoachMath.hm(b.need)) einplanen." : "Heute wieder \(CoachMath.hm(b.need)).")
+        }
         rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
-                                        sub: "\(CoachMath.hm(b.need)) bis \(CoachMath.clock(b.wake))", symbol: "moon",
+                                        sub: bedSub, symbol: "moon",
                                         done: false, current: m.night)))
         if !night, m.night || m.kind == .rest, let next = train.nextTitle {
             rows.append(("23:59:9", NowDayRow(id: "next", time: train.nextTime ?? "–", title: next,
@@ -402,6 +409,7 @@ struct NowHome: View {
     @ObservedObject private var phrase = NowPhrase.shared
     @ObservedObject private var theme = GlowTheme.shared
     @State private var review = false
+    @State private var suppTime: String?   // Supplemente dieser Uhrzeit abhaken (Zeile in „Dein Tag“)
 
     var body: some View {
         TimelineView(.everyMinute) { ctx in
@@ -423,6 +431,11 @@ struct NowHome: View {
             .environmentObject(engine)
             .presentationDetents([.medium, .large])
         }
+        .sheet(item: Binding(get: { suppTime.map { NowSuppSlot(time: $0) } }, set: { suppTime = $0?.time })) { slot in
+            NowSuppSheet(time: slot.time, supps: supps).environmentObject(engine)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     @ViewBuilder private func content(_ m: NowMoment, steps: [NowStep]) -> some View {
@@ -441,8 +454,10 @@ struct NowHome: View {
             .transition(.opacity)
             // Dein Tag: alles, was heute ansteht, als ruhiger Faden (Jonas 2026-12-15: Home wirkte zu leer)
             if m.kind != .reward {
-                NowDayView(rows: NowEngine.day(m, now: Date(), train: train, supps: supps.items), color: color)
-                    .padding(.top, 30)
+                NowDayView(rows: NowEngine.day(m, now: Date(), t: coach.today, train: train, supps: supps.items), color: color) { r in
+                    if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { engine.show("today") }
+                }
+                .padding(.top, 30)
             }
             if let w = state.weg, m.kind != .reward {
                 NowWegView(weg: w, color: color, big: false)
@@ -650,6 +665,7 @@ struct NowPrimaryStyle: ButtonStyle {
 struct NowDayView: View {
     let rows: [NowDayRow]
     let color: Color
+    var onTap: (NowDayRow) -> Void = { _ in }
     @ScaledMetric(relativeTo: .subheadline) private var timeW: CGFloat = 44
 
     var body: some View {
@@ -657,37 +673,51 @@ struct NowDayView: View {
             Text("Dein Tag").font(.subheadline.weight(.semibold))
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(r.time)
-                            .font(.subheadline.weight(r.current ? .semibold : .regular)).monospacedDigit()
-                            .foregroundStyle(r.current ? Color.primary : Color.secondary)
-                            .lineLimit(1).fixedSize()
-                            .frame(minWidth: timeW, alignment: .leading)
-                        VStack(spacing: 0) {
-                            dot(r).frame(width: 14, height: 20)
-                            if i < rows.count - 1 {
-                                Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity)
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(r.title)
-                                .font(.body.weight(r.current ? .semibold : .regular))
-                                .foregroundStyle(r.done ? Color.secondary : Color.primary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let sub = r.sub {
-                                Text(sub).font(.footnote).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .padding(.bottom, i < rows.count - 1 ? 16 : 0)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Jede Zeile führt zu ihrem Ziel (Jonas 2026-12-15): Supplemente abhaken, Training öffnen, Schlaf ansehen
+                    if r.id == "bed" {
+                        NavigationLink(value: CoachKind.sleep) { row(r, i) }.buttonStyle(.plain)
+                    } else {
+                        Button { onTap(r) } label: { row(r, i) }.buttonStyle(.plain)
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(r.time == "–" ? "" : r.time + ", ")\(r.title)\(r.sub.map { ", " + $0 } ?? "")\(r.done ? ", erledigt" : r.current ? ", jetzt" : "")")
                 }
             }
         }
         .animation(.smooth, value: rows)
+    }
+
+    private func row(_ r: NowDayRow, _ i: Int) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(r.time)
+                .font(.subheadline.weight(r.current ? .semibold : .regular)).monospacedDigit()
+                .foregroundStyle(r.current ? Color.primary : Color.secondary)
+                .lineLimit(1).fixedSize()
+                .frame(minWidth: timeW, alignment: .leading)
+            VStack(spacing: 0) {
+                dot(r).frame(width: 14, height: 20)
+                if i < rows.count - 1 {
+                    Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title)
+                    .font(.body.weight(r.current ? .semibold : .regular))
+                    .foregroundStyle(r.done ? Color.secondary : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let sub = r.sub {
+                    Text(sub).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, i < rows.count - 1 ? 16 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").symbolA11y("chevron.right")
+                .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                .padding(.top, 3)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(r.time == "–" ? "" : r.time + ", ")\(r.title)\(r.sub.map { ", " + $0 } ?? "")\(r.done ? ", erledigt" : r.current ? ", jetzt" : "")")
+        .accessibilityAddTraits(.isButton)
     }
 
     @ViewBuilder private func dot(_ r: NowDayRow) -> some View {
@@ -698,6 +728,54 @@ struct NowDayView: View {
                 .background(Circle().fill(color.opacity(0.22)).frame(width: 19, height: 19))
         } else {
             Circle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1.5).frame(width: 10, height: 10)
+        }
+    }
+}
+
+struct NowSuppSlot: Identifiable { let time: String; var id: String { time } }
+
+// Supplemente einer Uhrzeit abhaken (ersetzt die Supplement-Karte auf Home)
+struct NowSuppSheet: View {
+    let time: String
+    @ObservedObject var supps: HomeSupps
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var manage = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(supps.items.filter { $0.time == time }) { x in
+                        Button { Task { await supps.toggle(x, engine) } } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: x.taken ? "checkmark.circle.fill" : "circle")
+                                    .symbolA11y(x.taken ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3).foregroundStyle(x.taken ? Glow.ink : Color.secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(x.name).foregroundStyle(.primary)
+                                    if !x.dose.isEmpty { Text(x.dose).font(.footnote).foregroundStyle(.secondary) }
+                                }
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(x.taken ? "genommen" : "offen")
+                    }
+                }
+                Section {
+                    Button {
+                        let open = supps.items.filter { $0.time == time && !$0.taken }
+                        Task { for x in open { await supps.toggle(x, engine) }; dismiss() }
+                    } label: { Text("Alle genommen").frame(maxWidth: .infinity) }
+                    .disabled(supps.items.filter { $0.time == time && !$0.taken }.isEmpty)
+                    NavigationLink("Supplemente bearbeiten") { SuppEditor().environmentObject(engine) }
+                }
+            }
+            .navigationTitle("\(time) Uhr")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
     }
 }

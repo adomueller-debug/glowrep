@@ -2459,17 +2459,19 @@ function askRecords(p) {
   const say = r.in + ' ' + (L.length === 1 ? 'ein neuer Bestwert: ' : L.length + ' neue Bestwerte, vorne ') + (EX[L[0].ex] ? EX[L[0].ex].n : L[0].ex) + ' mit ' + askKg(L[0].v) + unit(L[0]) + ' (plus ' + askKg(L[0].d) + unit(L[0]) + ').';
   return { say, text: 'Bestwerte ' + r.label + ': ' + L.map(x => (EX[x.ex] ? EX[x.ex].n : x.ex) + ' ' + askKg(x.v) + unit(x) + ' am ' + x.date + ' (plus ' + askKg(x.d) + unit(x).trim() + ')').join('; ') };
 }
-// Vorschläge aus den eigenen Daten: meisttrainierte Übung, Gewicht nur mit Messungen
-function askIdeas() {
+// Vorschläge aus den eigenen Daten, passend zum Tab, auf dem „Frag celado“ geöffnet wurde
+function askIdeas(tab) {
   const cnt = {};
   sessionsSorted().forEach(([, s]) => Object.keys(s.ex || {}).forEach(ex => { if (TRACK[ex] && TRACK[ex].type !== 'cardio' && !PREP_IDS.has(ex) && doneSets(s, ex).length) cnt[ex] = (cnt[ex] || 0) + 1; }));
-  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-  const out = [];
-  if (top && EX[top]) out.push({ q: 'Wie läuft es bei ' + EX[top].n + '?', k: 'ex', a: EX[top].n });
-  out.push({ q: 'Wie viel habe ich diesen Monat trainiert?', k: 'stats', a: 'monat' });
-  if ((S.profile.bw || []).length) out.push({ q: 'Wie hat sich mein Gewicht verändert?', k: 'bw', a: '' });
-  out.push({ q: 'Welche Bestwerte hatte ich diesen Monat?', k: 'rec', a: 'monat' });
-  return out;
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0], hasBw = (S.profile.bw || []).length > 0;
+  const ex = id => id && EX[id] ? { q: 'Wie läuft es bei ' + EX[id].n + '?', k: 'ex', a: EX[id].n } : null;
+  let first = null;
+  try { const td = today(), key = dayKeyFor(td); if (key in DAYS) { const it = dayItems(key, td).map((_, i) => (itemFor(key, i, td) || {}).ex).filter(id => id && TRACK[id] && TRACK[id].type !== 'cardio' && !PREP_IDS.has(id)); first = it[0] || null; } } catch (e) {}
+  const week = { q: 'Wie viel habe ich diese Woche trainiert?', k: 'stats', a: 'woche' }, month = { q: 'Wie viel habe ich diesen Monat trainiert?', k: 'stats', a: 'monat' },
+    year = { q: 'Wie viel habe ich dieses Jahr trainiert?', k: 'stats', a: 'jahr' }, bw = hasBw ? { q: 'Wie hat sich mein Gewicht verändert?', k: 'bw', a: '' } : null,
+    rec = { q: 'Welche Bestwerte hatte ich diesen Monat?', k: 'rec', a: 'monat' };
+  const by = { home: [week, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: [rec, ex(top), year], setup: [bw, month, ex(top)] };
+  return (by[tab] || [ex(top), month, bw, rec]).filter(Boolean);
 }
 function pickList(q) {
   if (SH.prepAdd && SH.addMode) return prepPickList(q);
