@@ -147,10 +147,17 @@ struct MuscleRecoveryCard: View {
                 }
                 // Legende in eigener Zeile: neben dem Titel wurde „erholt sich“ zu „erholt…“ gekürzt (KI-Tester)
                 if data.anyTrained {
-                    HStack(spacing: 14) {
-                        legend(.fresh, "frisch trainiert")
-                        legend(.recovering, "erholt sich")
-                        legend(.ready, "bereit")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) {
+                            legend(.fresh, "frisch trainiert")
+                            legend(.recovering, "erholt sich")
+                            legend(.ready, "bereit")
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            legend(.fresh, "frisch trainiert")
+                            legend(.recovering, "erholt sich")
+                            legend(.ready, "bereit")
+                        }
                     }
                     .padding(.top, -6)
                 }
