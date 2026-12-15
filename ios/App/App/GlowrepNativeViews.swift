@@ -165,30 +165,46 @@ struct MainTabs: View {
 
     @State private var askOpen = false
 
-    // Frag celado (Jonas 2026-12-15, Entwurf A): ein leerer Platz in der Mitte der Tab-Leiste, darüber ein runder Knopf.
-    // Tippt man den Platz selbst an, öffnet sich ebenfalls Frag celado (der Tab wird nie ausgewählt).
+    // Frag celado (Jonas 2026-12-15): ab iOS 26 ein eigener runder Knopf rechts neben der Tab-Leiste
+    // (Tab mit Rolle .search, das System setzt ihn gleichwertig daneben). Er wird nie ausgewählt, sondern öffnet das Blatt.
     private static let askSlot = "ask"
-    private var slots: [GlowrepTabBarController.Tab] {
-        var t = GlowrepTabBarController.nativeTabs
-        if CeladoAI.available { t.insert(.init(id: Self.askSlot, title: "", symbol: ""), at: min(2, t.count)) }
-        return t
+    private var selection: Binding<String> {
+        Binding(get: { engine.shown }, set: { id in if id == Self.askSlot { askOpen = true } else { engine.show(id) } })
     }
 
     // Der gewählte Tab leuchtet in der Tagesfarbe, der Inhalt bleibt Graphit
-    private var tabView: some View {
-        TabView(selection: Binding(get: { engine.shown }, set: { id in if id == Self.askSlot { askOpen = true } else { engine.show(id) } })) {
-            ForEach(slots, id: \.id) { tab in
-                if tab.id == Self.askSlot {
-                    Color.clear
-                        .tabItem { Label { Text("") } icon: { Image(uiImage: UIImage()) } }
-                        .tag(tab.id)
-                        .accessibilityHidden(true)
-                } else {
-                    TabScreen(tabID: tab.id)
-                        .tint(Glow.ink)
-                        .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                        .tag(tab.id)
+    @ViewBuilder private var tabView: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            TabView(selection: selection) {
+                ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
+                    SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
+                        TabScreen(tabID: tab.id).tint(Glow.ink)
+                    }
                 }
+                if CeladoAI.available {
+                    SwiftUI.Tab("Frag celado", systemImage: "sparkles", value: Self.askSlot, role: .search) {
+                        Color.clear
+                    }
+                }
+            }
+            .tint(theme.day)
+            .animation(.smooth(duration: 0.6), value: theme.tone)
+        } else {
+            legacyTabView
+        }
+        #else
+        legacyTabView
+        #endif
+    }
+
+    private var legacyTabView: some View {
+        TabView(selection: selection) {
+            ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
+                TabScreen(tabID: tab.id)
+                    .tint(Glow.ink)
+                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .tag(tab.id)
             }
         }
         .tint(theme.day)
@@ -226,16 +242,16 @@ struct MainTabs: View {
         engine.sheet == nil && ((engine.live == nil && engine.timer != nil) || (!usesAccessory && engine.live != nil))
     }
 
-    // Kreis nur, wenn die Leiste ruhig steht: kein Blatt, kein laufendes Training, keine Pausen-Leiste
-    private var askShown: Bool { CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
+    // Vor iOS 26 (ohne Such-Tab): kleiner Kreis rechts über der Tab-Leiste, nur wenn nichts anderes unten schwebt
+    private var askShown: Bool { !usesAccessory && CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
 
     var body: some View {
         tabs
         .contentMargins(.bottom, barShown ? 80 : 0, for: .scrollContent)
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .bottomTrailing) {
             if askShown {
                 AskFab { askOpen = true }
-                    .padding(.bottom, 44)
+                    .padding(.trailing, 16).padding(.bottom, 64)
                     .transition(.scale.combined(with: .opacity))
             }
         }
