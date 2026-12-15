@@ -71,6 +71,8 @@ final class GlowrepEngine: ObservableObject {
     struct Cele: Equatable { let id = UUID(); let title: String; let value: String; let text: String }
 
     @Published var ready = false
+    // Stopp in der Mini-Leiste: die Rückfrage zeigt die Wurzel-Ansicht (aus der Tab-Leiste heraus öffnet kein Dialog; KI-Tester tim)
+    @Published var askEnd: (action: String, sets: Bool)? = nil
     @Published var dataRev = 0              // Web-App meldet geänderte Daten (Sync fertig, Plan eingerichtet): Home lädt neu
     @Published var gated = false
     @Published var gate: UINode?

@@ -1435,7 +1435,7 @@ struct TodayCard: View {
                     if !train.exercises.isEmpty {
                         Divider().padding(.top, 4)
                         HStack {
-                            Text("TAG \(train.dayKey ?? "")" + (train.title.map { " · \($0)" } ?? ""))
+                            Text(train.title ?? train.dayKey.map { PlanFocus.shared.title($0) } ?? "Training")
                                 .font(.caption.weight(.bold)).foregroundStyle(.secondary).lineLimit(1)
                             Spacer()
                         }

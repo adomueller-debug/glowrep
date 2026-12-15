@@ -236,6 +236,15 @@ struct MainTabs: View {
                 SettingsScreen().environmentObject(engine)
             }
         }
+        .confirmationDialog("Training beenden?", isPresented: Binding(get: { engine.askEnd != nil }, set: { if !$0 { engine.askEnd = nil } }), titleVisibility: .visible) {
+            let sets = engine.askEnd?.sets ?? false
+            Button(sets ? "Beenden und speichern" : "Training beenden", role: sets ? ButtonRole?.none : ButtonRole.destructive) {
+                let a = engine.askEnd?.action ?? "live:end"; engine.askEnd = nil; engine.tap(a)
+            }
+            Button("Weiter trainieren", role: .cancel) { engine.askEnd = nil }
+        } message: {
+            Text((engine.askEnd?.sets ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
+        }
         .environment(\.glowZoom, zoom)
     }
 }
@@ -3877,9 +3886,8 @@ struct LiveStopButton: View {
     let node: UINode
     var side: CGFloat = 30
     @EnvironmentObject var engine: GlowrepEngine
-    @State private var ask = false
     var body: some View {
-        Button { ask = true } label: {
+        Button { engine.askEnd = (node.str("end") ?? "live:end", node.bool("sets")) } label: {
             Image(systemName: "stop.fill").symbolA11y("stop.fill")
                 .font(.system(size: side * 0.4, weight: .bold))
                 .foregroundStyle(.red)
@@ -3889,14 +3897,6 @@ struct LiveStopButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Training beenden")
-        .confirmationDialog("Training beenden?", isPresented: $ask, titleVisibility: .visible) {
-            Button(node.bool("sets") ? "Beenden und speichern" : "Training beenden", role: node.bool("sets") ? ButtonRole?.none : ButtonRole.destructive) {
-                engine.tap(node.str("end") ?? "live:end")
-            }
-            Button("Weiter trainieren", role: .cancel) { }
-        } message: {
-            Text(node.bool("sets") ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
-        }
     }
 }
 
@@ -4829,7 +4829,7 @@ struct PlanGraph: View {
                     PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
                         .symbolSize(60)
                         .foregroundStyle(theme.day)
-                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        .annotation(position: down ? .bottom : .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                 }
