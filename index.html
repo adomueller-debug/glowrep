@@ -2367,33 +2367,56 @@ function painSwap(i, id) {
 // Fragen an die eigenen Daten (Jonas 2026-12-15): Werkzeuge für Apples Modell. Sie liefern nur echte Zahlen
 // aus den Trainings; das Modell formuliert die Antwort, die App prüft, dass keine neuen Zahlen dazukommen.
 const askKg = v => String(Math.round(v * 10) / 10).replace('.', ',');
+const askD = d => (+d.slice(8, 10)) + '.' + (+d.slice(5, 7)) + '.';
+// say: fertiger Satz für die Anzeige, wenn das Modell nicht antwortet oder unsicher ist (Jonas 2026-12-15: Vorschläge zeigten nur Rohdaten oder „keine Daten“)
 function askEx(name) {
-  const id = voiceMatch(name || ''); if (!id) return { text: 'Keine Übung mit diesem Namen gefunden.' };
+  const id = voiceMatch(name || ''); if (!id) return { text: 'Keine Übung mit diesem Namen gefunden.', say: 'Diese Übung finde ich in deinem Katalog nicht. Versuch es mit dem Namen aus deinem Plan.' };
   const t = TRACK[id].type, u = t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg', h = exHistory(id);
-  if (!h.length) return { text: EX[id].n + ': noch keine Trainings eingetragen.', name: EX[id].n };
+  if (!h.length) return { text: EX[id].n + ': noch keine Trainings eingetragen.', say: EX[id].n + ' hast du noch nicht trainiert. Sobald du Sätze einträgst, siehst du hier deinen Verlauf.', name: EX[id].n };
   const pts = h.map(x => ({ d: x.date, v: metricOf(x.best, t) })).filter(x => x.v != null), last = pts.slice(-12);
   const best = pts.reduce((a, b) => b.v > a.v ? b : a, pts[0]), first = pts[0], now = pts[pts.length - 1];
-  const line = x => x.d + ': ' + askKg(x.v) + ' ' + u;
-  return { name: EX[id].n, unit: u, series: last, text: EX[id].n + ' (' + pts.length + ' Trainings). Erstes: ' + line(first) + '. Letztes: ' + line(now) + '. Bestes: ' + line(best) + '. Verlauf: ' + last.map(line).join('; ') };
+  const line = x => x.d + ': ' + askKg(x.v) + ' ' + u, diff = now.v - first.v;
+  const say = pts.length < 2 ? EX[id].n + ': einmal trainiert, am ' + askD(now.d) + ' mit ' + askKg(now.v) + ' ' + u + '.'
+    : EX[id].n + ': zuletzt ' + askKg(now.v) + ' ' + u + ' am ' + askD(now.d) + ', bestes ' + askKg(best.v) + ' ' + u + '. '
+      + (diff > 0 ? 'Seit dem ersten Training ' + askKg(diff) + ' ' + u + ' mehr.' : diff < 0 ? 'Etwas weniger als beim ersten Training (' + askKg(first.v) + ' ' + u + ').' : 'Genauso viel wie beim ersten Training.');
+  return { name: EX[id].n, unit: u, series: last, say, text: EX[id].n + ' (' + pts.length + ' Trainings). Erstes: ' + line(first) + '. Letztes: ' + line(now) + '. Bestes: ' + line(best) + '. Verlauf: ' + last.map(line).join('; ') };
 }
 function askBw() {
   const b = (S.profile.bw || []).slice().sort((a, c) => a.d < c.d ? -1 : 1).filter(x => x.kg != null), g = bwGoalVal(), st = num(S.profile.bwStart);
-  if (!b.length) return { text: 'Noch kein Gewicht eingetragen.' };
-  const last = b.slice(-16).map(x => ({ d: x.d, v: +x.kg }));
-  return { name: 'Körpergewicht', unit: 'kg', series: last, text: 'Gewicht. Start: ' + (st != null ? askKg(st) + ' kg' : 'unbekannt') + '. Ziel: ' + (g != null ? askKg(g) + ' kg' : 'keins') + '. Messungen: ' + last.map(x => x.d + ' ' + askKg(x.v) + ' kg').join('; ') };
+  if (!b.length) return { text: 'Noch kein Gewicht eingetragen.', say: 'Du hast noch kein Gewicht eingetragen. Das geht im Plan unter „Messung“.' };
+  const last = b.slice(-16).map(x => ({ d: x.d, v: +x.kg })), now = last[last.length - 1], from = st != null ? st : +b[0].kg, diff = now.v - from;
+  const say = 'Zuletzt ' + askKg(now.v) + ' kg am ' + askD(now.d) + '. ' + (Math.abs(diff) < 0.1 ? 'Genau wie zu Beginn.' : askKg(Math.abs(diff)) + ' kg ' + (diff < 0 ? 'leichter' : 'schwerer') + ' als zu Beginn.')
+    + (g != null ? ' Bis zum Ziel von ' + askKg(g) + ' kg fehlen noch ' + askKg(Math.abs(now.v - g)) + ' kg.' : '');
+  return { name: 'Körpergewicht', unit: 'kg', series: last, say, text: 'Gewicht. Start: ' + (st != null ? askKg(st) + ' kg' : 'unbekannt') + '. Ziel: ' + (g != null ? askKg(g) + ' kg' : 'keins') + '. Messungen: ' + last.map(x => x.d + ' ' + askKg(x.v) + ' kg').join('; ') };
 }
 function askRange(p) {
   const td = today(), from = p === 'jahr' ? addDays(td, -364) : p === 'monat' ? addDays(td, -29) : monday(td);
-  return { from, to: addDays(td, 1), label: p === 'jahr' ? 'letzte 12 Monate' : p === 'monat' ? 'letzte 30 Tage' : 'diese Woche' };
+  return { from, to: addDays(td, 1), label: p === 'jahr' ? 'letzte 12 Monate' : p === 'monat' ? 'letzte 30 Tage' : 'diese Woche', in: p === 'jahr' ? 'In den letzten 12 Monaten' : p === 'monat' ? 'In den letzten 30 Tagen' : 'Diese Woche' };
 }
 function askStats(p) {
   const r = askRange(p), c = rangeStats(r.from, r.to);
-  return { text: 'Zeitraum ' + r.label + ' (' + r.from + ' bis ' + today() + '): ' + c.trainings + ' Trainings, ' + c.sets + ' Sätze, ' + askKg(c.vol) + ' kg bewegt.' };
+  const say = !c.trainings ? r.in + ' noch kein Training eingetragen.'
+    : r.in + ' ' + (c.trainings === 1 ? 'ein Training' : c.trainings + ' Trainings') + ' mit ' + c.sets + ' Sätzen' + (c.vol > 0 ? ', zusammen ' + askKg(c.vol) + ' kg bewegt.' : '.');
+  return { say, text: 'Zeitraum ' + r.label + ' (' + r.from + ' bis ' + today() + '): ' + c.trainings + ' Trainings, ' + c.sets + ' Sätze, ' + askKg(c.vol) + ' kg bewegt.' };
 }
 function askRecords(p) {
   const r = askRange(p), L = recordsList().filter(x => x.date >= r.from && x.date < r.to).sort((a, b) => b.d - a.d).slice(0, 8);
-  if (!L.length) return { text: 'Keine neuen Bestwerte im Zeitraum ' + r.label + '.' };
-  return { text: 'Bestwerte ' + r.label + ': ' + L.map(x => (EX[x.ex] ? EX[x.ex].n : x.ex) + ' ' + askKg(x.v) + (x.t === 'iso' ? ' s' : x.t === 'bw' ? ' Wdh.' : ' kg') + ' am ' + x.date + ' (plus ' + askKg(x.d) + ')').join('; ') };
+  const unit = x => x.t === 'iso' ? ' s' : x.t === 'bw' ? ' Wdh.' : ' kg';
+  if (!L.length) return { text: 'Keine neuen Bestwerte im Zeitraum ' + r.label + '.', say: r.in + ' keine neuen Bestwerte. Die kommen, wenn du Gewicht oder Wiederholungen steigerst.' };
+  const say = r.in + ' ' + (L.length === 1 ? 'ein neuer Bestwert: ' : L.length + ' neue Bestwerte, vorne ') + (EX[L[0].ex] ? EX[L[0].ex].n : L[0].ex) + ' mit ' + askKg(L[0].v) + unit(L[0]) + ' (plus ' + askKg(L[0].d) + unit(L[0]) + ').';
+  return { say, text: 'Bestwerte ' + r.label + ': ' + L.map(x => (EX[x.ex] ? EX[x.ex].n : x.ex) + ' ' + askKg(x.v) + unit(x) + ' am ' + x.date + ' (plus ' + askKg(x.d) + unit(x).trim() + ')').join('; ') };
+}
+// Vorschläge aus den eigenen Daten: meisttrainierte Übung, Gewicht nur mit Messungen
+function askIdeas() {
+  const cnt = {};
+  sessionsSorted().forEach(([, s]) => Object.keys(s.ex || {}).forEach(ex => { if (TRACK[ex] && TRACK[ex].type !== 'cardio' && !PREP_IDS.has(ex) && doneSets(s, ex).length) cnt[ex] = (cnt[ex] || 0) + 1; }));
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  const out = [];
+  if (top && EX[top]) out.push({ q: 'Wie läuft es bei ' + EX[top].n + '?', k: 'ex', a: EX[top].n });
+  out.push({ q: 'Wie viel habe ich diesen Monat trainiert?', k: 'stats', a: 'monat' });
+  if ((S.profile.bw || []).length) out.push({ q: 'Wie hat sich mein Gewicht verändert?', k: 'bw', a: '' });
+  out.push({ q: 'Welche Bestwerte hatte ich diesen Monat?', k: 'rec', a: 'monat' });
+  return out;
 }
 function pickList(q) {
   if (SH.prepAdd && SH.addMode) return prepPickList(q);

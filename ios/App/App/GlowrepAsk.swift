@@ -19,14 +19,16 @@ final class AskData: ObservableObject {
     @Published var seriesName = ""
     @Published var unit = ""
     private(set) var facts: [String] = []
+    private(set) var says: [String] = []   // fertige Sätze aus der Web-App (Antwort ohne Modell)
 
-    func reset() { series = []; seriesName = ""; unit = ""; facts = [] }
+    func reset() { series = []; seriesName = ""; unit = ""; facts = []; says = [] }
 
     // Werkzeug ruft die Web-App; Text geht ans Modell, eine Reihe (falls da) in die Grafik
     func run(_ expr: String) async -> String {
         guard let e = engine, let o = await e.json(expr) as? [String: Any] else { return "Keine Daten." }
         let text = o["text"] as? String ?? "Keine Daten."
         facts.append(text)
+        if let say = o["say"] as? String, !say.isEmpty { says.append(say) }
         if let s = o["series"] as? [[String: Any]], !s.isEmpty {
             series = s.compactMap { p in
                 guard let d = p["d"] as? String, let date = GlowrepShared.date(d, time: "12:00"), let v = (p["v"] as? NSNumber)?.doubleValue else { return nil }
@@ -113,6 +115,23 @@ enum AskModel {
             let r = try await session.respond(to: "Heute ist \(today). Frage: \(q)")
             return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
+            print("celado Frag:", error)
+            return nil
+        }
+    }
+
+    // Vorschlag: Daten sind schon geholt, das Modell formuliert nur (ohne Werkzeuge, weniger Fehlerquellen)
+    static func phrase(_ q: String, facts: String) async -> String? {
+        guard case .available = SystemLanguageModel.default.availability else { return nil }
+        let session = LanguageModelSession(instructions: """
+        Du bist der ruhige Coach der Fitness-App celado. Beantworte die Frage nur mit den gegebenen Daten, \
+        auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. Nenn nur Zahlen aus den Daten und rechne nicht.
+        """)
+        do {
+            let r = try await session.respond(to: "Frage: \(q)\nDaten: \(facts)")
+            return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            print("celado Frag:", error)
             return nil
         }
     }
@@ -127,12 +146,12 @@ struct AskSheet: View {
     @State private var question = ""
     @State private var asked = ""
     @State private var answer: String?
-    @State private var plain = false
     @State private var busy = false
     @FocusState private var focus: Bool
 
-    private let ideas = ["Wie entwickelt sich meine Kniebeuge?", "Wie viel habe ich diesen Monat trainiert?",
-                         "Wie hat sich mein Gewicht verändert?", "Welche Bestwerte hatte ich diese Woche?"]
+    // Vorschläge aus den eigenen Daten (askIdeas): eine Übung, die du wirklich trainierst, Gewicht nur mit Messungen
+    struct Idea: Hashable { let q: String; let expr: String }
+    @State private var ideas: [Idea] = []
 
     var body: some View {
         NavigationStack {
@@ -147,7 +166,7 @@ struct AskSheet: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(ideas, id: \.self) { i in
-                                Button(i) { question = i; Task { await ask() } }
+                                Button(i.q) { question = i.q; Task { await ask(direct: i.expr) } }
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Glow.onSoft)
                                     .padding(.horizontal, 14).frame(minHeight: 40)
@@ -186,15 +205,28 @@ struct AskSheet: View {
             }
         }
         .onAppear { AskData.shared.engine = engine }
+        .task { await loadIdeas() }
+    }
+
+    private func loadIdeas() async {
+        AskData.shared.engine = engine
+        guard let list = await engine.json("askIdeas()") as? [[String: Any]] else { return }
+        ideas = list.compactMap { o in
+            guard let q = o["q"] as? String, let k = o["k"] as? String else { return nil }
+            let a = o["a"] as? String ?? ""
+            switch k {
+            case "ex": return Idea(q: q, expr: "askEx(\(jsString(a)))")
+            case "stats": return Idea(q: q, expr: "askStats(\(jsString(a)))")
+            case "bw": return Idea(q: q, expr: "askBw()")
+            case "rec": return Idea(q: q, expr: "askRecords(\(jsString(a)))")
+            default: return nil
+            }
+        }
     }
 
     @ViewBuilder private func result(_ a: String) -> some View {
         Text(asked).font(.subheadline).foregroundStyle(.secondary)
         Text(a).font(.system(.title3, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-        if plain {
-            Text("Das sind die Zahlen aus deinen Trainings. Eine Zusammenfassung war mir zu unsicher.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
         if data.series.count >= 2 {
             VStack(alignment: .leading, spacing: 6) {
                 Text(data.seriesName).font(.subheadline.weight(.semibold))
@@ -215,26 +247,33 @@ struct AskSheet: View {
             .font(.subheadline.weight(.semibold))
     }
 
-    private func ask() async {
+    // direct: Vorschlag angetippt, die Daten holt die App selbst (kein Raten des Modells, welches Werkzeug passt)
+    private func ask(direct: String? = nil) async {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !busy else { return }
+        AskData.shared.engine = engine
         focus = false
         busy = true
         asked = q
         data.reset()
         var out: String?
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) { out = await AskModel.answer(q) }
-        #endif
+        if let expr = direct {
+            _ = await data.run(expr)
+            #if canImport(FoundationModels)
+            if #available(iOS 26.0, *), let f = data.facts.last { out = await AskModel.phrase(q, facts: f) }
+            #endif
+        } else {
+            #if canImport(FoundationModels)
+            if #available(iOS 26.0, *) { out = await AskModel.answer(q) }
+            #endif
+        }
         busy = false
         if let o = out, !o.isEmpty, data.trusted(o, question: q) {
-            plain = false
             withAnimation(.smooth) { answer = o }
-        } else if let f = data.facts.last {
-            plain = true
-            withAnimation(.smooth) { answer = f }
+        } else if let say = data.says.last {
+            // Satz aus den eigenen Zahlen statt Rohdaten (vorher wirkte das wie ein Fehler)
+            withAnimation(.smooth) { answer = say }
         } else {
-            plain = false
             withAnimation(.smooth) { answer = "Dazu habe ich in deinen Daten nichts gefunden. Frag zum Beispiel nach einer Übung, deinem Gewicht oder deinen Bestwerten." }
         }
         question = ""
