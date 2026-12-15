@@ -1804,119 +1804,167 @@ struct PlanBoard: View {
                 Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(goalOpen ? 180 : 0))
             }
-            if goalOpen, let w = weekNow {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Woche \(w)").scaledFont(size: 36, weight: .bold).monospacedDigit()
-                    Text("von \(d.weeks)").font(.title3.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-            } else {
+            if !goalOpen {
                 if let w = weekNow {
                     ProgressView(value: Double(w) / Double(max(d.weeks, 1))).tint(Glow.ink)
                 }
-                HStack {
-                    if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
-                    Spacer()
-                    if d.start != nil || d.goalW != nil { Text("\(kg(d.start ?? d.bw)) → \(kg(d.goalW))") }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
+                        Spacer(minLength: 8)
+                        if d.start != nil || d.goalW != nil { Text("\(kg(d.start ?? d.bw)) → \(kg(d.goalW))") }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
+                        if d.start != nil || d.goalW != nil { Text("\(kg(d.start ?? d.bw)) → \(kg(d.goalW))") }
+                    }
                 }
                 .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
             }
         }
     }
 
+    // Messungen im Ziel-Zeitraum (eine Woche Vorlauf), für Kurve und Leerzustand
+    private var goalPoints: [(Date, Double)] {
+        let from = d.planStart.map { $0.addingTimeInterval(-7 * 86400) } ?? .distantPast
+        return d.trend.filter { $0.0 >= from }
+    }
+
+    // Entwurf A (Jonas 2026-12-15): Start/Jetzt/Ziel oben, flache Kurve erst ab 2 Messungen, sonst Hinweis.
+    // Aktionen in voller Breite, nichts wird mit „…“ gekürzt.
     @ViewBuilder private var goalBody: some View {
         let qAct = assistant?.str("goalAct") ?? ""
-        VStack(alignment: .leading, spacing: 14) {
-            weightChart
-            HStack(alignment: .top) {
+        let enough = goalPoints.count >= 2
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
                 stat("Start", kg(d.start))
-                Spacer()
+                Spacer(minLength: 4)
                 stat("Jetzt", kg(d.bw), center: true)
-                Spacer()
+                Spacer(minLength: 4)
                 Button { target = d.goalW.map(ProfileEditor.fmt) ?? ""; editGoal = true } label: {
                     stat(planEnd.map { "Ziel · \(Self.day.string(from: $0))" } ?? "Ziel", kg(d.goalW), trailing: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Zielgewicht ändern")
             }
-            if let f = forecast {
-                Text(f).font(.footnote).foregroundStyle(.secondary)
+            if enough {
+                weightChart
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
+                        Spacer(minLength: 8)
+                        if let f = forecast { Text(f) }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
+                        if let f = forecast { Text(f).fixedSize(horizontal: false, vertical: true) }
+                    }
+                }
+                .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            } else {
+                if let w = weekNow {
+                    ProgressView(value: Double(w) / Double(max(d.weeks, 1))).tint(Glow.ink)
+                    Text("Woche \(w) von \(d.weeks)").font(.footnote).foregroundStyle(.secondary)
+                }
+                Text("Noch keine neue Messung seit dem Start. Wieg dich einmal pro Woche, dann siehst du hier deinen Weg.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if hkAsk {
                 Button {
                     Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
                 } label: {
                     Label {
-                        Text("Gewicht aus Apple Health übernehmen")
+                        Text("Gewicht aus Apple Health übernehmen").fixedSize(horizontal: false, vertical: true)
                     } icon: {
                         Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.pink)
                     }
-                    .font(.footnote.weight(.semibold))
+                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .tint(.primary)
-                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.large)
             }
-            HStack(spacing: 8) {
-                Button { addWeight = true } label: {
-                    Label("Messung", systemImage: "plus").font(.footnote.weight(.semibold))
+            // zwei gleich breite Knöpfe; reicht der Platz nicht (große Schrift), stehen sie untereinander
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    measureButton
+                    if !qAct.isEmpty { changeButton(qAct) }
                 }
-                .tint(Glow.ink)
-                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-                .accessibilityLabel("Messung eintragen")
-                if let o = act("Ziele") {
-                    Button { engine.tap(o) } label: {
-                        Text(d.goalsAll > 0 ? "Ziele pro Übung · \(d.goalsDone)/\(d.goalsAll)" : "Ziele pro Übung").font(.footnote.weight(.semibold))
+                VStack(spacing: 8) {
+                    measureButton
+                    if !qAct.isEmpty { changeButton(qAct) }
+                }
+            }
+            if let o = act("Ziele") {
+                Divider().padding(.horizontal, -16)
+                Button { engine.tap(o) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "scope").symbolA11y("scope").font(.system(size: 14, weight: .semibold)).foregroundStyle(Glow.onSoft)
+                            .frame(width: 28, height: 28).background(Glow.soft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text("Ziele pro Übung").foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        if d.goalsAll > 0 { Text("\(d.goalsDone) von \(d.goalsAll)").foregroundStyle(.secondary).monospacedDigit() }
+                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
-                    .tint(Glow.ink)
-                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                    .contentShape(Rectangle())
                 }
-                Spacer(minLength: 0)
-                if !qAct.isEmpty {
-                    Button { engine.tap(qAct) } label: { Text("Ziel ändern").font(.footnote.weight(.semibold)) }
-                        .tint(Glow.ink).buttonStyle(.borderless)
-                }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private var measureButton: some View {
+        Button { addWeight = true } label: {
+            Text("Messung eintragen").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+        }
+        .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.large)
+    }
+
+    private func changeButton(_ qAct: String) -> some View {
+        Button { engine.tap(qAct) } label: {
+            Text("Ziel ändern").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+        }
+        .tint(Glow.ink)
+        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.large)
     }
 
     private static let day: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "d. MMM"; return f }()
 
+    // Zahlen werden bei wenig Platz kleiner statt abgeschnitten
     private func stat(_ label: String, _ value: String, center: Bool = false, trailing: Bool = false) -> some View {
         VStack(alignment: trailing ? .trailing : center ? .center : .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(.primary).lineLimit(1)
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
         }
     }
 
-    // Messungen als Linie mit Punkten, der geplante Weg vom Start zum Ziel gestrichelt
-    @ViewBuilder private var weightChart: some View {
-        let from = d.planStart.map { $0.addingTimeInterval(-7 * 86400) } ?? .distantPast
-        let pts = d.trend.filter { $0.0 >= from }
+    // Messungen als Linie mit Punkten, der geplante Weg vom Start zum Ziel gestrichelt.
+    // Abnehmen: Ziel liegt tiefer, die Linie fällt; Aufbau: sie steigt (normale y-Achse, kleinere kg unten).
+    private var weightChart: some View {
+        let pts = goalPoints
         let end = planEnd
-        if pts.count >= 1 || (d.planStart != nil && d.start != nil && d.goalW != nil) {
-            Chart {
-                if let s = d.planStart, let e = end, let a = d.start, let b = d.goalW {
-                    LineMark(x: .value("Tag", s), y: .value("kg", a), series: .value("Linie", "Plan"))
-                        .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
-                    LineMark(x: .value("Tag", e), y: .value("kg", b), series: .value("Linie", "Plan"))
-                        .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
-                    PointMark(x: .value("Tag", e), y: .value("kg", b)).symbolSize(40).foregroundStyle(Color.secondary.opacity(0.6))
-                }
-                ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
-                    LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Gewicht"))
-                        .foregroundStyle(Glow.ink).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                    PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(p.0 == pts.last?.0 ? 90 : 22).foregroundStyle(Glow.ink)
-                }
+        return Chart {
+            if let s = d.planStart, let e = end, let a = d.start, let b = d.goalW {
+                LineMark(x: .value("Tag", s), y: .value("kg", a), series: .value("Linie", "Plan"))
+                    .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                LineMark(x: .value("Tag", e), y: .value("kg", b), series: .value("Linie", "Plan"))
+                    .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                PointMark(x: .value("Tag", e), y: .value("kg", b)).symbolSize(40).foregroundStyle(Color.secondary.opacity(0.6))
             }
-            .chartXAxis(.hidden)
-            .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
-                AxisGridLine()
-                AxisValueLabel()
-            } }
-            .chartYScale(domain: .automatic(includesZero: false))
-            .frame(height: 130)
-            .accessibilityLabel("Gewichtsverlauf")
-            .accessibilityValue("Start \(kg(d.start)), jetzt \(kg(d.bw)), Ziel \(kg(d.goalW))")
+            ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Gewicht"))
+                    .foregroundStyle(Glow.ink).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(p.0 == pts.last?.0 ? 80 : 20).foregroundStyle(Glow.ink)
+            }
         }
+        .chartXAxis(.hidden)
+        .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 2)) { _ in
+            AxisGridLine()
+            AxisValueLabel()
+        } }
+        .chartYScale(domain: .automatic(includesZero: false))
+        .frame(height: 96)
+        .accessibilityLabel("Gewichtsverlauf")
+        .accessibilityValue("Start \(kg(d.start)), jetzt \(kg(d.bw)), Ziel \(kg(d.goalW))")
     }
 
 }
