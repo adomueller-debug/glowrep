@@ -523,11 +523,12 @@ struct NowHome: View {
     @ViewBuilder private func moment(_ m: NowMoment, color: Color) -> some View {
         let line = phrase.line(m)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                NowMark(color: color)
-                Text(m.label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            // Die drei Werte rechts neben dem Moment, wie auf den anderen Seiten (Jonas 2026-12-16).
+            // Passt es nicht in eine Zeile (lange Überschrift, große Schrift), rücken die Pillen darunter.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { momentLabel(m, color: color); Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6) }
+                VStack(alignment: .leading, spacing: 10) { momentLabel(m, color: color); ScorePills(t: coach.today, spacing: 6) }
             }
-            .accessibilityElement(children: .combine)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
             Button { why = true } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
@@ -535,17 +536,6 @@ struct NowHome: View {
             .buttonStyle(.plain)
             .accessibilityHint("Zeigt, worauf der Satz beruht")
             .padding(.top, 18)
-            // Sichtbar machen, wo das Modell auf dem iPhone formuliert hat (Jonas 2026-12-15)
-            if line.2 {
-                HStack(spacing: 6) {
-                    NowSpark().fill(Color.secondary).frame(width: 10, height: 10)
-                    Text("Von deinem iPhone formuliert").lineLimit(1).minimumScaleFactor(0.85)
-                }
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                .padding(.top, 10)
-                .transition(.opacity)
-                .accessibilityElement(children: .combine)
-            }
             if let meta = m.meta {
                 Text(meta).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
             }
@@ -587,6 +577,14 @@ struct NowHome: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
+    }
+
+    private func momentLabel(_ m: NowMoment, color: Color) -> some View {
+        HStack(spacing: 10) {
+            NowMark(color: color)
+            Text(m.label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func act(_ m: NowMoment) {

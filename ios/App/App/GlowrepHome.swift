@@ -1803,21 +1803,12 @@ struct HealthPrimer: View {
 
 // Kleine Kopfleiste: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts.
 // Auf Home erscheint sie beim Scrollen, auf Fitness, Trends und Plan steht sie immer oben.
-// Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
-struct TopBar: View {
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var calendar = false
-    @State private var route: HealthRoute?
-    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
+// Die drei Werte Schlaf, Erholung, Belastung als Pillen (Kopfzeile Fitness/Trends/Plan und Home neben dem Moment)
+struct ScorePills: View {
+    let t: CoachToday?
+    var spacing: CGFloat = 8
     var body: some View {
-        let t = coach.today
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "d. MMM"
-        // Drei Pillen genau in der Mitte, Datum links und Profil rechts auf gleicher Höhe (Jonas 2026-12-15)
-        return ZStack {
-            HStack(spacing: 8) {
+        HStack(spacing: spacing) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
                     let s = TopBar.score(t, kind)
                     NavigationLink(value: kind) {
@@ -1840,6 +1831,25 @@ struct TopBar: View {
                     .accessibilityValue(s?.value.map { "\($0) Prozent" } ?? "keine Daten")
                 }
             }
+        .fixedSize()
+    }
+}
+
+// Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
+struct TopBar: View {
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var calendar = false
+    @State private var route: HealthRoute?
+    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
+    var body: some View {
+        let t = coach.today
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        // Drei Pillen genau in der Mitte, Datum links und Profil rechts auf gleicher Höhe (Jonas 2026-12-15)
+        return ZStack {
+            ScorePills(t: t)
             .fixedSize()
             HStack(spacing: 0) {
                 DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
