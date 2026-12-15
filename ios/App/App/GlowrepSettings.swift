@@ -130,15 +130,13 @@ struct SettingsScreen: View {
                         SettingTile(symbol: "play.fill", title: "Einführung", value: "Ansehen", sub: "Die App in 1 Minute", chevron: true, color: .blue)
                     }
                     .buttonStyle(.plain)
+                    // Apple-KI als vierte Kachel unter Allgemein (Jonas 2026-12-15)
+                    NavigationLink { AISettings() } label: {
+                        SettingTile(symbol: "sparkles", title: "Apple-KI", value: aiShort,
+                                    sub: "Texte, Frag celado, Sprache", chevron: true, color: .purple)
+                    }
+                    .buttonStyle(.plain)
                 }
-
-                // Eigene Kachel für Apples KI auf dem iPhone (Jonas 2026-12-15): Stand auf einen Blick, Schalter auf der Seite
-                GlowSectionLabel(text: "Apple-KI")
-                NavigationLink { AISettings() } label: {
-                    SettingTile(symbol: "sparkles", title: "Apple-KI", value: aiShort,
-                                sub: "Texte, Frag celado, Sprache", chevron: true, color: .purple)
-                }
-                .buttonStyle(.plain)
 
                 GlowSectionLabel(text: "Gesundheit")
                 LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
@@ -1696,7 +1694,7 @@ struct PlanBoard: View {
             TemplateSheet()
         }
         .sheet(item: $openTrain, onDismiss: { Task { await reload() } }) { t in
-            TrainingSheet(key: t.key) { if let a = act("Trainingsplan") { engine.tap(a) } }
+            TrainingSheet(key: t.key, wd: t.wd) { if let a = act("Trainingsplan") { engine.tap(a) } }
         }
         .alert("Zielgewicht", isPresented: $editGoal) {
             TextField("kg", text: $target).keyboardType(.decimalPad)
@@ -1845,11 +1843,11 @@ struct PlanBoard: View {
     }
 
     // Ziel-Zeile (Plan-Seite A): stand versehentlich in ProfileEditor (Merge PR #129), hierher verschoben
-    // „Deine Trainings“: Karten zum Wischen, darunter „Vorlage wechseln“ (Jonas 2026-12-15: Trainingsplan war zu versteckt)
+    // „Dein Trainingsplan“: Karten zum Wischen, darunter „Vorlage wechseln“ (Jonas 2026-12-15: Trainingsplan war zu versteckt)
     @ViewBuilder private var trainingsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Deine Trainings").font(.title3.bold())
+                Text("Dein Trainingsplan").font(.title3.bold())
                 Spacer(minLength: 8)
                 if !trainings.isEmpty { Text("\(trainings.count) pro Woche").font(.subheadline).foregroundStyle(.secondary) }
             }
@@ -2919,7 +2917,7 @@ struct ClashSheet: View {
 
 struct TrainCard: Identifiable, Hashable {
     let key: String, name: String, base: String, emph: String, wd: Int, n: Int, min: Int, time: String
-    var id: String { key }
+    var id: String { "\(key)|\(wd)" }
     init(_ o: [String: Any]) {
         key = o["key"] as? String ?? ""
         name = o["name"] as? String ?? ""
@@ -2951,7 +2949,7 @@ struct TrainCardView: View {
                 .frame(width: 30, height: 30).background(Glow.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .padding(.bottom, 6)
             Text(t.title).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-            Text(t.sub ?? "\(t.n) Übungen").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(t.sub ?? (t.n == 0 ? "Noch keine Übungen" : t.n == 1 ? "1 Übung" : "\(t.n) Übungen")).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             Text("\(CalendarSettings.days[t.wd]) · \(t.time)").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink).monospacedDigit()
         }
@@ -2969,6 +2967,8 @@ struct TrainCardView: View {
 struct TrainingSheet: View {
     let key: String
     let edit: () -> Void
+    @State private var wd: Int
+    init(key: String, wd: Int, edit: @escaping () -> Void) { self.key = key; self.edit = edit; _wd = State(initialValue: wd) }
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @State private var card: TrainCard?
@@ -2985,7 +2985,7 @@ struct TrainingSheet: View {
                     if let c = card {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(c.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
-                            Text([c.sub, "\(c.n) Übungen", "ca. \(c.min) min"].compactMap { $0 }.joined(separator: " · "))
+                            Text([c.sub, c.n == 1 ? "1 Übung" : "\(c.n) Übungen", "ca. \(c.min) min"].compactMap { $0 }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         VStack(alignment: .leading, spacing: 8) {
@@ -3018,6 +3018,10 @@ struct TrainingSheet: View {
                                     Image(systemName: "info.circle").symbolA11y("info.circle").font(.body).foregroundStyle(.secondary).tapArea()
                                 }
                                 .accessibilityLabel("Was bedeuten Start und Ziel?")
+                            }
+                            if items.isEmpty {
+                                Text("Noch keine Übungen. Tippe auf „Bearbeiten“, um welche hinzuzufügen.")
+                                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                             VStack(spacing: 0) {
                                 ForEach(Array(items.enumerated()), id: \.offset) { i, it in
@@ -3076,7 +3080,7 @@ struct TrainingSheet: View {
     }
 
     private func load() async {
-        guard let o = await engine.json("GW_TRAIN.detail(\(jsString(key)))") as? [String: Any], o["key"] as? String == key, ((o["n"] as? NSNumber)?.intValue ?? 0) > 0 else { loaded = true; card = nil; return }
+        guard let o = await engine.json("GW_TRAIN.detail(\(jsString(key)),\(wd))") as? [String: Any], o["key"] as? String == key else { loaded = true; card = nil; return }
         let c = TrainCard(o)
         card = c
         used = Set((o["used"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
@@ -3089,7 +3093,7 @@ struct TrainingSheet: View {
     // anderer Wochentag: steht dort schon ein Training, tauschen die beiden (wie Ziehen in „Jede Woche“)
     private func moveTo(_ w: Int) {
         guard let c = card, w != c.wd else { return }
-        Task { _ = await engine.json("GW_PLAN.moveBase(\(c.wd),\(w))"); loaded = false; await load() }
+        Task { _ = await engine.json("GW_PLAN.moveBase(\(c.wd),\(w))"); wd = w; loaded = false; await load() }
     }
 }
 

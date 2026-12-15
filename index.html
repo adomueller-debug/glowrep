@@ -6560,9 +6560,10 @@ window.GW_PLAN = {
 
 /* ---------- Trainings, Vorlagen und Ziel für die native Plan-Seite (Jonas 2026-12-15) ---------- */
 window.GW_TRAIN = {
-  card(k) { const d = DAYS[k] || {}, T = calTimes(); return { key: k, name: dayName(k), base: dayBase(k), emph: dayEmph(k), wd: d.wd, n: (d.items || []).length, min: dayMin(k), time: calT('k:' + k) || (d.wd === 0 || d.wd === 6 ? T.we : T.wk) }; },
-  list() { return Object.keys(DAYS).filter(k => k !== 'Y' && DAYS[k] && DAYS[k].items && DAYS[k].items.length).sort((a, b) => WD_ORDER.indexOf(DAYS[a].wd) - WD_ORDER.indexOf(DAYS[b].wd)).map(k => this.card(k)); },
-  detail(k) { const o = this.card(k); o.used = Object.keys(WD_MAP).filter(w => WD_MAP[w] && WD_MAP[w] !== k && isTrainKey(WD_MAP[w])).map(Number);
+  // eine Karte je Wochentag mit Training (wie „Jede Woche“), auch wenn zwei Tage dasselbe Training haben
+  card(k, wd) { const d = DAYS[k] || {}, T = calTimes(); wd = wd == null ? d.wd : +wd; return { key: k, name: dayName(k), base: dayBase(k), emph: dayEmph(k), wd, n: (d.items || []).length, min: dayMin(k), time: calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk) }; },
+  list() { return WD_ORDER.filter(w => { const k = WD_MAP[w]; return k && k !== 'Y' && DAYS[k]; }).map(w => this.card(WD_MAP[w], w)); },
+  detail(k, wd) { if (!DAYS[k]) return null; const o = this.card(k, wd); o.used = Object.keys(WD_MAP).map(Number).filter(w => w !== o.wd && WD_MAP[w] && isTrainKey(WD_MAP[w]));
     o.items = ((DAYS[k] || {}).items || []).map(it => { const tr = TRACK[it.ex], st = tr && tr.type !== 'cardio' ? sgStart(it.ex) : null; return { ex: it.ex, name: (EX[it.ex] || {}).n || it.ex, sets: it.sets, reps: String(it.reps || ''), unit: it.type === 'iso' ? 's' : '', start: st, goal: st ? sgGoal(it.ex) : null }; });
     return o; }
 };
