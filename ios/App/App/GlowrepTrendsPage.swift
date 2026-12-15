@@ -135,13 +135,33 @@ struct TrendsPage: View {
             .presentationDetents([.medium])
         }
         .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
-            if engine.ready { await data.load(engine, days: days); await muscles.load(engine); await week.load(engine) }
+            if engine.ready {
+                await data.load(engine, days: days); await muscles.load(engine); await week.load(engine)
+                play(heroID ?? hero)     // neue Daten (z. B. anderer Zeitraum): Karte zeichnet sich neu
+            }
         }
     }
 
     // MARK: Drei Karten nebeneinander: wischen, links und rechts schaut die Nachbarkarte heraus (Jonas 2026-12-14)
 
     @State private var heroID: Int?
+    // Animation beim Sichtbarwerden jeder Karte (Jonas 2026-12-15): Kraftkurve zeichnet sich, Rhythmus-Felder
+    // füllen sich Woche für Woche, Vergleich-Linien wachsen von damals nach heute, Wochenrückblick blendet ein.
+    // Läuft jedes Mal, wenn eine Karte in die Mitte kommt oder Trends geöffnet wird. Reduce Motion: sofort fertig.
+    @State private var shown: Set<Int> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func play(_ i: Int?) {
+        guard let i else { return }
+        if reduceMotion { shown.insert(i); return }
+        shown.remove(i)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            shown.insert(i)
+        }
+    }
+
+    private func on(_ i: Int) -> Bool { shown.contains(i) }
     @State private var addWeight = false     // Blatt „Messung eintragen“ direkt aus Trends (KI-Tester: Gewicht nur im Profil änderbar)
 
     private static let heroTitles = ["Kraft", "Rhythmus", "Vergleich", "Deine Woche"]
@@ -166,8 +186,15 @@ struct TrendsPage: View {
             .scrollPosition(id: $heroID)
             .frame(height: Glow.largeText ? 460 : 360)
             .padding(.horizontal, -20)          // Karten bis an den Bildschirmrand, damit die Nachbarn herausschauen
-            .onAppear { if heroID == nil { heroID = week.showReview ? 3 : (cards.contains(hero) ? hero : 0) } }
-            .onChange(of: heroID) { _, v in if let v, v < 3 { hero = v } }
+            .onAppear {
+                if heroID == nil { heroID = week.showReview ? 3 : (cards.contains(hero) ? hero : 0) }
+                play(heroID ?? hero)
+            }
+            .onDisappear { shown.removeAll() }
+            .onChange(of: heroID) { _, v in
+                if let v, v < 3 { hero = v }
+                play(v)
+            }
             .onChange(of: week.showReview) { _, on in if on { heroID = 3 } }
             .sensoryFeedback(.selection, trigger: heroID)
             HStack(spacing: 6) {
@@ -240,6 +267,12 @@ struct TrendsPage: View {
                     .chartYScale(domain: lo...hi)
                     .chartYAxis(.hidden)
                     .chartXAxis(.hidden)
+                    .mask(alignment: .leading) {
+                        GeometryReader { g in
+                            Rectangle().frame(width: on(0) ? g.size.width + 8 : 0)
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 1.1), value: on(0))
+                        }
+                    }
                     .frame(maxHeight: .infinity)
                     .accessibilityHidden(true)
                     HStack {
@@ -280,7 +313,12 @@ struct TrendsPage: View {
                     HStack(spacing: 4) {
                         ForEach(0..<12, id: \.self) { w in
                             VStack(spacing: 4) {
-                                ForEach(0..<7, id: \.self) { d in cell(cells[w * 7 + d]) }
+                                ForEach(0..<7, id: \.self) { d in
+                                    cell(cells[w * 7 + d])
+                                        .scaleEffect(on(1) ? 1 : 0.4)
+                                        .opacity(on(1) ? 1 : 0)
+                                        .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.3).delay(Double(w) * 0.05 + Double(d) * 0.015), value: on(1))
+                                }
                             }
                         }
                     }
@@ -406,11 +444,17 @@ struct TrendsPage: View {
                             let mid = lane * (CGFloat(i) + 0.5)
                             let tilt = max(-lane * 0.38, min(lane * 0.38, CGFloat(l.change) * lane * 4))
                             let y0 = mid + tilt, y1 = mid - tilt
+                            let delay = Double(i) * 0.15
                             Path { p in p.move(to: CGPoint(x: x0, y: y0)); p.addLine(to: CGPoint(x: x1, y: y1)) }
+                                .trim(from: 0, to: on(2) ? 1 : 0)
                                 .stroke(l.color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.8).delay(delay), value: on(2))
                             Circle().strokeBorder(l.color, lineWidth: 2).background(Circle().fill(Glow.bg))
                                 .frame(width: 9, height: 9).position(x: x0, y: y0)
-                            Circle().fill(l.color).frame(width: 10, height: 10).position(x: x1, y: y1)
+                            Circle().fill(l.color).frame(width: 10, height: 10)
+                                .scaleEffect(on(2) ? 1 : 0.01)
+                                .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.4).delay(delay + 0.75), value: on(2))
+                                .position(x: x1, y: y1)
                             Text(l.from).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                                 .frame(width: x0 - 12, alignment: .trailing).position(x: (x0 - 12) / 2, y: y0)
                             VStack(alignment: .leading, spacing: 0) {
@@ -418,6 +462,8 @@ struct TrendsPage: View {
                                 Text(l.name).font(.caption).foregroundStyle(.secondary)
                             }
                             .frame(width: g.size.width - x1 - 12, alignment: .leading)
+                            .opacity(on(2) ? 1 : 0)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.3).delay(delay + 0.8), value: on(2))
                             .position(x: x1 + 12 + (g.size.width - x1 - 12) / 2, y: y1 + 6)
                         }
                     }
@@ -468,14 +514,14 @@ struct TrendsPage: View {
             say(reviewSentence)
             Text(week.label).font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                reviewTile("\(week.cur.t)", "Trainings", pct(Double(week.cur.t), base.t))
-                reviewTile("\(week.cur.s)", "Sätze", pct(Double(week.cur.s), base.s))
-                reviewTile(TrendsBoard.fmt("vol", week.cur.v), "Volumen", pct(week.cur.v, base.v))
+                reviewTile("\(week.cur.t)", "Trainings", pct(Double(week.cur.t), base.t)).rise(on(3), 0, reduceMotion)
+                reviewTile("\(week.cur.s)", "Sätze", pct(Double(week.cur.s), base.s)).rise(on(3), 1, reduceMotion)
+                reviewTile(TrendsBoard.fmt("vol", week.cur.v), "Volumen", pct(week.cur.v, base.v)).rise(on(3), 2, reduceMotion)
             }
             if sl != nil || rc != nil {
                 HStack(spacing: 8) {
-                    if let sl { reviewTile("Ø \(sl)", "Schlaf", nil) }
-                    if let rc { reviewTile("Ø \(rc)", "Erholung", nil) }
+                    if let sl { reviewTile("Ø \(sl)", "Schlaf", nil).rise(on(3), 3, reduceMotion) }
+                    if let rc { reviewTile("Ø \(rc)", "Erholung", nil).rise(on(3), 4, reduceMotion) }
                 }
             }
             if let top = week.top {
@@ -705,5 +751,14 @@ struct TrendsPage: View {
             overview.padding(.top, 14)
         }
         .padding(.top, 14)
+    }
+}
+
+// Wochenrückblick-Kacheln: von unten einblenden, nacheinander
+private extension View {
+    func rise(_ on: Bool, _ i: Int, _ reduce: Bool) -> some View {
+        self.opacity(on ? 1 : 0)
+            .offset(y: on ? 0 : 12)
+            .animation(reduce ? nil : .spring(duration: 0.5, bounce: 0.25).delay(Double(i) * 0.08), value: on)
     }
 }
