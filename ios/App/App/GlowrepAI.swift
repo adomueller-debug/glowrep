@@ -40,6 +40,21 @@ enum CeladoAI {
         return "Braucht iOS 26 und Apple Intelligence. celado nutzt feste Texte."
     }
 
+    // Kurzform für die Kachel in den Einstellungen
+    static var short: String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            switch SystemLanguageModel.default.availability {
+            case .available: return "Aktiv"
+            case .unavailable(.appleIntelligenceNotEnabled): return "Aus"
+            case .unavailable(.modelNotReady): return "Lädt"
+            default: return "Nicht verfügbar"
+            }
+        }
+        #endif
+        return "Nicht verfügbar"
+    }
+
     // Kommagetrennte Antwort des Modells auf die erlaubten Werte begrenzen (Groß-/Kleinschreibung egal)
     static func keep(_ raw: String, in allowed: [String]) -> [String] {
         let parts = raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == "\n" })
