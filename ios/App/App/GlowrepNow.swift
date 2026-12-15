@@ -1066,11 +1066,54 @@ final class NowPhrase: ObservableObject {
         busy.insert(k)
         defer { busy.remove(k) }
         #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), let r = await NowModel.phrase(m), Self.valid(r, m) {
-            lines[k] = [r.0, r.1, Self.ordered(source(m)).joined(separator: ",")]
-            UserDefaults.standard.set(lines, forKey: Self.key)
+        if #available(iOS 26.0, *) {
+            let a = await NowModel.attempt(m)
+            if let r = a.line, let bad = Self.problem(r, m) {
+                Self.log("Verworfen: \(bad). Vorschlag war: „\(r.0) \(r.1)“")
+            } else if let r = a.line {
+                lines[k] = [r.0, r.1, Self.ordered(source(m)).joined(separator: ",")]
+                UserDefaults.standard.set(lines, forKey: Self.key)
+                Self.log("Formuliert: „\(r.0) \(r.1)“")
+            } else {
+                Self.log(a.why ?? "Keine Antwort")
+            }
         }
         #endif
+    }
+
+    // Letzter Versuch, für Einstellungen > Apple-KI (warum kein Funken zu sehen ist)
+    nonisolated static let logKey = "glowrep.now.ai.log"
+    static func log(_ s: String) {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "HH:mm"
+        UserDefaults.standard.set(f.string(from: Date()) + " Uhr: " + s, forKey: logKey)
+    }
+
+    // Test aus den Einstellungen: ein Beispiel-Hinweis, ohne Cache
+    func test() async -> String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let m = NowMoment(kind: .rest, label: "Ruhetag", lead: "Heute ist Ruhetag.", rest: "Ein Spaziergang hält dich locker in Bewegung.",
+                              meta: "Morgen: Ganzkörper um 16:30 Uhr")
+            let a = await NowModel.attempt(m)
+            guard let r = a.line else { return a.why ?? "Keine Antwort" }
+            if let bad = Self.problem(r, m) { return "Antwort kam, wurde aber verworfen: \(bad). „\(r.0) \(r.1)“" }
+            return "Klappt: „\(r.0) \(r.1)“"
+        }
+        #endif
+        return "Braucht iOS 26."
+    }
+
+    // Alte Prüfung, aber mit Grund
+    static func problem(_ r: (String, String), _ m: NowMoment) -> String? {
+        let lead = r.0.trimmingCharacters(in: .whitespacesAndNewlines), rest = r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+        if lead.isEmpty { return "erster Satz leer" }
+        if lead.count > 60 { return "erster Satz zu lang" }
+        if rest.count > 160 { return "Rest zu lang" }
+        if (lead + rest).contains("!") { return "Ausrufezeichen" }
+        let known = numbers(m.lead + " " + m.rest + " " + (m.meta ?? ""))
+        let extra = numbers(lead + " " + rest).subtracting(known)
+        if !extra.isEmpty { return "neue Zahl " + extra.sorted().joined(separator: ", ") }
+        return nil
     }
 
     // Ziffernfolgen ohne führende Nullen („03“ und „3“ gelten als gleich)
@@ -1089,12 +1132,8 @@ final class NowPhrase: ObservableObject {
         return out
     }
 
-    static func valid(_ r: (String, String), _ m: NowMoment) -> Bool {
-        let lead = r.0.trimmingCharacters(in: .whitespacesAndNewlines), rest = r.1.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !lead.isEmpty, lead.count <= 44, rest.count <= 130, !(lead + rest).contains("!") else { return false }
-        let known = numbers(m.lead + " " + m.rest + " " + (m.meta ?? ""))
-        return numbers(lead + " " + rest).isSubset(of: known)
-    }
+    static func valid(_ r: (String, String), _ m: NowMoment) -> Bool { problem(r, m) == nil }
+
 }
 
 #if canImport(FoundationModels)
@@ -1109,8 +1148,14 @@ struct NowLine {
 
 @available(iOS 26.0, *)
 enum NowModel {
-    static func phrase(_ m: NowMoment) async -> (String, String)? {
-        guard case .available = SystemLanguageModel.default.availability else { return nil }
+    static func phrase(_ m: NowMoment) async -> (String, String)? { await attempt(m).line }
+
+    // Mit Grund, falls es nicht klappt (für den Test in Einstellungen > Apple-KI)
+    static func attempt(_ m: NowMoment) async -> (line: (String, String)?, why: String?) {
+        switch SystemLanguageModel.default.availability {
+        case .available: break
+        case .unavailable(let r): return (nil, "Modell nicht bereit (\(r))")
+        }
         let session = LanguageModelSession(instructions: """
         Du bist der ruhige Coach der Fitness-App celado. Du formulierst einen vorgegebenen Hinweis neu: freundlich, \
         direkt, in Du-Form, auf Deutsch, ohne Ausrufezeichen, ohne Emojis, ohne Fachbegriffe. Erfinde keine Fakten. \
@@ -1119,9 +1164,9 @@ enum NowModel {
         let prompt = "Moment: \(m.label)\nHinweis: \(m.lead) \(m.rest)" + (m.meta.map { "\nZusatz: \($0)" } ?? "")
         do {
             let r = try await session.respond(to: prompt, generating: NowLine.self)
-            return (r.content.lead.trimmingCharacters(in: .whitespacesAndNewlines), r.content.rest.trimmingCharacters(in: .whitespacesAndNewlines))
+            return ((r.content.lead.trimmingCharacters(in: .whitespacesAndNewlines), r.content.rest.trimmingCharacters(in: .whitespacesAndNewlines)), nil)
         } catch {
-            return nil
+            return (nil, "Fehler des Modells: \(error)")
         }
     }
 }
