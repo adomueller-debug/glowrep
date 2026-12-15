@@ -1749,7 +1749,10 @@ struct WeekDayDot: View {
                 Circle().fill(Glow.ink.opacity(d.act ? 0.3 : d.future ? 0.06 : 0.14))
                 Image(systemName: d.yoga ? "figure.yoga" : d.sport.map { HomeAct(name: "", sport: $0, minutes: 0, intensity: 1, done: false).symbol } ?? "moon.fill").accessibilityHidden(true).font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
             } else {
+                // Geplantes Training: Ring mit Hantel, damit man es nicht für einen leeren Tag hält (Jonas 2026-12-16)
                 Circle().strokeBorder(Glow.ink.opacity(d.future || d.today ? 0.45 : 0.2), style: StrokeStyle(lineWidth: 1.5, dash: d.future || d.today ? [] : [2, 3]))
+                Image(systemName: "dumbbell.fill").accessibilityHidden(true).font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Glow.ink.opacity(d.future || d.today ? 0.75 : 0.35))
             }
         }
         .frame(width: size, height: size)

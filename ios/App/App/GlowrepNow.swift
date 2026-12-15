@@ -702,8 +702,10 @@ struct NowWeekBar: View {
     var open: () -> Void = {}
 
     var body: some View {
-        let need = max(1, week.need)
-        let done = week.days.filter { $0.train && ($0.done || $0.act) }.count
+        // Soll aus den Tagen der Leiste selbst (geplante Trainingstage ohne Pause), damit Zahl und Punkte zusammenpassen
+        // (Jonas 2026-12-16: „1 von 3“ bei 4 Gym-Tagen, perWeek() aus dem Profil war veraltet)
+        let need = max(1, week.days.filter { $0.train && !$0.pause }.count)
+        let done = week.days.filter { $0.train && !$0.pause && ($0.done || $0.act) }.count
         Button(action: open) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
