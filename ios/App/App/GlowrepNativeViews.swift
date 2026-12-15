@@ -2181,7 +2181,7 @@ final class PlanFocus: ObservableObject {
 // frei mit Schwung wischen, losgelassen rastet das Band so ein, dass genau ein Tag unter der Markierung in der
 // Mitte steht. Dieser Tag ist dann gewählt. Zu den Rändern blenden die Tage aus. Ist heute nicht in der Mitte,
 // zeigt ein Pfeil an der Seite Richtung heute; antippen gleitet zurück. Tippen auf einen Tag gleitet dorthin.
-// Die Tage kommen aus der Web-App (GW_DAYS), das Band lädt nach, wenn man sich dem Rand nähert.
+// Die Tage kommen aus der Web-App (GW_DAYS): festes Band heute ± 180 Tage, die Reihenfolge ändert sich nie.
 // compact: nur das Band, für die fixierte Leiste oben beim Scrollen (Jonas 2026-12-04).
 // Schwung bleibt erhalten, nur das Ziel wird auf den nächsten ganzen Tag gerundet
 private struct DaySnap: ScrollTargetBehavior {
@@ -2222,7 +2222,6 @@ struct WeekView: View {
     @State private var center: String?
     @State private var width: CGFloat = 360
     @State private var settle: Task<Void, Never>?
-    @State private var loading = false
     // Nur wenn DU wischst oder tippst, wählt das Band einen Tag. Sonst (Band lädt neu, zweite fixierte Leiste
     // erscheint, Breite ändert sich) rastete es teils auf einen Nachbartag und wählte ihn: die beiden Leisten
     // wählten sich dann gegenseitig um, Fitness wurde leer/verschwommen und hing (KI-Tester 2026-12-14)
@@ -2230,7 +2229,10 @@ struct WeekView: View {
 
     private let pillW: CGFloat = 46
     private let gap: CGFloat = 6
-    private static let span = 70   // Tage vor und nach dem gewählten Tag
+    // Festes Band: immer dieselben Tage (heute ± span), egal welcher Tag gewählt ist. Früher wurde das Band bei jeder
+    // Auswahl um den neuen Tag neu aufgebaut: die Tage rutschten unter der stehenden Scroll-Position weg, das Band sprang
+    // 1–2 Tage weiter und „Zu heute“ landete woanders (Jonas 2026-12-15, Video). Jetzt ändern sich nur Zeichen, nie die Reihenfolge.
+    private static let span = 180
 
     init(node: UINode, compact: Bool = false, onPillsY: ((CGFloat) -> Void)? = nil) {
         self.node = node
@@ -2242,7 +2244,8 @@ struct WeekView: View {
     private var selDay: String? { days.first(where: { $0.bool("sel") })?.str("date") }
     private var todayDay: String { Self.iso(Date()) }
     // Ändert sich etwas an den Tagen (Training eingetragen, verschoben), lädt das Band neu
-    private var signature: String { (selDay ?? "") + "|" + days.map { ($0.str("tag") ?? "") + ($0.bool("logged") ? "+" : "") }.joined(separator: ",") }
+    // ohne den gewählten Tag: Auswählen allein lädt nichts neu
+    private var signature: String { days.map { ($0.str("date") ?? "") + ($0.str("tag") ?? "") + ($0.bool("logged") ? "+" : "") }.joined(separator: ",") }
 
     static func iso(_ d: Date) -> String {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
@@ -2261,7 +2264,7 @@ struct WeekView: View {
         }
         .padding(.vertical, compact ? 0 : 4)
         .task { await planFocus.load(engine) }
-        .task(id: signature) { await load(around: center ?? selDay ?? todayDay) }
+        .task(id: signature) { await load() }
         .onChange(of: selDay) { _, s in
             // anderer Tag von außen gewählt (Tippen, Heute, Training verschoben): dorthin gleiten
             guard let s, s != center else { return }
@@ -2323,8 +2326,6 @@ struct WeekView: View {
                 guard !Task.isCancelled, center == c else { return }
                 if c != selDay && touched { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
                 touched = false
-                // Rand in Sicht: Band um die Mitte neu aufbauen (die Position bleibt, die Tage sind dieselben)
-                if let i = band.firstIndex(where: { $0.id == c }), i < 21 || i > band.count - 22 { await load(around: c) }
             }
         }
     }
@@ -2347,13 +2348,12 @@ struct WeekView: View {
         touched = true
         let t = todayDay
         if band.contains(where: { $0.id == t }) { withAnimation(.snappy(duration: 0.45)) { center = t } }
-        else { Task { await load(around: t); withAnimation(.snappy(duration: 0.45)) { center = t } } }
+        else { Task { await load(); withAnimation(.snappy(duration: 0.45)) { center = t } } }
     }
 
-    private func load(around mid: String) async {
-        guard !loading else { return }
-        loading = true; defer { loading = false }
-        let from = Self.shift(mid, -Self.span)
+    private func load() async {
+        // kein Sperren mehr: Tage und Reihenfolge sind immer gleich, die neueste Antwort gewinnt
+        let from = Self.shift(todayDay, -Self.span)
         guard let a = await engine.json("window.GW_DAYS?GW_DAYS(\(jsString(from)),\(Self.span * 2 + 1)):null") as? [[String: Any]] else { return }
         let list = a.compactMap { o -> BandDay? in
             guard let d = o["date"] as? String else { return nil }
@@ -2363,7 +2363,7 @@ struct WeekView: View {
         let keep = center
         band = list
         if let k = keep, list.contains(where: { $0.id == k }) { center = k }
-        else { center = selDay ?? mid }
+        else { center = selDay ?? todayDay }
     }
 
     private func select(_ id: String) {
