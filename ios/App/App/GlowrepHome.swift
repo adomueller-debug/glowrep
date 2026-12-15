@@ -315,6 +315,9 @@ struct HomeScreen: View {
                 }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 12)
+                // die drei Werte auch im eingeklappten Kopf, sie hüpfen beim Erscheinen wie das Pulszeichen
+                ScorePills(t: coach.today, spacing: 6)
+                    .id(collapse > 0.5)
             }
             .padding(.horizontal, 20)
             .frame(height: 50)
@@ -325,7 +328,7 @@ struct HomeScreen: View {
             }
             .opacity(collapse)
             .offset(y: (1 - collapse) * -10)
-            .allowsHitTesting(false)
+            .allowsHitTesting(collapse > 0.5)   // eingeklappt sind die Pillen antippbar
         }
     }
 
@@ -1804,9 +1807,12 @@ struct HealthPrimer: View {
 // Kleine Kopfleiste: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts.
 // Auf Home erscheint sie beim Scrollen, auf Fitness, Trends und Plan steht sie immer oben.
 // Die drei Werte Schlaf, Erholung, Belastung als Pillen (Kopfzeile Fitness/Trends/Plan und Home neben dem Moment)
+// Beim Erscheinen hüpfen Mond, Herz und Flamme nacheinander, wie das Pulszeichen sich zeichnet (Jonas 2026-12-16)
 struct ScorePills: View {
     let t: CoachToday?
     var spacing: CGFloat = 8
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var step = 0
     var body: some View {
         HStack(spacing: spacing) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
@@ -1816,6 +1822,7 @@ struct ScorePills: View {
                         HStack(spacing: 5) {
                             Image(systemName: kind.symbol).font(.caption2.weight(.bold))
                                 .foregroundStyle(ScoreTile.color(kind))
+                                .symbolEffect(.bounce.up, options: .nonRepeating, value: step > (CoachKind.allCases.firstIndex(of: kind) ?? 0))
                             // „34“ stand als „3“ über „4“ (Jonas 2026-12-15): Zahl nie umbrechen
                             Text(s?.value.map(String.init) ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
                                 .lineLimit(1).fixedSize()
@@ -1832,6 +1839,15 @@ struct ScorePills: View {
                 }
             }
         .fixedSize()
+        .task {
+            guard !still else { return }
+            step = 0
+            try? await Task.sleep(for: .milliseconds(450))   // nach dem Pulszeichen
+            for i in 1...CoachKind.allCases.count {
+                step = i
+                try? await Task.sleep(for: .milliseconds(140))
+            }
+        }
     }
 }
 
