@@ -85,6 +85,7 @@ struct SettingsScreen: View {
     @State private var calValue = ""
     @State private var calSub = ""
     @State private var suppCount = 0
+    @State private var aiShort = CeladoAI.short
 
     // Einstellungen als Kacheln wie im Rest der App (Jonas 2026-12-04): oben das Profil, darunter je Eintrag eine Kachel.
     // Datenschutz und Konto löschen stehen jetzt ganz unten im Profil.
@@ -131,6 +132,14 @@ struct SettingsScreen: View {
                     .buttonStyle(.plain)
                 }
 
+                // Eigene Kachel für Apples KI auf dem iPhone (Jonas 2026-12-15): Stand auf einen Blick, Schalter auf der Seite
+                GlowSectionLabel(text: "Apple-KI")
+                NavigationLink { AISettings() } label: {
+                    SettingTile(symbol: "sparkles", title: "Apple-KI", value: aiShort,
+                                sub: "Texte, Frag celado, Sprache", chevron: true, color: .purple)
+                }
+                .buttonStyle(.plain)
+
                 GlowSectionLabel(text: "Gesundheit")
                 LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
                     SettingTile(symbol: "bed.double.fill", title: "Schlafbedarf", value: CoachMath.hm(need), sub: "pro Nacht", color: .indigo) {
@@ -159,7 +168,7 @@ struct SettingsScreen: View {
         }
         .background(Glow.bg)
         .navigationTitle("Einstellungen")
-        .onAppear { need = coach.sleepNeed }
+        .onAppear { need = coach.sleepNeed; aiShort = CeladoAI.short }
         .onChange(of: need) { _, v in coach.sleepNeed = v }
         .onChange(of: sound) { _, v in engine.saveProfile("S.profile.sound=\(v ? "true" : "false")") }
         .sensoryFeedback(.selection, trigger: need)
@@ -179,6 +188,79 @@ struct SettingsScreen: View {
         }
         .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
     }
+}
+
+// MARK: - Apple-KI: was sie in celado macht, ob sie läuft, und ein Schalter für die Texte
+
+struct AISettings: View {
+    @AppStorage(NowPhrase.offKey) private var aiOff = false
+    @State private var status = CeladoAI.status
+    @State private var on = CeladoAI.available
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                GlowCard("Stand", symbol: "sparkles", color: .purple) {
+                    HStack(spacing: 10) {
+                        Circle().fill(on ? Color.green : Color.secondary.opacity(0.5)).frame(width: 9, height: 9)
+                        Text(on ? "Läuft auf diesem iPhone" : "Läuft gerade nicht").font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    Text(status).font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !on {
+                        Button {
+                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                        } label: {
+                            Text("iPhone-Einstellungen öffnen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+                    }
+                }
+                GlowCard("Was die KI macht", symbol: "text.bubble.fill") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Self.uses, id: \.0) { u in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(u.0).font(.subheadline.weight(.semibold))
+                                Text(u.1).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    Divider()
+                    GlowCardRow("Texte vom iPhone formulieren") {
+                        Toggle("Texte vom iPhone formulieren", isOn: Binding(get: { !aiOff }, set: { aiOff = !$0 }))
+                            .labelsHidden().tint(Glow.toggle)
+                    }
+                    Text("Alles läuft auf dem iPhone. Deine Daten verlassen das Gerät nicht.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 32)
+            .frame(maxWidth: 720).frame(maxWidth: .infinity)
+        }
+        .background(Glow.bg)
+        .navigationTitle("Apple-KI")
+        .navigationBarTitleDisplayMode(.inline)
+        // Zurück aus den iPhone-Einstellungen: Stand neu lesen
+        .onChange(of: phase) { _, p in if p == .active { refresh() } }
+        .onAppear { refresh() }
+    }
+
+    private func refresh() { status = CeladoAI.status; on = CeladoAI.available }
+
+    private static let uses: [(String, String)] = [
+        ("Home-Texte", "Formuliert den Satz auf Home persönlicher. Erkennbar am Funken-Zeichen."),
+        ("Frag celado", "Fragen an deine Trainingsdaten, unten auf Home."),
+        ("Sprache", "Sätze per Mikrofon eintragen, auch mit Siri."),
+        ("Beschwerden", "Beschreib in eigenen Worten, was weh tut."),
+        ("Übungssuche", "Suche in Alltagssprache, zum Beispiel „etwas für den Rücken ohne Geräte“.")
+    ]
 }
 
 // MARK: - Kacheln für Einstellungen und Profil (gleiches Aussehen wie die Plan-Kacheln)
@@ -353,8 +435,6 @@ struct ProfileEditor: View {
     @State private var pickAreas = false
     @State private var painOpen = false   // Beschwerden in eigenen Worten (GlowrepPain.swift)
     @AppStorage(NowNotes.trainKey) private var noteTrain = true
-    @AppStorage(NowPhrase.offKey) private var aiOff = false
-    private var aiText: Binding<Bool> { Binding(get: { !aiOff }, set: { aiOff = !$0 }) }
     @AppStorage(NowNotes.bedKey) private var noteBed = true
     @State private var lvl = "2"
     @State private var days: [(Int, String, String)] = []    // Wochentag, Tag, Titel
@@ -586,14 +666,6 @@ struct ProfileEditor: View {
                 GlowCardRow("Erinnern ans Training") { Toggle("Erinnern ans Training", isOn: $noteTrain).labelsHidden().tint(Glow.toggle) }
                 Divider()
                 GlowCardRow("Erinnern ans Schlafengehen") { Toggle("Erinnern ans Schlafengehen", isOn: $noteBed).labelsHidden().tint(Glow.toggle) }
-                // Texte auf Home vom iPhone formulieren lassen (GlowrepNow.swift, NowPhrase) und Stand der KI
-                Divider()
-                GlowCardRow("Texte vom iPhone formulieren") { Toggle("Texte vom iPhone formulieren", isOn: aiText).labelsHidden().tint(Glow.toggle) }
-                Text(CeladoAI.status)
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 10)
             }
             .onChange(of: noteTrain) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
             .onChange(of: noteBed) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
