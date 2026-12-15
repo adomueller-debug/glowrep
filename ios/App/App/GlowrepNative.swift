@@ -96,7 +96,11 @@ final class GlowrepEngine: ObservableObject {
     private var cached: [String: UINode] = [:]
     private var sheetDismissed = false
 
-    func screen(for tabID: String) -> UINode? { tabID == tab ? app : cached[tabID] }
+    // Welcher Tab steckt in `app`? selectTab() setzt `tab` sofort, `app` kommt erst mit der nächsten ui-Nachricht.
+    // Vorher lieferte screen(for:) dazwischen den Inhalt des ALTEN Tabs: beim Wechsel Trends -> Fitness/Plan blitzte
+    // kurz die Trends-Seite unter dem neuen Titel auf (Jonas 2026-12-15, Video). Jetzt bis dahin der Zwischenspeicher.
+    private(set) var appTab = ""
+    func screen(for tabID: String) -> UINode? { tabID == appTab ? app : cached[tabID] }
 
     // Nachrichten aus der Web-App
     func receive(_ body: [String: Any]) {
@@ -114,6 +118,7 @@ final class GlowrepEngine: ObservableObject {
             gated = n.bool("gated")
             gate = n.node("gate")
             app = n.node("app")
+            appTab = tab
             if let a = app { cached[tab] = a }
             let s = n.node("sheet")
             if s == nil { sheetDismissed = false }
