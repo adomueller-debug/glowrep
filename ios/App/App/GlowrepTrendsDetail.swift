@@ -1202,10 +1202,18 @@ struct MuscleRecoveryDetail: View {
                         MuscleBodyMap(groups: data.groups, sex: MuscleFigure.resolve(figure))
                             .frame(height: 260)
                             .frame(maxWidth: .infinity)
-                        HStack(spacing: 14) {
-                            legend(.fresh, "frisch trainiert")
-                            legend(.recovering, "erholt sich")
-                            legend(.ready, "bereit")
+                        // passt die Legende nicht in eine Zeile (große Schrift), untereinander statt „erho…“ (KI-Tester)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 14) {
+                                legend(.fresh, "frisch trainiert")
+                                legend(.recovering, "erholt sich")
+                                legend(.ready, "bereit")
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                legend(.fresh, "frisch trainiert")
+                                legend(.recovering, "erholt sich")
+                                legend(.ready, "bereit")
+                            }
                         }
                     }
                 }

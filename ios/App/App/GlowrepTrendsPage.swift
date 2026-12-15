@@ -124,6 +124,16 @@ struct TrendsPage: View {
             }
         }
         .padding(.bottom, 8)
+        .sheet(isPresented: $addWeight) {
+            WeightEntrySheet(start: data.weightNow) { day, kg in
+                Task {
+                    await GlowrepHealth.shared.addManualWeight(engine, day: day, kilograms: kg)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    await data.load(engine, days: days)
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
             if engine.ready { await data.load(engine, days: days); await muscles.load(engine); await week.load(engine) }
         }
@@ -132,6 +142,7 @@ struct TrendsPage: View {
     // MARK: Drei Karten nebeneinander: wischen, links und rechts schaut die Nachbarkarte heraus (Jonas 2026-12-14)
 
     @State private var heroID: Int?
+    @State private var addWeight = false     // Blatt „Messung eintragen“ direkt aus Trends (KI-Tester: Gewicht nur im Profil änderbar)
 
     private static let heroTitles = ["Kraft", "Rhythmus", "Vergleich", "Deine Woche"]
 
@@ -421,8 +432,13 @@ struct TrendsPage: View {
                 }
                 .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Trag dein Gewicht ein oder trainiere ein paar Mal, dann erscheinen hier Kraft, Gewicht und Erholung im Vergleich.")
+                Text("Trainiere ein paar Mal und trag dein Gewicht ein, dann erscheinen hier Kraft, Gewicht und Erholung im Vergleich.")
                     .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if data.weightNow == nil {
+                    Button("Gewicht eintragen") { addWeight = true }
+                        .glowStyle(prominent: false)
+                }
                 Spacer()
             }
         }
@@ -521,15 +537,8 @@ struct TrendsPage: View {
             row("Regelmäßigkeit", data.need > 0 ? "\(data.done) von \(data.need) geplanten Trainings" : "Trainings im Zeitraum", .training) {
                 weekBars
             }
-            if let w = data.weightNow {
-                Divider().padding(.leading, 16)
-                row("Körpergewicht", weightSub, .goal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(ProfileEditor.fmt(w)).font(.headline).monospacedDigit()
-                        Text("kg").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-            }
+            Divider().padding(.leading, 16)
+            weightRow
             let h = healthAverages
             if !h.isEmpty {
                 Divider().padding(.leading, 16)
@@ -600,6 +609,32 @@ struct TrendsPage: View {
         return "\(busy[0]), \(busy[1]) und \(busy.count - 2) weitere erholen sich noch"
     }
 
+    // Körpergewicht: mit Wert öffnet die Zeile „Ziel & Gewicht“, ohne Wert gleich das Eintragen
+    @ViewBuilder private var weightRow: some View {
+        if let w = data.weightNow {
+            row("Körpergewicht", weightSub, .goal) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(ProfileEditor.fmt(w)).font(.headline).monospacedDigit()
+                    Text("kg").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            Button { addWeight = true } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Körpergewicht").font(.body.weight(.semibold))
+                        Text("Noch kein Gewicht eingetragen").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text("Eintragen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
+                }
+                .padding(.vertical, 13).padding(.horizontal, 16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private var weightSub: String? {
         guard let w = data.weightNow, let g = data.weightGoal else { return nil }
         let d = abs(w - g)
@@ -646,7 +681,7 @@ struct TrendsPage: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 14) {
-            say(data.sessions == 1 ? "Dein erster Trend entsteht nach dem nächsten Training." : "Dein erster Trend entsteht nach dem zweiten Training.")
+            say(data.sessions == 1 ? "Noch ein Training, dann siehst du deinen ersten Trend." : "Nach zwei Trainings siehst du hier deinen ersten Trend.")
             Canvas { ctx, size in
                 var p = Path()
                 let n = 6
@@ -662,20 +697,12 @@ struct TrendsPage: View {
             Text("Hier siehst du dann, wie deine Kraft wächst, wie regelmäßig du trainierst und wie sich dein Gewicht entwickelt.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(data.sessions == 1 ? "Zum nächsten Training" : "Zum Training") { engine.show("today") }
+            Button("Zum Training") { engine.show("today") }
                 .glowStyle(prominent: true)
                 .controlSize(.large)
                 .padding(.top, 4)
-            if let w = data.weightNow {
-                row("Körpergewicht", data.weightGoal.map { "Ziel \(ProfileEditor.fmt($0)) kg" }, .goal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(ProfileEditor.fmt(w)).font(.headline).monospacedDigit()
-                        Text("kg").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(.top, 14)
-            }
+            // Liste schon jetzt: nach dem ersten Training ist die Muskel-Erholung hier zu finden (KI-Tester)
+            overview.padding(.top, 14)
         }
         .padding(.top, 14)
     }
