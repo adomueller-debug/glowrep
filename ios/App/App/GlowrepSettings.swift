@@ -1624,6 +1624,10 @@ struct PlanBoard: View {
     @State private var addWeight = false    // Blatt „Messung eintragen“
     @State private var rehaOn = false
     @State private var editGoal = false      // Zielgewicht ändern
+    @State private var showGoal = false      // Ziel ändern (Bildkacheln)
+    @State private var showTpl = false       // Vorlage wechseln
+    @State private var openTrain: TrainCard? // ein Training im Detail
+    @State private var trainings: [TrainCard] = []
     @State private var target = ""
     // Ziel-Zeile: zu = eine ruhige Zeile, auf = Weg zum Ziel mit Kurve. Die App merkt sich die Wahl (Jonas 2026-12-14).
     @AppStorage("glowrep.plan.goalOpen") private var goalOpen = false
@@ -1636,6 +1640,7 @@ struct PlanBoard: View {
         // Gewicht steckt im aufgeklappten Ziel, Reha unten bei den Trainings-Einstellungen.
         VStack(alignment: .leading, spacing: 12) {
             goalCard
+            trainingsSection
             PlanWeekBoard(compact: true) { if let a = act("Trainingsplan") { engine.tap(a) } }
                 .padding(.top, 6)
             Text("Training").font(.title3.bold()).padding(.horizontal, 4).padding(.top, 10)
@@ -1657,6 +1662,15 @@ struct PlanBoard: View {
             engine.saveProfile("S.profile.reha=\(v);syncCopen()")
             Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
         }
+        .sheet(isPresented: $showGoal, onDismiss: { Task { await reload() } }) {
+            GoalSheet(again: assistant?.str("goalAct"))
+        }
+        .sheet(isPresented: $showTpl, onDismiss: { Task { await reload() } }) {
+            TemplateSheet()
+        }
+        .sheet(item: $openTrain, onDismiss: { Task { await reload() } }) { t in
+            TrainingSheet(key: t.key) { if let a = act("Trainingsplan") { engine.tap(a) } }
+        }
         .alert("Zielgewicht", isPresented: $editGoal) {
             TextField("kg", text: $target).keyboardType(.decimalPad)
             Button("Abbrechen", role: .cancel) {}
@@ -1671,6 +1685,7 @@ struct PlanBoard: View {
         await GlowrepHealth.shared.syncWeights(engine)
         hkAsk = await GlowrepHealth.shared.weightNeedsAccess()
         await d.load(engine)
+        trainings = TrainCard.parse(await engine.json("GW_TRAIN.list()"))
         rehaOn = d.reha
     }
 
@@ -1803,6 +1818,42 @@ struct PlanBoard: View {
     }
 
     // Ziel-Zeile (Plan-Seite A): stand versehentlich in ProfileEditor (Merge PR #129), hierher verschoben
+    // „Deine Trainings“: Karten zum Wischen, darunter „Vorlage wechseln“ (Jonas 2026-12-15: Trainingsplan war zu versteckt)
+    @ViewBuilder private var trainingsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Deine Trainings").font(.title3.bold())
+                Spacer(minLength: 8)
+                if !trainings.isEmpty { Text("\(trainings.count) pro Woche").font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 4)
+            if !trainings.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(trainings) { t in
+                            Button { openTrain = t } label: { TrainCardView(t: t) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.horizontal, -16)
+            }
+            Button { showTpl = true } label: {
+                HStack {
+                    Text(trainings.isEmpty ? "Vorlage wählen" : "Vorlage wechseln").font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 13)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 6)
+    }
+
     private func saveGoal() {
         guard let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW else { return }
         engine.saveProfile("S.profile.bwGoal=\(n)")
@@ -1942,11 +1993,11 @@ struct PlanBoard: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     measureButton
-                    if !qAct.isEmpty { changeButton(qAct) }
+                    changeButton(qAct)
                 }
                 VStack(spacing: 8) {
                     measureButton
-                    if !qAct.isEmpty { changeButton(qAct) }
+                    changeButton(qAct)
                 }
             }
             if let o = act("Ziele") {
@@ -1975,7 +2026,7 @@ struct PlanBoard: View {
     }
 
     private func changeButton(_ qAct: String) -> some View {
-        Button { engine.tap(qAct) } label: {
+        Button { showGoal = true } label: {
             Text("Ziel ändern").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
         }
         .tint(Glow.ink)
@@ -2834,5 +2885,489 @@ struct ClashSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Plan: Trainings, Vorlagen, Ziel (Entwurf celado/plan-seite/plan-trainings-ziel.png, Jonas 2026-12-15)
+
+struct TrainCard: Identifiable, Hashable {
+    let key: String, name: String, base: String, emph: String, wd: Int, n: Int, min: Int, time: String
+    var id: String { key }
+    init(_ o: [String: Any]) {
+        key = o["key"] as? String ?? ""
+        name = o["name"] as? String ?? ""
+        base = o["base"] as? String ?? name
+        emph = o["emph"] as? String ?? ""
+        wd = (o["wd"] as? NSNumber)?.intValue ?? 1
+        n = (o["n"] as? NSNumber)?.intValue ?? 0
+        min = (o["min"] as? NSNumber)?.intValue ?? 0
+        time = o["time"] as? String ?? ""
+    }
+    static func parse(_ v: Any?) -> [TrainCard] { (v as? [[String: Any]] ?? []).map(TrainCard.init) }
+    // Titel = Trainingsart, Schwerpunkt darunter (nie A/B/C oder Nummern)
+    var title: String { name.components(separatedBy: " · ").first ?? name }
+    var sub: String? {
+        let p = name.components(separatedBy: " · ")
+        if p.count > 1 { return "Schwerpunkt " + p.dropFirst().joined(separator: " · ") }
+        return nil
+    }
+}
+
+private let wdShort = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+
+struct TrainCardView: View {
+    let t: TrainCard
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional")
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Glow.onSoft)
+                .frame(width: 30, height: 30).background(Glow.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.bottom, 6)
+            Text(t.title).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+            Text(t.sub ?? "\(t.n) Übungen").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Text("\(CalendarSettings.days[t.wd]) · \(t.time)").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink).monospacedDigit()
+        }
+        .frame(width: 156, alignment: .leading)
+        .frame(minHeight: 150, alignment: .topLeading)
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Training öffnen")
+    }
+}
+
+// Ein Training: Wochentag, Uhrzeit, Übungen mit Start → Ziel. Erklärungen hinter ⓘ.
+struct TrainingSheet: View {
+    let key: String
+    let edit: () -> Void
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var card: TrainCard?
+    @State private var used: Set<Int> = []
+    @State private var items: [[String: Any]] = []
+    @State private var time = Date()
+    @State private var loaded = false
+    @State private var info = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let c = card {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(c.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
+                            Text([c.sub, "\(c.n) Übungen", "ca. \(c.min) min"].compactMap { $0 }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("Jede Woche am").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                Spacer(minLength: 8)
+                                DatePicker("Uhrzeit", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
+                            }
+                            FlowLayout(spacing: 6) {
+                                ForEach(CalendarSettings.order, id: \.self) { w in
+                                    let on = w == c.wd
+                                    Button { moveTo(w) } label: {
+                                        Text(wdShort[w]).font(.subheadline.weight(.semibold))
+                                            .frame(minWidth: 30)
+                                            .padding(.horizontal, 6).padding(.vertical, 6)
+                                            .foregroundStyle(on ? Glow.onInk : (used.contains(w) ? Color.secondary : Color.primary))
+                                            .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(CalendarSettings.days[w] + (used.contains(w) ? ", schon ein Training, wird getauscht" : ""))
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("Übungen · Start → Ziel").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                Spacer()
+                                Button { info = true } label: {
+                                    Image(systemName: "info.circle").symbolA11y("info.circle").font(.body).foregroundStyle(.secondary).tapArea()
+                                }
+                                .accessibilityLabel("Was bedeuten Start und Ziel?")
+                            }
+                            VStack(spacing: 0) {
+                                ForEach(Array(items.enumerated()), id: \.offset) { i, it in
+                                    if i > 0 { Divider().padding(.leading, 16) }
+                                    exRow(it)
+                                }
+                            }
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
+                    } else if loaded {
+                        Text("Dieses Training gibt es nicht mehr.").foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { dismiss(); Task { try? await Task.sleep(nanoseconds: 400_000_000); edit() } } }
+            }
+            .alert("Start und Ziel", isPresented: $info) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Start ist dein Wert aus dem ersten Training. Das Ziel rechnet celado aus deiner Erfahrung und dem Zeitraum deines Ziels aus. Beides änderst du über „Bearbeiten“.")
+            }
+        }
+        .task { await load() }
+        .onChange(of: time) { _, t in
+            guard loaded, let c = card else { return }
+            let hm = CalendarSettings.hm(t)
+            guard hm != c.time else { return }
+            Task { _ = await engine.json("GW_PLAN.baseTime(\(jsString(c.key)),\(jsString(hm)))") }
+        }
+    }
+
+    private func exRow(_ it: [String: Any]) -> some View {
+        let sets = (it["sets"] as? NSNumber)?.intValue ?? 0
+        let reps = it["reps"] as? String ?? ""
+        let unit = it["unit"] as? String ?? ""
+        let st = it["start"] as? String, gl = it["goal"] as? String
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(it["name"] as? String ?? "").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Text("\(sets) × \(reps)\(unit.isEmpty ? "" : " " + unit)").font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if let st {
+                Text(gl.map { "\(st) → \($0)" } ?? st).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Start offen").font(.subheadline).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+    }
+
+    private func load() async {
+        guard let o = await engine.json("GW_TRAIN.detail(\(jsString(key)))") as? [String: Any], o["key"] as? String == key, ((o["n"] as? NSNumber)?.intValue ?? 0) > 0 else { loaded = true; card = nil; return }
+        let c = TrainCard(o)
+        card = c
+        used = Set((o["used"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
+        items = o["items"] as? [[String: Any]] ?? []
+        time = CalendarSettings.date(c.time.isEmpty ? "16:30" : c.time)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        loaded = true
+    }
+
+    // anderer Wochentag: steht dort schon ein Training, tauschen die beiden (wie Ziehen in „Jede Woche“)
+    private func moveTo(_ w: Int) {
+        guard let c = card, w != c.wd else { return }
+        Task { _ = await engine.json("GW_PLAN.moveBase(\(c.wd),\(w))"); loaded = false; await load() }
+    }
+}
+
+// Vorlage direkt wählen: Trainingsart, dann Tage, dann Vorschau. Keine Fragen.
+struct TemplateSheet: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var list: [[String: Any]] = []
+    @State private var pick = ""
+    @State private var days: Set<Int> = [1, 3, 5]
+    @State private var step = 0
+    @State private var preview: [[String: Any]] = []
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if step == 0 {
+                        Text("Wie willst du trainieren?").font(.title.bold()).fixedSize(horizontal: false, vertical: true)
+                        Text("Direkt wählen. Die Fragen brauchst du dafür nicht.").font(.subheadline).foregroundStyle(.secondary)
+                        ForEach(Array(list.enumerated()), id: \.offset) { _, o in tplRow(o) }
+                    } else {
+                        Text("An welchen Tagen?").font(.title.bold())
+                        Text("2 bis 6 Tage. Du kannst sie später jederzeit verschieben.").font(.subheadline).foregroundStyle(.secondary)
+                        FlowLayout(spacing: 6) {
+                            ForEach(CalendarSettings.order, id: \.self) { w in
+                                let on = days.contains(w)
+                                Button { if on { days.remove(w) } else if days.count < 6 { days.insert(w) } } label: {
+                                    Text(wdShort[w]).font(.headline).frame(minWidth: 34).padding(.horizontal, 6).padding(.vertical, 8)
+                                        .foregroundStyle(on ? Glow.onInk : .primary)
+                                        .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(CalendarSettings.days[w]).accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }
+                        if !preview.isEmpty {
+                            Text("So sieht deine Woche aus").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                            VStack(spacing: 0) {
+                                ForEach(Array(preview.enumerated()), id: \.offset) { i, p in
+                                    if i > 0 { Divider().padding(.leading, 60) }
+                                    HStack(spacing: 12) {
+                                        Text(wdShort[(p["wd"] as? NSNumber)?.intValue ?? 0]).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 32)
+                                        Text(p["title"] as? String ?? "").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 8)
+                                        let n = (p["n"] as? NSNumber)?.intValue ?? 0
+                                        Text(n == 0 ? "leer" : "\(n) Übungen").font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 16).padding(.vertical, 12)
+                                }
+                            }
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            Text("Deine bisherigen Trainings bleiben in Trends erhalten.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 90)
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    if step == 0 { withAnimation(.snappy) { step = 1 } } else { apply() }
+                } label: {
+                    Text(step == 0 ? "Weiter: Tage wählen" : "Plan übernehmen").font(.headline).frame(maxWidth: .infinity)
+                }
+                .glowStyle(prominent: true, floating: true).buttonBorderShape(.capsule).controlSize(.large)
+                .disabled(step == 0 ? pick.isEmpty : !(2...6).contains(days.count))
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            .navigationTitle("Vorlage").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if step == 1 { Button("Zurück") { withAnimation(.snappy) { step = 0 } } } else { Button("Abbrechen") { dismiss() } }
+                }
+            }
+        }
+        .task {
+            list = await engine.json("GW_TPL.list()") as? [[String: Any]] ?? []
+            pick = (list.first { $0["on"] as? Bool == true }?["id"] as? String) ?? ""
+            if let d = await engine.json("GW_TPL.days()") as? [Any] { days = Set(d.compactMap { ($0 as? NSNumber)?.intValue }) }
+        }
+        .task(id: "\(step)|\(pick)|\(days.sorted())") {
+            guard step == 1, !pick.isEmpty, days.count >= 2 else { preview = []; return }
+            preview = await engine.json("GW_TPL.preview(\(jsString(pick)),[\(days.sorted().map(String.init).joined(separator: ","))])") as? [[String: Any]] ?? []
+        }
+        .sensoryFeedback(.selection, trigger: pick)
+    }
+
+    private func tplRow(_ o: [String: Any]) -> some View {
+        let id = o["id"] as? String ?? ""
+        let on = pick == id
+        return Button { pick = id } label: {
+            HStack(alignment: .center, spacing: 14) {
+                TplWeekBars(id: id)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(o["title"] as? String ?? "").font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                    Text(o["text"] as? String ?? "").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay { if on { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2) } }
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func apply() {
+        let ds = days.sorted().map(String.init).joined(separator: ",")
+        Task {
+            _ = await engine.json("GW_TPL.apply(\(jsString(pick)),[\(ds)])")
+            dismiss()
+        }
+    }
+}
+
+// kleine Woche: voll = ganzer Körper, obere/untere Hälfte = Ober-/Unterkörper
+struct TplWeekBars: View {
+    let id: String
+    var body: some View {
+        let pat: [Int] = switch id {
+        case "full": [3, 0, 3, 0, 3, 0, 0]
+        case "ul": [1, 2, 0, 1, 2, 0, 0]
+        case "ppl": [3, 4, 2, 0, 0, 0, 0]
+        case "lower": [2, 0, 2, 0, 1, 0, 0]
+        case "upper": [1, 0, 1, 2, 0, 0, 0]
+        default: [0, 0, 0, 0, 0, 0, 0]
+        }
+        HStack(spacing: 3) {
+            ForEach(0..<7, id: \.self) { i in
+                let k = pat[i]
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.14))
+                    if k == 3 { RoundedRectangle(cornerRadius: 3).fill(Glow.ink) }
+                    if k == 4 { RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.55)) }
+                    if k == 1 { VStack(spacing: 0) { RoundedRectangle(cornerRadius: 3).fill(Glow.ink); Color.clear } }
+                    if k == 2 { VStack(spacing: 0) { Color.clear; RoundedRectangle(cornerRadius: 3).fill(Glow.ink) } }
+                }
+                .frame(width: 8, height: 26)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// Ziel ändern: vier Bildkacheln, „Bis wann“ als Schieber, Zielgewicht. Fertig speichert.
+struct GoalSheet: View {
+    let again: String?
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var goal = "recomp"
+    @State private var spanIdx = 1.0
+    @State private var weight = ""
+    @State private var touched = false
+    @State private var loaded = false
+
+    private static let spans = ["7", "13", "26"]
+    private static let spanText = ["7 Wochen", "3 Monate", "6 Monate"]
+    private static let goals: [(String, String, String, [CGPoint])] = [
+        ("recomp", "Fett verlieren, Muskeln aufbauen", "Gewicht runter, Kraft rauf", []),
+        ("muscle", "Muskeln aufbauen", "Mehr Masse", [CGPoint(x: 0, y: 0.9), CGPoint(x: 0.5, y: 0.7), CGPoint(x: 1, y: 0.1)]),
+        ("fat", "Fett verlieren", "Gewicht runter", [CGPoint(x: 0, y: 0.1), CGPoint(x: 0.5, y: 0.35), CGPoint(x: 1, y: 0.9)]),
+        ("strength", "Stärker werden", "Mehr Kilo bewegen", [CGPoint(x: 0, y: 0.9), CGPoint(x: 0.25, y: 0.9), CGPoint(x: 0.25, y: 0.65), CGPoint(x: 0.5, y: 0.65), CGPoint(x: 0.5, y: 0.4), CGPoint(x: 0.75, y: 0.4), CGPoint(x: 0.75, y: 0.1), CGPoint(x: 1, y: 0.1)]),
+    ]
+
+    private var spanEnd: String {
+        let weeks = Double(Self.spans[Int(spanIdx)]) ?? 13
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "d. MMMM"
+        return f.string(from: Date().addingTimeInterval(weeks * 7 * 86400))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Was willst du erreichen?").font(.title.bold()).fixedSize(horizontal: false, vertical: true)
+                    LazyVGrid(columns: Glow.columns(2, spacing: 10), spacing: 10) {
+                        ForEach(Self.goals, id: \.0) { g in tile(g) }
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text("Bis wann?").font(.headline)
+                                Spacer(minLength: 8)
+                                Text("\(Self.spanText[Int(spanIdx)]) · \(spanEnd)").font(.headline).foregroundStyle(Glow.ink)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Bis wann?").font(.headline)
+                                Text("\(Self.spanText[Int(spanIdx)]) · \(spanEnd)").font(.headline).foregroundStyle(Glow.ink)
+                            }
+                        }
+                        Slider(value: $spanIdx, in: 0...2, step: 1).tint(Glow.ink)
+                            .accessibilityValue(Self.spanText[Int(spanIdx)])
+                        HStack {
+                            ForEach(0..<3, id: \.self) { i in
+                                Text(Self.spanText[i]).font(.caption).foregroundStyle(.secondary)
+                                if i < 2 { Spacer(minLength: 4) }
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    HStack {
+                        Text("Zielgewicht").font(.headline)
+                        Spacer(minLength: 8)
+                        TextField("–", text: $weight)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            .font(.headline.monospacedDigit()).frame(maxWidth: 90)
+                            .onChange(of: weight) { _, _ in if loaded { touched = true } }
+                        Text("kg").font(.headline).foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    if let again, !again.isEmpty {
+                        Button { dismiss(); Task { try? await Task.sleep(nanoseconds: 400_000_000); engine.tap(again) } } label: {
+                            Text("Alle Fragen neu beantworten").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 4)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .navigationTitle("Ziel").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { save() }.fontWeight(.semibold) }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: goal)
+        .task {
+            if let o = await engine.json("GW_GOAL.get()") as? [String: Any] {
+                if let g = o["goal"] as? String, !g.isEmpty { goal = g }
+                spanIdx = Double(Self.spans.firstIndex(of: o["span"] as? String ?? "13") ?? 1)
+                weight = (o["goalW"] as? NSNumber).map { ProfileEditor.fmt($0.doubleValue) } ?? ""
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            loaded = true
+        }
+        .onChange(of: goal) { _, _ in suggest() }
+        .onChange(of: spanIdx) { _, _ in suggest() }
+    }
+
+    // neues Zielgewicht vorschlagen, solange du es nicht selbst geändert hast
+    private func suggest() {
+        guard loaded, !touched else { return }
+        Task {
+            let v = await engine.json("GW_GOAL.suggest(\(jsString(goal)),\(jsString(Self.spans[Int(spanIdx)])))") as? NSNumber
+            weight = v.map { ProfileEditor.fmt($0.doubleValue) } ?? ""
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            touched = false
+        }
+    }
+
+    private func save() {
+        let w = ProfileEditor.num(weight).map { String($0) } ?? "null"
+        Task {
+            _ = await engine.json("GW_GOAL.set(\(jsString(goal)),\(jsString(Self.spans[Int(spanIdx)])),\(w))")
+            dismiss()
+        }
+    }
+
+    private func tile(_ g: (String, String, String, [CGPoint])) -> some View {
+        let on = goal == g.0
+        return Button { goal = g.0 } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                GoalGlyph(points: g.3).frame(height: 44)
+                Spacer(minLength: 0)
+                Text(g.1).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                Text(g.2).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay { if on { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2.5) } }
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// kleine Kurve je Ziel; leer = Fett runter + Kraft rauf (zwei Linien, die sich kreuzen)
+struct GoalGlyph: View {
+    let points: [CGPoint]
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            let map = { (p: CGPoint) in CGPoint(x: 4 + p.x * (w - 8), y: 4 + p.y * (h - 8)) }
+            if points.isEmpty {
+                Path { p in
+                    p.move(to: map(CGPoint(x: 0, y: 0.15))); p.addQuadCurve(to: map(CGPoint(x: 1, y: 0.85)), control: map(CGPoint(x: 0.5, y: 0.2)))
+                    p.move(to: map(CGPoint(x: 0, y: 0.85))); p.addQuadCurve(to: map(CGPoint(x: 1, y: 0.15)), control: map(CGPoint(x: 0.5, y: 0.8)))
+                }
+                .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            } else {
+                Path { p in p.addLines(points.map(map)) }
+                    .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

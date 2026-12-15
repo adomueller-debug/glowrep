@@ -5771,9 +5771,15 @@ const TPL = {
       ['Oberkörper', [T('incline', 3, '8–12', { rest: 120 }), T('latclose', 3, '10–12'), T('shouldermach', 3, '10–12'), T('rowmach', 3, '10–12'), T('reversefly', 2, '15'), T('cablecurl', 2, '12')]]],
   },
 };
+// Vorlagen nach Trainingsart (Jonas 2026-12-15): Ganzkörper geht bei jeder Tageszahl, Ober/Unter immer im Wechsel, Push/Pull/Beine neu
+TPL.full = { fb: TPL.bal.fb, sp: TPL.bal.fb };
+TPL.ul = { fb: TPL.bal.sp, sp: TPL.bal.sp };
+TPL.ppl = (() => { const L = [['Push', [T('dbbench', 3, '8–10', { rest: 120 }), T('dbohp', 3, '8–10'), T('incline', 3, '10–12'), T('latraise', 3, '12–15'), T('pushdown', 3, '10–12')]],
+  ['Pull', [T('latpull', 3, '8–12'), T('cablerow', 3, '10–12'), T('dbrow', 3, '10', SIDE), T('facepull', 2, '15'), T('curl', 3, '10–12'), T('hammer', 2, '10–12')]],
+  ['Beine', [T('gobletsq', 3, '8–10', { rest: 120 }), T('rdl', 3, '8–10', { rest: 120 }), T('legpress', 3, '10–12'), T('legcurl', 3, '10–12'), T('calf', 3, '12'), T('plank', 3, '30–45', ISO)]]]; return { fb: L, sp: L }; })();
 // beginners: guided machines instead of free weights, at most 3 sets
 const EASY = { bss: 'splitsquat', trapdl: 'legpress', rdl: 'hyperext', latpull: 'latpullmach', latclose: 'latpullmach', dbbench: 'chestpress', incline: 'inclinemach', dbohp: 'shouldermach', dbrow: 'rowmach', gobletsq: 'legpress' };
-const FOCUS = [['bal', 'Ausgewogen', 'Der ganze Körper gleichmäßig, mit klassischen Grundübungen.'], ['lower', 'Beine, Po und Bauch', 'Vor allem Beine, Po und Bauch, dazu allgemeine Übungen für den Oberkörper.'], ['upper', 'Oberkörper und Rücken', 'Mehr für Rücken, Brust, Schultern und Arme, dazu Beine.'], ['empty', 'Leer', 'Du stellst deine Übungen selbst zusammen.']];
+const FOCUS = [['full', 'Ganzkörper', 'Jedes Training der ganze Körper. 2–4 Tage, ideal für Einsteiger und wenig Zeit.'], ['ul', 'Oberkörper / Unterkörper', 'Abwechselnd oben und unten. Ideal bei 4 Tagen, mehr Volumen pro Muskel.'], ['ppl', 'Push / Pull / Beine', 'Drücken, Ziehen, Beine. 3 oder 6 Tage, für Erfahrene.'], ['bal', 'Ausgewogen', 'Bis 3 Tage Ganzkörper, ab 4 Tagen Ober- und Unterkörper im Wechsel.'], ['lower', 'Beine, Po und Bauch', 'Vor allem Beine, Po und Bauch, dazu allgemeine Übungen für den Oberkörper.'], ['upper', 'Oberkörper und Rücken', 'Mehr für Rücken, Brust, Schultern und Arme, dazu Beine.'], ['empty', 'Leer', 'Du stellst deine Übungen selbst zusammen.']];
 const LVL = [['1', 'Einsteiger', 'Unter 1 Jahr. Mehr geführte Geräte, etwas weniger Sätze.'], ['2', 'Etwas Erfahrung', '1 bis 3 Jahre regelmäßiges Training.'], ['3', 'Erfahren', 'Über 3 Jahre. Mehr freie Gewichte.']];
 const COPEN_IT = () => T('copen', 2, '15–20', { rir: '–', type: 'iso', side: 1, rest: 45, note: 'Stufe siehe Plan-Tab. Schmerz höchstens 2/10.' });
 const WZ = { step: 0, days: [1, 3, 5], focus: 'bal', exp: '2', warm: 'erg', mob: true, reha: false, areas: [], lvl: 2, sw: false };
@@ -6463,6 +6469,37 @@ window.GW_PLAN = {
     savePlan(); hcClear(); return true;
   },
   baseTime(k, hm) { const c = S.profile.cal = Object.assign({}, S.profile.cal), t = c.t = Object.assign({}, c.t); if (hm) t['k:' + k] = hm; else delete t['k:' + k]; persist('profile'); rerender(); return true; }
+};
+
+/* ---------- Trainings, Vorlagen und Ziel für die native Plan-Seite (Jonas 2026-12-15) ---------- */
+window.GW_TRAIN = {
+  card(k) { const d = DAYS[k] || {}, T = calTimes(); return { key: k, name: dayName(k), base: dayBase(k), emph: dayEmph(k), wd: d.wd, n: (d.items || []).length, min: dayMin(k), time: calT('k:' + k) || (d.wd === 0 || d.wd === 6 ? T.we : T.wk) }; },
+  list() { return Object.keys(DAYS).filter(k => k !== 'Y' && DAYS[k] && DAYS[k].items && DAYS[k].items.length).sort((a, b) => WD_ORDER.indexOf(DAYS[a].wd) - WD_ORDER.indexOf(DAYS[b].wd)).map(k => this.card(k)); },
+  detail(k) { const o = this.card(k); o.used = Object.keys(WD_MAP).filter(w => WD_MAP[w] && WD_MAP[w] !== k && isTrainKey(WD_MAP[w])).map(Number);
+    o.items = ((DAYS[k] || {}).items || []).map(it => { const tr = TRACK[it.ex], st = tr && tr.type !== 'cardio' ? sgStart(it.ex) : null; return { ex: it.ex, name: (EX[it.ex] || {}).n || it.ex, sets: it.sets, reps: String(it.reps || ''), unit: it.type === 'iso' ? 's' : '', start: st, goal: st ? sgGoal(it.ex) : null }; });
+    return o; }
+};
+window.GW_TPL = {
+  list() { return FOCUS.filter(f => f[0] !== 'bal').map(f => ({ id: f[0], title: f[1], text: f[2], on: f[0] === S.profile.focus })); },
+  days() { const ds = Object.values(DAYS).filter(d => d.items && d.items.length).map(d => d.wd); return ds.length >= 2 ? ds : [1, 3, 5]; },
+  setup(focus, days) {
+    WZ.sw = !!S.profile.setup || Object.keys(DAYS).length > 0; WZ.days = days.slice(); WZ.focus = focus;
+    WZ.exp = S.profile.exp || (S.profile.plan || {}).exp || WZ.exp; WZ.warm = S.profile.warm || 'erg'; WZ.mob = S.profile.mob !== false;
+    WZ.reha = rehaOn(); WZ.areas = rehaOn() ? (rehaLegacy() ? ['groin'] : rehaAreas()) : []; WZ.lvl = rehaLvl();
+  },
+  preview(focus, days) { this.setup(focus, days); const P = wizPlan(); return Object.values(P.days).map(d => ({ wd: d.wd, title: String(d.title || '').replace(/\s+[A-H1-9]$/, ''), n: d.items.length })); },
+  apply(focus, days) { if (!days || days.length < 1 || days.length > 6) return false; this.setup(focus, days); saveWizard(); return true; }
+};
+window.GW_GOAL = {
+  get() { const P = S.profile.plan || {}; return { goal: P.goal || '', span: String(P.span || '13'), bw: num(bwNow()), goalW: num(bwGoalVal()), has: !!S.profile.plan }; },
+  suggest(goal, span) { const P = S.profile.plan || {}; return bwGoalFrom({ bw: bwNow() || S.profile.bwStart, goal, rate: P.rate || '0.5', span }); },
+  set(goal, span, w) {
+    const P = S.profile.plan || {}, changed = P.goal !== goal || String(P.span) !== String(span);
+    S.profile.plan = Object.assign({ exp: S.profile.exp || '2', rate: '0.5' }, P, { goal, span: String(span), date: changed || !P.date ? today() : P.date });
+    if (S.profile.bwStart == null && bwNow() != null) S.profile.bwStart = num(bwNow());
+    const g = num(w); S.profile.bwGoal = g != null && g >= 30 && g <= 250 ? g : bwGoalFrom({ bw: bwNow() || S.profile.bwStart, goal, rate: S.profile.plan.rate, span });
+    persist('profile'); dataChanged(); rerender(); return true;
+  }
 };
 
 /* ---------- Plan importieren (v43, Jonas 2026-12-08): Text aus Foto/Screenshot/Datei, Strong- oder Hevy-Export ---------- */
