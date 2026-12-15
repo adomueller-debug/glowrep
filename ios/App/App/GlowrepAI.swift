@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -144,6 +145,40 @@ extension CeladoAI {
     }
 }
 
+extension CeladoAI {
+    // MARK: Übung per Foto (iOS 27: Apples Modell versteht Bilder)
+    // Bild eines Geräts oder Screenshot → {name, sign, cats, eq}. Die Zuordnung zum Katalog macht die Web-App (photoMatch).
+    // nil = kein Apple Intelligence oder iOS < 27, dann zählt nur die Texterkennung des Schilds.
+    static func see(_ image: CGImage, cats: [String], eq: [String]) async -> [String: Any]? {
+        guard available else { return nil }
+        #if canImport(FoundationModels)
+        if #available(iOS 27.0, *) {
+            let session = LanguageModelSession(instructions: """
+            Du erkennst auf Fotos aus dem Fitnessstudio, welches Trainingsgerät oder welche Übung zu sehen ist. \
+            Nenne den üblichen deutschen Namen, zum Beispiel Beinpresse, Latzug, Brustpresse, Beinstrecker, Rudern am Kabel. \
+            Schreib Text auf einem Schild am Gerät genau so ab, wie er dort steht. Erfinde nichts. \
+            Wenn du etwas nicht erkennst, lass das Feld leer.
+            """)
+            do {
+                let r = try await session.respond(generating: AIPhotoRead.self, options: GenerationOptions(samplingMode: .greedy)) {
+                    """
+                    Welches Gerät oder welche Übung zeigt dieses Foto?
+                    Muskelgruppen (Liste): \(cats.joined(separator: ", "))
+                    Geräte (Liste): \(eq.joined(separator: ", "))
+                    """
+                    Attachment(image)
+                }
+                let c = r.content
+                return ["name": c.uebung, "sign": c.schild, "cats": keep(c.muskeln, in: cats), "eq": keep(c.geraet, in: eq)]
+            } catch {
+                return nil
+            }
+        }
+        #endif
+        return nil
+    }
+}
+
 #if canImport(FoundationModels)
 @available(iOS 26.0, *)
 @Generable
@@ -183,5 +218,18 @@ struct AIPickWish {
     var muskeln: String
     @Guide(description: "Gewünschte Geräte, kommagetrennt, nur Werte aus der Liste der Geräte. Leer, wenn egal.")
     var geraete: String
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct AIPhotoRead {
+    @Guide(description: "Üblicher deutscher Name des Geräts oder der Übung, z. B. Beinpresse. Leer, wenn unklar.")
+    var uebung: String
+    @Guide(description: "Text auf dem Schild am Gerät, genau abgeschrieben. Leer, wenn kein Schild zu sehen ist.")
+    var schild: String
+    @Guide(description: "Trainierte Muskelgruppen, kommagetrennt, nur Werte aus der Liste der Muskelgruppen. Höchstens zwei.")
+    var muskeln: String
+    @Guide(description: "Art des Geräts, ein Wert aus der Liste der Geräte. Leer, wenn unklar.")
+    var geraet: String
 }
 #endif
