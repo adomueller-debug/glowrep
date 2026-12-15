@@ -899,6 +899,23 @@ enum Blocks {
                 out.append(b)
                 i += used; continue
             }
+            // Überschrift, kurzer Hinweis, Liste (Fitness: „Training“ / „Neue Übungen: …“): der Hinweis wird Fußzeile
+            // UNTER der Liste wie in Apples Einstellungen. Vorher stand er lose zwischen Überschrift und Liste,
+            // mit anderem Einzug und großen Abständen (Jonas 2026-12-15, Screenshot 3).
+            if n.t == "text", n.str("style") == "cap", header != nil, let hint = n.str("text"), !hint.isEmpty, hint.count <= 220,
+               let nx = next, nx.t == "card" || nx.t == "section" {
+                let before = out.count
+                if nx.t == "card" { addCard(nx.list("items"), into: &out, header: &header) }
+                else {
+                    var part: [UINode] = []
+                    for item in flatten(nx.list("items")) {
+                        if item.t == "header" { add(part, bare: false); part = []; header = item } else { part.append(item) }
+                    }
+                    add(part, bare: false)
+                }
+                if out.count > before { out[out.count - 1].footer = hint }
+                i += 2; continue
+            }
             switch n.t {
             case "header":
                 header = n
