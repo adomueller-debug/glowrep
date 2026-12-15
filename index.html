@@ -2265,6 +2265,59 @@ function smartPick(q) {
     const L = $('#pickList'); if (L) L.innerHTML = pickList(q);
   }, 450);
 }
+// Übung per Foto (Jonas 2026-12-15): Gerät im Studio oder Screenshot fotografieren. Das iPhone liest das Schild
+// (Texterkennung) und Apples Modell beschreibt das Bild (GlowrepPhotoExercise.swift). photoMatch ordnet beides
+// dem eigenen Katalog zu, vorgeschlagen werden nur eigene Übungen, hinzugefügt wird erst nach Tippen.
+// Gerätschilder sind meist englisch: häufige Bezeichnungen auf die Katalog-Wörter abbilden.
+const PHOTO_EN = [[/leg ?press/, 'beinpresse'], [/chest ?press|bench ?press/, 'brustpresse'], [/incline/, 'schragbank'], [/lat ?pull|pull ?down|pulldown/, 'latzug'],
+  [/high ?row/, 'high row'], [/low ?row|seated ?row|\brow(ing)?\b/, 'rudern'], [/leg ?ext/, 'beinstrecker'], [/seated ?leg ?curl/, 'beinbeuger sitzend'],
+  [/lying ?leg ?curl|prone ?leg ?curl/, 'beinbeuger liegend'], [/leg ?curl/, 'beinbeuger'], [/shoulder ?press|overhead ?press/, 'schulterpresse'],
+  [/rear ?delt|reverse ?fly/, 'reverse butterfly'], [/pec ?(fly|deck)|butterfly|chest ?fly/, 'butterfly'], [/abduct/, 'abduktoren'], [/adduct/, 'adduktoren'],
+  [/hip ?thrust|glute ?drive/, 'hip thrust'], [/glute ?kick/, 'glute kickback'], [/standing ?calf/, 'wadenheben stehend'], [/seated ?calf/, 'wadenheben sitzend'],
+  [/calf/, 'wadenheben'], [/hack ?squat/, 'hackenschmidt'], [/smith/, 'multipresse'], [/assisted ?(chin|pull|dip)|chin ?dip|dip ?chin/, 'assistiert'],
+  [/\bdips?\b/, 'dip'], [/back ?ext|lower ?back|hyperext/, 'ruckenstrecker hyperextensions'], [/lateral ?raise/, 'seitheben'], [/triceps|tricep/, 'trizeps'],
+  [/biceps|bicep|arm ?curl|preacher/, 'curl bizeps'], [/abdominal|ab ?crunch|crunch/, 'crunch'], [/cable ?cross|crossover/, 'cable flys'],
+  [/pullover/, 'uberzug'], [/treadmill/, 'laufband'], [/elliptical|cross ?trainer/, 'crosstrainer'], [/stair|stepper|step ?mill/, 'stepper'],
+  [/\bbike\b|cycle|ergometer/, 'ergometer'], [/rower|rowing ?machine/, 'rudergerat'], [/torso|rotation/, 'rotation'], [/squat/, 'kniebeuge']];
+function photoWords(t) {
+  // erkannte englische Bezeichnung ersetzen, damit „Press“ aus „Leg Press“ nicht zu „Arnold Press“ passt
+  let out = normQ(t);
+  PHOTO_EN.forEach(([re, de]) => { const g = new RegExp(re.source, 'g'); if (g.test(out)) out = out.replace(g, ' ' + de + ' '); });
+  return out;
+}
+// o = {name, sign, text, cats, eq} → bis zu 4 Vorschläge [{id, n, g}], der erste ist der beste
+function photoMatch(o) {
+  o = o || {};
+  const words = s => normQ(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^(und|mit|der|die|das|fur|machine|maschine|gerat|station|the|and|for|with|kg|lbs)$/.test(w));
+  const strong = [...new Set(words(photoWords([o.name, o.sign].join(' '))))], weak = [...new Set(words(photoWords(o.text || '')))].filter(w => !strong.includes(w));
+  const cats = o.cats || [], eq = o.eq || [];
+  // nur ein Gerätetyp („Kurzhantel“, „Kabelzug“) sagt noch keine Übung: zählt über eq, nicht als Name
+  const gen = new Set(Object.values(EQ).concat('Körpergewicht', 'Kabelzug', 'Hantel', 'Hantelbank', 'Bank').map(normQ));
+  [strong, weak].forEach(L => { for (let i = L.length - 1; i >= 0; i--) if (gen.has(L[i])) L.splice(i, 1); });
+  const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id));
+  const sc = {};
+  all.forEach(id => {
+    const n = normQ(EX[id].n), nw = n.split(/[^a-z0-9]+/).filter(Boolean);
+    const hit = w => nw.some(x => x === w) ? 2 : (n.includes(w) || nw.some(x => x.length >= 5 && w.includes(x))) ? 1 : 0;
+    let v = 0; strong.forEach(w => { v += hit(w) * 1.5; }); weak.forEach(w => { v += hit(w) * 0.5; });
+    if (!v && !cats.length) return;
+    if (eq.length && eq.includes(eqOf(id) || (TRACK[id].type === 'bw' ? 'Körpergewicht' : ''))) v += 0.8;
+    if (cats.length && catsOf(id).some(c => cats.includes(c))) v += 0.6;
+    if (v <= 0) return;
+    sc[id] = v - nw.length * 0.05;
+  });
+  const ids = Object.keys(sc).sort((a, b) => sc[b] - sc[a] || EX[a].n.localeCompare(EX[b].n, 'de'));
+  // nur Gerät/Muskel bekannt, aber kein Name: dann zählt das nicht als sicherer Treffer
+  const sure = ids.length && sc[ids[0]] >= 2.5;
+  return { sure: !!sure, list: ids.slice(0, 4).map(id => ({ id, n: EX[id].n, g: capOf(id) })) };
+}
+async function photoAdd() {
+  if (!window.glowrepAsk) return;
+  try {
+    const id = await window.glowrepAsk.postMessage({ type: 'extra', action: 'photoEx', cats: PICK_CATS, eq: [...new Set(Object.values(EQ).concat('Körpergewicht'))] });
+    if (typeof id === 'string' && EX[id] && SH.addMode) addExToday(id);
+  } catch (e) { }
+}
 // Training per Sprache (Jonas 2026-12-15): „Bankdrücken 3 mal 8 mit 60 Kilo, dann Rudern 3 mal 10 mit 50“.
 // voiceParse ist die Wort-Erkennung für alle Geräte; auf iPhones mit Apple Intelligence liefert Apples Modell die Felder (ai).
 // voiceResolve ordnet die Übung dem eigenen Katalog zu (heutiger Plan zuerst) und verwirft Unplausibles.
@@ -2442,7 +2495,7 @@ function pickChips() {
 function pickHTML() {
   if (SH.lib) return `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Alle Übungen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Übungsbibliothek</h1><input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}"><div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div><div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
   const add = !!SH.addMode, base = add ? null : dayItems(SH.day)[SH.idx].ex, pa = add && SH.prepAdd;
-  return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayName(SH.day) + ' · nur heute' : 'Übung tauschen'}</span><span style="width:44px"></span></div>
+  return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayName(SH.day) + ' · nur heute' : 'Übung tauschen'}</span>${add && !pa && window.GLOWREP_SWIFTUI && window.glowrepAsk ? '<button class="icon-btn" id="pickPhoto" aria-label="Übung per Foto erkennen">' + '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>' : '<span style="width:44px"></span>'}</div>
   <h1 class="ex-name" style="margin-top:4px">${pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>
   <input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}">
   <div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div>
@@ -3389,6 +3442,12 @@ function rirAsk(i, it) {
   el.id = 'rirQ'; el.className = 'rir-q'; el.dataset.i = i;
   el.innerHTML = `<div class="cap">Satz ${esc(lab)}: Wie viele Wiederholungen wären noch gegangen?</div><div class="chips rir-c">${[0, 1, 2, 3, 4].map(v => `<button class="chip" data-rir="${v}" aria-pressed="${x.rir === v}">${v === 4 ? '4+' : v}</button>`).join('')}</div>`;
   const sets = document.querySelector('#sheet .sets'); if (sets) sets.after(el);
+}
+function addExToday(id) {
+  const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday();
+  // Im Trainings-Dialog (iPhone) erscheint die neue Übung direkt dort, sonst öffnet sie sich wie bisher
+  if (window.GLOWREP_SWIFTUI && liveSid() === sid) { SH.pick = false; SH.addMode = false; hideSheet(); liveSig = ''; liveTick(); } else openEx(key, dayItems(key, d).length - 1);
+  toast(`${EX[id].n} hinzugefügt`);
 }
 $('#sheet').addEventListener('click', e => {
   const b = e.target.closest('[data-rir]'), q = b && b.closest('#rirQ'); if (!q || SH.idx == null) return;
@@ -5021,7 +5080,7 @@ function nativeUIStart(post) {
 
   /* ---- Bausteine ---- */
   const btnStyle = b => has(b, 'pri') ? 'pri' : has(b, 'danger') || has(b, 'bad-t') ? 'danger' : has(b, 'ghost') ? 'ghost' : has(b, 'icon-btn') ? 'icon' : 'sec';
-  const ICONS = [[/kürzer|verringern|weniger/i, 'minus'], [/länger|erhöhen|mehr/i, 'plus'], [/schlie(ß|ss)en/i, 'xmark'], [/zur(ü|u)ck|vorherige/i, 'chevron.left'], [/n(ä|a)chste/i, 'chevron.right'], [/l(ö|o)schen|entfernen/i, 'trash'], [/bearbeiten/i, 'pencil'], [/hinzuf(ü|u)gen/i, 'plus'], [/teilen/i, 'square.and.arrow.up'], [/info/i, 'info.circle']];
+  const ICONS = [[/kürzer|verringern|weniger/i, 'minus'], [/länger|erhöhen|mehr/i, 'plus'], [/schlie(ß|ss)en/i, 'xmark'], [/zur(ü|u)ck|vorherige/i, 'chevron.left'], [/n(ä|a)chste/i, 'chevron.right'], [/l(ö|o)schen|entfernen/i, 'trash'], [/bearbeiten/i, 'pencil'], [/hinzuf(ü|u)gen/i, 'plus'], [/teilen/i, 'square.and.arrow.up'], [/info/i, 'info.circle'], [/foto|kamera/i, 'camera']];
   function sfFor(b) {
     const l = (b.getAttribute('aria-label') || '') + ' ' + (b.id || '');
     if (/shClose/.test(b.id)) return 'chevron.down';
@@ -5619,10 +5678,8 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.pcat) { SH.pickCat = t.dataset.pcat; $('#pickCats').innerHTML = pickChips(); $('#pickList').innerHTML = pickList(SH.pickQ || ''); const c = $('#pickCats [aria-pressed=true]'); if (c && c.scrollIntoView) c.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); if (t.classList.contains('pick-all')) $('#pickCats').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   if (t.id === 'pickOpen') { SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); $('#sheet').scrollTop = 0; return; }
   if (t.id === 'pickClose') { if (SH.addMode) { SH.pick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); return; } SH.pick = false; renderSheet(); return; }
-  if (t.dataset.addex) { const id = t.dataset.addex, key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday();
-    // Im Trainings-Dialog (iPhone) erscheint die neue Übung direkt dort, sonst öffnet sie sich wie bisher
-    if (window.GLOWREP_SWIFTUI && liveSid() === sid) { SH.pick = false; SH.addMode = false; hideSheet(); liveSig = ''; liveTick(); } else openEx(key, dayItems(key, d).length - 1);
-    toast(`${EX[id].n} hinzugefügt`); return; }
+  if (t.dataset.addex) { addExToday(t.dataset.addex); return; }
+  if (t.id === 'pickPhoto') { photoAdd(); return; }
   if (t.dataset.addprep) {
     const ex = t.dataset.addprep, g = SH.prepAdd === 'r' ? 'r' : 'w', key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), P = PW(s), j = P.findIndex(w => w.ex === ex);
     if (j >= 0) s.wskip = Object.assign({}, s.wskip, { [ex]: 0 });

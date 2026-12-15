@@ -51,6 +51,10 @@ enum GlowrepExtras {
         // Apples Modell auf dem Gerät (GlowrepAI.swift)
         case "aiOn": return CeladoAI.available
         case "aiPick": return await CeladoAI.pick(body)
+        // Übung per Foto (GlowrepPhotoExercise.swift): wartet auf die bestätigte Übung, nil = abgebrochen
+        case "photoEx":
+            if let id = await PhotoExerciseFlow.shared.start(cats: body["cats"] as? [String] ?? [], eq: body["eq"] as? [String] ?? []) { return id }
+            return false
         default: return false
         }
     }

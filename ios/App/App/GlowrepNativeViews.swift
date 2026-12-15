@@ -601,6 +601,8 @@ struct SheetScreen: View {
     @Environment(\.glowZoom) private var zoomNS
     // Karte, aus der das Sheet herauswächst (einmal beim Öffnen gemerkt, damit die Ansicht stabil bleibt)
     @State private var zoomID = GlowZoom.pending
+    // Übung per Foto (Kamera-Knopf in „Übung hinzufügen“)
+    @ObservedObject private var photo = PhotoExerciseFlow.shared
 
     var body: some View {
         let sheet = engine.sheet
@@ -671,6 +673,7 @@ struct SheetScreen: View {
         }
         .presentationDragIndicator(.visible)
         .zoomTarget(zoomID, in: zoomNS)
+        .sheet(item: $photo.req) { r in PhotoExerciseSheet(req: r).environmentObject(engine) }
         .onDisappear { GlowZoom.pending = nil }
     }
 
