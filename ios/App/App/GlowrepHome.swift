@@ -318,8 +318,10 @@ struct HomeScreen: View {
                 // die drei Werte auch im eingeklappten Kopf, sie hüpfen beim Erscheinen wie das Pulszeichen
                 ScorePills(t: coach.today, spacing: 6)
                     .id(collapse > 0.5)
+                // Profil bleibt beim Scrollen erreichbar, wie auf den anderen Seiten (Jonas 2026-12-16)
+                InitialsButton(size: 30)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .frame(height: 50)
             .frame(maxWidth: .infinity)
             .background {
