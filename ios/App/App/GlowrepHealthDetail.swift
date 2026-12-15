@@ -750,33 +750,26 @@ struct HealthCalendar: View {
         let num = Int(d.suffix(2)) ?? 0
         let colors = CoachColors.colors(kind, value)
         return Button { pick(d) } label: {
-            VStack(spacing: 3) {
-                ZStack {
-                    Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 3.5)
+            // Ruhiger als die alten Ringe (Jonas 2026-12-15, Bild 6): Zahl, darunter ein kurzer Balken mit dem Wert
+            VStack(spacing: 5) {
+                Text("\(num)")
+                    .font(.subheadline.weight(isToday || isSel ? .bold : .medium))
+                    .monospacedDigit().lineLimit(1).fixedSize()
+                    .foregroundStyle(isSel ? Glow.onInk : .primary)
+                    .frame(width: 32, height: 32)
+                    .background { if isSel { Circle().fill(Glow.ink) } }
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
                     if let v = value, v > 0 {
-                        Circle()
-                            .trim(from: 0, to: CGFloat(min(100, v)) / 100)
-                            .stroke(AngularGradient(gradient: Gradient(colors: colors), center: .center,
-                                                    startAngle: .degrees(0), endAngle: .degrees(3.6 * Double(min(100, v)))),
-                                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    Text("\(num)")
-                        .font(.subheadline.weight(isToday || isSel ? .bold : .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(isSel ? Glow.onInk : .primary)
-                        .frame(width: 26, height: 26)
-                        .background { if isSel { Circle().fill(Glow.ink) } }
-                }
-                .frame(width: 38, height: 38)
-                ZStack {
-                    if isToday {
-                        DayDot(size: 5)
-                    } else {
-                        Text(value.map { "\($0)" } ?? " ").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                        Capsule().fill(colors.last ?? Glow.ink)
+                            .frame(width: max(4, 26 * CGFloat(min(100, v)) / 100))
                     }
                 }
-                .frame(height: 14)
+                .frame(width: 26, height: 4)
+                .opacity(isToday && value == nil ? 0 : 1)
+                .overlay { if isToday && value == nil { DayDot(size: 5) } }
+                Text(value.map { "\($0)" } ?? " ").font(.caption2).monospacedDigit().lineLimit(1).fixedSize()
+                    .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, minHeight: 58)
             .contentShape(Rectangle())

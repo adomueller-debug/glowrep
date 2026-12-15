@@ -19,6 +19,27 @@ enum CeladoAI {
         return false
     }
 
+    // Klartext für die Einstellungen: läuft das Modell auf diesem iPhone, und wenn nicht, warum nicht
+    static var status: String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            switch SystemLanguageModel.default.availability {
+            case .available:
+                return "Aktiv. Texte mit Funken-Zeichen hat dein iPhone formuliert."
+            case .unavailable(.appleIntelligenceNotEnabled):
+                return "Aus. Schalte Apple Intelligence in den iPhone-Einstellungen ein, dann formuliert dein iPhone die Texte."
+            case .unavailable(.deviceNotEligible):
+                return "Dieses iPhone unterstützt Apple Intelligence nicht. celado nutzt feste Texte."
+            case .unavailable(.modelNotReady):
+                return "Das Sprachmodell wird gerade geladen. Das kann nach dem Einschalten einige Zeit dauern."
+            default:
+                return "Gerade nicht verfügbar. celado nutzt feste Texte."
+            }
+        }
+        #endif
+        return "Braucht iOS 26 und Apple Intelligence. celado nutzt feste Texte."
+    }
+
     // Kommagetrennte Antwort des Modells auf die erlaubten Werte begrenzen (Groß-/Kleinschreibung egal)
     static func keep(_ raw: String, in allowed: [String]) -> [String] {
         let parts = raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == "\n" })

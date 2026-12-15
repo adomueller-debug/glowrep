@@ -353,6 +353,8 @@ struct ProfileEditor: View {
     @State private var pickAreas = false
     @State private var painOpen = false   // Beschwerden in eigenen Worten (GlowrepPain.swift)
     @AppStorage(NowNotes.trainKey) private var noteTrain = true
+    @AppStorage(NowPhrase.offKey) private var aiOff = false
+    private var aiText: Binding<Bool> { Binding(get: { !aiOff }, set: { aiOff = !$0 }) }
     @AppStorage(NowNotes.bedKey) private var noteBed = true
     @State private var lvl = "2"
     @State private var days: [(Int, String, String)] = []    // Wochentag, Tag, Titel
@@ -584,6 +586,14 @@ struct ProfileEditor: View {
                 GlowCardRow("Erinnern ans Training") { Toggle("Erinnern ans Training", isOn: $noteTrain).labelsHidden().tint(Glow.toggle) }
                 Divider()
                 GlowCardRow("Erinnern ans Schlafengehen") { Toggle("Erinnern ans Schlafengehen", isOn: $noteBed).labelsHidden().tint(Glow.toggle) }
+                // Texte auf Home vom iPhone formulieren lassen (GlowrepNow.swift, NowPhrase) und Stand der KI
+                Divider()
+                GlowCardRow("Texte vom iPhone formulieren") { Toggle("Texte vom iPhone formulieren", isOn: aiText).labelsHidden().tint(Glow.toggle) }
+                Text(CeladoAI.status)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 10)
             }
             .onChange(of: noteTrain) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
             .onChange(of: noteBed) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
