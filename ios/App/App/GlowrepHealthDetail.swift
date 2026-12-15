@@ -362,6 +362,7 @@ struct MetricStats {
 struct MetricTrends: View {
     let kind: CoachKind
     let day: String
+    var latest = false      // Trends: letzter vorhandener Wert statt „Keine Daten“, wenn heute (z. B. nachts) noch nichts gemessen ist
     @ObservedObject private var coach = GlowrepCoach.shared
     @State private var open: HealthMetric?
 
@@ -373,7 +374,7 @@ struct MetricTrends: View {
             VStack(alignment: .leading, spacing: 8) {
                 HomeSectionTitle(text: "Trends")
                 ForEach(list) { row in
-                    Button { open = row.metric } label: { MetricTile(metric: row.metric, points: row.points, day: day) }
+                    Button { open = row.metric } label: { MetricTile(metric: row.metric, points: row.points, day: latest ? MetricTile.lastDay(row.points, day) : day) }
                         .buttonStyle(.plain)
                 }
             }
@@ -386,6 +387,11 @@ struct MetricTile: View {
     let metric: HealthMetric
     let points: [CoachValuePoint]
     let day: String
+
+    // letzter Tag bis einschließlich `day`, an dem es einen Wert gibt
+    static func lastDay(_ pts: [CoachValuePoint], _ day: String) -> String {
+        pts.filter { $0.day <= day }.map(\.day).max() ?? day
+    }
 
     var body: some View {
         let st = MetricStats(metric, points, day: day)

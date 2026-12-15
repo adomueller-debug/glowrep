@@ -53,20 +53,48 @@ struct TrendRouteView: View {
 // MARK: - Körperwerte (früher auf Home): Kacheln mit Normalbereich, Tipp öffnet die Erklärung
 
 struct VitalsTrendPage: View {
-    @ObservedObject private var coach = GlowrepCoach.shared
+    @State private var open: HealthMetric?
+    private var today: String { GlowrepShared.day(Date()) }
+
     var body: some View {
+        let rows = VitalsSummary.metrics.map { ($0, CoachHistory.shared.series($0)) }.filter { !$0.1.isEmpty }
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let t = coach.today, !t.vitals.isEmpty {
-                    VitalsGrid(vitals: t.vitals, updated: t.updated)
-                } else {
+            VStack(alignment: .leading, spacing: 10) {
+                TrendHeader(title: "Körperwerte", sub: "Jeweils die letzte Messung, verglichen mit deinen 30 Tagen davor")
+                if rows.isEmpty {
                     Text("Noch keine Körperwerte. Mit der Apple Watch erscheinen hier Ruhepuls, HRV, Atemfrequenz und mehr.")
                         .font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(rows, id: \.0) { item in
+                    Button { open = item.0 } label: { MetricTile(metric: item.0, points: item.1, day: MetricTile.lastDay(item.1, today)) }
+                        .buttonStyle(.plain)
                 }
             }
             .padding(16)
         }
+        .sheet(item: $open) { m in MetricDetail(metric: m, day: today) }
         .trendPage("Körperwerte")
+    }
+}
+
+// Körperwerte für die Trends-Liste: letzter Wert je Messung, wie viele im Normalbereich (oder auf der guten Seite)
+enum VitalsSummary {
+    static let metrics: [HealthMetric] = [.rhr, .hrv, .resp, .spo2, .temp]
+    static func count() -> (ok: Int, all: Int, off: [String]) {
+        let today = GlowrepShared.day(Date())
+        var ok = 0, all = 0, off: [String] = []
+        for m in metrics {
+            let pts = CoachHistory.shared.series(m)
+            guard !pts.isEmpty else { continue }
+            let st = MetricStats(m, pts, day: MetricTile.lastDay(pts, today))
+            switch st.status {
+            case .normal: ok += 1; all += 1
+            case .high: all += 1; if m.better > 0 { ok += 1 } else { off.append(m.title) }
+            case .low: all += 1; if m.better < 0 { ok += 1 } else { off.append(m.title) }
+            default: break
+            }
+        }
+        return (ok, all, off)
     }
 }
 
@@ -178,7 +206,7 @@ struct HealthTrendDetail: View {
     let kind: CoachKind
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
-    @State private var days: Int = UserDefaults.standard.integer(forKey: TrendsPeriod.key) == 30 ? 30 : 7
+    @State private var days: Int = { let d = UserDefaults.standard.integer(forKey: TrendsPeriod.key); return [7, 30, 90].contains(d) ? d : (d > 90 ? 90 : 7) }()
     @State private var sel: Date?
 
     private struct P: Identifiable { let day: String; let date: Date; let v: Int; var id: String { day } }
@@ -209,9 +237,9 @@ struct HealthTrendDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 TrendHeader(title: kind.title, sub: "Verlauf · " + TrendFmt.range(from, today))
                 Picker("Zeitraum", selection: $days) {
-                    Text("7 Tage").tag(7)
-                    Text("30 Tage").tag(30)
-                    Text("90 Tage").tag(90)
+                    Text("Woche").tag(7)
+                    Text("Monat").tag(30)
+                    Text("3 Monate").tag(90)
                 }
                 .pickerStyle(.segmented)
                 .sensoryFeedback(.selection, trigger: days)
@@ -278,7 +306,7 @@ struct HealthTrendDetail: View {
 
                 if let t = tip(pts: pts, avg: avg, pavg: pavg, best: best, low: low) { TrendTip(text: t) }
 
-                MetricTrends(kind: kind, day: today)
+                MetricTrends(kind: kind, day: today, latest: true)
 
                 if !pts.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -343,6 +371,15 @@ struct HealthTrendDetail: View {
         return "\(companion.title) \(f.0)\(f.1.isEmpty ? "" : " " + f.1)"
     }
 
+    // „gestern (14. Dezember)“, „Donnerstag (10. Dezember)“: mitten im Satz klein, Datum in Klammern
+    static func inSentence(_ day: String) -> String {
+        let today = GlowrepShared.day(Date())
+        let d = TrendFmt.date(day, "d. MMMM")
+        if day == today { return "heute (\(d))" }
+        if day == CoachMath.addDays(today, -1) { return "gestern (\(d))" }
+        return "\(TrendFmt.date(day, "EEEE")) (\(d))"
+    }
+
     private func tip(pts: [P], avg: Double?, pavg: Double?, best: P?, low: P?) -> String? {
         guard pts.count >= 3, let a = avg else { return nil }
         var s: [String] = []
@@ -351,13 +388,13 @@ struct HealthTrendDetail: View {
             if abs(d) >= 3 {
                 s.append(kind == .strain
                          ? "Du hast dich im Schnitt **\(abs(d)) Punkte \(d > 0 ? "mehr" : "weniger")** belastet als im Zeitraum davor."
-                         : "Dein \(kind.title)-Wert liegt im Schnitt **\(abs(d)) Punkte \(d > 0 ? "höher" : "tiefer")** als im Zeitraum davor.")
+                         : "Dein \(kind == .sleep ? "Schlafwert" : "Erholungswert") liegt im Schnitt **\(abs(d)) Punkte \(d > 0 ? "höher" : "tiefer")** als im Zeitraum davor.")
             } else {
                 s.append("Dein Schnitt ist stabil zum Zeitraum davor.")
             }
         }
         if let b = best, let l = low, b.v - l.v >= 10 {
-            s.append("Am besten war \(HealthDay.label(b.day)) mit \(b.v), am schwächsten \(HealthDay.label(l.day)) mit \(l.v).")
+            s.append("Der beste Tag war \(Self.inSentence(b.day)) mit \(b.v), der schwächste \(Self.inSentence(l.day)) mit \(l.v).")
         }
         return s.isEmpty ? nil : s.joined(separator: " ")
     }

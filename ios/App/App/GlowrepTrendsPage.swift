@@ -212,9 +212,10 @@ struct TrendsPage: View {
                             .foregroundStyle(Color.secondary.opacity(0.5))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
                         ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                            // weicher Verlauf unter der Linie statt grauer Fläche bis zum Boden (Jonas 2026-12-15)
                             AreaMark(x: .value("Tag", p.0), yStart: .value("Basis", lo), yEnd: .value("Kraft", p.1))
                                 .interpolationMethod(.monotone)
-                                .foregroundStyle(Glow.ink.opacity(0.08))
+                                .foregroundStyle(LinearGradient(colors: [Glow.ink.opacity(0.14), Glow.ink.opacity(0)], startPoint: .top, endPoint: .bottom))
                             LineMark(x: .value("Tag", p.0), y: .value("Kraft", p.1))
                                 .interpolationMethod(.monotone)
                                 .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
@@ -237,7 +238,7 @@ struct TrendsPage: View {
                     }
                     .font(.caption2).foregroundStyle(.tertiary)
                 }
-                Text("Aus deinen besten Sätzen aller Übungen. Gestrichelt: der Stand vor \(TrendsSpan.ago(days)).")
+                Text("Gestrichelt: dein Stand vor \(TrendsSpan.ago(days)).")
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -532,46 +533,71 @@ struct TrendsPage: View {
             let h = healthAverages
             if !h.isEmpty {
                 Divider().padding(.leading, 16)
-                row("Gesundheit", "Schnitt im Zeitraum", .health(.recovery)) {
-                    HStack(spacing: 10) {
+                // Gesundheit: Schlaf, Erholung, Belastung als eigene Felder, jedes öffnet seine Seite (vorher öffnete alles Erholung)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Gesundheit").font(.body.weight(.semibold))
+                        Spacer()
+                        Text("Schnitt im Zeitraum").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    HStack(spacing: 8) {
                         ForEach(h, id: \.0) { item in
                             let k = item.0, v = item.1
-                            VStack(spacing: 1) {
-                                Text("\(v)").font(.headline).monospacedDigit()
-                                HStack(spacing: 3) {
-                                    Circle().fill(CoachColors.colors(k, nil).last ?? .gray).frame(width: 6, height: 6)
-                                    Text(k == .recovery ? "Erhol." : k == .strain ? "Belast." : "Schlaf").font(.caption2).foregroundStyle(.secondary)
+                            Button { openTrend(.health(k)) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(v)").font(.title3.weight(.bold)).monospacedDigit()
+                                    HStack(spacing: 4) {
+                                        Circle().fill(CoachColors.colors(k, nil).last ?? .gray).frame(width: 7, height: 7)
+                                        Text(k.title).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                                    }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 10).padding(.horizontal, 12)
+                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(k.title) \(v)")
+                            .buttonStyle(TilePress())
+                            .accessibilityLabel("\(k.title) \(v), Verlauf öffnen")
                         }
                     }
                 }
+                .padding(.vertical, 13).padding(.horizontal, 16)
             }
-            if let v = coach.today?.vitals, !v.isEmpty {
+            // Körperwerte: letzter Wert je Messung aus dem Verlauf (nachts gab es „heute“ nur die HRV, Jonas 2026-12-15)
+            let vs = VitalsSummary.count()
+            if vs.all > 0 {
                 Divider().padding(.leading, 16)
-                let off = v.filter { !$0.ok }
-                row("Körperwerte", off.isEmpty ? "Ruhepuls, HRV und mehr" : "\(off.map(\.name).prefix(2).joined(separator: " und ")) \(off.count == 1 ? "weicht" : "weichen") ab", .vitals) {
+                row("Körperwerte", vs.off.isEmpty ? "Ruhepuls, HRV, Atmung und mehr" : "\(vs.off.prefix(2).joined(separator: " und ")) \(vs.off.count == 1 ? "weicht" : "weichen") ab", .vitals) {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(v.count - off.count)").font(.headline).monospacedDigit()
-                        Text("von \(v.count) normal").font(.footnote).foregroundStyle(.secondary)
+                        Text("\(vs.ok)").font(.headline).monospacedDigit()
+                        Text("von \(vs.all) normal").font(.footnote).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                     }
                 }
             }
             if muscles.anyTrained {
                 Divider().padding(.leading, 16)
                 let ready = muscles.groups.filter { $0.level == .ready }.count
-                let busy = muscles.groups.filter { $0.level != .ready }.sorted { $0.pct < $1.pct }.prefix(2).map(\.name)
-                row("Muskeln", busy.isEmpty ? "Alle Muskeln sind erholt" : "\(busy.joined(separator: " und ")) \(busy.count == 1 ? "erholt" : "erholen") sich noch", .muscles) {
+                row("Muskeln", musclesSub, .muscles) {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(ready)").font(.headline).monospacedDigit()
-                        Text("von \(muscles.groups.count) bereit").font(.footnote).foregroundStyle(.secondary)
+                        Text("von \(muscles.groups.count) bereit").font(.footnote).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                     }
                 }
             }
         }
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    // Satz passt zur Zahl: wenige bereit -> die bereiten nennen, sonst die, die sich noch erholen (mit „weitere“)
+    private var musclesSub: String {
+        let g = muscles.groups
+        let ready = g.filter { $0.level == .ready }.map(\.name)
+        let busy = g.filter { $0.level != .ready }.sorted { $0.pct < $1.pct }.map(\.name)
+        if busy.isEmpty { return "Alle Muskeln sind erholt" }
+        if ready.isEmpty { return "Alle Muskeln erholen sich noch" }
+        if ready.count <= 2 { return "Bereit: \(ready.joined(separator: " und "))" }
+        if busy.count <= 2 { return "\(busy.joined(separator: " und ")) \(busy.count == 1 ? "erholt" : "erholen") sich noch" }
+        return "\(busy[0]), \(busy[1]) und \(busy.count - 2) weitere erholen sich noch"
     }
 
     private var weightSub: String? {
