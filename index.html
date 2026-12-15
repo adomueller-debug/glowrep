@@ -2813,10 +2813,13 @@ function itemFor(day, idx, date) {
   let o = ns > 0 && ns !== r.sets ? Object.assign({}, r, { sets: ns }) : r;
   // Tages-Anpassung von Home übernommen (wenig erholt): ein Satz weniger, solange der Satz nicht von Hand geändert wurde
   const a = !(ns > 0) && dayAdj(date, day);
-  if (a && a.lvl === 0 && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
-  return restAdj(o);
+  if (a && (a.lvl === 0 || a.lvl === 3) && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
+  const out = restAdj(o);
+  // „Weniger Zeit“ (Home, Passt heute nicht): Pausen höchstens 75 s
+  return a && a.lvl === 3 && out && +out.rest > 75 ? Object.assign({}, out, { rest: 75 }) : out;
 }
-// Tages-Anpassung aus der Erholung (iPhone Home, Jonas 2026-12-09): lvl 0 = ein Satz weniger und Gewicht −10 %, lvl 2 = Gewicht +5 %
+// Tages-Anpassung aus der Erholung (iPhone Home, Jonas 2026-12-09): lvl 0 = ein Satz weniger und Gewicht −10 %, lvl 2 = Gewicht +5 %,
+// lvl 3 = weniger Zeit: ein Satz weniger, Pausen höchstens 75 s, Gewicht wie geplant (Passt heute nicht, 2026-12-15)
 function dayAdj(dt, day) { const a = S.profile.dayAdj; return a && dt && a.date === dt && (!day || a.day === day) ? a : null; }
 function setDayAdj(lvl) {
   const td = today(), k = dayKeyFor(td);
@@ -3309,7 +3312,7 @@ function prefill0(it, sid, i) {
   if (kgToday && v.kg != null) v.kg = kgToday.kg;
   // Tages-Anpassung von Home: Startgewicht −10 % (wenig erholt) oder +5 % (gut erholt)
   const da = dayAdj(s ? s.date : curDate(), s ? s.day : null);
-  if (da && da.lvl !== 1 && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
+  if (da && (da.lvl === 0 || da.lvl === 2) && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
   if (it.type === 'cardio' && v.min == null) v.min = num(it.reps);
   v.d = 0; v.pre = 1;
   SH.draft[k] = v; return v;
@@ -6448,6 +6451,8 @@ function moveDay(a, b, msg) {
   ovTidy(); persist('profile'); hcClear(); renderToday();
   toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); renderToday(); });
 }
+// „Passt heute nicht“ auf Home: heutiges Training mit morgen tauschen, der Rest der Woche bleibt
+function moveTomorrow() { const td = today(); if (!(dayKeyFor(td) in DAYS)) return false; moveDay(td, addDays(td, 1), 'Training auf morgen verschoben'); return true; }
 // only this day gets plan day k (extra training, nothing else changes)
 function setDayKey(d, k) {
   const back = S.profile.ovr ? Object.assign({}, S.profile.ovr) : null;
