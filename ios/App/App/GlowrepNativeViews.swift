@@ -312,6 +312,8 @@ struct TabScreen: View {
     @ObservedObject private var planFocus = PlanFocus.shared
     // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
     @State private var pinWeek = false
+    @State private var headTop: CGFloat?      // Lage des Seitenkopfs vor dem Scrollen
+    @State private var barOn = false           // Kopfleiste mit Hintergrund und Linie erst beim Scrollen
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
 
     var body: some View {
@@ -495,7 +497,7 @@ struct TabScreen: View {
                 // Wechselt man den Tag, ändert sich nur, was darunter steht, die Leiste springt nicht mehr.
                 let week: UINode? = tabID == "today" ? NodePrune.find(screen?.list("nodes") ?? [], { $0.t == "week" }) : nil
                 VStack(spacing: 0) {
-                TopBar()
+                TopBar(scrolled: barOn)
                 NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 12) {
                              TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [],
@@ -512,6 +514,12 @@ struct TabScreen: View {
                                  // Neue Trends-Seite: Antwort als Satz + Kraft/Rhythmus/Vergleich + ruhige Liste (GlowrepTrendsPage.swift)
                                  TrendsPage()
                              }
+                         }
+                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
+                             // erster Wert = Ruhelage; 6 pt nach oben geschoben = Kopfleiste an (Herunterziehen zählt nicht)
+                             if headTop == nil { headTop = y }
+                             let on = (headTop ?? y) - y > 6
+                             if on != barOn { barOn = on }
                          }))
                 .coordinateSpace(.named("fitList"))
                 .overlay(alignment: .top) {

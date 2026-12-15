@@ -1853,6 +1853,8 @@ struct ScorePills: View {
 
 // Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
 struct TopBar: View {
+    // Wie auf Home (Jonas 2026-12-16): oben gehört die Zeile ohne Trennlinie zur Seite, erst beim Scrollen wird sie zur Kopfleiste
+    var scrolled = false
     @ObservedObject private var coach = GlowrepCoach.shared
     @EnvironmentObject var engine: GlowrepEngine
     @State private var calendar = false
@@ -1866,6 +1868,7 @@ struct TopBar: View {
         // Drei Pillen genau in der Mitte, Datum links und Profil rechts auf gleicher Höhe (Jonas 2026-12-15)
         return ZStack {
             ScorePills(t: t)
+                .id(scrolled)   // hüpfen neu, sobald die Kopfleiste erscheint
             .fixedSize()
             HStack(spacing: 0) {
                 DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
@@ -1884,7 +1887,9 @@ struct TopBar: View {
         .background {
             Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) { Divider() }
+                .opacity(scrolled ? 1 : 0)
         }
+        .animation(.easeOut(duration: 0.2), value: scrolled)
         .task { await coach.loadIfNeeded() }
         .sheet(isPresented: $calendar) {
             HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
