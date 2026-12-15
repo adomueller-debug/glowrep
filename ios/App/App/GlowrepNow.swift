@@ -36,6 +36,17 @@ struct NowWeg: Equatable {
     var goal: String
     var note: String?
     var down = false           // Abnehmen: die Kurve fällt zum Ziel, Aufbau: sie steigt (Jonas 2026-12-15)
+    var kurs: Int? = nil       // gegenüber dem Zielkurs: 1 voraus, 0 im Plan, -1 leicht hinterher
+    var ahead = 0              // ganze Wochen voraus (ab 2)
+
+    var kursText: String? {
+        switch kurs {
+        case .some(1): return ahead >= 2 ? "\(ahead) Wochen voraus" : "Voraus"
+        case .some(0): return "Im Plan"
+        case .some(-1): return "Leicht hinterher"
+        default: return nil
+        }
+    }
 }
 
 struct NowBest: Equatable {
@@ -79,6 +90,7 @@ final class NowState: ObservableObject {
     @Published var session: NowSession?
     @Published var weekKg: Double?
     @Published var goal = ""
+    @Published var wegWhy: String?            // Einordnung fürs „Warum?“: Gewicht im 7-Tage-Schnitt und was fürs Ziel passt
     @Published private(set) var seen: [String]
 
     private static let seenKey = "glowrep.now.seen"
@@ -105,8 +117,13 @@ final class NowState: ObservableObject {
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
             ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
               best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg'}:null};}
+          // Gewicht geglättet (Gemini-Abgleich): Mittel der letzten 7 Tage bis zur letzten Messung, dazu der Schnitt 14 Tage davor
+          var lastD=bw.length?bw[bw.length-1].d:null;
+          function avgTo(e){var f=addDays(e,-6),xs=bw.filter(function(x){return x.d>=f&&x.d<=e&&num(x.kg)!=null;});return xs.length?[xs.reduce(function(a,x){return a+num(x.kg);},0)/xs.length,xs.length]:null;}
+          var a7=lastD?avgTo(lastD):null,a7p=lastD?avgTo(addDays(lastD,-14)):null;
+          var el=pl.date?Math.max(0,Math.round((parseISO(td)-parseISO(pl.date))/864e5)):null;
           var nf=Object.keys(S.sessions).filter(function(id){return S.sessions[id]&&S.sessions[id].finished;}).length;
-          return {nf:nf,bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:(function(){var g=goalWeek(td);return g.pre?null:g.w;})(),pct:o.pct,ses:ses,
+          return {a7:a7?a7[0]:null,n7:a7?a7[1]:0,a7p:a7p?a7p[0]:null,el:el,nf:nf,bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:(function(){var g=goalWeek(td);return g.pre?null:g.w;})(),pct:o.pct,ses:ses,
             wkKg:(before!=null&&bn!=null)?bn-before:null};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
@@ -116,15 +133,40 @@ final class NowState: ObservableObject {
         let span = max(1, Int(n(o["span"]) ?? 13)), w = n(o["w"]).map { Int($0) }
         let left = w.map { max(0, span - $0 + 1) }
         let note: String? = left.map { $0 <= 0 ? nil : $0 == 1 ? "letzte Woche" : "noch \($0) Wochen" } ?? nil
+        // Kurs: wo du nach der verstrichenen Zeit stehen solltest (Plan-Start bis Ende der Wochen), ab der zweiten Woche
+        func kurs(_ f: Double) -> (Int?, Int) {
+            guard let el = n(o["el"]), el >= 7, f < 1 else { return (nil, 0) }
+            let exp = min(1, el / Double(span * 7)), d = f - exp
+            let weeks = Int((d * Double(span)).rounded(.down))
+            return (d >= 0.06 ? 1 : d <= -0.1 ? -1 : 0, weeks)
+        }
+        wegWhy = nil
         if let bs = n(o["bs"]), let bg = n(o["bg"]), abs(bs - bg) > 0.1 {
-            let bn = n(o["bn"]) ?? bs
+            // geglätteter Wert statt der letzten Messung: eine salzige Mahlzeit wirft den Weg nicht zurück
+            let n7 = Int(n(o["n7"]) ?? 0)
+            let bn = (n7 >= 2 ? n(o["a7"]) : nil) ?? n(o["bn"]) ?? bs
             let f = min(1, max(0, (bs - bn) / (bs - bg)))
-            weg = NowWeg(frac: f, start: Self.kg(bs), now: abs(bn - bs) >= 0.1 ? Self.kg(bn) : nil, goal: Self.kg(bg),
-                         note: f >= 1 ? "Ziel erreicht" : note, down: bg < bs)
+            let k = kurs(f)
+            var w = NowWeg(frac: f, start: Self.kg(bs), now: abs(bn - bs) >= 0.1 ? (n7 >= 2 ? "Ø " : "") + Self.kg(bn) : nil, goal: Self.kg(bg),
+                           note: f >= 1 ? "Ziel erreicht" : note, down: bg < bs)
+            w.kurs = k.0; w.ahead = k.1
+            weg = w
+            var why = n7 >= 2 ? "Im 7-Tage-Schnitt \(Self.kg(bn)), aus \(n7) Messungen. Einzelne Tage schwanken um 1 bis 2 kg." : "Letzte Messung \(Self.kg(bn))."
+            if let p = n(o["a7p"]), n7 >= 2 {
+                let d = bn - p
+                why += abs(d) < 0.1 ? " In den letzten 2 Wochen gleich geblieben." : " In den letzten 2 Wochen \(d < 0 ? "−" : "+")\(Self.kg(abs(d)))."
+            }
+            let rate = abs(bg - bs) / Double(span)
+            why += " Für dein Ziel passen etwa \(Self.num(rate)) kg pro Woche \(bg < bs ? "weniger" : "mehr")."
+            wegWhy = why
         } else if let p = n(o["pct"]) {
             // Frisches Konto ohne ein einziges Training zeigte „15 % geschafft“ (KI-Tester): ohne Training steht der Weg auf 0
             let fresh = (n(o["nf"]) ?? 0) < 1
-            weg = NowWeg(frac: fresh ? 0 : min(1, max(0, p)), start: "Start", now: nil, goal: "Ziel", note: note)
+            let f = fresh ? 0 : min(1, max(0, p))
+            var w = NowWeg(frac: f, start: "Start", now: nil, goal: "Ziel", note: note)
+            if !fresh { let k = kurs(f); w.kurs = k.0; w.ahead = k.1 }
+            weg = w
+            if !fresh { wegWhy = "Der Weg misst deine Kraft bei den Zielübungen: geschätztes Maximum aus deinen besten Sätzen, nicht der Tagesform." }
         } else if let w = w {
             weg = NowWeg(frac: min(1, Double(w - 1) / Double(span)), start: "Woche 1", now: "Woche \(w)", goal: "Woche \(span)", note: note)
         } else {
@@ -231,8 +273,16 @@ enum NowEngine {
                              meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
         }
         if let s = state.session, !state.isSeen("r|" + s.sid) {
+            // Was die Einheit fürs Ziel bedeutet (Gemini-Abgleich): Kurs statt Tonnen
+            let rest: String
+            switch state.weg?.kurs {
+            case .some(1): rest = "Gut gemacht. Du liegst vor deinem Zielkurs."
+            case .some(0): rest = "Gut gemacht. Du bist auf Kurs zu deinem Ziel."
+            case .some(-1): rest = "Gut gemacht. Jede Einheit bringt dich zurück auf Kurs."
+            default: rest = "Gut gemacht."
+            }
             return NowMoment(kind: .reward, label: s.best != nil ? "Neuer Bestwert" : "Geschafft", lead: "\(s.title) geschafft.",
-                             rest: "Gut gemacht.", action: "Zusammenfassung")
+                             rest: rest, action: "Zusammenfassung")
         }
         if weekDone(week), !week.week.isEmpty, !state.isSeen("w|" + week.week) {
             let n = week.days.filter { $0.train && !$0.pause }.count
@@ -418,7 +468,7 @@ struct NowHome: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $why) {
-            NowWhySheet(train: train).environmentObject(engine)
+            NowWhySheet(train: train, state: state).environmentObject(engine)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -442,7 +492,7 @@ struct NowHome: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if m.kind == .reward, let s = state.session {
-                    NowRewardView(session: s, color: color) { act(m) } close: { state.ack("r|" + s.sid) }
+                    NowRewardView(session: s, color: color, kurs: m.rest.hasPrefix("Gut gemacht. ") ? String(m.rest.dropFirst(13)) : nil) { act(m) } close: { state.ack("r|" + s.sid) }
                 } else {
                     moment(m, color: color)
                 }
@@ -691,6 +741,7 @@ struct NowWeekBar: View {
 struct NowWhySheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject var train: HomeTraining
+    @ObservedObject var state: NowState
     @ObservedObject private var coach = GlowrepCoach.shared
     @StateObject private var muscles = MuscleRecoveryData()
     @Environment(\.dismiss) private var dismiss
@@ -731,6 +782,9 @@ struct NowWhySheet: View {
                 : last.state == -1 ? "Die letzten 7 Tage waren weniger als gewohnt, du hast Luft nach oben."
                 : "Deine Belastung passt zu dem, was du gewohnt bist."
             r.append(Row(id: "load", symbol: "waveform.path.ecg", title: "Belastung", text: s))
+        }
+        if let w = state.wegWhy {
+            r.append(Row(id: "weg", symbol: "flag", title: "Dein Weg" + (state.weg?.kursText.map { ": \($0)" } ?? ""), text: w))
         }
         return r
     }
@@ -1029,8 +1083,17 @@ struct NowWegView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Dein Weg").font(.subheadline.weight(.semibold))
-                Spacer()
-                if let n = weg.note { Text(n).font(.subheadline).foregroundStyle(.secondary) }
+                Spacer(minLength: 12)
+                // Kurs zuerst, Restzeit nur, wenn Platz ist (nie umbrechen)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        if let k = weg.kursText { Text(k).fontWeight(.semibold) }
+                        if weg.kursText != nil, weg.note != nil { Text("·").foregroundStyle(.secondary) }
+                        if let n = weg.note { Text(n).foregroundStyle(.secondary) }
+                    }
+                    if let k = weg.kursText { Text(k).fontWeight(.semibold) } else if let n = weg.note { Text(n).foregroundStyle(.secondary) }
+                }
+                .font(.subheadline).lineLimit(1)
             }
             GeometryReader { g in
                 let s = g.size
@@ -1057,7 +1120,7 @@ struct NowWegView: View {
             .lineLimit(1).minimumScaleFactor(0.8)   // „70,5 kg“ nie umbrechen
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Dein Weg: \(Int((weg.frac * 100).rounded())) Prozent geschafft" + (weg.note.map { ", \($0)" } ?? ""))
+        .accessibilityLabel("Dein Weg: \(Int((weg.frac * 100).rounded())) Prozent geschafft" + (weg.kursText.map { ", \($0)" } ?? "") + (weg.note.map { ", \($0)" } ?? ""))
         .onAppear {
             if still { t = weg.frac } else { withAnimation(.easeInOut(duration: 1.2).delay(0.35)) { t = weg.frac } }
         }
@@ -1072,13 +1135,15 @@ struct NowRewardView: View {
     let color: Color
     let summary: () -> Void
     let close: () -> Void
+    var kurs: String?          // was die Einheit fürs Ziel heißt („Du liegst vor deinem Zielkurs.“)
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var burst = false
     @State private var value: Double
 
-    init(session: NowSession, color: Color, summary: @escaping () -> Void, close: @escaping () -> Void) {
+    init(session: NowSession, color: Color, kurs: String? = nil, summary: @escaping () -> Void, close: @escaping () -> Void) {
         self.session = session
         self.color = color
+        self.kurs = kurs
         self.summary = summary
         self.close = close
         _value = State(initialValue: session.best.map { $0.value - $0.delta } ?? 0)
@@ -1118,10 +1183,10 @@ struct NowRewardView: View {
                     .monospacedDigit()
                     .contentTransition(.numericText(value: value))
                     .minimumScaleFactor(0.6).lineLimit(1)
-                Text("\(NowState.num(b.delta)) \(b.unit) mehr als dein bisher Bestes.")
-                    .font(.body).foregroundStyle(.secondary)
+                Text("\(NowState.num(b.delta)) \(b.unit) mehr als dein bisher Bestes." + (kurs.map { " " + $0 } ?? ""))
+                    .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                NowSentence(lead: "\(session.title) geschafft.", rest: "Gut gemacht. Iss genug Eiweiß und geh früh ins Bett.")
+                NowSentence(lead: "\(session.title) geschafft.", rest: kurs.map { "Gut gemacht. " + $0 } ?? "Gut gemacht. Iss genug Eiweiß und geh früh ins Bett.")
                     .padding(.top, 14)
             }
             HStack(spacing: 0) {
