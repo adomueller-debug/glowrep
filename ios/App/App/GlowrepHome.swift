@@ -10,6 +10,8 @@ import Charts
 enum CoachKind: String, Hashable, CaseIterable {
     case sleep, recovery, strain
     var title: String { self == .sleep ? "Schlaf" : self == .recovery ? "Erholung" : "Belastung" }
+    // Form statt nur Farbe, damit die drei Werte auch ohne Farbsehen unterscheidbar sind (Bedienungshilfen)
+    var symbol: String { self == .sleep ? "moon.fill" : self == .recovery ? "heart.fill" : "flame.fill" }
 }
 
 // MARK: - Farben der Ringe
@@ -209,6 +211,13 @@ struct HomeScreen: View {
         return f.string(from: Date())
     }
 
+    private var dateShort: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMM"
+        return f.string(from: Date())
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -234,7 +243,7 @@ struct HomeScreen: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 30)
+                .padding(.bottom, 90)   // die schwebende Tab-Leiste verdeckt sonst die letzte Karte (KI-Tester)
             }
             .readableWidth()
             // Beim Scrollen wird aus Datum und Strichen ein schmaler Kopf mit Marke, Moment und Strichen (Jonas 2026-12-15, Bild 2)
@@ -294,7 +303,7 @@ struct HomeScreen: View {
             HStack(spacing: 10) {
                 NowMark(color: c, width: 20)
                     .id(collapse > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
-                Text(top.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(top.label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 12)
                 HStack(spacing: 4) {
                     ForEach(top.steps) { st in
@@ -323,8 +332,11 @@ struct HomeScreen: View {
         HStack(alignment: .center, spacing: 12) {
             HStack(spacing: 6) {
                 DayDot(size: 7)
-                DateChevron(text: dateLine) { calendar = true }
-                    .fixedSize(horizontal: false, vertical: true)
+                // Große Schrift: lieber „14. Dez.“ ganz als „Montag, 14. D…“ abgeschnitten (KI-Tester)
+                ViewThatFits(in: .horizontal) {
+                    DateChevron(text: dateLine) { calendar = true }.fixedSize()
+                    DateChevron(text: dateShort) { calendar = true }.fixedSize()
+                }
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
@@ -1802,7 +1814,8 @@ struct TopBar: View {
                     NavigationLink(value: kind) {
                         // kleine Pille statt Mini-Ring: Punkt in der Farbe des Werts + Zahl
                         HStack(spacing: 5) {
-                            Circle().fill(ScoreTile.color(kind)).frame(width: 7, height: 7)
+                            Image(systemName: kind.symbol).font(.caption2.weight(.bold))
+                                .foregroundStyle(ScoreTile.color(kind))
                             // „34“ stand als „3“ über „4“ (Jonas 2026-12-15): Zahl nie umbrechen, Pille wächst mit
                             Text(s?.value.map(String.init) ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
                                 .lineLimit(1).fixedSize()
@@ -1812,7 +1825,7 @@ struct TopBar: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(t == nil)
+                    // ohne Werte trotzdem antippbar: die Detailseite erklärt, was fehlt (vorher tat der Tipp nichts)
                     .accessibilityLabel(kind.title)
                     .accessibilityValue(s?.value.map { "\($0) Prozent" } ?? "keine Daten")
                 }
