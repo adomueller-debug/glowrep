@@ -42,12 +42,12 @@ struct SettingsScreen: View {
 
     // Die Web-App zeigt gerade einen Abschnitt aus „Plan“ (z. B. Daten & Backup)?
     private var section: UINode? {
-        guard engine.tab == "setup", let app = engine.app, app.node("back") != nil else { return nil }
+        guard engine.appTab == "setup", let app = engine.app, app.node("back") != nil else { return nil }
         return app
     }
 
     private var dataRow: UINode? {
-        guard engine.tab == "setup", engine.app?.node("back") == nil else { return nil }
+        guard engine.appTab == "setup", engine.app?.node("back") == nil else { return nil }
         return NodePrune.find(engine.app?.list("nodes") ?? []) { $0.t == "row" && $0.str("title") == "Daten & Backup" }
     }
 
@@ -449,7 +449,7 @@ struct ProfileEditor: View {
     @FocusState private var field: Int?
 
     private var dataRow: UINode? {
-        guard engine.tab == "setup", engine.app?.node("back") == nil else { return nil }
+        guard engine.appTab == "setup", engine.app?.node("back") == nil else { return nil }
         return NodePrune.find(engine.app?.list("nodes") ?? []) { $0.t == "row" && $0.str("title") == "Daten & Backup" }
     }
 
