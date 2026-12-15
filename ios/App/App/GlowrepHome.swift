@@ -180,7 +180,10 @@ struct HomeScreen: View {
     @StateObject private var week = HomeWeek()
     @AppStorage(GlowrepUser.key) private var name = ""
     @StateObject private var now = NowState()
-    @State private var viewH: CGFloat = 700
+    @State private var top: NowTop?
+    @State private var scrolled: CGFloat = 0      // wie weit Home nach oben geschoben ist (für den Kopf)
+    @State private var visit = 0                  // jeder Besuch spielt die Animationen neu ab
+    @ObservedObject private var theme = GlowTheme.shared
     @State private var calendar = false
     @State private var route: HealthRoute?
     @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
@@ -211,9 +214,12 @@ struct HomeScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    // „Jetzt dran“ (Jonas 2026-12-15): der erste Bildschirm zeigt nur die eine Sache, die jetzt dran ist,
-                    // als Satz mit einem Knopf, darunter den Weg zum Ziel. Ersetzt Puls-Faden, Kacheln, Tageskarte und Körper.
-                    NowHome(train: train, supps: supps, week: week, state: now, minHeight: max(460, viewH - 96))
+                        .opacity(1 - collapse)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { scrolled = -$0 }
+                    // „Jetzt dran“ (Jonas 2026-12-15): oben die eine Sache, die jetzt dran ist, als Satz mit Knopf,
+                    // darunter „Dein Tag“ und der Weg zum Ziel. Neuer Besuch = neue id, damit die Animationen wieder laufen.
+                    NowHome(train: train, supps: supps, week: week, state: now) { v in top = v }
+                        .id(visit)
                     // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
                     if let t = coach.today { FeelCard(t: t, week: week) }
                     if week.showCheck { SundayCheckCard(week: week) }
@@ -230,8 +236,9 @@ struct HomeScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewH = $0 }
             .readableWidth()
+            // Beim Scrollen wird aus Datum und Strichen ein schmaler Kopf mit Marke, Moment und Strichen (Jonas 2026-12-15, Bild 2)
+            .overlay(alignment: .top) { compactBar }
             .background(Glow.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine); await now.load(engine) }
@@ -250,7 +257,7 @@ struct HomeScreen: View {
         }
         .task { await coach.loadIfNeeded() }
         .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine, force: true); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
-        .onAppear { GlowrepUser.learn(from: greet?.str("title")) }
+        .onAppear { GlowrepUser.learn(from: greet?.str("title")); visit += 1 }
         .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         // Blatt zu (Einrichtung, Ziel-Assistent, Plan bearbeitet): Plan und Rhythmus sofort neu laden.
@@ -276,6 +283,39 @@ struct HomeScreen: View {
         }
         // Fürs Studio im Hintergrund merken, was heute ansteht
         .onChange(of: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { _, _ in NowState.mirror(train) }
+    }
+
+    // 0 oben, 1 sobald Datum und Striche unter dem Rand verschwunden sind
+    private var collapse: CGFloat { min(1, max(0, (scrolled - 8) / 56)) }
+
+    @ViewBuilder private var compactBar: some View {
+        if let top {
+            let c = top.night ? Color.indigo : theme.day
+            HStack(spacing: 10) {
+                NowMark(color: c, width: 20)
+                    .id(collapse > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
+                Text(top.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 12)
+                HStack(spacing: 4) {
+                    ForEach(top.steps) { st in
+                        Capsule()
+                            .fill(st.current ? c : st.done ? Color.primary.opacity(0.55) : Color.primary.opacity(0.15))
+                            .frame(width: 18, height: 3)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 44)
+            .frame(maxWidth: .infinity)
+            .background {
+                Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
+            .opacity(collapse)
+            .offset(y: (1 - collapse) * -10)
+            .allowsHitTesting(false)
+        }
     }
 
     // Kopf: nur Datum (Kalender) und Einstellungen. Die Begrüßung steckt im Moment („Guten Morgen“, „Gute Nacht“).
@@ -1763,19 +1803,27 @@ struct TopBar: View {
                         // kleine Pille statt Mini-Ring: Punkt in der Farbe des Werts + Zahl
                         HStack(spacing: 5) {
                             Circle().fill(ScoreTile.color(kind)).frame(width: 7, height: 7)
+                            // „34“ stand als „3“ über „4“ (Jonas 2026-12-15): Zahl nie umbrechen, Pille wächst mit
                             Text(s?.value.map(String.init) ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
+                                .lineLimit(1).fixedSize()
                         }
+                        .fixedSize()
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(t == nil)
                     .accessibilityLabel(kind.title)
+                    .accessibilityValue(s?.value.map { "\($0) Prozent" } ?? "keine Daten")
                 }
             }
+            .fixedSize()
+            .layoutPriority(2)
             Spacer(minLength: 0)
-            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(minWidth: 70)
+            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(minWidth: 44)
         }
+        // Kopfzeile wie eine Systemleiste: Schrift nur bis xxLarge, damit drei Pillen, Datum und Knopf in eine Zeile passen
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(.horizontal, 20)
         .padding(.top, 2)
         .padding(.bottom, 8)

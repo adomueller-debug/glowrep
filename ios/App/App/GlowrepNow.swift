@@ -35,6 +35,7 @@ struct NowWeg: Equatable {
     var now: String?
     var goal: String
     var note: String?
+    var down = false           // Abnehmen: die Kurve fällt zum Ziel, Aufbau: sie steigt (Jonas 2026-12-15)
 }
 
 struct NowBest: Equatable {
@@ -53,8 +54,26 @@ struct NowSession: Equatable {
     var best: NowBest?
 }
 
-struct NowStep: Identifiable {
+struct NowStep: Identifiable, Equatable {
     let id: String
+    var done: Bool
+    var current: Bool
+}
+
+// Was der eingeklappte Kopf beim Scrollen zeigt: Name des Moments und die Striche des Tages
+struct NowTop: Equatable {
+    var label: String
+    var steps: [NowStep]
+    var night: Bool
+}
+
+// Eine Zeile im Faden „Dein Tag“
+struct NowDayRow: Identifiable, Equatable {
+    let id: String
+    var time: String
+    var title: String
+    var sub: String?
+    var symbol: String
     var done: Bool
     var current: Bool
 }
@@ -107,7 +126,7 @@ final class NowState: ObservableObject {
             let bn = n(o["bn"]) ?? bs
             let f = min(1, max(0, (bs - bn) / (bs - bg)))
             weg = NowWeg(frac: f, start: Self.kg(bs), now: abs(bn - bs) >= 0.1 ? Self.kg(bn) : nil, goal: Self.kg(bg),
-                         note: f >= 1 ? "Ziel erreicht" : note)
+                         note: f >= 1 ? "Ziel erreicht" : note, down: bg < bs)
         } else if let p = n(o["pct"]) {
             weg = NowWeg(frac: min(1, max(0, p)), start: "Start", now: nil, goal: "Ziel", note: note)
         } else if let w = w {
@@ -313,6 +332,43 @@ enum NowEngine {
                          meta: train.nextTitle.map { "Morgen: \($0)" + (train.nextTime.map { " um \($0) Uhr" } ?? "") })
     }
 
+    // Der Tag als Liste: Supplemente je Uhrzeit, Training oder Sportart, Schlafengehen
+    static func day(_ m: NowMoment, now: Date, train: HomeTraining, supps: [HomeSupp]) -> [NowDayRow] {
+        var rows: [(String, NowDayRow)] = []
+        let byTime = Dictionary(grouping: supps, by: \.time)
+        for (time, xs) in byTime {
+            let due = !xs.allSatisfy(\.taken) && m.kind == .supps && dueSupps(xs, now: now).count > 0
+            rows.append((time, NowDayRow(id: "s" + time, time: time, title: xs.count == 1 ? xs[0].name : "\(xs.count) Supplemente",
+                                         sub: xs.count == 1 ? (xs[0].dose.isEmpty ? nil : xs[0].dose) : and(xs.map(\.name)),
+                                         symbol: "pills", done: xs.allSatisfy(\.taken), current: due)))
+        }
+        if train.dayKey != nil {
+            let t = train.time ?? "–"
+            var sub: String? = train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen"
+            if train.finished != nil { sub = "Erledigt" } else if train.started != nil { sub = "Läuft gerade" }
+            rows.append((train.time ?? "12:00", NowDayRow(id: "t", time: t, title: train.title ?? "Training", sub: sub,
+                                                       symbol: "dumbbell", done: train.finished != nil,
+                                                       current: [.live, .gym, .training, .open, .reward, .done].contains(m.kind))))
+        }
+        for (i, a) in train.acts.enumerated() {
+            rows.append(("12:0\(i)", NowDayRow(id: "a\(i)", time: "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
+                                              done: a.done, current: m.kind == .act && !a.done)))
+        }
+        let b = bed(now)
+        let night = Calendar.current.component(.hour, from: now) < 5
+        // Nach Mitternacht steht der Schlaf oben, der Rest gehört zum neuen Tag
+        rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
+                                        sub: "\(CoachMath.hm(b.need)) bis \(CoachMath.clock(b.wake))", symbol: "moon",
+                                        done: false, current: m.night)))
+        if !night, m.night || m.kind == .rest, let next = train.nextTitle {
+            rows.append(("23:59:9", NowDayRow(id: "next", time: train.nextTime ?? "–", title: next,
+                                            sub: "Morgen", symbol: "arrow.forward", done: false, current: false)))
+        }
+        return rows.sorted { pad($0.0) < pad($1.0) }.map(\.1)
+    }
+
+    private static func pad(_ t: String) -> String { t.count == 4 ? "0" + t : t }
+
     // Die Momente des Tages als feine Striche oben (erledigt, jetzt, später)
     static func steps(_ m: NowMoment, train: HomeTraining, supps: [HomeSupp]) -> [NowStep] {
         var s: [NowStep] = []
@@ -337,7 +393,8 @@ struct NowHome: View {
     @ObservedObject var supps: HomeSupps
     @ObservedObject var week: HomeWeek
     @ObservedObject var state: NowState
-    var minHeight: CGFloat = 560
+    var minHeight: CGFloat = 0
+    var onTop: (NowTop) -> Void = { _ in }
     @ObservedObject private var studio = NowStudio.shared
     @ObservedObject private var phrase = NowPhrase.shared
     @ObservedObject private var theme = GlowTheme.shared
@@ -347,8 +404,11 @@ struct NowHome: View {
         TimelineView(.everyMinute) { ctx in
             let m = NowEngine.pick(now: ctx.date, t: coach.today, train: train, supps: supps.items, week: week,
                                    state: state, inStudio: studio.inside, studioSaved: studio.saved)
-            content(m, steps: NowEngine.steps(m, train: train, supps: supps.items))
+            let steps = NowEngine.steps(m, train: train, supps: supps.items)
+            content(m, steps: steps)
                 .task(id: m.key) { await phrase.refine(m) }
+                .onAppear { onTop(NowTop(label: m.label, steps: steps, night: m.night)) }
+                .onChange(of: NowTop(label: m.label, steps: steps, night: m.night)) { _, v in onTop(v) }
         }
         .sheet(isPresented: $review) {
             NavigationStack {
@@ -376,9 +436,14 @@ struct NowHome: View {
             }
             .id(m.kind.rawValue)
             .transition(.opacity)
+            // Dein Tag: alles, was heute ansteht, als ruhiger Faden (Jonas 2026-12-15: Home wirkte zu leer)
+            if m.kind != .reward {
+                NowDayView(rows: NowEngine.day(m, now: Date(), train: train, supps: supps.items), color: color)
+                    .padding(.top, 30)
+            }
             if let w = state.weg, m.kind != .reward {
-                NowWegView(weg: w, color: color, big: m.kind == .rest)
-                    .padding(.top, 26)
+                NowWegView(weg: w, color: color, big: false)
+                    .padding(.top, 30)
             }
         }
         .animation(.smooth(duration: 0.45), value: m.kind)
@@ -396,6 +461,17 @@ struct NowHome: View {
             .accessibilityElement(children: .combine)
             NowSentence(lead: line.0, rest: line.1)
                 .padding(.top, 18)
+            // Sichtbar machen, wo das Modell auf dem iPhone formuliert hat (Jonas 2026-12-15)
+            if line.2 {
+                HStack(spacing: 6) {
+                    NowSpark().fill(Color.secondary).frame(width: 10, height: 10)
+                    Text("Von deinem iPhone formuliert").lineLimit(1).minimumScaleFactor(0.85)
+                }
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .padding(.top, 10)
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+            }
             if let meta = m.meta {
                 Text(meta).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
             }
@@ -412,7 +488,7 @@ struct NowHome: View {
                 }
                 .padding(.top, 20)
             }
-            Spacer(minLength: 28)
+            Spacer(minLength: 24)
             if let a = m.action {
                 Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
             }
@@ -566,22 +642,83 @@ struct NowPrimaryStyle: ButtonStyle {
     }
 }
 
+// MARK: - Dein Tag: ein senkrechter Faden mit Punkten, erledigt gefüllt, jetzt in der Tagesfarbe
+
+struct NowDayView: View {
+    let rows: [NowDayRow]
+    let color: Color
+    @ScaledMetric(relativeTo: .subheadline) private var timeW: CGFloat = 44
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Dein Tag").font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(r.time)
+                            .font(.subheadline.weight(r.current ? .semibold : .regular)).monospacedDigit()
+                            .foregroundStyle(r.current ? Color.primary : Color.secondary)
+                            .lineLimit(1).fixedSize()
+                            .frame(minWidth: timeW, alignment: .leading)
+                        VStack(spacing: 0) {
+                            dot(r).frame(width: 14, height: 20)
+                            if i < rows.count - 1 {
+                                Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.title)
+                                .font(.body.weight(r.current ? .semibold : .regular))
+                                .foregroundStyle(r.done ? Color.secondary : Color.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let sub = r.sub {
+                                Text(sub).font(.footnote).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.bottom, i < rows.count - 1 ? 16 : 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(r.time == "–" ? "" : r.time + ", ")\(r.title)\(r.sub.map { ", " + $0 } ?? "")\(r.done ? ", erledigt" : r.current ? ", jetzt" : "")")
+                }
+            }
+        }
+        .animation(.smooth, value: rows)
+    }
+
+    @ViewBuilder private func dot(_ r: NowDayRow) -> some View {
+        if r.done {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Glow.ink)
+        } else if r.current {
+            Circle().fill(color).frame(width: 11, height: 11)
+                .background(Circle().fill(color.opacity(0.22)).frame(width: 19, height: 19))
+        } else {
+            Circle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1.5).frame(width: 10, height: 10)
+        }
+    }
+}
+
 // MARK: - Dein Weg: eine Kurve vom Start zum Ziel, durchgezogen bis heute, gepunktet danach
 
 struct NowWegCurve: Shape {
-    static func point(_ t: Double, in s: CGSize) -> CGPoint {
-        let p0 = CGPoint(x: 0.03 * s.width, y: 0.82 * s.height), p1 = CGPoint(x: 0.38 * s.width, y: 0.82 * s.height)
-        let p2 = CGPoint(x: 0.58 * s.width, y: 0.2 * s.height), p3 = CGPoint(x: 0.97 * s.width, y: 0.16 * s.height)
-        let u = 1 - t
-        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
-        return CGPoint(x: a * p0.x + b * p1.x + c * p2.x + d * p3.x, y: a * p0.y + b * p1.y + c * p2.y + d * p3.y)
+    var down = false
+    // Steigend für Aufbau, gespiegelt (fallend) fürs Abnehmen
+    private static func y(_ v: CGFloat, _ h: CGFloat, _ down: Bool) -> CGFloat { (down ? 1 - v : v) * h }
+    private static func ctrl(_ s: CGSize, _ down: Bool) -> [CGPoint] {
+        [CGPoint(x: 0.03 * s.width, y: y(0.82, s.height, down)), CGPoint(x: 0.38 * s.width, y: y(0.82, s.height, down)),
+         CGPoint(x: 0.58 * s.width, y: y(0.2, s.height, down)), CGPoint(x: 0.97 * s.width, y: y(0.16, s.height, down))]
+    }
+    static func point(_ t: Double, in s: CGSize, down: Bool = false) -> CGPoint {
+        let c = ctrl(s, down), u = 1 - t
+        let a = u * u * u, b = 3 * u * u * t, cc = 3 * u * t * t, d = t * t * t
+        return CGPoint(x: a * c[0].x + b * c[1].x + cc * c[2].x + d * c[3].x, y: a * c[0].y + b * c[1].y + cc * c[2].y + d * c[3].y)
     }
     func path(in r: CGRect) -> Path {
+        let c = Self.ctrl(r.size, down)
         var p = Path()
-        let s = r.size
-        p.move(to: Self.point(0, in: s))
-        p.addCurve(to: Self.point(1, in: s),
-                   control1: CGPoint(x: 0.38 * s.width, y: 0.82 * s.height), control2: CGPoint(x: 0.58 * s.width, y: 0.2 * s.height))
+        p.move(to: c[0])
+        p.addCurve(to: c[3], control1: c[1], control2: c[2])
         return p
     }
 }
@@ -591,10 +728,11 @@ private struct NowGlide: View, Animatable {
     var t: Double
     let size: CGSize
     let color: Color
+    var down = false
     var animatableData: Double { get { t } set { t = newValue } }
     var body: some View {
         NowSpark().fill(color).frame(width: 15, height: 15)
-            .position(NowWegCurve.point(t, in: size))
+            .position(NowWegCurve.point(t, in: size, down: down))
     }
 }
 
@@ -615,13 +753,14 @@ struct NowWegView: View {
             GeometryReader { g in
                 let s = g.size
                 ZStack(alignment: .topLeading) {
-                    NowWegCurve().trim(from: max(0, t - 0.01), to: 1)
+                    let dn = weg.down
+                    NowWegCurve(down: dn).trim(from: max(0, t - 0.01), to: 1)
                         .stroke(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 6]))
-                    NowWegCurve().trim(from: 0, to: t)
+                    NowWegCurve(down: dn).trim(from: 0, to: t)
                         .stroke(Glow.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    Circle().fill(Glow.ink).frame(width: 7, height: 7).position(NowWegCurve.point(0, in: s))
-                    Circle().stroke(Glow.ink, lineWidth: 2).frame(width: 12, height: 12).position(NowWegCurve.point(1, in: s))
-                    NowGlide(t: t, size: s, color: color)
+                    Circle().fill(Glow.ink).frame(width: 7, height: 7).position(NowWegCurve.point(0, in: s, down: dn))
+                    Circle().stroke(Glow.ink, lineWidth: 2).frame(width: 12, height: 12).position(NowWegCurve.point(1, in: s, down: dn))
+                    NowGlide(t: t, size: s, color: color, down: dn)
                 }
             }
             .frame(height: big ? 110 : 60)
@@ -633,6 +772,7 @@ struct NowWegView: View {
                 Text(weg.goal)
             }
             .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.8)   // „70,5 kg“ nie umbrechen
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Dein Weg: \(Int((weg.frac * 100).rounded())) Prozent geschafft" + (weg.note.map { ", \($0)" } ?? ""))
@@ -859,10 +999,13 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
 @MainActor
 final class NowPhrase: ObservableObject {
     static let shared = NowPhrase()
+    // Schlüssel ohne Zahlen: „7 h 41 min“ wird zu „# h # min“. Früher hing an jeder Minute ein neuer Schlüssel,
+    // die KI-Fassung kam meist zu spät und war nie zu sehen (Jonas 2026-12-15: „wirkt wie vorhin“).
+    // Gespeichert: [erster Satz, Rest, Zahlen der Vorlage]; beim Zeigen kommen die aktuellen Zahlen hinein.
     @Published private(set) var lines: [String: [String]]
     private var busy: Set<String> = []
-    private static let key = "glowrep.now.ai"
-    static let offKey = "glowrep.now.aiOff"
+    private static let key = "glowrep.now.ai2"
+    nonisolated static let offKey = "glowrep.now.aiOff"
 
     private init() {
         let today = GlowrepShared.day(Date())
@@ -870,11 +1013,48 @@ final class NowPhrase: ObservableObject {
         lines = all.filter { $0.key.hasPrefix(today) }
     }
 
-    private func id(_ m: NowMoment) -> String { GlowrepShared.day(Date()) + "|" + m.key }
+    static func template(_ s: String) -> String {
+        var out = "", inNum = false
+        for ch in s {
+            if ch.isASCII && ch.isNumber { if !inNum { out.append("#") }; inNum = true } else { out.append(ch); inNum = false }
+        }
+        return out
+    }
 
-    func line(_ m: NowMoment) -> (String, String) {
-        if let l = lines[id(m)], l.count == 2 { return (l[0], l[1]) }
-        return (m.lead, m.rest)
+    // Zahlen in Reihenfolge, so wie sie im Text stehen
+    static func ordered(_ s: String) -> [String] {
+        var out: [String] = [], cur = ""
+        for ch in s {
+            if ch.isASCII && ch.isNumber { cur.append(ch) } else if !cur.isEmpty { out.append(cur); cur = "" }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
+
+    private func id(_ m: NowMoment) -> String {
+        GlowrepShared.day(Date()) + "|" + m.kind.rawValue + "|" + Self.template(m.lead + "|" + m.rest + "|" + (m.meta ?? ""))
+    }
+
+    private func source(_ m: NowMoment) -> String { m.lead + " " + m.rest + " " + (m.meta ?? "") }
+
+    // Liefert den Text und ob ihn das Modell auf dem iPhone formuliert hat (für das Funken-Zeichen)
+    func line(_ m: NowMoment) -> (String, String, Bool) {
+        guard !UserDefaults.standard.bool(forKey: Self.offKey), let l = lines[id(m)], l.count == 3 else { return (m.lead, m.rest, false) }
+        let old = l[2].isEmpty ? [] : l[2].components(separatedBy: ","), cur = Self.ordered(source(m))
+        guard old.count == cur.count else { return (m.lead, m.rest, false) }
+        var map: [String: String] = [:]
+        for (o, c) in zip(old, cur) {
+            if let had = map[o], had != c { return (m.lead, m.rest, false) }
+            map[o] = c
+        }
+        func fill(_ s: String) -> String {
+            var out = "", num = ""
+            func flush() { if !num.isEmpty { out += map[num] ?? map[String(num.drop(while: { $0 == "0" }))] ?? num; num = "" } }
+            for ch in s { if ch.isASCII && ch.isNumber { num.append(ch) } else { flush(); out.append(ch) } }
+            flush()
+            return out
+        }
+        return (fill(l[0]), fill(l[1]), true)
     }
 
     func refine(_ m: NowMoment) async {
@@ -884,7 +1064,7 @@ final class NowPhrase: ObservableObject {
         defer { busy.remove(k) }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), let r = await NowModel.phrase(m), Self.valid(r, m) {
-            lines[k] = [r.0, r.1]
+            lines[k] = [r.0, r.1, Self.ordered(source(m)).joined(separator: ",")]
             UserDefaults.standard.set(lines, forKey: Self.key)
         }
         #endif
