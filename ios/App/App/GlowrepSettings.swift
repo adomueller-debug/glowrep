@@ -971,6 +971,9 @@ struct FlowChips: View {
 struct HealthSetup: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(CoachFeel.askKey) private var feelAsk = "off"
+    @State private var asking = false
+    @State private var reloading = false
+    @State private var note: String?     // Rückmeldung nach „Freigaben anfragen“ / „Daten neu laden“
 
     private let kinds: [(String, String, String, Color)] = [
         ("sleep", "Schlaf", "bed.double.fill", .indigo), ("hrv", "Herzfrequenzvariabilität", "waveform.path.ecg", .pink),
@@ -989,36 +992,76 @@ struct HealthSetup: View {
                         if coach.found.contains(k.0) {
                             Label("Daten da", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(.green)
                         } else {
-                            Text("keine Daten").font(.footnote).foregroundStyle(.secondary)
+                            Text("keine Daten").font(.footnote).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                         }
                     }
                 }
             } header: { Text("Was celado liest") } footer: {
-                Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. celado liest nur und schreibt nichts in Health. Alles wird auf dem iPhone gerechnet.")
+                VStack(alignment: .leading, spacing: 6) {
+                    // Warum „keine Daten“? (Jonas 2026-12-15: Puls und Trainings fehlten)
+                    if !coach.found.contains("hr") {
+                        Text("Puls fehlt: Den schreibt die Apple Watch laufend. Fehlt er, ist in Health die Freigabe „Herzfrequenz“ für celado aus.")
+                    }
+                    if !coach.found.contains("workouts") {
+                        Text("Trainings: celado zählt Trainings, die Uhr oder andere Apps in den letzten 30 Tagen in Health gespeichert haben. Training, das du nur in celado einträgst, steht dort nicht.")
+                    }
+                    Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. celado liest nur und schreibt nichts in Health. Alles wird auf dem iPhone gerechnet.")
+                }
             }
             Section {
-                Picker(selection: $feelAsk) {
-                    Text("Wenn Werte auffällig sind").tag("off")
-                    Text("Jeden Tag").tag("always")
-                    Text("Nie").tag("never")
-                } label: {
+                // Schalter in der Zeile, Häufigkeit nur wenn an (Jonas 2026-12-15: Auswahl untereinander sah unaufgeräumt aus)
+                Toggle(isOn: Binding(get: { feelAsk != "never" }, set: { feelAsk = $0 ? "off" : "never" })) {
                     SettingLabel(title: "Befinden abfragen", symbol: "face.smiling", color: .teal)
+                }
+                .tint(Glow.toggle)
+                if feelAsk != "never" {
+                    Picker("Wann", selection: $feelAsk) {
+                        Text("Wenn auffällig").tag("off")
+                        Text("Jeden Tag").tag("always")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
             } footer: {
                 Text("Auf Home fragt celado mit einem Tipp, wie du dich fühlst. Dein Gefühl fließt in die Empfehlung und das Belastungsziel ein.")
             }
             Section {
-                Button { Task { await coach.askAgain() } } label: {
-                    SettingLabel(title: "Freigaben anfragen", symbol: "checkmark.shield.fill", color: .blue)
+                Button {
+                    Task {
+                        asking = true
+                        if await coach.hasOpenRequests() {
+                            await coach.askAgain()
+                            note = "Fertig. \(coach.found.count) von \(kinds.count) Datenarten gefunden."
+                        } else {
+                            note = "Du hast alle Freigaben schon beantwortet, Apple zeigt das Fenster deshalb nicht noch einmal. Fehlende Datenarten schaltest du in der Health-App frei (Schritte unten)."
+                        }
+                        asking = false
+                    }
+                } label: {
+                    actionRow("Freigaben anfragen", symbol: "checkmark.shield.fill", color: .blue, busy: asking)
                 }
-                .foregroundStyle(.primary)
-                Button { Task { await coach.load(force: true) } } label: {
-                    SettingLabel(title: "Daten neu laden", symbol: "arrow.clockwise", color: .green)
+                .disabled(asking)
+                Button {
+                    Task {
+                        reloading = true
+                        await coach.load(force: true)
+                        reloading = false
+                        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "HH:mm"
+                        note = "Neu geladen um \(f.string(from: Date())) Uhr. \(coach.found.count) von \(kinds.count) Datenarten gefunden."
+                    }
+                } label: {
+                    actionRow("Daten neu laden", symbol: "arrow.clockwise", color: .green, busy: reloading)
                 }
-                .foregroundStyle(.primary)
+                .disabled(reloading)
+                if let note {
+                    Text(note).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
+                }
             } footer: {
                 Text("„Freigaben anfragen“ zeigt das Fenster von Apple, solange es noch Datenarten gibt, die du noch nicht beantwortet hast.")
             }
+            .animation(.smooth, value: note)
             Section {
                 Button {
                     if let url = URL(string: "x-apple-health://") { UIApplication.shared.open(url) }
@@ -1045,6 +1088,18 @@ struct HealthSetup: View {
         .readableWidth()
         .navigationTitle("Apple Health")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // Antippbar erkennbar: Titel in der Knopffarbe, rechts Pfeil oder Ladekreis
+    private func actionRow(_ title: String, symbol: String, color: Color, busy: Bool) -> some View {
+        HStack {
+            SettingLabel(title: title, symbol: symbol, color: color)
+            Spacer()
+            if busy { ProgressView() } else {
+                Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private func step(_ n: Int, _ text: String) -> some View {

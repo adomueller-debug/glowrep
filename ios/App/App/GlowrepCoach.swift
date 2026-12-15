@@ -386,6 +386,12 @@ final class GlowrepCoach: ObservableObject {
     }
 
     // Fragt neue Datenarten an (iOS zeigt das Fenster nur, wenn noch etwas unbeantwortet ist)
+    // Gibt es noch Datenarten, die du nicht beantwortet hast? Sonst zeigt Apple kein Fenster mehr.
+    func hasOpenRequests() async -> Bool {
+        guard available else { return false }
+        return (try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)) == .shouldRequest
+    }
+
     func askAgain() async {
         guard available else { return }
         try? await store.requestAuthorization(toShare: [], read: readTypes)

@@ -211,6 +211,13 @@ struct HomeScreen: View {
         return f.string(from: Date())
     }
 
+    private var dateShortDay: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "EEEE, d. MMM"
+        return f.string(from: Date())
+    }
+
     private var dateShort: String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
@@ -303,7 +310,12 @@ struct HomeScreen: View {
             HStack(spacing: 10) {
                 NowMark(color: c, width: 20)
                     .id(collapse > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
-                Text(top.label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                // Moment und Datum (Jonas 2026-12-15: beim Scrollen fehlte das Datum)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(top.label).font(.subheadline.weight(.semibold))
+                    Text(dateShortDay).font(.caption).foregroundStyle(.secondary)
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 12)
                 HStack(spacing: 4) {
                     ForEach(top.steps) { st in
@@ -315,7 +327,7 @@ struct HomeScreen: View {
                 .accessibilityHidden(true)
             }
             .padding(.horizontal, 20)
-            .frame(height: 44)
+            .frame(height: 50)
             .frame(maxWidth: .infinity)
             .background {
                 Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
@@ -1801,43 +1813,44 @@ struct TopBar: View {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d. MMM"
-        return HStack(spacing: 0) {
-            // „13. Dez“ stand bei großer Schrift als „13. D…“ da (KI-Tester 13.12.): Spalte wächst mit, statt zu kürzen
-            DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
-                .foregroundStyle(.primary)
-                .fixedSize()
-                .frame(minWidth: 70, alignment: .leading)
-            Spacer(minLength: 0)
-            HStack(spacing: 6) {
+        // Drei Pillen genau in der Mitte, Datum links und Profil rechts auf gleicher Höhe (Jonas 2026-12-15)
+        return ZStack {
+            HStack(spacing: 8) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
                     let s = TopBar.score(t, kind)
                     NavigationLink(value: kind) {
-                        // kleine Pille statt Mini-Ring: Punkt in der Farbe des Werts + Zahl
+                        // Symbol + Zahl, alle drei Pillen gleich breit
                         HStack(spacing: 5) {
                             Image(systemName: kind.symbol).font(.caption2.weight(.bold))
                                 .foregroundStyle(ScoreTile.color(kind))
-                            // „34“ stand als „3“ über „4“ (Jonas 2026-12-15): Zahl nie umbrechen, Pille wächst mit
+                            // „34“ stand als „3“ über „4“ (Jonas 2026-12-15): Zahl nie umbrechen
                             Text(s?.value.map(String.init) ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
                                 .lineLimit(1).fixedSize()
                         }
                         .fixedSize()
-                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .frame(minWidth: 40)
+                        .padding(.horizontal, 9).frame(height: 32)
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    // ohne Werte trotzdem antippbar: die Detailseite erklärt, was fehlt (vorher tat der Tipp nichts)
+                    // ohne Werte trotzdem antippbar: die Detailseite erklärt, was fehlt
                     .accessibilityLabel(kind.title)
                     .accessibilityValue(s?.value.map { "\($0) Prozent" } ?? "keine Daten")
                 }
             }
             .fixedSize()
-            .layoutPriority(2)
-            Spacer(minLength: 0)
-            HStack { Spacer(minLength: 0); InitialsButton(size: 34) }.frame(minWidth: 44)
+            HStack(spacing: 0) {
+                DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
+                    .foregroundStyle(.primary)
+                    .fixedSize()
+                Spacer(minLength: 0)
+                InitialsButton(size: 34)
+            }
         }
-        // Kopfzeile wie eine Systemleiste: Schrift nur bis xxLarge, damit drei Pillen, Datum und Knopf in eine Zeile passen
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.horizontal, 20)
+        .frame(height: 36)
+        // Kopfzeile wie eine Systemleiste: Schrift nur bis xLarge, damit drei Pillen, Datum und Knopf in eine Zeile passen
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 8)
         .background {
