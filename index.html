@@ -2961,6 +2961,16 @@ function weekInfo(dISO) {
   const ph = legacy() ? PHASES.find(p => w >= p.w[0] && w <= p.w[1]) : null;
   return { w, ph };
 }
+// Anzeige „Woche X“ überall gleich (Fitness, Plan, Home; Jonas 2026-12-15: Fitness „Woche 2“, Plan „Woche 3“):
+// gezählt in Kalenderwochen ab der Woche, in der das Ziel gesetzt wurde (sonst Planstart). weekInfo bleibt für Abwechslung/Phasen.
+function goalWeek(dISO) {
+  const pl = S.profile.plan || {}, mp = S.profile.myPlan;
+  const start = pl.date || (mp && !mp.legacy ? (mp.start || PLAN_START) : PLAN_START);
+  const mon = x => { const d = parseISO(x); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };
+  const diff = Math.round((mon(dISO) - mon(start)) / 6048e5);
+  if (diff < 0) return { pre: true };
+  return { w: diff + 1, span: +pl.span || 0 };
+}
 const sidFor = (date, day) => `s-${date}-${day}`;
 const dayTag = k => k === 'F' ? 'Freies Training' : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
 // Tagesname = Art des Trainings, ohne Buchstaben (Jonas 2026-12-14): „Ganzkörper A“ -> „Ganzkörper“, „Tag 1“/leer -> berechnet
@@ -3060,8 +3070,8 @@ function weekStrip() {
   const sel = curDate(), td = today();
   const a = parseISO(days[0]), b = parseISO(days[6]);
   const label = S.weekOff === 0 ? 'Diese Woche' : S.weekOff === 1 ? 'Nächste Woche' : S.weekOff === -1 ? 'Letzte Woche' : `${a.getDate()}.${a.getMonth() + 1}. – ${b.getDate()}.${b.getMonth() + 1}.`;
-  const wi = weekInfo(days[0]);
-  let h = `<div class="wk-h"><button class="icon-btn sm" data-wk="-1" aria-label="Vorherige Woche">${CHEV_L}</button><div class="wk-t"><b>${esc(label)}</b><span class="cap">${wi.pre ? 'vor dem Planstart' : wi.ph ? `Woche ${wi.w} von 7 · RIR ${esc(wi.ph.rir)}` : `Woche ${wi.w}`}</span></div><button class="icon-btn sm" data-wk="1" aria-label="Nächste Woche" style="transform:scaleX(-1)">${CHEV_L}</button></div><div class="wk" role="group" aria-label="Wochentage">`;
+  const wi = weekInfo(days[0]), gw = goalWeek(days[0]);
+  let h = `<div class="wk-h"><button class="icon-btn sm" data-wk="-1" aria-label="Vorherige Woche">${CHEV_L}</button><div class="wk-t"><b>${esc(label)}</b><span class="cap">${wi.pre ? 'vor dem Planstart' : wi.ph ? `Woche ${wi.w} von 7 · RIR ${esc(wi.ph.rir)}` : gw.pre ? 'vor dem Planstart' : gw.span ? `Woche ${Math.min(gw.w, gw.span)} von ${gw.span}` : `Woche ${gw.w}`}</span></div><button class="icon-btn sm" data-wk="1" aria-label="Nächste Woche" style="transform:scaleX(-1)">${CHEV_L}</button></div><div class="wk" role="group" aria-label="Wochentage">`;
   days.forEach(dt => {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
@@ -4298,7 +4308,7 @@ function strengthIndex(upto) {
   return r.length ? r.reduce((a, b) => a + b, 0) / r.length * 100 : null;
 }
 const tonnes = v => fmt(v / 1000, 1) + ' t';
-function weekLabel(wk) { const a = parseISO(wk), b = parseISO(addDays(wk, 6)); const wi = weekInfo(wk); return `${wi.pre ? '' : 'Woche ' + wi.w + ' · '}${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}.`; }
+function weekLabel(wk) { const a = parseISO(wk), b = parseISO(addDays(wk, 6)); const wi = goalWeek(wk); return `${wi.pre ? '' : 'Woche ' + wi.w + ' · '}${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}.`; }
 function insights(cur, prev, wk) {
   const out = [];
   if (!cur.trainings) return ['Noch kein Training in dieser Woche.'];

@@ -93,7 +93,7 @@ final class NowState: ObservableObject {
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
             ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
               best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg'}:null};}
-          return {bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:wi&&!wi.pre?wi.w:null,pct:o.pct,ses:ses,
+          return {bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:(function(){var g=goalWeek(td);return g.pre?null:g.w;})(),pct:o.pct,ses:ses,
             wkKg:(before!=null&&bn!=null)?bn-before:null};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
