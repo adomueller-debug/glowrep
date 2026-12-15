@@ -486,6 +486,19 @@ struct TabScreen: View {
 
     private var tabTitle: String { GlowrepTabBarController.tabs.first { $0.id == tabID }?.title ?? "" }
 
+    // Kleine Zeile über dem Tageskopf (Jonas 2026-12-16): „Heutiges Training“ bzw. Tag und Datum
+    static func heroEyebrow(week: UINode?, training: Bool) -> String {
+        let days = week?.list("days") ?? []
+        guard let sel = days.first(where: { $0.bool("sel") }), let iso = sel.str("date") else { return training ? "Heutiges Training" : "Heute" }
+        if sel.bool("today") { return training ? "Heutiges Training" : "Heute" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: iso) else { return training ? "Training" : "" }
+        let o = DateFormatter(); o.locale = Locale(identifier: "de_DE"); o.dateFormat = "EEEE, d. MMMM"
+        let when = Calendar.current.isDateInTomorrow(d) ? "morgen" : Calendar.current.isDateInYesterday(d) ? "gestern" : "am " + o.string(from: d)
+        if training { return "Training " + when }
+        return when.hasPrefix("am ") ? o.string(from: d) : when.prefix(1).uppercased() + when.dropFirst()
+    }
+
     // Seitenkopf je Tab: Fitness = Woche im Plan, Trends = gewählter Zeitraum, Plan = Weg bis zum Ziel
     private func pageHead(week: UINode?) -> (String, String?) {
         switch tabID {
@@ -534,8 +547,11 @@ struct TabScreen: View {
                 let week: UINode? = tabID == "today" ? NodePrune.find(screen?.list("nodes") ?? [], { $0.t == "week" }) : nil
                 VStack(spacing: 0) {
                 TopBar(scrolled: barOn)
-                NodeList(nodes: nodes(screen, back: back), eyebrow: nil, showModeSwitch: false,
-                         head: AnyView(VStack(alignment: .leading, spacing: 12) {
+                // Fitness: Tageskopf direkt unter der Wochenleiste im Seitenkopf (engere Abstände als eine Listen-Sektion)
+                let listNodes = nodes(screen, back: back)
+                let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "dayhero" }) : nil
+                NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
+                         head: AnyView(VStack(alignment: .leading, spacing: 8) {
                              // Entwurf A (Jonas 2026-12-16): der Titel sagt, wo du stehst, statt den Tab-Namen
                              // zu wiederholen, den die Tab-Leiste schon zeigt
                              let head = pageHead(week: week)
@@ -545,6 +561,9 @@ struct TabScreen: View {
                                      let p = y < 0
                                      if p != pinWeek { withAnimation(.snappy(duration: 0.22)) { pinWeek = p } }
                                  }
+                             }
+                             if let h = hero {
+                                 DayHero(node: h.with(["eyebrow": Self.heroEyebrow(week: week, training: h.raw["thread"] != nil)]))
                              }
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
                              // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
@@ -2561,6 +2580,11 @@ struct DayHero: View {
         let total = groups.reduce(0) { $0 + max(1, $1.1) }
         let w: CGFloat = total > 30 ? 3 : total > 20 ? 4 : 5   // viele Sätze: schmalere Striche, alles bleibt in einer Zeile
         return VStack(alignment: .leading, spacing: 6) {
+            if let e = node.str("eyebrow"), !e.isEmpty {
+                Text(e).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, -4)
+            }
             Text(node.str("title") ?? "")
                 .scaledFont(size: 38, weight: .bold)
                 .foregroundStyle(.primary)
