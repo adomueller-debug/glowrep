@@ -112,7 +112,8 @@ final class NowState: ObservableObject {
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
             ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
               best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg'}:null};}
-          return {bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:(function(){var g=goalWeek(td);return g.pre?null:g.w;})(),pct:o.pct,ses:ses,
+          var nf=Object.keys(S.sessions).filter(function(id){return S.sessions[id]&&S.sessions[id].finished;}).length;
+          return {nf:nf,bs:bs,bn:bn,bg:bg,span:+(pl.span||13),goal:pl.goal||'',w:(function(){var g=goalWeek(td);return g.pre?null:g.w;})(),pct:o.pct,ses:ses,
             wkKg:(before!=null&&bn!=null)?bn-before:null};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
@@ -128,7 +129,9 @@ final class NowState: ObservableObject {
             weg = NowWeg(frac: f, start: Self.kg(bs), now: abs(bn - bs) >= 0.1 ? Self.kg(bn) : nil, goal: Self.kg(bg),
                          note: f >= 1 ? "Ziel erreicht" : note, down: bg < bs)
         } else if let p = n(o["pct"]) {
-            weg = NowWeg(frac: min(1, max(0, p)), start: "Start", now: nil, goal: "Ziel", note: note)
+            // Frisches Konto ohne ein einziges Training zeigte „15 % geschafft“ (KI-Tester): ohne Training steht der Weg auf 0
+            let fresh = (n(o["nf"]) ?? 0) < 1
+            weg = NowWeg(frac: fresh ? 0 : min(1, max(0, p)), start: "Start", now: nil, goal: "Ziel", note: note)
         } else if let w = w {
             weg = NowWeg(frac: min(1, Double(w - 1) / Double(span)), start: "Woche 1", now: "Woche \(w)", goal: "Woche \(span)", note: note)
         } else {
