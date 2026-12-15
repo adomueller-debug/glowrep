@@ -194,6 +194,9 @@ struct SettingsScreen: View {
 
 struct AISettings: View {
     @AppStorage(NowPhrase.offKey) private var aiOff = false
+    @AppStorage(NowPhrase.logKey) private var lastLog = ""
+    @State private var testing = false
+    @State private var testResult: String?
     @State private var status = CeladoAI.status
     @State private var on = CeladoAI.available
     @Environment(\.scenePhase) private var phase
@@ -218,6 +221,30 @@ struct AISettings: View {
                             Text("iPhone-Einstellungen öffnen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                         }
                         .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+                    }
+                }
+                // Test: zeigt genau, ob und warum ein Home-Text (mit Funken) kommt oder nicht
+                GlowCard("Test", symbol: "checkmark.seal.fill") {
+                    Text(lastLog.isEmpty ? "Noch kein Home-Text versucht. Öffne Home einmal." : "Letzter Home-Text: " + lastLog)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        Task { testing = true; testResult = await NowPhrase.shared.test(); testing = false }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if testing { ProgressView() }
+                            Text(testing ? "Teste …" : "Jetzt testen").font(.subheadline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+                    .disabled(testing)
+                    if let testResult {
+                        Text(testResult).font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
                     }
                 }
                 GlowCard("Was die KI macht", symbol: "text.bubble.fill") {
