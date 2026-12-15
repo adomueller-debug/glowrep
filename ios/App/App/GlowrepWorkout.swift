@@ -156,7 +156,8 @@ struct LiveWorkout: View {
                     if let m = data.model {
                         // Satz-Faden (Jonas 2026-12-14, Entwurf „ein Ding nach dem anderen“): ein Strich pro Satz
                         SetThread(model: m)
-                        if let t = engine.timer { restPanel(t, m) }
+                        // Pause steht NICHT mehr hier im Fluss: sie schob die Sätze nach unten, man tippte daneben
+                        // (KI-Tester Nachttest 2026-12-15). Sie schwebt jetzt unten an der Stelle von „Satz fertig“.
                         if m.empty {
                             emptyState
                         } else if let cur = m.current {
@@ -205,7 +206,8 @@ struct LiveWorkout: View {
             .navigationTitle(data.model?.title ?? "Training")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                if let m = data.model, engine.timer == nil, let cur = m.current { mainButton(cur) }
+                if let t = engine.timer { restPanel(t) }
+                else if let m = data.model, let cur = m.current { mainButton(cur) }
             }
             // Training per Sprache (Mikrofon neben „Satz fertig“ oder Siri während des Trainings)
             .sheet(isPresented: Binding(get: { voice.open && engine.liveOpen }, set: { if !$0 { voice.open = false } })) {
@@ -265,21 +267,27 @@ struct LiveWorkout: View {
 
     // MARK: Pause
 
-    // Pause: großer Ring mit Restzeit, darunter schon der nächste Satz
-    @ViewBuilder private func restPanel(_ t: UINode, _ m: LWModel) -> some View {
-        VStack(spacing: 14) {
-            ZStack {
-                RestRing(node: t, side: 190, plain: true)
-                VStack(spacing: 2) {
-                    RestLeft(node: t).scaledFont(size: 52, weight: .semibold, design: .rounded)
-                    Text(t.str("label") ?? "Pause").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
+    // Pause: schwebende Leiste unten (Ring, Restzeit, +15/Überspringen). Liegt über dem Inhalt,
+    // damit sich beim Start der Pause nichts verschiebt.
+    @ViewBuilder private func restPanel(_ t: UINode) -> some View {
+        HStack(spacing: 14) {
+            RestRing(node: t, side: 44, plain: true)
+            VStack(alignment: .leading, spacing: 0) {
+                RestLeft(node: t).scaledFont(size: 28, weight: .semibold, design: .rounded)
+                Text(t.str("label") ?? "Pause").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
+            .layoutPriority(1)
+            Spacer(minLength: 8)
             RestButtons(node: t)
         }
-        .padding(.vertical, 8)
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassCard(cornerRadius: 28)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .frame(maxWidth: 640)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: Jetzt
