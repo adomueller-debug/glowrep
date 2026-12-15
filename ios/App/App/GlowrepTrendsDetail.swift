@@ -78,6 +78,7 @@ struct VitalsTrendPage: View {
 }
 
 // Körperwerte für die Trends-Liste: letzter Wert je Messung, wie viele im Normalbereich (oder auf der guten Seite)
+@MainActor
 enum VitalsSummary {
     static let metrics: [HealthMetric] = [.rhr, .hrv, .resp, .spo2, .temp]
     static func count() -> (ok: Int, all: Int, off: [String]) {
