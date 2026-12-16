@@ -178,7 +178,9 @@ struct MainTabs: View {
         Binding(get: { engine.shown }, set: { id in if id == Self.askSlot { askOpen = true } else { engine.show(id) } })
     }
 
-    // Der gewählte Tab leuchtet in der Tagesfarbe, der Inhalt bleibt Graphit
+    // Der gewählte Tab leuchtet in der Tagesfarbe, der Inhalt bleibt Graphit.
+    // Ab iOS 26 eine eigene Glas-Leiste mit Frag celado als gleichwertigem Kreis rechts daneben (Jonas 2026-12-16, Bild 1):
+    // der Such-Tab des Systems landete auf dem iPhone in der Leiste statt daneben.
     @ViewBuilder private var tabView: some View {
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
@@ -186,15 +188,18 @@ struct MainTabs: View {
                 ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
-                    }
-                }
-                if CeladoAI.available {
-                    SwiftUI.Tab("Frag celado", systemImage: "sparkles", value: Self.askSlot, role: .search) {
-                        Color.clear
+                            .toolbarVisibility(.hidden, for: .tabBar)
+                            .safeAreaPadding(.bottom, GlassTabBar.height)
                     }
                 }
             }
             .tint(theme.day)
+            .overlay(alignment: .bottom) {
+                if engine.sheet == nil && !engine.settingsOpen {
+                    GlassTabBar(tabs: GlowrepTabBarController.nativeTabs, selected: engine.shown, tint: theme.day,
+                                select: { engine.show($0) }, ask: CeladoAI.available ? { askOpen = true } : nil)
+                }
+            }
             .animation(.smooth(duration: 0.6), value: theme.tone)
         } else {
             legacyTabView
@@ -217,26 +222,12 @@ struct MainTabs: View {
         .animation(.smooth(duration: 0.6), value: theme.tone)
     }
 
-    // Laufendes Training: ab iOS 26 als Leiste an der Tab-Leiste, die beim Scrollen mit ihr kleiner wird.
-    @ViewBuilder private var tabs: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) {
-            if let live = engine.live {
-                tabView
-                    .tabViewBottomAccessory { LiveAccessory(node: live, timer: engine.timer) }
-                    .tabBarMinimizeBehavior(.onScrollDown)
-            } else {
-                tabView
-            }
-        } else {
-            tabView
-        }
-        #else
-        tabView
-        #endif
-    }
+    // Laufendes Training: die Live-Leiste schwebt über der Tab-Leiste (LiveBar), auf allen iOS-Versionen
+    private var tabs: some View { tabView }
 
-    private var usesAccessory: Bool {
+    private var usesAccessory: Bool { false }
+
+    private var customBar: Bool {
         #if compiler(>=6.2)
         if #available(iOS 26, *) { return true }
         #endif
@@ -249,7 +240,7 @@ struct MainTabs: View {
     }
 
     // Vor iOS 26 (ohne Such-Tab): kleiner Kreis rechts über der Tab-Leiste, nur wenn nichts anderes unten schwebt
-    private var askShown: Bool { !usesAccessory && CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
+    private var askShown: Bool { !customBar && CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
 
     private func follow(_ t: CeladoRoute.Target?) {
         guard let t else { return }
@@ -353,7 +344,16 @@ struct TabScreen: View {
     // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
     @State private var pinWeek = false
     @State private var headTop: CGFloat?      // Lage des Seitenkopfs vor dem Scrollen
-    @State private var barOn = false           // Kopfleiste mit Hintergrund und Linie erst beim Scrollen
+    @State private var shift: CGFloat = 0      // wie weit der Seitenkopf nach oben geschoben ist
+    @State private var calendar = false
+    @State private var healthRoute: HealthRoute?
+    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
+    // 0 oben, 1 sobald Datum und Werte unter dem Rand verschwunden sind (wie Home)
+    private var collapse: CGFloat { min(1, max(0, (shift - 8) / 56)) }
+    private var dateSmall: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EEEE, d. MMM"
+        return f.string(from: Date())
+    }
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
     @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
@@ -586,12 +586,15 @@ struct TabScreen: View {
                 // Wechselt man den Tag, ändert sich nur, was darunter steht, die Leiste springt nicht mehr.
                 let week: UINode? = tabID == "today" ? NodePrune.find(screen?.list("nodes") ?? [], { $0.t == "week" }) : nil
                 VStack(spacing: 0) {
-                TopBar(scrolled: barOn)
                 // Fitness: Tageskopf direkt unter der Wochenleiste im Seitenkopf (engere Abstände als eine Listen-Sektion)
                 let listNodes = nodes(screen, back: back)
                 let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "dayhero" }) : nil
                 NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
+                             // Kopf wie Home (Jonas 2026-12-16): scrollt mit, beim Scrollen übernimmt der schmale Kopf
+                             PageHead(label: NowEngine.greeting(Date())) { calendar = true }
+                                 .opacity(1 - collapse)
+                                 .padding(.bottom, 10)
                              // Entwurf A (Jonas 2026-12-16): der Titel sagt, wo du stehst, statt den Tab-Namen
                              // zu wiederholen, den die Tab-Leiste schon zeigt
                              let head = pageHead(week: week)
@@ -613,13 +616,16 @@ struct TabScreen: View {
                              }
                          }
                          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-                             // erster Wert = Ruhelage; 6 pt nach oben geschoben = Kopfleiste an (Herunterziehen zählt nicht)
+                             // erster Wert = Ruhelage (Herunterziehen zählt nicht)
                              if headTop == nil { headTop = y }
-                             let on = (headTop ?? y) - y > 6
-                             if on != barOn { barOn = on }
+                             // in 4-pt-Schritten und nur bis 72 pt, damit die Liste beim Scrollen nicht ständig neu rechnet
+                             let d = min(72, (max(0, (headTop ?? y) - y) / 4).rounded() * 4)
+                             if d != shift { shift = d }
                          }))
                 .coordinateSpace(.named("fitList"))
                 .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                    CompactHead(label: pageHead(week: week).0, sub: dateSmall, color: GlowTheme.shared.day, progress: collapse)
                     if pinWeek, let w = week {
                         WeekView(node: w, compact: true)
                             // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe,
@@ -634,6 +640,7 @@ struct TabScreen: View {
                                     .overlay(alignment: .bottom) { Divider() }
                             }
                             .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     }
                 }
                 .clipped()
@@ -656,6 +663,14 @@ struct TabScreen: View {
                     .task(id: "\(engine.ready)|\(engine.dataRev)|\(engine.app?.str("title") ?? "")") { if engine.ready && tabID == "setup" { await loadPlanHead() } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
+                    }
+                    .navigationDestination(item: $healthRoute) { r in
+                        ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
+                    }
+                    .sheet(isPresented: $calendar) {
+                        HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
+                            healthRoute = HealthRoute(kind: k, day: d)
+                        }
                     }
                     // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
                     .environment(\.openTrend) { r in trendRoute = r }
@@ -4221,44 +4236,59 @@ struct LiveBar: View {
 }
 
 #if compiler(>=6.2)
-// Ab iOS 26: Zubehör der Tab-Leiste. Ausgeklappt mit Übung und nächstem Satz, eingeklappt nur Übung und Zeit.
+// Ab iOS 26: eigene Tab-Leiste aus Liquid Glass, Frag celado als getönter Kreis rechts daneben (Jonas 2026-12-16, Bild 1).
+// Die System-Leiste ist ausgeblendet; die Seiten bekommen unten Platz über safeAreaPadding.
 @available(iOS 26, *)
-struct LiveAccessory: View {
-    let node: UINode
-    var timer: UINode? = nil
-    @EnvironmentObject var engine: GlowrepEngine
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+struct GlassTabBar: View {
+    static let height: CGFloat = 70
+    let tabs: [GlowrepTabBarController.Tab]
+    let selected: String
+    let tint: Color
+    let select: (String) -> Void
+    var ask: (() -> Void)?
+    @Namespace private var ns
+
     var body: some View {
-        let small = placement == .inline
-        HStack(spacing: 8) {
-            Button { engine.tap(node.str("act")) } label: {
-                HStack(spacing: 10) {
-                    if let t = timer { RestRing(node: t, side: small ? 26 : 34) } else { LiveThumb(node: node, side: small ? 26 : 34) }
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let t = timer {
-                            RestLeft(node: t).font(small ? .subheadline.weight(.bold) : .headline.weight(.bold))
-                            if !small { Text(t.str("label") ?? "Pause").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                        } else {
-                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                            if !small {
-                                Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.id) { t in
+                        let on = t.id == selected
+                        Button { select(t.id) } label: {
+                            VStack(spacing: 2) {
+                                Image(systemName: t.symbol).font(.system(size: 19, weight: .semibold)).frame(height: 24)
+                                Text(t.title).font(.system(size: 10, weight: .semibold)).lineLimit(1).fixedSize()
                             }
+                            .foregroundStyle(on ? tint : Color.primary)
+                            .frame(maxWidth: .infinity).frame(height: 54)
+                            .background {
+                                if on { Capsule().fill(Color.primary.opacity(0.08)).matchedGeometryEffect(id: "sel", in: ns) }
+                            }
+                            .contentShape(Capsule())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(t.title)
+                        .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                     }
-                    Spacer(minLength: 4)
-                    if timer == nil { LiveElapsed(node: node).font(small ? .subheadline.weight(.bold) : .headline.weight(.bold)) }
                 }
-                .contentShape(Rectangle())
+                .padding(4)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                if let ask {
+                    Button(action: ask) {
+                        Image(systemName: "sparkle").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 62, height: 62)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Glow.ink).interactive(), in: Circle())
+                    .accessibilityLabel("Frag celado")
+                }
             }
-            .buttonStyle(.plain)
-            if let t = timer {
-                RestButtons(node: t, compact: small)
-            } else {
-                LiveStopButton(node: node, side: small ? 26 : 30)
-            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .animation(.smooth(duration: 0.3), value: selected)
     }
 }
 #endif
