@@ -2459,6 +2459,28 @@ function askRecords(p) {
   const say = r.in + ' ' + (L.length === 1 ? 'ein neuer Bestwert: ' : L.length + ' neue Bestwerte, vorne ') + (EX[L[0].ex] ? EX[L[0].ex].n : L[0].ex) + ' mit ' + askKg(L[0].v) + unit(L[0]) + ' (plus ' + askKg(L[0].d) + unit(L[0]) + ').';
   return { say, text: 'Bestwerte ' + r.label + ': ' + L.map(x => (EX[x.ex] ? EX[x.ex].n : x.ex) + ' ' + askKg(x.v) + unit(x) + ' am ' + x.date + ' (plus ' + askKg(x.d) + unit(x).trim() + ')').join('; ') };
 }
+// Trainingstagebuch für Frag celado (Jonas 2026-12-16): Trainings in einem Zeitraum, optional nur mit einer Muskelgruppe
+// oder Übung. Für „Wann habe ich zuletzt Beine trainiert?“ oder „Was habe ich letzten Montag gemacht?“
+function askLog(from, to, cat, name) {
+  const iso = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), td = today();
+  let f = iso(from) ? from : addDays(td, -29), t = iso(to) ? to : td; if (f > t) { const x = f; f = t; t = x; }
+  const lv = liveSid(), exId = name ? voiceMatch(name) : null;
+  const allCats = [...new Set([].concat(...Object.keys(EX).filter(id => TRACK[id]).map(id => catsOf(id) || [])))];
+  const nc = normQ(cat || '').trim(), c = nc ? allCats.find(x => normQ(x) === nc) || allCats.find(x => normQ(x).includes(nc) || nc.includes(normQ(x))) : null;
+  const dn = k => { try { return k in DAYS ? dayName(k) : 'Freies Training'; } catch (e) { return 'Training'; } };
+  const rows = [];
+  sessionsSorted().forEach(([id, s]) => {
+    if (id === lv || s.date < f || s.date > t || !s.day || s.day === 'Y') return;
+    const ex = Object.keys(s.ex || {}).filter(e => TRACK[e] && EX[e] && !PREP_IDS.has(e) && doneSets(s, e).length);
+    if (!ex.length || (exId && !ex.includes(exId)) || (c && !ex.some(e => (catsOf(e) || []).includes(c)))) return;
+    rows.push({ d: s.date, n: dn(s.day), ex: ex.map(e => EX[e].n + ' ' + doneSets(s, e).length + ' Sätze') });
+  });
+  const what = exId ? ' mit ' + EX[exId].n : c ? ' mit ' + c : '', span = 'vom ' + askD(f) + ' bis ' + askD(t);
+  if (!rows.length) return { text: 'Keine Trainings' + what + ' ' + span + ' (' + f + ' bis ' + t + ').', say: span.charAt(0).toUpperCase() + span.slice(1) + ' kein Training' + what + ' eingetragen.' };
+  const last = rows[rows.length - 1];
+  const say = 'Zuletzt' + what + ' am ' + askD(last.d) + ' (' + last.n + '). ' + span.charAt(0).toUpperCase() + span.slice(1) + ' ' + (rows.length === 1 ? 'ein Training.' : rows.length + ' Trainings.');
+  return { say, text: rows.length + ' Trainings' + what + ' ' + span + ' (' + f + ' bis ' + t + '). ' + rows.slice(-10).map(r => r.d + ' ' + r.n + ': ' + r.ex.join(', ')).join('; ') };
+}
 // Vorschläge aus den eigenen Daten, passend zum Tab, auf dem „Frag celado“ geöffnet wurde
 function askIdeas(tab) {
   const cnt = {};
@@ -2470,7 +2492,8 @@ function askIdeas(tab) {
   const week = { q: 'Wie viel habe ich diese Woche trainiert?', k: 'stats', a: 'woche' }, month = { q: 'Wie viel habe ich diesen Monat trainiert?', k: 'stats', a: 'monat' },
     year = { q: 'Wie viel habe ich dieses Jahr trainiert?', k: 'stats', a: 'jahr' }, bw = hasBw ? { q: 'Wie hat sich mein Gewicht verändert?', k: 'bw', a: '' } : null,
     rec = { q: 'Welche Bestwerte hatte ich diesen Monat?', k: 'rec', a: 'monat' };
-  const by = { home: [week, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: [rec, ex(top), year], setup: [bw, month, ex(top)] };
+  const tc = top ? (catsOf(top) || [])[0] : null, log = tc ? { q: 'Wann habe ich zuletzt ' + tc + ' trainiert?', k: 'log', a: tc } : null;
+  const by = { home: [week, log, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: [rec, ex(top), log, year], setup: [bw, month, ex(top)] };
   return (by[tab] || [ex(top), month, bw, rec]).filter(Boolean);
 }
 function pickList(q) {
