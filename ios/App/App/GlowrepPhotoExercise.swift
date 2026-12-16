@@ -61,6 +61,7 @@ struct PhotoExerciseSheet: View {
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Übung per Foto")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { CeladoAI.warm() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { PhotoExerciseFlow.shared.finish(nil) }

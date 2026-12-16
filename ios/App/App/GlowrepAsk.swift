@@ -22,6 +22,8 @@ final class AskData: ObservableObject {
     private(set) var says: [String] = []   // fertige Sätze aus der Web-App (Antwort ohne Modell)
 
     func reset() { series = []; seriesName = ""; unit = ""; facts = []; says = [] }
+    // Neue Frage im selben Gespräch: Grafik und fertige Sätze neu, bekannte Zahlen bleiben (Rückfragen dürfen sie nennen)
+    func newTurn() { series = []; seriesName = ""; unit = ""; says = [] }
 
     // Werkzeug ruft die Web-App; Text geht ans Modell, eine Reihe (falls da) in die Grafik
     func run(_ expr: String) async -> String {
@@ -100,43 +102,97 @@ struct AskRecordsTool: Tool {
     }
 }
 
+// Ein Gespräch pro geöffnetem „Frag celado“: Rückfragen wie „und im Monat davor?“ verstehen sich aus dem Verlauf.
+// Antworten kommen Wort für Wort (Streaming). Wird der Verlauf zu lang für das Modell, beginnt es leise neu.
 @available(iOS 26.0, *)
-enum AskModel {
-    static func answer(_ q: String) async -> String? {
-        guard case .available = SystemLanguageModel.default.availability else { return nil }
-        let today = GlowrepShared.day(Date())
-        let session = LanguageModelSession(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool()], instructions: """
-        Du bist der ruhige Coach der Fitness-App celado und beantwortest Fragen zu den eigenen Trainingsdaten. \
-        Hol dir die Zahlen immer über die Werkzeuge. Nenn nur Zahlen, die ein Werkzeug geliefert hat, und rechne nicht selbst. \
-        Antworte auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. \
-        Wenn die Werkzeuge keine passenden Daten liefern, sag das ehrlich. Keine medizinischen Ratschläge.
-        """)
-        do {
-            let r = try await session.respond(to: "Heute ist \(today). Frage: \(q)")
-            return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            print("celado Frag:", error)
-            return nil
-        }
+@MainActor
+final class AskChat {
+    private var session: LanguageModelSession?
+
+    private static let instructions = """
+    Du bist der ruhige Coach der Fitness-App celado und beantwortest Fragen zu den eigenen Trainingsdaten. \
+    Hol dir Zahlen über die Werkzeuge, außer sie stehen schon als Daten in der Frage. Nenn nur Zahlen aus Werkzeugen, \
+    Daten oder früheren Antworten und rechne nicht selbst. Rückfragen beziehen sich auf das bisherige Gespräch. \
+    Antworte auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. \
+    Wenn keine passenden Daten da sind, sag das ehrlich. Keine medizinischen Ratschläge.
+    """
+
+    private func make() -> LanguageModelSession {
+        let s = LanguageModelSession(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool()], instructions: Self.instructions)
+        session = s
+        return s
     }
 
-    // Vorschlag: Daten sind schon geholt, das Modell formuliert nur (ohne Werkzeuge, weniger Fehlerquellen)
-    static func phrase(_ q: String, facts: String) async -> String? {
+    // Modell schon laden, während die Person die Frage tippt
+    func warm() {
+        guard case .available = SystemLanguageModel.default.availability else { return }
+        (session ?? make()).prewarm()
+    }
+
+    func reset() { session = nil }
+
+    // partial: bisheriger Text, während das Modell schreibt
+    func stream(_ prompt: String, partial: (String) -> Void) async -> String? {
         guard case .available = SystemLanguageModel.default.availability else { return nil }
-        let session = LanguageModelSession(instructions: """
-        Du bist der ruhige Coach der Fitness-App celado. Beantworte die Frage nur mit den gegebenen Daten, \
-        auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. Nenn nur Zahlen aus den Daten und rechne nicht.
-        """)
-        do {
-            let r = try await session.respond(to: "Frage: \(q)\nDaten: \(facts)")
-            return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            print("celado Frag:", error)
-            return nil
+        for attempt in 0..<2 {
+            let s = session ?? make()
+            do {
+                var last = ""
+                for try await snap in s.streamResponse(to: prompt) {
+                    last = snap.content
+                    partial(last.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                return last.trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch LanguageModelSession.GenerationError.exceededContextWindowSize(_) {
+                session = nil
+                if attempt == 1 { return nil }
+            } catch {
+                print("celado Frag:", error)
+                return nil
+            }
         }
+        return nil
     }
 }
 #endif
+
+// Rückmeldungen zu KI-Texten (Daumen hoch/runter), nur auf dem iPhone gespeichert. In Einstellungen > Apple-KI
+// lassen sie sich ansehen und teilen (Apple-Richtlinie: Feedback freiwillig und ohne Unterbrechung anbieten).
+enum AIFeedback {
+    static let key = "celado.ai.feedback"
+    static var all: [[String: String]] { UserDefaults.standard.array(forKey: key) as? [[String: String]] ?? [] }
+
+    static func add(_ place: String, question: String = "", answer: String, good: Bool) {
+        var list = all
+        list.append(["wo": place, "q": question, "a": answer, "gut": good ? "1" : "0", "t": GlowrepShared.day(Date())])
+        UserDefaults.standard.set(Array(list.suffix(40)), forKey: key)
+    }
+
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+
+    static var text: String {
+        all.map { e in
+            let mark = e["gut"] == "1" ? "Gut" : "Passt nicht"
+            let q = (e["q"] ?? "").isEmpty ? "" : "Frage: \(e["q"] ?? "")\n"
+            return "\(e["t"] ?? "") · \(e["wo"] ?? "") · \(mark)\n\(q)Antwort: \(e["a"] ?? "")"
+        }.joined(separator: "\n\n")
+    }
+}
+
+struct AskTurn: Identifiable {
+    let id = UUID()
+    let q: String
+    var a = ""
+    var done = false
+    var ai = false        // vom Modell formuliert (Funken), sonst fester Satz aus den eigenen Zahlen
+    var vote = 0          // 1 gut, -1 passt nicht
+    var series: [AskPoint] = []
+    var seriesName = ""
+    var unit = ""
+    var direct: String?   // Vorschlag angetippt: Daten holt die App selbst
+}
+
+final class AskChatBox { var raw: AnyObject? }
 
 struct AskSheet: View {
     var tab = "home"   // Tab, auf dem Frag celado geöffnet wurde: Vorschläge passen dazu
@@ -145,9 +201,9 @@ struct AskSheet: View {
     @ObservedObject private var data = AskData.shared
     @ObservedObject private var theme = GlowTheme.shared
     @State private var question = ""
-    @State private var asked = ""
-    @State private var answer: String?
+    @State private var turns: [AskTurn] = []
     @State private var busy = false
+    @State private var box = AskChatBox()
     @FocusState private var focus: Bool
 
     // Vorschläge aus den eigenen Daten (askIdeas): eine Übung, die du wirklich trainierst, Gewicht nur mit Messungen
@@ -156,38 +212,49 @@ struct AskSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if busy {
-                        HStack(spacing: 10) { ProgressView(); Text("Schaue in deine Daten …").foregroundStyle(.secondary) }
-                    } else if let a = answer {
-                        result(a)
-                    } else {
-                        Text(context)
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(ideas, id: \.self) { i in
-                                Button(i.q) { question = i.q; Task { await ask(direct: i.expr) } }
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Glow.onSoft)
-                                    .padding(.horizontal, 14).frame(minHeight: 40)
-                                    .background(Glow.soft, in: Capsule())
-                                    .buttonStyle(.plain)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        if turns.isEmpty {
+                            Text(context)
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(ideas, id: \.self) { i in
+                                    Button(i.q) { question = i.q; Task { await ask(direct: i.expr) } }
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Glow.onSoft)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 40)
+                                        .background(Glow.soft, in: Capsule())
+                                        .buttonStyle(.plain)
+                                }
                             }
                         }
+                        ForEach(turns) { t in turnView(t).id(t.id) }
                     }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onChange(of: turns.count) { _, _ in
+                    if let last = turns.last { withAnimation(.smooth) { proxy.scrollTo(last.id, anchor: .top) } }
+                }
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Frag celado")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                if !turns.isEmpty && !busy {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Neu") { newChat() }.accessibilityLabel("Neues Gespräch")
+                    }
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 10) {
-                    TextField("Deine Frage", text: $question, axis: .vertical)
+                    TextField(turns.isEmpty ? "Deine Frage" : "Rückfrage", text: $question, axis: .vertical)
                         .lineLimit(1...3)
                         .focused($focus)
                         .submitLabel(.send)
@@ -206,16 +273,32 @@ struct AskSheet: View {
                 .background(.bar)
             }
         }
-        .onAppear { AskData.shared.engine = engine }
+        .onAppear {
+            AskData.shared.engine = engine
+            #if canImport(FoundationModels)
+            if #available(iOS 26.0, *) { chat()?.warm() }
+            #endif
+        }
         .task { await loadIdeas() }
     }
+
+    #if canImport(FoundationModels)
+    @available(iOS 26.0, *)
+    private func chat() -> AskChat? {
+        guard CeladoAI.available else { return nil }
+        if let c = box.raw as? AskChat { return c }
+        let c = AskChat()
+        box.raw = c
+        return c
+    }
+    #endif
 
     private var context: String {
         switch tab {
         case "today": return "Du bist gerade bei Fitness. Diese Fragen passen dazu:"
         case "progress": return "Du bist gerade bei Trends. Diese Fragen passen dazu:"
         case "setup": return "Du bist gerade im Plan. Diese Fragen passen dazu:"
-        default: return "Frag nach deinen Trainings, Bestwerten oder deinem Gewicht:"
+        default: return "Frag nach deinen Trainings, Bestwerten oder deinem Gewicht. Rückfragen gehen auch:"
         }
     }
 
@@ -235,59 +318,129 @@ struct AskSheet: View {
         }
     }
 
-    @ViewBuilder private func result(_ a: String) -> some View {
-        Text(asked).font(.subheadline).foregroundStyle(.secondary)
-        Text(a).font(.system(.title3, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-        if data.series.count >= 2 {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(data.seriesName).font(.subheadline.weight(.semibold))
-                Chart(data.series) { p in
-                    LineMark(x: .value("Datum", p.date), y: .value(data.unit, p.v))
-                        .foregroundStyle(Glow.ink).interpolationMethod(.monotone)
-                    PointMark(x: .value("Datum", p.date), y: .value(data.unit, p.v))
-                        .foregroundStyle(p.id == data.series.last?.id ? theme.day : Glow.ink).symbolSize(p.id == data.series.last?.id ? 60 : 18)
-                }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .frame(height: 160)
-                .accessibilityLabel("Verlauf \(data.seriesName)")
+    @ViewBuilder private func turnView(_ t: AskTurn) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t.q).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if t.a.isEmpty && !t.done {
+                // Konkret sagen, was gerade passiert (Apple-Richtlinie statt „Lädt …“)
+                HStack(spacing: 10) { ProgressView(); Text(t.direct == nil ? "Schaue in deine Daten …" : "Formuliere die Antwort …").foregroundStyle(.secondary) }
+            } else {
+                Text(t.a).font(.system(.title3, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                    .animation(.smooth(duration: 0.2), value: t.a)
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            if t.done && t.series.count >= 2 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(t.seriesName).font(.subheadline.weight(.semibold))
+                    Chart(t.series) { p in
+                        LineMark(x: .value("Datum", p.date), y: .value(t.unit, p.v))
+                            .foregroundStyle(Glow.ink).interpolationMethod(.monotone)
+                        PointMark(x: .value("Datum", p.date), y: .value(t.unit, p.v))
+                            .foregroundStyle(p.id == t.series.last?.id ? theme.day : Glow.ink).symbolSize(p.id == t.series.last?.id ? 60 : 18)
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 160)
+                    .accessibilityLabel("Verlauf \(t.seriesName)")
+                }
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            // Nochmal + Daumen: nur an der letzten, fertigen Antwort des Modells
+            if t.done && t.ai && t.id == turns.last?.id {
+                HStack(spacing: 6) {
+                    Button { Task { await ask(again: true) } } label: {
+                        Label("Nochmal", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold))
+                    }
+                    .disabled(busy)
+                    Spacer(minLength: 0)
+                    vote(t, good: true)
+                    vote(t, good: false)
+                }
+                .foregroundStyle(.secondary)
+            }
         }
-        Button("Neue Frage") { withAnimation(.smooth) { answer = nil; question = ""; focus = true } }
-            .font(.subheadline.weight(.semibold))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func vote(_ t: AskTurn, good: Bool) -> some View {
+        let on = t.vote == (good ? 1 : -1)
+        return Button {
+            guard let i = turns.firstIndex(where: { $0.id == t.id }), turns[i].vote == 0 else { return }
+            turns[i].vote = good ? 1 : -1
+            AIFeedback.add("Frag celado", question: t.q, answer: t.a, good: good)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } label: {
+            Image(systemName: good ? (on ? "hand.thumbsup.fill" : "hand.thumbsup") : (on ? "hand.thumbsdown.fill" : "hand.thumbsdown"))
+                .font(.body).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(t.vote != 0)
+        .accessibilityLabel(good ? "Gute Antwort" : "Antwort passt nicht")
+    }
+
+    private func newChat() {
+        withAnimation(.smooth) { turns = [] }
+        question = ""
+        data.reset()
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) { chat()?.reset() }
+        #endif
+        focus = true
     }
 
     // direct: Vorschlag angetippt, die Daten holt die App selbst (kein Raten des Modells, welches Werkzeug passt)
-    private func ask(direct: String? = nil) async {
-        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    // again: letzte Antwort neu formulieren lassen
+    private func ask(direct: String? = nil, again: Bool = false) async {
+        let prev = again ? turns.last : nil
+        let q = again ? (prev?.q ?? "") : question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !busy else { return }
         AskData.shared.engine = engine
         focus = false
         busy = true
-        asked = q
-        data.reset()
+        defer { busy = false }
+        if !again { question = "" }
+        data.newTurn()
+        var t = AskTurn(q: q, direct: direct ?? prev?.direct)
+        if let p = prev { t.series = p.series; t.seriesName = p.seriesName; t.unit = p.unit; turns.removeLast() }
+        withAnimation(.smooth) { turns.append(t) }
+        let i = turns.count - 1
+        if let expr = direct { _ = await data.run(expr) }
         var out: String?
-        if let expr = direct {
-            _ = await data.run(expr)
-            #if canImport(FoundationModels)
-            if #available(iOS 26.0, *), let f = data.facts.last { out = await AskModel.phrase(q, facts: f) }
-            #endif
-        } else {
-            #if canImport(FoundationModels)
-            if #available(iOS 26.0, *) { out = await AskModel.answer(q) }
-            #endif
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), let c = chat() {
+            let today = GlowrepShared.day(Date())
+            let prompt: String
+            if again {
+                prompt = "Beantworte die letzte Frage noch einmal, mit anderen Worten und denselben Zahlen. Frage: \(q)"
+            } else if direct != nil, let f = data.facts.last {
+                prompt = "Heute ist \(today). Frage: \(q)\nDaten: \(f)"
+            } else {
+                prompt = "Heute ist \(today). Frage: \(q)"
+            }
+            // Während des Schreibens nur zeigen, was sich mit den Daten deckt (keine erfundenen Zahlen, auch nicht kurz)
+            out = await c.stream(prompt) { part in
+                guard i < turns.count, !part.isEmpty, data.trusted(part, question: q) else { return }
+                turns[i].a = part
+            }
         }
-        busy = false
+        #endif
+        guard i < turns.count else { return }
+        if !data.series.isEmpty { turns[i].series = data.series; turns[i].seriesName = data.seriesName; turns[i].unit = data.unit }
         if let o = out, !o.isEmpty, data.trusted(o, question: q) {
-            withAnimation(.smooth) { answer = o }
+            turns[i].a = o
+            turns[i].ai = true
         } else if let say = data.says.last {
             // Satz aus den eigenen Zahlen statt Rohdaten (vorher wirkte das wie ein Fehler)
-            withAnimation(.smooth) { answer = say }
+            turns[i].a = say
+            turns[i].ai = false
+        } else if let p = prev {
+            turns[i].a = p.a
+            turns[i].ai = p.ai
         } else {
-            withAnimation(.smooth) { answer = "Dazu habe ich in deinen Daten nichts gefunden. Frag zum Beispiel nach einer Übung, deinem Gewicht oder deinen Bestwerten." }
+            turns[i].a = "Dazu habe ich in deinen Daten nichts gefunden. Frag zum Beispiel nach einer Übung, deinem Gewicht oder deinen Bestwerten."
+            turns[i].ai = false
         }
-        question = ""
+        withAnimation(.smooth) { turns[i].done = true }
     }
 }
 
