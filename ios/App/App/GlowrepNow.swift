@@ -54,6 +54,7 @@ struct NowBest: Equatable {
     var value: Double
     var unit: String
     var delta: Double
+    var start: Double? = nil   // erster Wert dieser Übung (Balken Start → bisher → jetzt)
 }
 
 struct NowSession: Equatable {
@@ -116,7 +117,7 @@ final class NowState: ObservableObject {
           var ses=null;
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
             ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
-              best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg'}:null};}
+              best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg',s:(function(){try{var b0=baselineOf(rec.ex),m=b0?metricOf(b0,rec.t):null;if(m==null){var h=exHistory(rec.ex);m=h.length?metricOf(h[0].best,rec.t):null;}return m;}catch(e){return null;}})()}:null};}
           // Gewicht geglättet (Gemini-Abgleich): Mittel der letzten 7 Tage bis zur letzten Messung, dazu der Schnitt 14 Tage davor
           var lastD=bw.length?bw[bw.length-1].d:null;
           function avgTo(e){var f=addDays(e,-6),xs=bw.filter(function(x){return x.d>=f&&x.d<=e&&num(x.kg)!=null;});return xs.length?[xs.reduce(function(a,x){return a+num(x.kg);},0)/xs.length,xs.length]:null;}
@@ -176,7 +177,7 @@ final class NowState: ObservableObject {
             let b = s["best"] as? [String: Any]
             session = NowSession(sid: sid, title: s["title"] as? String ?? "Training", minutes: Int(n(s["min"]) ?? 0),
                                  sets: Int(n(s["sets"]) ?? 0), volume: n(s["vol"]) ?? 0,
-                                 best: b.map { NowBest(name: $0["n"] as? String ?? "", value: n($0["v"]) ?? 0, unit: $0["u"] as? String ?? "kg", delta: n($0["d"]) ?? 0) })
+                                 best: b.map { NowBest(name: $0["n"] as? String ?? "", value: n($0["v"]) ?? 0, unit: $0["u"] as? String ?? "kg", delta: n($0["d"]) ?? 0, start: n($0["s"])) })
         } else {
             session = nil
         }
@@ -1141,6 +1142,8 @@ struct NowWegView: View {
 
 // MARK: - Belohnung nach dem Training: Funken-Explosion, rollende Zahl, Eckdaten
 
+// Neuer Bestwert (Entwurf celado/bestwert, Jonas 2026-12-16 „So bauen“): eine Karte mit großer Zahl, die hochzählt,
+// „+10 kg“-Marke, Balken vom Start über den bisherigen zum neuen Bestwert. Beim ersten Öffnen einmal Konfetti.
 struct NowRewardView: View {
     let session: NowSession
     let color: Color
@@ -1148,8 +1151,12 @@ struct NowRewardView: View {
     let close: () -> Void
     var kurs: String?          // was die Einheit fürs Ziel heißt („Du liegst vor deinem Zielkurs.“)
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var burst = false
+    @State private var shown = false
     @State private var value: Double
+    @State private var party = false
+
+    private static let partyKey = "glowrep.now.confetti"
+    private static let glut = Color(red: 0.886, green: 0.345, blue: 0.180)
 
     init(session: NowSession, color: Color, kurs: String? = nil, summary: @escaping () -> Void, close: @escaping () -> Void) {
         self.session = session
@@ -1165,6 +1172,7 @@ struct NowRewardView: View {
             HStack(spacing: 10) {
                 NowMark(color: color)
                 Text(session.best != nil ? "Neuer Bestwert" : "Geschafft").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .fixedSize()
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -1172,59 +1180,172 @@ struct NowRewardView: View {
                 }
                 .accessibilityLabel("Schließen")
             }
-            ZStack {
-                Circle().stroke(color, lineWidth: 2)
-                    .scaleEffect(burst ? 1.5 : 0.4).opacity(burst ? 0 : 0.8)
-                ForEach(0..<8, id: \.self) { i in
-                    Capsule().fill(color).frame(width: 3, height: i % 2 == 0 ? 16 : 10)
-                        .offset(y: burst ? -46 : -12)
-                        .opacity(burst ? 0 : 1)
-                        .rotationEffect(.degrees(Double(i) * 45))
-                }
-                NowSpark().fill(color).frame(width: 34, height: 34)
-                    .scaleEffect(burst ? 1 : 0.2)
+            card.padding(.top, 10)
+        }
+        .overlay(alignment: .top) {
+            if party {
+                NowConfetti()
+                    .frame(height: 760)
+                    .offset(y: -140)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            .frame(width: 96, height: 96)
-            .padding(.top, 14)
-            .accessibilityHidden(true)
+        }
+        .sensoryFeedback(.success, trigger: shown)
+        .onAppear(perform: start)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let b = session.best {
-                Text(b.name).font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 10)
-                Text(NowState.num(value) + " " + b.unit)
-                    .font(.system(size: 64, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: value))
-                    .minimumScaleFactor(0.6).lineLimit(1)
-                Text("\(NowState.num(b.delta)) \(b.unit) mehr als dein bisher Bestes." + (kurs.map { " " + $0 } ?? ""))
-                    .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top) {
+                    Text(b.name).font(.headline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    NowSpark().fill(Self.glut).frame(width: 26, height: 26)
+                        .scaleEffect(shown ? 1 : 0.2).rotationEffect(.degrees(shown ? 0 : -90))
+                        .accessibilityHidden(true)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(NowState.num(value))
+                        .font(.system(size: 72, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: value))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text(b.unit).font(.title.weight(.bold)).fixedSize()
+                    Spacer(minLength: 8)
+                    Text("+\(NowState.num(b.delta)) \(b.unit)")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Self.glut, in: Capsule())
+                        .fixedSize()
+                        .scaleEffect(shown ? 1 : 0.3).opacity(shown ? 1 : 0)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 14 }
+                }
+                bar(b).padding(.top, 14)
+                if let k = kurs {
+                    Text(k).font(.subheadline).foregroundStyle(.primary.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 14)
+                }
             } else {
                 NowSentence(lead: "\(session.title) geschafft.", rest: kurs.map { "Gut gemacht. " + $0 } ?? "Gut gemacht. Iss genug Eiweiß und geh früh ins Bett.")
-                    .padding(.top, 14)
             }
+            Divider().padding(.top, 16)
             HStack(spacing: 0) {
                 fact("\(session.minutes) min", "Dauer")
-                fact("\(session.sets)", "Sätze")
-                if session.volume > 0 { fact(NowState.num(session.volume, digits: 0), "kg bewegt") }
+                fact("\(session.sets)", session.sets == 1 ? "Satz" : "Sätze")
+                if session.volume > 0 { fact(NowState.num(session.volume, digits: 0) + " kg", "bewegt") }
             }
-            .padding(.top, 24)
-            Spacer(minLength: 28)
-            Button("Zusammenfassung", action: summary).buttonStyle(NowPrimaryStyle())
+            .padding(.top, 14)
+            Button("Zusammenfassung", action: summary).buttonStyle(NowPrimaryStyle()).padding(.top, 18)
         }
-        .sensoryFeedback(.success, trigger: burst)
-        .onAppear {
-            guard let b = session.best else { withAnimation(still ? nil : .spring(response: 0.5, dampingFraction: 0.6).delay(0.2)) { burst = true }; return }
-            if still { burst = true; value = b.value; return }
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.6).delay(0.2)) { burst = true }
-            withAnimation(.smooth(duration: 1.1).delay(0.45)) { value = b.value }
+        .padding(20)
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(RadialGradient(colors: [Self.glut.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: 130))
+                        .frame(width: 260, height: 260).offset(x: 90, y: -110)
+                        .opacity(session.best == nil ? 0 : 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
+    }
+
+    // Start → bisher → jetzt: der alte Bestwert als Strich, der Balken wächst darüber hinaus
+    private func bar(_ b: NowBest) -> some View {
+        let old = b.value - b.delta
+        let lo = min(b.start ?? old, old)
+        let span = max(0.0001, b.value - lo)
+        let oldF = (old - lo) / span
+        let fill = max(0, min(1, (value - lo) / span))
+        return VStack(spacing: 6) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.07))
+                    Capsule().fill(LinearGradient(colors: [Glow.ink, Self.glut], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(8, g.size.width * fill))
+                    Rectangle().fill(Color.secondary).frame(width: 2, height: 16)
+                        .offset(x: g.size.width * oldF - 1)
+                }
+            }
+            .frame(height: 8)
+            HStack {
+                if let s = b.start, s < old { Text("Start \(NowState.num(s)) \(b.unit)") }
+                Spacer()
+                Text("bisher \(NowState.num(old)) \(b.unit)")
+                Spacer()
+                Text("jetzt \(NowState.num(b.value)) \(b.unit)")
+            }
+            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Bisher \(NowState.num(old)) \(b.unit), jetzt \(NowState.num(b.value)) \(b.unit)")
+    }
+
+    private func start() {
+        // Konfetti nur beim ersten Öffnen dieses Trainings
+        var seen = UserDefaults.standard.stringArray(forKey: Self.partyKey) ?? []
+        let first = session.best != nil && !seen.contains(session.sid)
+        if first { seen = Array((seen + [session.sid]).suffix(30)); UserDefaults.standard.set(seen, forKey: Self.partyKey) }
+        guard let b = session.best else { withAnimation(still ? nil : .spring(response: 0.5, dampingFraction: 0.6).delay(0.2)) { shown = true }; return }
+        if still { shown = true; value = b.value; return }
+        if first { party = true }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.55).delay(0.25)) { shown = true }
+        withAnimation(.smooth(duration: 1.2).delay(0.35)) { value = b.value }
+        if first { DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { withAnimation(.easeOut(duration: 0.4)) { party = false } } }
     }
 
     private func fact(_ v: String, _ l: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(v).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(v).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             Text(l).font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// Konfetti in den App-Farben, fällt einmal über die Seite (Canvas, ohne eigene Zustände pro Teilchen)
+struct NowConfetti: View {
+    private struct Bit { let x: Double; let delay: Double; let speed: Double; let spin: Double; let sway: Double; let color: Color; let round: Bool; let size: Double }
+    private let bits: [Bit]
+    @State private var t0 = Date()
+
+    init() {
+        let cols: [Color] = [Color(red: 0.886, green: 0.345, blue: 0.180), Color(red: 0.290, green: 0.416, blue: 0.561),
+                             Color(red: 0.184, green: 0.620, blue: 0.384), Color(red: 0.949, green: 0.702, blue: 0.239),
+                             Color(red: 0.498, green: 0.608, blue: 0.741)]
+        var g = SystemRandomNumberGenerator()
+        bits = (0..<80).map { i in
+            Bit(x: Double.random(in: 0...1, using: &g), delay: Double.random(in: 0...0.6, using: &g),
+                speed: Double.random(in: 260...480, using: &g), spin: Double.random(in: -6...6, using: &g),
+                sway: Double.random(in: 10...36, using: &g), color: cols[i % cols.count], round: i % 3 == 0,
+                size: Double.random(in: 6...10, using: &g))
+        }
+    }
+
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            Canvas { c, size in
+                let t = ctx.date.timeIntervalSince(t0)
+                for b in bits {
+                    let tt = t - b.delay
+                    guard tt > 0 else { continue }
+                    let y = -20 + tt * b.speed
+                    guard y < size.height + 20 else { continue }
+                    let x = b.x * size.width + sin(tt * 3 + b.x * 10) * b.sway
+                    let fade = max(0, min(1, (size.height - y) / 160))
+                    var cc = c
+                    cc.opacity = fade
+                    cc.translateBy(x: x, y: y)
+                    cc.rotate(by: .radians(tt * b.spin))
+                    let r = CGRect(x: -b.size / 2, y: -b.size * 0.8, width: b.size, height: b.round ? b.size : b.size * 1.6)
+                    cc.fill(b.round ? Path(ellipseIn: r) : Path(roundedRect: r, cornerRadius: 2), with: .color(b.color))
+                }
+            }
+        }
+        .onAppear { t0 = Date() }
     }
 }
 
