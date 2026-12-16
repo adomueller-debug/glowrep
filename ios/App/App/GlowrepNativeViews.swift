@@ -5631,8 +5631,8 @@ private struct HrLine: View {
     var body: some View {
         GeometryReader { g in
             let pts: [CGPoint] = values.enumerated().map { i, v in
-                CGPoint(x: values.count > 1 ? g.size.width * CGFloat(i) / CGFloat(values.count - 1) : g.size.width / 2,
-                        y: g.size.height * (1 - CGFloat((v - lo) / max(1, hi - lo))))
+                CGPoint(x: values.count > 1 ? 5 + (g.size.width - 10) * CGFloat(i) / CGFloat(values.count - 1) : g.size.width / 2,
+                        y: 5 + (g.size.height - 10) * (1 - CGFloat((v - lo) / max(1, hi - lo))))
             }
             ZStack {
                 Path { p in
