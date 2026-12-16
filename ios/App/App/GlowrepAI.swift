@@ -71,7 +71,7 @@ enum CeladoAI {
         guard !q.isEmpty, q.count <= 200, available else { return false }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
-            let session = LanguageModelSession(instructions: """
+            let session = CeladoAI.session(instructions: """
             Du hilfst in einer Fitness-App, Übungen zu finden. Du liest, was die Person sucht, und wählst passende \
             Werte aus festen Listen. Wenn etwas nicht erwähnt wird, lass die Liste leer.
             """)
@@ -106,6 +106,15 @@ enum CeladoAI {
 #if canImport(FoundationModels)
 @available(iOS 26.0, *)
 extension CeladoAI {
+    // MARK: Ein Ort für die Modellwahl (Vorbereitung Pro, Jonas 2026-12-16)
+    // Alle KI-Funktionen holen ihre Session hier. Heute immer Apples Modell auf dem iPhone (gratis, privat).
+    // Später für Pro: ab iOS 27 nimmt LanguageModelSession jedes Modell nach Apples LanguageModel-Protokoll,
+    // z. B. Apples großes Server-Modell (Private Cloud Compute) oder Claude. Dann nur hier umschalten,
+    // Werkzeuge, Prüfungen und Oberfläche bleiben gleich. Was das kostet, entscheidet Jonas vorher.
+    static func session(tools: [any Tool] = [], instructions: String) -> LanguageModelSession {
+        LanguageModelSession(model: SystemLanguageModel.default, tools: tools, instructions: instructions)
+    }
+
     // Antwort mit festen Auswahllisten (DynamicGenerationSchema, anyOf): jede Liste nur mit erlaubten Werten,
     // dazu höchstens ein Ja/Nein-Feld. Leere Listen werden weggelassen.
     struct Choice { var lists: [String: [String]] = [:]; var flag = false }
@@ -145,7 +154,7 @@ extension CeladoAI {
         guard !t.isEmpty, t.count <= 600, available else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
-            let session = LanguageModelSession(instructions: """
+            let session = CeladoAI.session(instructions: """
             Du liest, was eine Person nach dem Krafttraining sagt, und schreibst jede genannte Übung als Eintrag auf.             Übernimm Zahlen genau so, wie sie gesagt wurden. Erfinde nichts. Unbekannte Zahlen sind 0.             „3 mal 8“ heißt 3 Sätze mit je 8 Wiederholungen. Gewicht in Kilogramm, Haltezeit in Sekunden.
             """)
             do {
@@ -171,7 +180,7 @@ extension CeladoAI {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let names = areas.compactMap { $0.count > 1 ? $0[1] : nil }
-            let session = LanguageModelSession(instructions: """
+            let session = CeladoAI.session(instructions: """
             Eine Person beschreibt Beschwerden beim Training. Ordne sie Körperbereichen aus einer festen Liste zu. \
             Warnzeichen sind: Unfall oder Sturz, Schwellung, Taubheit oder Kribbeln, Kraftverlust, sehr starke oder \
             nächtliche Schmerzen, Fieber, Schmerzen in der Brust, Atemnot, Schwindel. Stelle keine Diagnose.
@@ -200,7 +209,7 @@ extension CeladoAI {
         guard available else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 27.0, *) {
-            let session = LanguageModelSession(instructions: """
+            let session = CeladoAI.session(instructions: """
             Du erkennst auf Fotos aus dem Fitnessstudio, welches Trainingsgerät oder welche Übung zu sehen ist. \
             Nenne den üblichen deutschen Namen, zum Beispiel Beinpresse, Latzug, Brustpresse, Beinstrecker, Rudern am Kabel. \
             Schreib Text auf einem Schild am Gerät genau so ab, wie er dort steht. Erfinde nichts. \
