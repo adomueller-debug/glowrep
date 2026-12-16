@@ -3329,10 +3329,26 @@ struct PlanExercisePickSheet: View {
     @State private var q = ""
     @State private var hits: [Hit] = []
     @State private var added: Set<String> = []
+    // Übung per Foto (Jonas 2026-12-17: auch hier, nicht nur in „Übung hinzufügen“ im Training)
+    @ObservedObject private var photo = PhotoExerciseFlow.shared
 
     var body: some View {
         NavigationStack {
-            List(hits) { h in
+            List {
+                if q.isEmpty {
+                    Section {
+                        Button { byPhoto() } label: {
+                            Label {
+                                Text("Übung per Foto erkennen").fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: "camera").symbolA11y("camera")
+                            }
+                            .font(.body.weight(.semibold))
+                        }
+                        .tint(Glow.ink)
+                    }
+                }
+                ForEach(hits) { h in
                 Button { add(h) } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 1) {
@@ -3348,8 +3364,10 @@ struct PlanExercisePickSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(added.contains(h.id) ? "hinzugefügt" : "")
+                }
             }
             .listStyle(.insetGrouped)
+            .sheet(item: $photo.req) { r in PhotoExerciseSheet(req: r).environmentObject(engine) }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Brust, Maschine, Curl")
             .navigationTitle("Übung hinzufügen").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } }
@@ -3365,6 +3383,20 @@ struct PlanExercisePickSheet: View {
     private func add(_ h: Hit) {
         Task {
             if (await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(h.id)))") as? Bool) == true { added.insert(h.id) }
+        }
+    }
+
+    private func byPhoto() {
+        Task {
+            let cats = await engine.json("PICK_CATS") as? [String] ?? []
+            let eq = await engine.json("[...new Set(Object.values(EQ).concat('Körpergewicht'))]") as? [String] ?? []
+            guard let id = await PhotoExerciseFlow.shared.start(cats: cats, eq: eq) else { return }
+            if (await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(id)))") as? Bool) == true {
+                added.insert(id)
+                if !hits.contains(where: { $0.id == id }), let n = await engine.json("EX[\(jsString(id))]&&EX[\(jsString(id))].n") as? String {
+                    hits.insert(Hit(id: id, name: n, group: ""), at: 0)
+                }
+            }
         }
     }
 }
