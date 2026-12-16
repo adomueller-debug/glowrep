@@ -1150,6 +1150,8 @@ struct CalEvent: Identifiable, Equatable {
 
 struct CalendarSettings: View {
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var calCheck = GlowrepCalendarCheck.shared
+    @AppStorage("glow.calCheck") private var checkOn = false
     @State private var wk = Date()
     @State private var we = Date()
     @State private var events: [CalEvent] = []
@@ -1215,6 +1217,15 @@ struct CalendarSettings: View {
                 } header: { Text("Deine Trainingstage") } footer: {
                     Text("Antippen, um Wochentag oder Uhrzeit zu ändern. Liegt auf dem neuen Tag schon ein Training, tauschen die beiden. Zum Löschen nach links wischen.")
                 }
+            }
+            // „Kalender beachten“ zog von der alten Trainingsplan-Seite hierher (Jonas 2026-12-16)
+            Section {
+                Toggle("Termine prüfen", isOn: Binding(get: { checkOn && calCheck.allowed }, set: { v in
+                    if v { Task { _ = await calCheck.enable() } } else { checkOn = false }
+                }))
+                .tint(Glow.toggle)
+            } header: { Text("Überschneidungen") } footer: {
+                Text("Kollidiert ein Training mit einem Termin, zeigt Home oben einen Hinweis mit freien Zeiten. Nichts verlässt dein iPhone.")
             }
             Section {
                 DatePicker("Montag bis Freitag", selection: $wk, displayedComponents: .hourAndMinute)
@@ -1354,7 +1365,7 @@ struct AddTrainingDay: View {
                     .pickerStyle(.inline)
                     .labelsHidden()
                 } header: { Text("Wochentag") } footer: {
-                    Text("Der Tag startet leer. Übungen fügst du im Plan-Tab unter „Mein Trainingsplan“ hinzu.")
+                    Text("Das Training startet leer. Danach fügst du die Übungen hinzu.")
                 }
             }
             .navigationTitle("Trainingstag")
@@ -1652,7 +1663,10 @@ struct PlanBoard: View {
     @State private var showGoal = false      // Ziel ändern (Bildkacheln)
     @State private var showTpl = false       // Vorlage wechseln
     @State private var openTrain: TrainCard? // ein Training im Detail
+    @State private var openNew: TrainCard?   // neues Training, startet im Bearbeiten
     @State private var trainings: [TrainCard] = []
+    @State private var addDay = false        // „Training hinzufügen“ am Ende der Karten
+    @State private var freeDays: [Int] = []
     @State private var target = ""
     // Ziel-Zeile: zu = eine ruhige Zeile, auf = Weg zum Ziel mit Kurve. Die App merkt sich die Wahl (Jonas 2026-12-14).
     @AppStorage("glowrep.plan.goalOpen") private var goalOpen = false
@@ -1666,7 +1680,7 @@ struct PlanBoard: View {
         VStack(alignment: .leading, spacing: 12) {
             goalCard
             trainingsSection
-            PlanWeekBoard(compact: true) { if let a = act("Trainingsplan") { engine.tap(a) } }
+            PlanWeekBoard(compact: true) { day in if let k = day.key { openTrain = TrainCard(["key": k, "wd": day.wd]) } }
                 .padding(.top, 6)
             Text("Training").font(.title3.bold()).padding(.horizontal, 4).padding(.top, 10)
             rehaCard
@@ -1690,11 +1704,27 @@ struct PlanBoard: View {
         .sheet(isPresented: $showGoal, onDismiss: { Task { await reload() } }) {
             GoalSheet(again: assistant?.str("goalAct"))
         }
+        .sheet(isPresented: $addDay) {
+            AddTrainingDay(free: freeDays) { wd, name in
+                Task {
+                    let n = name.trimmingCharacters(in: .whitespaces)
+                    if let k = await engine.json("GW_EDIT.addDay(\(wd),\(jsString(n.isEmpty ? "Training" : n)))") as? String {
+                        await reload()
+                        try? await Task.sleep(nanoseconds: 450_000_000)
+                        openNew = TrainCard(["key": k, "wd": wd])
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $openNew, onDismiss: { Task { await reload() } }) { t in
+            TrainingSheet(key: t.key, wd: t.wd, editing: true)
+        }
         .sheet(isPresented: $showTpl, onDismiss: { Task { await reload() } }) {
             TemplateSheet()
         }
         .sheet(item: $openTrain, onDismiss: { Task { await reload() } }) { t in
-            TrainingSheet(key: t.key, wd: t.wd) { if let a = act("Trainingsplan") { engine.tap(a) } }
+            TrainingSheet(key: t.key, wd: t.wd)
         }
         .alert("Zielgewicht", isPresented: $editGoal) {
             TextField("kg", text: $target).keyboardType(.decimalPad)
@@ -1711,6 +1741,7 @@ struct PlanBoard: View {
         hkAsk = await GlowrepHealth.shared.weightNeedsAccess()
         await d.load(engine)
         trainings = TrainCard.parse(await engine.json("GW_TRAIN.list()"))
+        freeDays = (await engine.json("GW_EDIT.free()") as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         rehaOn = d.reha
     }
 
@@ -1858,6 +1889,20 @@ struct PlanBoard: View {
                         ForEach(trainings) { t in
                             Button { openTrain = t } label: { TrainCardView(t: t) }
                                 .buttonStyle(.plain)
+                        }
+                        if !freeDays.isEmpty {
+                            Button { addDay = true } label: {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "plus").symbolA11y("plus").font(.title3.weight(.semibold))
+                                    Text("Training hinzufügen").font(.footnote.weight(.semibold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                                }
+                                .foregroundStyle(Glow.ink)
+                                .frame(width: 110).frame(maxHeight: .infinity)
+                                .padding(14)
+                                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -2490,8 +2535,8 @@ struct PlanWeekBoard: View {
     // compact: Plan-Hauptseite (Entwurf A, Jonas 2026-12-14). Kopf „Diese Woche“ mit Pfeil zur nächsten Woche statt
     // Umschalter, kein Hilfetext, Tippen auf ein Training öffnet den Trainingsplan.
     let compact: Bool
-    let open: (() -> Void)?
-    init(compact: Bool = false, open: (() -> Void)? = nil) { self.compact = compact; self.open = open }
+    let open: ((PlanDay) -> Void)?           // Übungen eines Trainings ansehen (Trainingsseite)
+    init(compact: Bool = false, open: ((PlanDay) -> Void)? = nil) { self.compact = compact; self.open = open }
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @ObservedObject private var cal = GlowrepCalendarCheck.shared
@@ -2509,7 +2554,7 @@ struct PlanWeekBoard: View {
     @State private var dragOff: CGSize = .zero
     @State private var frames: [String: CGRect] = [:]
     @State private var dragStart: CGPoint = .zero
-    @State private var menuFor: PlanDay?          // Antippen: Menü zum Verschieben (Ziehen ist nicht für jeden auffindbar)
+    @State private var moveFor: PlanDay?          // Antippen: Blatt mit Uhrzeit, Tag-Kacheln, Nur diese/Jede Woche (Jonas 2026-12-16, Entwurf A)
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var base: Bool { mode == 2 }
@@ -2556,22 +2601,12 @@ struct PlanWeekBoard: View {
         .sensoryFeedback(.selection, trigger: target)
         .sensoryFeedback(.impact(weight: .medium), trigger: dragID) { _, new in new != nil }
         .onChange(of: importer.done) { Task { await load() } }
-        .confirmationDialog(menuFor.map { "\(label($0)) · \(dayName($0))" } ?? "", isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }), titleVisibility: .visible, presenting: menuFor) { day in
-            ForEach(days.filter { $0.id != day.id && !$0.locked }) { to in
-                Button(to.key == nil ? "Auf \(dayLabel(to)) verschieben" : "Mit \(dayLabel(to)) tauschen (\(label(to)))") {
-                    // erst das Menü schließen lassen, dann ggf. die Rückfrage zeigen
-                    Task { try? await Task.sleep(nanoseconds: 350_000_000); drop(day, on: to) }
-                }
-            }
-            if day.time != nil { Button("Uhrzeit ändern") { timeFor = day } }
-            if compact, let open { Button("Trainingsplan öffnen") { open() } }
-            Button("Abbrechen", role: .cancel) {}
+        .sheet(item: $moveFor) { day in
+            MoveSheet(day: day, week: days, base: base, title: label(day), sub: sub(day.key),
+                      save: { to, every, hm in applyMove(day, to, every, hm) },
+                      showTraining: open == nil ? nil : { open?(day) })
+                .presentationDetents([.large])
         }
-    }
-
-    private func dayLabel(_ d: PlanDay) -> String {
-        if let n = d.d { return "\(CalendarSettings.days[d.wd]), \(n)." }
-        return CalendarSettings.days[d.wd]
     }
 
     private var askTitle: String {
@@ -2690,9 +2725,9 @@ struct PlanWeekBoard: View {
                 .offset(dragID == day.id ? dragOff : .zero)
                 // Halten und ziehen als UIKit-Geste (HoldDrag): ab iOS 18 blockiert die SwiftUI-Geste sonst das Scrollen
                 .modifier(HoldDrag(began: { p in pickUp(day, p) }, changed: { p in dragTo(day, p) }, ended: { ok in release(day, ok) }))
-                .onTapGesture { if dragID == nil { if day.locked { if compact { open?() } } else { menuFor = day } } }
-                .accessibilityAction(named: "Verschieben") { if !day.locked { menuFor = day } }
-                .accessibilityAction(named: "Trainingsplan öffnen") { open?() }
+                .onTapGesture { if dragID == nil { if day.locked { if k != "Y" { open?(day) } } else { moveFor = day } } }
+                .accessibilityAction(named: "Verschieben") { if !day.locked { moveFor = day } }
+                .accessibilityAction(named: "Übungen ansehen") { if k != "Y" { open?(day) } }
             } else {
                 // Ruhetag schmal und leise; die gestrichelte Ablagefläche erscheint erst beim Ziehen
                 HStack {
@@ -2802,6 +2837,21 @@ struct PlanWeekBoard: View {
     private func run(_ from: PlanDay, _ to: PlanDay, _ how: String) {
         let code = base ? "GW_PLAN.moveBase(\(from.wd),\(to.wd))" : "GW_PLAN.move(\(jsString(from.id)),\(jsString(to.id)),\(jsString(how)))"
         Task { _ = await engine.json(code); await load() }
+    }
+
+    // aus dem Verschieben-Blatt: Tag (diese Woche oder jede Woche) und/oder Uhrzeit
+    private func applyMove(_ from: PlanDay, _ to: PlanDay?, _ every: Bool, _ hm: String?) {
+        Task {
+            if let to {
+                if every { _ = await engine.json("GW_PLAN.moveBase(\(from.wd),\(to.wd))") }
+                else { _ = await engine.json("GW_PLAN.move(\(jsString(from.id)),\(jsString(to.id)),'swap')") }
+            }
+            if let hm {
+                if every { _ = await engine.json("GW_PLAN.baseTime(\(jsString(from.key ?? "")),\(jsString(hm)))") }
+                else { _ = await engine.json("GW_PLAN.time(\(jsString(to?.id ?? from.id)),\(jsString(hm)))") }
+            }
+            await load()
+        }
     }
 
     private func setTime(_ d: PlanDay, _ hm: String?) {
@@ -2963,31 +3013,56 @@ struct TrainCardView: View {
     }
 }
 
-// Ein Training: Wochentag, Uhrzeit, Übungen mit Start → Ziel. Erklärungen hinter ⓘ.
+// Ein Training: Wochentag, Uhrzeit, Übungen mit Start → Ziel. „Bearbeiten“ schaltet die Seite selbst um (Jonas 2026-12-16):
+// löschen, ziehen zum Sortieren, Antippen zeigt Sätze, Wdh. und Pause. Die extra Trainingsplan-Seite braucht es dafür nicht mehr.
+struct TrainItem: Identifiable, Equatable {
+    let id: String
+    let ex: String
+    let name: String
+    var sets: Int
+    var reps: String
+    var rest: Int
+    let unit: String
+    let start: String?
+    let goal: String?
+}
+
 struct TrainingSheet: View {
     let key: String
-    let edit: () -> Void
     @State private var wd: Int
-    init(key: String, wd: Int, edit: @escaping () -> Void) { self.key = key; self.edit = edit; _wd = State(initialValue: wd) }
+    @State private var editing: Bool
+    init(key: String, wd: Int, editing: Bool = false) {
+        self.key = key
+        _wd = State(initialValue: wd)
+        _editing = State(initialValue: editing)
+    }
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @State private var card: TrainCard?
     @State private var used: Set<Int> = []
-    @State private var items: [[String: Any]] = []
+    @State private var items: [TrainItem] = []
     @State private var time = Date()
     @State private var loaded = false
     @State private var info = false
+    @State private var open: String?          // Übung, deren Felder gerade offen sind
+    @State private var picking = false
+    @State private var askDelete = false
+    @State private var solo = false
+
+    private static let rests = [30, 45, 60, 75, 90, 120, 150, 180, 240]
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let c = card {
+            List {
+                if let c = card {
+                    Section {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(c.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
-                            Text([c.sub, c.n == 1 ? "1 Übung" : "\(c.n) Übungen", "ca. \(c.min) min"].compactMap { $0 }.joined(separator: " · "))
+                            Text([c.sub, items.count == 1 ? "1 Übung" : "\(items.count) Übungen", "ca. \(c.min) min"].compactMap { $0 }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 6, trailing: 4))
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text("Jede Woche am").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -2995,58 +3070,89 @@ struct TrainingSheet: View {
                                 DatePicker("Uhrzeit", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
                             }
                             FlowLayout(spacing: 6) {
-                                ForEach(CalendarSettings.order, id: \.self) { w in
-                                    let on = w == c.wd
-                                    Button { moveTo(w) } label: {
-                                        Text(wdShort[w]).font(.subheadline.weight(.semibold))
-                                            .frame(minWidth: 30)
-                                            .padding(.horizontal, 6).padding(.vertical, 6)
-                                            .foregroundStyle(on ? Glow.onInk : (used.contains(w) ? Color.secondary : Color.primary))
-                                            .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(CalendarSettings.days[w] + (used.contains(w) ? ", schon ein Training, wird getauscht" : ""))
-                                    .accessibilityAddTraits(on ? .isSelected : [])
-                                }
+                                ForEach(CalendarSettings.order, id: \.self) { w in dayCapsule(w, on: w == c.wd) }
                             }
                         }
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Übungen · Start → Ziel").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                                Spacer()
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                    }
+                    Section {
+                        if items.isEmpty {
+                            Text(editing ? "Noch keine Übungen." : "Noch keine Übungen. Tippe auf „Bearbeiten“, um welche hinzuzufügen.")
+                                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        ForEach($items) { $it in
+                            exRow($it)
+                                .deleteDisabled(!editing)
+                                .moveDisabled(!editing)
+                        }
+                        .onDelete { remove($0) }
+                        .onMove { move($0, $1) }
+                        if editing {
+                            Button { picking = true } label: {
+                                Label("Übung hinzufügen", systemImage: "plus.circle.fill").font(.body.weight(.semibold))
+                            }
+                            .tint(Glow.ink)
+                        }
+                    } header: {
+                        HStack {
+                            Text(editing ? "Übungen" : "Übungen · Start → Ziel").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            if editing {
+                                Text("ziehen zum Sortieren").font(.footnote).foregroundStyle(.secondary)
+                            } else {
                                 Button { info = true } label: {
                                     Image(systemName: "info.circle").symbolA11y("info.circle").font(.body).foregroundStyle(.secondary).tapArea()
                                 }
                                 .accessibilityLabel("Was bedeuten Start und Ziel?")
                             }
-                            if items.isEmpty {
-                                Text("Noch keine Übungen. Tippe auf „Bearbeiten“, um welche hinzuzufügen.")
-                                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            }
-                            VStack(spacing: 0) {
-                                ForEach(Array(items.enumerated()), id: \.offset) { i, it in
-                                    if i > 0 { Divider().padding(.leading, 16) }
-                                    exRow(it)
-                                }
-                            }
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         }
-                    } else if loaded {
-                        Text("Dieses Training gibt es nicht mehr.").foregroundStyle(.secondary)
+                        .textCase(nil)
                     }
+                    if editing {
+                        Section {
+                            Button(role: .destructive) { askDelete = true } label: {
+                                Text("Training löschen").frame(maxWidth: .infinity)
+                            }
+                            .disabled(solo)
+                        } footer: {
+                            if solo { Text("Ein Training muss im Plan bleiben.") }
+                        }
+                    }
+                } else if loaded {
+                    Text("Dieses Training gibt es nicht mehr.").foregroundStyle(.secondary)
                 }
-                .padding(16)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .background(Glow.bg.ignoresSafeArea())
+            .environment(\.editMode, .constant(editing ? .active : .inactive))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { dismiss(); Task { try? await Task.sleep(nanoseconds: 400_000_000); edit() } } }
+                if editing {
+                    ToolbarItem(placement: .confirmationAction) { Button("Fertig") { finishEdit() }.fontWeight(.semibold) }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                    if card != nil {
+                        ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { withAnimation(.snappy) { editing = true } } }
+                    }
+                }
             }
             .alert("Start und Ziel", isPresented: $info) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Start ist dein Wert aus dem ersten Training. Das Ziel rechnet celado aus deiner Erfahrung und dem Zeitraum deines Ziels aus. Beides änderst du über „Bearbeiten“.")
+                Text("Start ist dein Wert aus dem ersten Training. Das Ziel rechnet celado aus deiner Erfahrung und dem Zeitraum deines Ziels aus.")
+            }
+            .confirmationDialog("Training löschen?", isPresented: $askDelete, titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) {
+                    Task { _ = await engine.json("GW_EDIT.del(\(jsString(key)))"); dismiss() }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Das Training verschwindet aus dem Plan. Bisherige Trainings bleiben in Trends erhalten.")
+            }
+            .sheet(isPresented: $picking, onDismiss: { Task { await load() } }) {
+                ExercisePickSheet(key: key)
             }
         }
         .task { await load() }
@@ -3056,27 +3162,114 @@ struct TrainingSheet: View {
             guard hm != c.time else { return }
             Task { _ = await engine.json("GW_PLAN.baseTime(\(jsString(c.key)),\(jsString(hm)))") }
         }
+        .onChange(of: open) { old, _ in if let old { saveReps(old) } }
     }
 
-    private func exRow(_ it: [String: Any]) -> some View {
-        let sets = (it["sets"] as? NSNumber)?.intValue ?? 0
-        let reps = it["reps"] as? String ?? ""
-        let unit = it["unit"] as? String ?? ""
-        let st = it["start"] as? String, gl = it["goal"] as? String
-        return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(it["name"] as? String ?? "").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                Text("\(sets) × \(reps)\(unit.isEmpty ? "" : " " + unit)").font(.subheadline).foregroundStyle(.secondary)
+    private func dayCapsule(_ w: Int, on: Bool) -> some View {
+        Button { moveTo(w) } label: {
+            Text(wdShort[w]).font(.subheadline.weight(.semibold))
+                .frame(minWidth: 30)
+                .padding(.horizontal, 6).padding(.vertical, 6)
+                .foregroundStyle(on ? Glow.onInk : (used.contains(w) ? Color.secondary : Color.primary))
+                .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(CalendarSettings.days[w] + (used.contains(w) ? ", schon ein Training, wird getauscht" : ""))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private static func restText(_ s: Int) -> String {
+        if s < 60 { return "\(s) s" }
+        return s % 60 == 0 ? "\(s / 60) min" : String(format: "%d:%02d min", s / 60, s % 60)
+    }
+
+    @ViewBuilder private func exRow(_ it: Binding<TrainItem>) -> some View {
+        let v = it.wrappedValue
+        let isOpen = editing && open == v.id
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(v.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text("\(v.sets) × \(v.reps)\(v.unit.isEmpty ? "" : " " + v.unit)" + (editing ? " · Pause \(Self.restText(v.rest))" : ""))
+                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if editing {
+                    Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                } else if let st = v.start {
+                    Text(v.goal.map { "\(st) → \($0)" } ?? st).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Start offen").font(.subheadline).foregroundStyle(.tertiary)
+                }
             }
-            Spacer(minLength: 8)
-            if let st {
-                Text(gl.map { "\(st) → \($0)" } ?? st).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Start offen").font(.subheadline).foregroundStyle(.tertiary)
+            .contentShape(Rectangle())
+            .onTapGesture { if editing { withAnimation(.snappy) { open = isOpen ? nil : v.id } } }
+            .accessibilityAddTraits(editing ? .isButton : [])
+            .accessibilityHint(editing ? (isOpen ? "Felder schließen" : "Sätze, Wiederholungen und Pause ändern") : "")
+            if isOpen {
+                VStack(spacing: 8) {
+                    Stepper(value: Binding(get: { it.wrappedValue.sets }, set: { n in it.wrappedValue.sets = n; save(v.id, "sets", "\(n)") }), in: 1...10) {
+                        HStack {
+                            Text("Sätze")
+                            Spacer(minLength: 8)
+                            Text("\(it.wrappedValue.sets)").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack {
+                        Text(v.unit == "s" ? "Sekunden" : "Wiederholungen").fixedSize()
+                        Spacer(minLength: 8)
+                        TextField("8–12", text: it.reps)
+                            .multilineTextAlignment(.trailing).monospacedDigit()
+                            .submitLabel(.done).onSubmit { saveReps(v.id) }
+                            .frame(maxWidth: 120)
+                    }
+                    Picker("Pause", selection: Binding(get: { it.wrappedValue.rest }, set: { n in it.wrappedValue.rest = n; save(v.id, "rest", "\(n)") })) {
+                        ForEach(Array(Set(Self.rests + [v.rest])).sorted(), id: \.self) { s in Text(Self.restText(s)).tag(s) }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Glow.ink)
+                }
+                .padding(12)
+                .background(Glow.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 11)
+        .padding(.vertical, 2)
+    }
+
+    private func index(_ id: String) -> Int? { items.firstIndex { $0.id == id } }
+
+    private func save(_ id: String, _ f: String, _ v: String) {
+        guard let i = index(id) else { return }
+        Task { _ = await engine.json("GW_EDIT.set(\(jsString(key)),\(i),\(jsString(f)),\(jsString(v)))") }
+    }
+
+    private func saveReps(_ id: String) {
+        guard let i = index(id) else { return }
+        let r = items[i].reps.trimmingCharacters(in: .whitespaces)
+        guard !r.isEmpty else { return }
+        save(id, "reps", r)
+    }
+
+    private func remove(_ set: IndexSet) {
+        let list = set.sorted(by: >)
+        items.remove(atOffsets: set)
+        Task { for i in list { _ = await engine.json("GW_EDIT.rm(\(jsString(key)),\(i))") } }
+    }
+
+    private func move(_ from: IndexSet, _ to: Int) {
+        guard let a = from.first else { return }
+        items.move(fromOffsets: from, toOffset: to)
+        let b = to > a ? to - 1 : to
+        guard a != b else { return }
+        Task { _ = await engine.json("GW_EDIT.mv(\(jsString(key)),\(a),\(b))") }
+    }
+
+    private func finishEdit() {
+        if let o = open { saveReps(o) }
+        withAnimation(.snappy) { open = nil; editing = false }
+        Task { try? await Task.sleep(nanoseconds: 300_000_000); await load() }
     }
 
     private func load() async {
@@ -3084,7 +3277,17 @@ struct TrainingSheet: View {
         let c = TrainCard(o)
         card = c
         used = Set((o["used"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
-        items = o["items"] as? [[String: Any]] ?? []
+        solo = o["solo"] as? Bool ?? false
+        var seen: [String: Int] = [:]
+        items = (o["items"] as? [[String: Any]] ?? []).map { it in
+            let ex = it["ex"] as? String ?? ""
+            let n = seen[ex, default: 0]; seen[ex] = n + 1
+            return TrainItem(id: "\(ex)#\(n)", ex: ex, name: it["name"] as? String ?? ex,
+                             sets: (it["sets"] as? NSNumber)?.intValue ?? 3, reps: it["reps"] as? String ?? "",
+                             rest: (it["rest"] as? NSNumber)?.intValue ?? 90, unit: it["unit"] as? String ?? "",
+                             start: it["start"] as? String, goal: it["goal"] as? String)
+        }
+        loaded = false
         time = CalendarSettings.date(c.time.isEmpty ? "16:30" : c.time)
         try? await Task.sleep(nanoseconds: 50_000_000)
         loaded = true
@@ -3093,7 +3296,271 @@ struct TrainingSheet: View {
     // anderer Wochentag: steht dort schon ein Training, tauschen die beiden (wie Ziehen in „Jede Woche“)
     private func moveTo(_ w: Int) {
         guard let c = card, w != c.wd else { return }
-        Task { _ = await engine.json("GW_PLAN.moveBase(\(c.wd),\(w))"); wd = w; loaded = false; await load() }
+        Task { _ = await engine.json("GW_PLAN.moveBase(\(c.wd),\(w))"); wd = w; await load() }
+    }
+}
+
+// Übung zum Training hinzufügen: Suche im Katalog, jedes Antippen fügt hinzu, das Blatt bleibt offen
+struct ExercisePickSheet: View {
+    struct Hit: Identifiable { let id: String; let name: String; let group: String }
+    let key: String
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    @State private var hits: [Hit] = []
+    @State private var added: Set<String> = []
+
+    var body: some View {
+        NavigationStack {
+            List(hits) { h in
+                Button { add(h) } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(h.name).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                            if !h.group.isEmpty { Text(h.group).font(.footnote).foregroundStyle(.secondary) }
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: added.contains(h.id) ? "checkmark.circle.fill" : "plus.circle")
+                            .symbolA11y(added.contains(h.id) ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.title3).foregroundStyle(Glow.ink)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(added.contains(h.id) ? "hinzugefügt" : "")
+            }
+            .listStyle(.insetGrouped)
+            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Brust, Maschine, Curl")
+            .navigationTitle("Übung hinzufügen").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } }
+            .task(id: q) {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                let a = await engine.json("GW_EDIT.search(\(jsString(q)))") as? [[String: Any]] ?? []
+                hits = a.map { Hit(id: $0["id"] as? String ?? "", name: $0["n"] as? String ?? "", group: $0["g"] as? String ?? "") }
+            }
+            .sensoryFeedback(.success, trigger: added.count)
+        }
+    }
+
+    private func add(_ h: Hit) {
+        Task {
+            if (await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(h.id)))") as? Bool) == true { added.insert(h.id) }
+        }
+    }
+}
+
+// Verschieben in der Plan-Woche (Jonas 2026-12-16, Entwurf A): Antippen öffnet dieses Blatt mit Uhrzeit,
+// den Tagen der Woche als Kacheln und „Nur diese Woche“ oder „Jede Woche“.
+struct MoveSheet: View {
+    let day: PlanDay
+    let week: [PlanDay]
+    let base: Bool
+    let title: String
+    let sub: String?
+    let save: (_ to: PlanDay?, _ every: Bool, _ time: String?) -> Void
+    let showTraining: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
+    @State private var to: PlanDay?
+    @State private var every = false
+    @State private var t = Date()
+
+    private var hm: String? {
+        let v = CalendarSettings.hm(t)
+        return v == day.time ? nil : v
+    }
+    private var changed: Bool { to != nil || hm != nil }
+    private var allEvery: Bool { base || every }
+
+    private func name(_ d: PlanDay) -> String {
+        if !allEvery, let n = d.d { return "\(CalendarSettings.days[d.wd]), \(n)." }
+        return CalendarSettings.days[d.wd]
+    }
+    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : PlanFocus.shared.title(d.key ?? "") }
+
+    private var dateLine: String {
+        var p: [String] = []
+        if let sub, !sub.isEmpty { p.append(sub) }
+        if let n = day.d, !base { p.append("\(CalendarSettings.days[day.wd]), \(n).") } else { p.append(CalendarSettings.days[day.wd]) }
+        return p.joined(separator: " · ")
+    }
+
+    private var note: String {
+        guard let to else { return "Tippe auf einen Tag, um das Training dorthin zu legen." }
+        if to.key != nil { return "Am \(name(to)) ist \(label(to)). Die beiden tauschen\(allEvery ? " ab jetzt jede Woche" : " nur in dieser Woche")." }
+        return "\(name(to)) ist frei.\(allEvery ? " Das gilt ab jetzt jede Woche." : " Das gilt nur für diese Woche.")"
+    }
+
+    private var buttonText: String {
+        guard let to else { return "Uhrzeit sichern" }
+        return to.key != nil ? "Mit \(name(to)) tauschen" : "Auf \(name(to)) legen"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                        Text(dateLine).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack {
+                        Text("Uhrzeit").font(.body)
+                        Spacer(minLength: 8)
+                        DatePicker("Uhrzeit", selection: $t, displayedComponents: .hourAndMinute).labelsHidden()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    Text("Tag wählen").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { ForEach(week) { w in tile(w).frame(maxWidth: .infinity) } }
+                        FlowLayout(spacing: 6) { ForEach(week) { w in tile(w).frame(minWidth: 64) } }
+                    }
+                    if !base {
+                        Picker("Gilt", selection: $every) {
+                            Text("Nur diese Woche").tag(false)
+                            Text("Jede Woche").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+                    if let showTraining, day.key != "Y" {
+                        Button { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showTraining() } } label: {
+                            Label("Übungen ansehen", systemImage: "list.bullet").font(.subheadline.weight(.semibold))
+                        }
+                        .tint(Glow.ink)
+                        .padding(.horizontal, 4)
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 80)
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                Button { save(to, allEvery, hm); dismiss() } label: {
+                    Text(buttonText).font(.headline).frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
+                }
+                .glowStyle(prominent: true, floating: true).buttonBorderShape(.capsule).controlSize(.large)
+                .disabled(!changed)
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+        }
+        .onAppear { t = CalendarSettings.date(day.time ?? "16:30") }
+        .sensoryFeedback(.selection, trigger: to?.id)
+    }
+
+    @ViewBuilder private func tile(_ w: PlanDay) -> some View {
+        let mine = w.id == day.id
+        let sel = to?.id == w.id
+        let off = w.locked && !allEvery
+        Button { to = mine ? nil : w } label: {
+            VStack(spacing: 1) {
+                Text(String(CalendarSettings.days[w.wd].prefix(2))).font(.caption.weight(.semibold))
+                    .foregroundStyle(sel ? Glow.onInk.opacity(0.85) : .secondary)
+                if let n = w.d, !base {
+                    Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(sel ? Glow.onInk : .primary)
+                }
+                Circle().fill(w.key != nil && !mine ? (sel ? Glow.onInk : Color.secondary.opacity(0.6)) : .clear).frame(width: 5, height: 5)
+            }
+            .padding(.vertical, 8).frame(maxWidth: .infinity)
+            .background {
+                if sel {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Glow.ink)
+                } else if mine {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                } else {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(off)
+        .opacity(off ? 0.4 : 1)
+        .accessibilityLabel(name(w) + (mine ? ", jetzt hier" : w.key != nil ? ", \(label(w)), wird getauscht" : ", frei"))
+        .accessibilityAddTraits(sel ? .isSelected : [])
+    }
+}
+
+// Home: Hinweis oben, wenn ein Training heute oder morgen mit einem Kalendertermin kollidiert (Jonas 2026-12-16)
+struct ClashBanner: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var cal = GlowrepCalendarCheck.shared
+    @AppStorage("glowrep.clash.ok") private var okKey = ""
+    @AppStorage("glow.calCheck") private var checkOn = false
+    @State private var week: [PlanDay] = []
+    @State private var hit: PlanDay?
+    @State private var text = ""
+    @State private var fix: PlanDay?
+
+    var body: some View {
+        Group {
+            if let d = hit {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").symbolA11y("exclamationmark.triangle.fill")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.orange)
+                        .frame(width: 34, height: 34).background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Training und Termin überschneiden sich").font(.headline).fixedSize(horizontal: false, vertical: true)
+                        Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { otherButton(d); okButton(d) }
+                            VStack(alignment: .leading, spacing: 8) { otherButton(d); okButton(d) }
+                        }
+                        .padding(.top, 6)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .task(id: "\(engine.dataRev)|\(checkOn)|\(cal.allowed)|\(okKey)") { await load() }
+        .sheet(item: $fix) { d in
+            ClashSheet(day: d, week: week) { c in resolve(d, c) }
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func otherButton(_ d: PlanDay) -> some View {
+        Button { fix = d } label: { Text("Andere Zeit").font(.subheadline.weight(.semibold)).fixedSize() }
+            .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.small)
+    }
+    private func okButton(_ d: PlanDay) -> some View {
+        Button { withAnimation(.snappy) { okKey = "\(d.id)|\(d.time ?? "")" } } label: { Text("Passt so").font(.subheadline.weight(.semibold)).fixedSize() }
+            .tint(Glow.ink).glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+    }
+
+    private func load() async {
+        guard checkOn, cal.allowed else { hit = nil; return }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date()), tomorrow = f.string(from: Date().addingTimeInterval(86400))
+        var all: [PlanDay] = []
+        for w in [0, 1] {
+            if let a = await engine.json("GW_PLAN.week(\(w))") as? [[String: Any]] { all += a.map { PlanDay($0, base: false) } }
+        }
+        await PlanFocus.shared.load(engine)
+        for d in all where (d.id == today || d.id == tomorrow) && "\(d.id)|\(d.time ?? "")" != okKey {
+            guard let e = cal.conflict(d), let t = d.time else { continue }
+            let name = d.key == "Y" ? "Yoga" : PlanFocus.shared.title(d.key ?? "")
+            let when = d.id == today ? "Heute" : "Morgen"
+            text = "\(when) \(name) um \(t), „\(e.title ?? "Termin")“ \(CalendarSettings.hm(e.startDate)) bis \(CalendarSettings.hm(e.endDate))."
+            let i = all.firstIndex { $0.id == d.id } ?? 0
+            week = i < 7 ? Array(all.prefix(7)) : Array(all.dropFirst(7))
+            withAnimation(.snappy) { hit = d }
+            return
+        }
+        withAnimation(.snappy) { hit = nil }
+    }
+
+    private func resolve(_ d: PlanDay, _ c: ClashSheet.Choice) {
+        Task {
+            if c.date != d.id { _ = await engine.json("GW_PLAN.move(\(jsString(d.id)),\(jsString(c.date)),'swap')") }
+            _ = await engine.json("GW_PLAN.time(\(jsString(c.date)),\(jsString(c.time)))")
+            await load()
+        }
     }
 }
 
@@ -3106,6 +3573,7 @@ struct TemplateSheet: View {
     @State private var days: Set<Int> = [1, 3, 5]
     @State private var step = 0
     @State private var preview: [[String: Any]] = []
+    @State private var importing = false
 
     var body: some View {
         NavigationStack {
@@ -3115,6 +3583,23 @@ struct TemplateSheet: View {
                         Text("Wie willst du trainieren?").font(.title.bold()).fixedSize(horizontal: false, vertical: true)
                         Text("Direkt wählen. Die Fragen brauchst du dafür nicht.").font(.subheadline).foregroundStyle(.secondary)
                         ForEach(Array(list.enumerated()), id: \.offset) { _, o in tplRow(o) }
+                        // Plan importieren zog von der alten Trainingsplan-Seite hierher (Jonas 2026-12-16)
+                        Button { importing = true } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "square.and.arrow.down").symbolA11y("square.and.arrow.down")
+                                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Glow.ink).frame(width: 74)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Plan importieren").font(.headline).foregroundStyle(.primary)
+                                    Text("Aus Foto, Datei oder Text").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
                     } else {
                         Text("An welchen Tagen?").font(.title.bold())
                         Text("2 bis 6 Tage. Du kannst sie später jederzeit verschieben.").font(.subheadline).foregroundStyle(.secondary)
@@ -3181,6 +3666,9 @@ struct TemplateSheet: View {
             preview = await engine.json("GW_TPL.preview(\(jsString(pick)),[\(days.sorted().map(String.init).joined(separator: ","))])") as? [[String: Any]] ?? []
         }
         .sensoryFeedback(.selection, trigger: pick)
+        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
+            PlanImportSheet().environmentObject(engine)
+        }
     }
 
     private func tplRow(_ o: [String: Any]) -> some View {
