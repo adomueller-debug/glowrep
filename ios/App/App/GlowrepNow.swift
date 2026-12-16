@@ -1518,7 +1518,7 @@ enum NowModel {
         case .available: break
         case .unavailable(let r): return (nil, "Modell nicht bereit (\(r))")
         }
-        let session = LanguageModelSession(instructions: """
+        let session = CeladoAI.session(instructions: """
         Du bist der ruhige Coach der Fitness-App celado. Du formulierst einen vorgegebenen Hinweis neu: freundlich, \
         direkt, in Du-Form, auf Deutsch, ohne Ausrufezeichen, ohne Emojis, ohne Fachbegriffe. Erfinde keine Fakten. \
         Übernimm Zahlen, Uhrzeiten und Namen genau so wie vorgegeben und füge keine neuen hinzu.

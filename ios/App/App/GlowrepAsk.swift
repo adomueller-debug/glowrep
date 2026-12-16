@@ -161,7 +161,7 @@ final class AskChat {
     """
 
     private func make() -> LanguageModelSession {
-        let s = LanguageModelSession(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool(), AskLogTool(), AskPlanTool()], instructions: Self.instructions)
+        let s = CeladoAI.session(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool(), AskLogTool(), AskPlanTool()], instructions: Self.instructions)
         session = s
         return s
     }
