@@ -234,6 +234,8 @@ struct HomeScreen: View {
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { scrolled = -$0 }
                     // „Jetzt dran“ (Jonas 2026-12-15): oben die eine Sache, die jetzt dran ist, als Satz mit Knopf,
                     // darunter „Dein Tag“ und der Weg zum Ziel. Neuer Besuch = neue id, damit die Animationen wieder laufen.
+                    // Hinweis nur, wenn ein Training heute oder morgen mit einem Kalendertermin kollidiert (Jonas 2026-12-16)
+                    ClashBanner()
                     NowHome(train: train, supps: supps, week: week, state: now) { v in top = v }
                         .id(visit)
                     // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
