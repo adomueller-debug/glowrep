@@ -3172,7 +3172,7 @@ struct TrainingSheet: View {
                 Text("Das Training verschwindet aus dem Plan. Bisherige Trainings bleiben in Trends erhalten.")
             }
             .sheet(isPresented: $picking, onDismiss: { Task { await load() } }) {
-                ExercisePickSheet(key: key)
+                PlanExercisePickSheet(key: key)
             }
         }
         .task { await load() }
@@ -3321,7 +3321,7 @@ struct TrainingSheet: View {
 }
 
 // Übung zum Training hinzufügen: Suche im Katalog, jedes Antippen fügt hinzu, das Blatt bleibt offen
-struct ExercisePickSheet: View {
+struct PlanExercisePickSheet: View {
     struct Hit: Identifiable { let id: String; let name: String; let group: String }
     let key: String
     @EnvironmentObject var engine: GlowrepEngine

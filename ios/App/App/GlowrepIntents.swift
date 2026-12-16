@@ -204,16 +204,23 @@ struct ExerciseVisualQuery: IntentValueQuery {
     func values(for input: SemanticContentDescriptor) async throws -> [ExerciseEntity] {
         let items = CeladoCatalog.items()
         guard !items.isEmpty else { return [] }
-        var strong = "", weak = input.labels.joined(separator: " ")
+        var strong = ""
+        var weak: String = input.labels.joined(separator: " ")
         var cats: [String] = [], eq: [String] = []
         if let pb = input.pixelBuffer {
-            let img = CIImage(cvPixelBuffer: pb)
-            if let cg = CIContext().createCGImage(img, from: img.extent) {
-                let allCats = Array(Set(items.flatMap(\.c))).sorted(), allEq = Array(Set(items.map(\.e).filter { !$0.isEmpty })).sorted()
-                async let ocr = ImportReader.text(from: cg)
-                async let ai = CeladoAI.see(cg, cats: allCats, eq: allEq)
-                let text = await ocr, seen = await ai
-                strong = [seen?["name"] as? String, seen?["sign"] as? String].compactMap { $0 }.joined(separator: " ")
+            // CVReadOnlyPixelBuffer → CGImage (der Puffer ist nur innerhalb von withUnsafeBuffer gültig)
+            let cg: CGImage? = pb.withUnsafeBuffer { (buf: CVPixelBuffer) -> CGImage? in
+                let img = CIImage(cvPixelBuffer: buf)
+                return CIContext().createCGImage(img, from: img.extent)
+            }
+            if let cg {
+                let allCats: [String] = Array(Set(items.flatMap { $0.c })).sorted()
+                let allEq: [String] = Array(Set(items.map { $0.e }.filter { !$0.isEmpty })).sorted()
+                let text: String = await ImportReader.text(from: cg)
+                let seen: [String: Any]? = await CeladoAI.see(cg, cats: allCats, eq: allEq)
+                let name: String = seen?["name"] as? String ?? ""
+                let sign: String = seen?["sign"] as? String ?? ""
+                strong = name + " " + sign
                 weak += " " + String(text.prefix(400))
                 cats = seen?["cats"] as? [String] ?? []
                 eq = seen?["eq"] as? [String] ?? []
