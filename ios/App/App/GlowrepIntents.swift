@@ -1,6 +1,10 @@
 import AppIntents
+import CoreImage
 import CoreSpotlight
 import SwiftUI
+#if canImport(VisualIntelligence)
+import VisualIntelligence
+#endif
 
 // MARK: - Siri, Kurzbefehle und Spotlight (Jonas 2026-12-16)
 // Apple empfiehlt seit WWDC26, die eigenen Inhalte als App-Entities anzubieten und häufige Handgriffe als App-Intents.
@@ -185,5 +189,116 @@ struct ReportPainIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         CeladoRoute.shared.go(.pain)
         return .result()
+    }
+}
+
+// MARK: - Visual Intelligence: Gerät im Studio mit der Kamera-Suche des iPhones erkennen (Jonas 2026-12-16)
+// Kamera-Taste bzw. Screenshot → „Suchen“: das iPhone fragt celado nach passenden Übungen. Wir lesen das Schild
+// (Texterkennung), lassen Apples Modell das Bild beschreiben (iOS 27) und nehmen die englischen Begriffe der
+// Kamera-Suche dazu. Zugeordnet wird nativ gegen den gespeicherten Katalog, ohne die Web-App (läuft evtl. nicht).
+// Antippen eines Treffers öffnet den Verlauf der Übung (OpenExerciseIntent).
+
+#if canImport(VisualIntelligence)
+@available(iOS 26.0, *)
+struct ExerciseVisualQuery: IntentValueQuery {
+    func values(for input: SemanticContentDescriptor) async throws -> [ExerciseEntity] {
+        let items = CeladoCatalog.items()
+        guard !items.isEmpty else { return [] }
+        var strong = "", weak = input.labels.joined(separator: " ")
+        var cats: [String] = [], eq: [String] = []
+        if let pb = input.pixelBuffer {
+            let img = CIImage(cvPixelBuffer: pb)
+            if let cg = CIContext().createCGImage(img, from: img.extent) {
+                let allCats = Array(Set(items.flatMap(\.c))).sorted(), allEq = Array(Set(items.map(\.e).filter { !$0.isEmpty })).sorted()
+                async let ocr = ImportReader.text(from: cg)
+                async let ai = CeladoAI.see(cg, cats: allCats, eq: allEq)
+                let text = await ocr, seen = await ai
+                strong = [seen?["name"] as? String, seen?["sign"] as? String].compactMap { $0 }.joined(separator: " ")
+                weak += " " + String(text.prefix(400))
+                cats = seen?["cats"] as? [String] ?? []
+                eq = seen?["eq"] as? [String] ?? []
+            }
+        }
+        return CeladoMatch.best(items, strong: strong, weak: weak, cats: cats, eq: eq).map(ExerciseEntity.init)
+    }
+}
+#endif
+
+// Einfache Zuordnung wie photoMatch in der Web-App: Namenswörter zählen, Gerät und Muskelgruppe geben etwas dazu
+enum CeladoMatch {
+    static let en: [(String, String)] = [
+        (#"leg ?press"#, "beinpresse"),
+        (#"chest ?press|bench ?press"#, "brustpresse"),
+        (#"incline"#, "schragbank"),
+        (#"lat ?pull|pull ?down|pulldown"#, "latzug"),
+        (#"high ?row"#, "high row"),
+        (#"low ?row|seated ?row|\brow(ing)?\b"#, "rudern"),
+        (#"leg ?ext"#, "beinstrecker"),
+        (#"seated ?leg ?curl"#, "beinbeuger sitzend"),
+        (#"lying ?leg ?curl|prone ?leg ?curl"#, "beinbeuger liegend"),
+        (#"leg ?curl"#, "beinbeuger"),
+        (#"shoulder ?press|overhead ?press"#, "schulterpresse"),
+        (#"rear ?delt|reverse ?fly"#, "reverse butterfly"),
+        (#"pec ?(fly|deck)|butterfly|chest ?fly"#, "butterfly"),
+        (#"abduct"#, "abduktoren"),
+        (#"adduct"#, "adduktoren"),
+        (#"hip ?thrust|glute ?drive"#, "hip thrust"),
+        (#"glute ?kick"#, "glute kickback"),
+        (#"standing ?calf"#, "wadenheben stehend"),
+        (#"seated ?calf"#, "wadenheben sitzend"),
+        (#"calf"#, "wadenheben"),
+        (#"hack ?squat"#, "hackenschmidt"),
+        (#"smith"#, "multipresse"),
+        (#"assisted ?(chin|pull|dip)|chin ?dip|dip ?chin"#, "assistiert"),
+        (#"\bdips?\b"#, "dip"),
+        (#"back ?ext|lower ?back|hyperext"#, "ruckenstrecker hyperextensions"),
+        (#"lateral ?raise"#, "seitheben"),
+        (#"triceps|tricep"#, "trizeps"),
+        (#"biceps|bicep|arm ?curl|preacher"#, "curl bizeps"),
+        (#"abdominal|ab ?crunch|crunch"#, "crunch"),
+        (#"cable ?cross|crossover"#, "cable flys"),
+        (#"pullover"#, "uberzug"),
+        (#"treadmill"#, "laufband"),
+        (#"elliptical|cross ?trainer"#, "crosstrainer"),
+        (#"stair|stepper|step ?mill"#, "stepper"),
+        (#"\bbike\b|cycle|ergometer"#, "ergometer"),
+        (#"rower|rowing ?machine"#, "rudergerat"),
+        (#"torso|rotation"#, "rotation"),
+        (#"squat"#, "kniebeuge")
+    ]
+
+    static func words(_ s: String) -> [String] {
+        var t = " " + CeladoCatalog.norm(s) + " "
+        for (re, de) in en {
+            if let r = try? NSRegularExpression(pattern: re), r.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil {
+                t = r.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: " \(de) ")
+            }
+        }
+        let stop: Set<String> = ["und", "mit", "der", "die", "das", "fur", "machine", "maschine", "gerat", "station", "the", "and", "for", "with", "kg", "lbs"]
+        return t.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init).filter { $0.count >= 3 && !stop.contains($0) }
+    }
+
+    static func best(_ items: [CeladoCatalog.Item], strong: String, weak: String, cats: [String], eq: [String]) -> [CeladoCatalog.Item] {
+        let generic = Set(items.map { CeladoCatalog.norm($0.e) } + ["korpergewicht", "kabelzug", "hantel", "hantelbank", "bank"])
+        let s = Array(Set(words(strong))).filter { !generic.contains($0) }
+        let w = Array(Set(words(weak))).filter { !generic.contains($0) && !s.contains($0) }
+        guard !s.isEmpty || !w.isEmpty else { return [] }
+        var scored: [(CeladoCatalog.Item, Double)] = []
+        for it in items {
+            let n = CeladoCatalog.norm(it.n)
+            let nw = n.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
+            func hit(_ x: String) -> Double {
+                if nw.contains(x) { return 2 }
+                if n.contains(x) || nw.contains(where: { $0.count >= 5 && x.contains($0) }) { return 1 }
+                return 0
+            }
+            var v = s.reduce(0) { $0 + hit($1) * 1.5 } + w.reduce(0) { $0 + hit($1) * 0.5 }
+            guard v > 0 else { continue }
+            if !eq.isEmpty, eq.contains(it.e) { v += 0.8 }
+            if !cats.isEmpty, it.c.contains(where: { cats.contains($0) }) { v += 0.6 }
+            scored.append((it, v - Double(nw.count) * 0.05))
+        }
+        // nur echte Namens-Treffer, höchstens vier
+        return scored.filter { $0.1 >= 1.5 }.sorted { $0.1 > $1.1 }.prefix(4).map(\.0)
     }
 }
