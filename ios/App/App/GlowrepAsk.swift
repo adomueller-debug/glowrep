@@ -42,6 +42,9 @@ final class AskData: ObservableObject {
         return text
     }
 
+    // Daten, die nicht aus der Web-App kommen (Wochenplan), zählen auch als bekannte Zahlen
+    func note(_ text: String) { facts.append(text) }
+
     // Zahlen der Antwort müssen in Frage oder Daten vorkommen (Zahlen als Ziffernfolgen, 81,4 → 81 und 4)
     func trusted(_ answer: String, question: String) -> Bool {
         let known = NowPhrase.numbers(question + " " + facts.joined(separator: " "))
@@ -102,6 +105,45 @@ struct AskRecordsTool: Tool {
     }
 }
 
+@available(iOS 26.0, *)
+struct AskLogTool: Tool {
+    let name = "trainingstagebuch"
+    let description = "Liefert die eingetragenen Trainings in einem Zeitraum mit Datum, Trainingsname und Übungen, optional nur mit einer Muskelgruppe oder Übung. Für Fragen wie: Wann habe ich zuletzt Beine trainiert? Was habe ich letzten Montag gemacht?"
+    @Generable struct Arguments {
+        @Guide(description: "Erster Tag als JJJJ-MM-TT. Leer für die letzten 30 Tage.")
+        var von: String
+        @Guide(description: "Letzter Tag als JJJJ-MM-TT. Leer für heute.")
+        var bis: String
+        @Guide(description: "Muskelgruppe wie Beine, Brust, Rücken, Schultern, Arme oder Bauch. Leer, wenn nicht gefragt.")
+        var muskelgruppe: String
+        @Guide(description: "Name einer Übung, nur wenn nach einer bestimmten Übung gefragt wird. Sonst leer.")
+        var uebung: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        await AskData.shared.run("askLog(\(jsString(arguments.von)),\(jsString(arguments.bis)),\(jsString(arguments.muskelgruppe)),\(jsString(arguments.uebung)))")
+    }
+}
+
+// Geplante Tage dieser und nächster Woche aus dem Widget-Stand (was kommt, was ist erledigt)
+@available(iOS 26.0, *)
+struct AskPlanTool: Tool {
+    let name = "wochenplan"
+    let description = "Liefert den Trainingsplan dieser und nächster Woche: pro Tag Datum, Art (Training, Yoga, Sport, Ruhetag), Name und ob erledigt. Für Fragen wie: Wann ist mein nächstes Beintraining? Was steht morgen an?"
+    @Generable struct Arguments {
+        @Guide(description: "Immer leer lassen")
+        var hinweis: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        guard let snap = GlowrepShared.loadSnapshot(), !snap.days.isEmpty else { return "Kein Plan gespeichert." }
+        let kind = ["train": "Training", "yoga": "Yoga", "act": "Sport", "rest": "Ruhetag"]
+        let text = "Plan: " + snap.days.map { d in
+            "\(d.d) \(kind[d.kind] ?? d.kind)" + (d.kind == "rest" ? "" : " \(d.title)") + (d.done ? " (erledigt)" : "")
+        }.joined(separator: "; ")
+        await MainActor.run { AskData.shared.note(text) }
+        return text
+    }
+}
+
 // Ein Gespräch pro geöffnetem „Frag celado“: Rückfragen wie „und im Monat davor?“ verstehen sich aus dem Verlauf.
 // Antworten kommen Wort für Wort (Streaming). Wird der Verlauf zu lang für das Modell, beginnt es leise neu.
 @available(iOS 26.0, *)
@@ -112,13 +154,14 @@ final class AskChat {
     private static let instructions = """
     Du bist der ruhige Coach der Fitness-App celado und beantwortest Fragen zu den eigenen Trainingsdaten. \
     Hol dir Zahlen über die Werkzeuge, außer sie stehen schon als Daten in der Frage. Nenn nur Zahlen aus Werkzeugen, \
-    Daten oder früheren Antworten und rechne nicht selbst. Rückfragen beziehen sich auf das bisherige Gespräch. \
+    Daten oder früheren Antworten und rechne nicht selbst. Datumsangaben für Werkzeuge leitest du aus dem heutigen Datum ab. \
+    Rückfragen beziehen sich auf das bisherige Gespräch. \
     Antworte auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. \
     Wenn keine passenden Daten da sind, sag das ehrlich. Keine medizinischen Ratschläge.
     """
 
     private func make() -> LanguageModelSession {
-        let s = LanguageModelSession(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool()], instructions: Self.instructions)
+        let s = LanguageModelSession(tools: [AskExTool(), AskBwTool(), AskStatsTool(), AskRecordsTool(), AskLogTool(), AskPlanTool()], instructions: Self.instructions)
         session = s
         return s
     }
@@ -302,7 +345,7 @@ struct AskSheet: View {
         case "today": return "Du bist gerade bei Fitness. Diese Fragen passen dazu:"
         case "progress": return "Du bist gerade bei Trends. Diese Fragen passen dazu:"
         case "setup": return "Du bist gerade im Plan. Diese Fragen passen dazu:"
-        default: return "Frag nach deinen Trainings, Bestwerten oder deinem Gewicht. Rückfragen gehen auch:"
+        default: return "Frag nach deinen Trainings, deinem Plan, Bestwerten oder deinem Gewicht. Rückfragen gehen auch:"
         }
     }
 
@@ -317,6 +360,7 @@ struct AskSheet: View {
             case "stats": return Idea(q: q, expr: "askStats(\(jsString(a)))")
             case "bw": return Idea(q: q, expr: "askBw()")
             case "rec": return Idea(q: q, expr: "askRecords(\(jsString(a)))")
+            case "log": return Idea(q: q, expr: "askLog('','',\(jsString(a)),'')")
             default: return nil
             }
         }
@@ -382,6 +426,14 @@ struct AskSheet: View {
         .accessibilityLabel(good ? "Gute Antwort" : "Antwort passt nicht")
     }
 
+    // „Mittwoch, 2026-12-16“: mit Wochentag, damit „letzten Montag“ oder „morgen“ ein Datum bekommt
+    private static func todayLine() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "EEEE"
+        return f.string(from: Date()) + ", " + GlowrepShared.day(Date())
+    }
+
     private func newChat() {
         withAnimation(.smooth) { turns = [] }
         question = ""
@@ -412,7 +464,8 @@ struct AskSheet: View {
         var out: String?
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), let c = chat() {
-            let today = GlowrepShared.day(Date())
+            let today = Self.todayLine()
+            data.note("Heute ist \(today).")
             let prompt: String
             if again {
                 prompt = "Beantworte die letzte Frage noch einmal, mit anderen Worten und denselben Zahlen. Frage: \(q)"
