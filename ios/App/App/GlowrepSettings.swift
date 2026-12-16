@@ -197,6 +197,7 @@ struct AISettings: View {
     @State private var testResult: String?
     @State private var status = CeladoAI.status
     @State private var on = CeladoAI.available
+    @State private var feedback = AIFeedback.all
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -245,6 +246,24 @@ struct AISettings: View {
                             .textSelection(.enabled)
                     }
                 }
+                // Rückmeldungen (Daumen in Frag celado, lange drücken auf den Home-Satz): ansehen, teilen, löschen
+                if !feedback.isEmpty {
+                    GlowCard("Deine Rückmeldungen", symbol: "hand.thumbsup.fill") {
+                        let good = feedback.filter { $0["gut"] == "1" }.count
+                        Text("\(good) gut, \(feedback.count - good) passt nicht. Teile sie, damit die Texte besser werden.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ShareLink(item: AIFeedback.text) {
+                            Text("Rückmeldungen teilen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
+                        Button(role: .destructive) { AIFeedback.clear(); feedback = [] } label: {
+                            Text("Löschen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
                 GlowCard("Was die KI macht", symbol: "text.bubble.fill") {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Self.uses, id: \.0) { u in
@@ -277,7 +296,7 @@ struct AISettings: View {
         .onAppear { refresh() }
     }
 
-    private func refresh() { status = CeladoAI.status; on = CeladoAI.available }
+    private func refresh() { status = CeladoAI.status; on = CeladoAI.available; feedback = AIFeedback.all }
 
     private static let uses: [(String, String)] = [
         ("Home-Texte", "Formuliert den Satz auf Home persönlicher. Erkennbar am Funken-Zeichen."),

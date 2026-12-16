@@ -535,6 +535,17 @@ struct NowHome: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Zeigt, worauf der Satz beruht")
+            // KI-Satz (Funken): lange drücken zum Neu-Formulieren oder für eine Rückmeldung (Apple-Richtlinie: Retry + Feedback)
+            .contextMenu {
+                if line.2 {
+                    Button { Task { await phrase.redo(m) } } label: { Label("Anders formulieren", systemImage: "arrow.clockwise") }
+                    Button { AIFeedback.add("Home", answer: line.0 + " " + line.1, good: true) } label: { Label("Gefällt mir", systemImage: "hand.thumbsup") }
+                    Button {
+                        AIFeedback.add("Home", answer: line.0 + " " + line.1, good: false)
+                        Task { await phrase.redo(m) }
+                    } label: { Label("Passt nicht", systemImage: "hand.thumbsdown") }
+                }
+            }
             .padding(.top, 18)
             if let meta = m.meta {
                 Text(meta).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
@@ -1423,6 +1434,13 @@ final class NowPhrase: ObservableObject {
             }
         }
         #endif
+    }
+
+    // „Anders formulieren“: gespeicherte Fassung verwerfen und neu fragen
+    func redo(_ m: NowMoment) async {
+        lines[id(m)] = nil
+        UserDefaults.standard.set(lines, forKey: Self.key)
+        await refine(m)
     }
 
     // Letzter Versuch, für Einstellungen > Apple-KI (warum kein Funken zu sehen ist)

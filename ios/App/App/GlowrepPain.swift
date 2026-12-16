@@ -48,6 +48,7 @@ struct PainSheet: View {
                 }
             }
         }
+        .onAppear { CeladoAI.warm() }
         .onDisappear { rec.stop() }
     }
 

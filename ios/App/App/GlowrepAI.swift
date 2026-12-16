@@ -72,26 +72,69 @@ enum CeladoAI {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let session = LanguageModelSession(instructions: """
-            Du hilfst in einer Fitness-App, Übungen zu finden. Du liest, was die Person sucht, und ordnest es festen \
-            Listen zu. Antworte nur mit Werten aus den Listen. Wenn etwas nicht erwähnt wird, lass das Feld leer.
+            Du hilfst in einer Fitness-App, Übungen zu finden. Du liest, was die Person sucht, und wählst passende \
+            Werte aus festen Listen. Wenn etwas nicht erwähnt wird, lass die Liste leer.
             """)
             let prompt = """
             Suche: \(q)
-            Muskelgruppen (Liste): \(cats.joined(separator: ", "))
-            Geräte (Liste): \(eq.joined(separator: ", "))
             Ohne Geräte, zu Hause oder mit eigenem Körpergewicht bedeutet Körpergewicht.
             """
-            do {
-                let r = try await session.respond(to: prompt, generating: AIPickWish.self)
-                return ["cats": keep(r.content.muskeln, in: cats), "eq": keep(r.content.geraete, in: eq)]
-            } catch {
-                return false
+            // Feste Auswahllisten: das Modell kann nur Werte aus dem Katalog liefern (Apple: Guided Generation)
+            if let r = try? await choose(session, prompt: prompt, lists: [
+                ("muskeln", "Gesuchte Muskelgruppen", cats, 3),
+                ("geraete", "Gewünschte Geräte, leer wenn egal", eq, 3)
+            ]) {
+                return ["cats": r.lists["muskeln"] ?? [], "eq": r.lists["geraete"] ?? []]
             }
+            return false
         }
         #endif
         return false
     }
+
+    // Einmal vorwärmen, wenn eine KI-Ansicht aufgeht: Apples Modell lädt schon, während die Person tippt oder spricht
+    nonisolated(unsafe) private static var warmed = Date.distantPast
+    static func warm() {
+        guard available, Date().timeIntervalSince(warmed) > 60 else { return }
+        warmed = Date()
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) { LanguageModelSession().prewarm() }
+        #endif
+    }
 }
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, *)
+extension CeladoAI {
+    // Antwort mit festen Auswahllisten (DynamicGenerationSchema, anyOf): jede Liste nur mit erlaubten Werten,
+    // dazu höchstens ein Ja/Nein-Feld. Leere Listen werden weggelassen.
+    struct Choice { var lists: [String: [String]] = [:]; var flag = false }
+
+    static func choose(_ session: LanguageModelSession, prompt: String,
+                       lists: [(name: String, desc: String, from: [String], max: Int)],
+                       flag: (name: String, desc: String)? = nil) async throws -> Choice {
+        var props: [DynamicGenerationSchema.Property] = []
+        for l in lists where !l.from.isEmpty {
+            let item = DynamicGenerationSchema(name: l.name + "_wert", anyOf: l.from)
+            let arr = DynamicGenerationSchema(arrayOf: item, minimumElements: 0, maximumElements: l.max)
+            props.append(DynamicGenerationSchema.Property(name: l.name, description: l.desc, schema: arr))
+        }
+        if let f = flag {
+            props.append(DynamicGenerationSchema.Property(name: f.name, description: f.desc, schema: DynamicGenerationSchema(type: Bool.self)))
+        }
+        guard !props.isEmpty else { return Choice() }
+        let schema = try GenerationSchema(root: DynamicGenerationSchema(name: "auswahl", properties: props), dependencies: [])
+        let c = try await session.respond(to: prompt, schema: schema).content
+        var out = Choice()
+        for l in lists where !l.from.isEmpty {
+            let got = (try? c.value([String].self, forProperty: l.name)) ?? []
+            out.lists[l.name] = l.from.filter { got.contains($0) }
+        }
+        if let f = flag { out.flag = (try? c.value(Bool.self, forProperty: f.name)) ?? false }
+        return out
+    }
+}
+#endif
 
 extension CeladoAI {
     // MARK: Training per Sprache
@@ -129,13 +172,17 @@ extension CeladoAI {
         if #available(iOS 26.0, *) {
             let names = areas.compactMap { $0.count > 1 ? $0[1] : nil }
             let session = LanguageModelSession(instructions: """
-            Eine Person beschreibt Beschwerden beim Training. Ordne sie Körperbereichen aus einer festen Liste zu.             Antworte nur mit Namen aus der Liste. Warnzeichen sind: Unfall oder Sturz, Schwellung, Taubheit oder Kribbeln,             Kraftverlust, sehr starke oder nächtliche Schmerzen, Fieber, Schmerzen in der Brust, Atemnot. Stelle keine Diagnose.
+            Eine Person beschreibt Beschwerden beim Training. Ordne sie Körperbereichen aus einer festen Liste zu. \
+            Warnzeichen sind: Unfall oder Sturz, Schwellung, Taubheit oder Kribbeln, Kraftverlust, sehr starke oder \
+            nächtliche Schmerzen, Fieber, Schmerzen in der Brust, Atemnot, Schwindel. Stelle keine Diagnose.
             """)
             do {
-                let r = try await session.respond(to: "Beschreibung: \(t)\nBereiche (Liste): \(names.joined(separator: ", "))", generating: AIPainRead.self)
-                let hit = keep(r.content.bereiche, in: names)
+                let r = try await choose(session, prompt: "Beschreibung: \(t)",
+                                         lists: [("bereiche", "Betroffene Körperbereiche", names, 3)],
+                                         flag: ("warnzeichen", "true, wenn ein Warnzeichen genannt wird"))
+                let hit = r.lists["bereiche"] ?? []
                 let keys = areas.filter { $0.count > 1 && hit.contains($0[1]) }.map { $0[0] }
-                return ["keys": keys, "red": r.content.warnzeichen]
+                return ["keys": keys, "red": r.flag]
             } catch {
                 return nil
             }
@@ -182,15 +229,6 @@ extension CeladoAI {
 #if canImport(FoundationModels)
 @available(iOS 26.0, *)
 @Generable
-struct AIPainRead {
-    @Guide(description: "Betroffene Bereiche, kommagetrennt, nur Namen aus der Liste. Höchstens drei.")
-    var bereiche: String
-    @Guide(description: "true, wenn ein Warnzeichen genannt wird")
-    var warnzeichen: Bool
-}
-
-@available(iOS 26.0, *)
-@Generable
 struct AIVoiceEntry {
     @Guide(description: "Name der Übung, so wie gesagt")
     var uebung: String
@@ -209,15 +247,6 @@ struct AIVoiceEntry {
 struct AIVoiceLog {
     @Guide(description: "Ein Eintrag pro genannter Übung")
     var eintraege: [AIVoiceEntry]
-}
-
-@available(iOS 26.0, *)
-@Generable
-struct AIPickWish {
-    @Guide(description: "Gesuchte Muskelgruppen, kommagetrennt, nur Werte aus der Liste der Muskelgruppen. Leer, wenn keine genannt.")
-    var muskeln: String
-    @Guide(description: "Gewünschte Geräte, kommagetrennt, nur Werte aus der Liste der Geräte. Leer, wenn egal.")
-    var geraete: String
 }
 
 @available(iOS 27.0, *)

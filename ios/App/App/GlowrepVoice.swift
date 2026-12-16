@@ -41,19 +41,37 @@ final class VoiceRecorder: ObservableObject {
     private var task: SFSpeechRecognitionTask?
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
 
+    private var modern: AnyObject?   // ModernSpeech (iOS 26), sonst alte Erkennung
+
     func start(hints: [String]) async {
         problem = nil
-        let speech = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
-        }
         let mic = await AVAudioApplication.requestRecordPermission()
-        guard speech, mic else { problem = "Erlaube Mikrofon und Spracherkennung in den Einstellungen, oder tippe den Text ein."; return }
-        guard let rec = recognizer, rec.isAvailable else { problem = "Spracherkennung ist gerade nicht verfügbar. Tippe den Text ein."; return }
+        guard mic else { problem = "Erlaube das Mikrofon in den Einstellungen, oder tippe den Text ein."; return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch { problem = "Das Mikrofon ist gerade belegt."; return }
+        // iOS 26: Apples neue Spracherkennung (SpeechAnalyzer), ganz auf dem iPhone, schneller und genauer.
+        // Ist das deutsche Modell noch nicht geladen, lädt es im Hintergrund und diesmal hört die alte Erkennung zu.
+        if #available(iOS 26.0, *) {
+            if await ModernSpeech.ready() {
+                let m = ModernSpeech()
+                text = ""
+                listening = true
+                if await m.start(onText: { [weak self] t in if !t.isEmpty { self?.text = t } },
+                                 onEnd: { [weak self] in self?.stop() }) {
+                    modern = m
+                    return
+                }
+                listening = false
+            }
+        }
+        let speech = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+        }
+        guard speech else { problem = "Erlaube Mikrofon und Spracherkennung in den Einstellungen, oder tippe den Text ein."; return }
+        guard let rec = recognizer, rec.isAvailable else { problem = "Spracherkennung ist gerade nicht verfügbar. Tippe den Text ein."; return }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
@@ -80,6 +98,12 @@ final class VoiceRecorder: ObservableObject {
     func stop() {
         guard listening else { return }
         listening = false
+        if #available(iOS 26.0, *), let m = modern as? ModernSpeech {
+            modern = nil
+            m.stop()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            return
+        }
         audio.stop()
         audio.inputNode.removeTap(onBus: 0)
         request?.endAudio()
@@ -87,6 +111,101 @@ final class VoiceRecorder: ObservableObject {
         request = nil
         task = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+// MARK: - Neue Spracherkennung (iOS 26, SpeechAnalyzer + SpeechTranscriber)
+// Mikrofon → Format des Modells umwandeln → Analyzer. Ergebnisse kommen vorläufig (wachsen mit) und endgültig.
+@available(iOS 26.0, *)
+@MainActor
+final class ModernSpeech {
+    static let locale = Locale(identifier: "de-DE")
+    private let engine = AVAudioEngine()
+    private var analyzer: SpeechAnalyzer?
+    private var cont: AsyncStream<AnalyzerInput>.Continuation?
+    private var results: Task<Void, Never>?
+
+    // Deutsch vorhanden und Modell geladen? Sonst Download anstoßen und false (dann alte Erkennung)
+    static func ready() async -> Bool {
+        let want = locale.identifier(.bcp47)
+        guard await SpeechTranscriber.supportedLocales.contains(where: { $0.identifier(.bcp47) == want }) else { return false }
+        if await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == want }) { return true }
+        Task.detached {
+            let t = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+            if let req = try? await AssetInventory.assetInstallationRequest(supporting: [t]) { try? await req.downloadAndInstall() }
+        }
+        return false
+    }
+
+    func start(onText: @escaping (String) -> Void, onEnd: @escaping () -> Void) async -> Bool {
+        let transcriber = SpeechTranscriber(locale: Self.locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return false }
+        let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
+        do { try await analyzer.start(inputSequence: stream) } catch { return false }
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 4096, format: input.outputFormat(forBus: 0), block: Self.tap(to: format, cont: cont))
+        engine.prepare()
+        do { try engine.start() } catch {
+            input.removeTap(onBus: 0)
+            cont.finish()
+            await analyzer.cancelAndFinishNow()
+            return false
+        }
+        self.analyzer = analyzer
+        self.cont = cont
+        results = Task { @MainActor in
+            var done = ""
+            do {
+                for try await r in transcriber.results {
+                    let t = String(r.text.characters)
+                    if r.isFinal { done += t; onText(done) } else { onText(done + t) }
+                }
+            } catch {
+                print("celado Sprache:", error)
+            }
+            onEnd()
+        }
+        return true
+    }
+
+    func stop() {
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        cont?.finish()
+        cont = nil
+        if let a = analyzer {
+            analyzer = nil
+            Task { try? await a.finalizeAndFinishThroughEndOfInput() }
+        }
+    }
+
+    // Läuft im Audio-Thread: Puffer ins Format des Modells bringen und weiterreichen
+    private final class Box: @unchecked Sendable { var conv: AVAudioConverter? }
+    nonisolated private static func tap(to format: AVAudioFormat, cont: AsyncStream<AnalyzerInput>.Continuation) -> AVAudioNodeTapBlock {
+        let box = Box()
+        return { buf, _ in
+            guard let out = convert(buf, to: format, box: box) else { return }
+            cont.yield(AnalyzerInput(buffer: out))
+        }
+    }
+
+    nonisolated private static func convert(_ buf: AVAudioPCMBuffer, to fmt: AVAudioFormat, box: Box) -> AVAudioPCMBuffer? {
+        if buf.format == fmt { return buf }
+        if box.conv == nil { box.conv = AVAudioConverter(from: buf.format, to: fmt) }
+        guard let conv = box.conv else { return nil }
+        let cap = AVAudioFrameCount((Double(buf.frameLength) * fmt.sampleRate / buf.format.sampleRate).rounded(.up)) + 16
+        guard let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: cap) else { return nil }
+        var fed = false
+        var err: NSError?
+        let st = conv.convert(to: out, error: &err) { _, status in
+            if fed { status.pointee = .noDataNow; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buf
+        }
+        return st == .error || out.frameLength == 0 ? nil : out
     }
 }
 
@@ -122,6 +241,7 @@ struct VoiceLogSheet: View {
         }
         .presentationDetents([.medium, .large])
         .task {
+            CeladoAI.warm()
             if let p = VoiceLog.shared.preset, !p.isEmpty {
                 VoiceLog.shared.preset = nil
                 rec.text = p
