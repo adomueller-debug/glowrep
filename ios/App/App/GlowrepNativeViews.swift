@@ -4368,6 +4368,8 @@ struct ExerciseLog: View {
     @State private var showInfo = false
     @State private var kindAsk: Int?
     @AppStorage("glowrep.hint.swipe") private var hintSeen = 0   // Hinweis „Wischen …“ nur bei den ersten Sätzen
+    @State private var extra: ExtraKind?
+    enum ExtraKind: String, Identifiable { case guide, muscles, note; var id: String { rawValue } }
 
     static func isExercise(_ nodes: [UINode]) -> Bool {
         nodes.contains { $0.t == "stage" } && NodePrune.find(nodes) { $0.t == "sets" } != nil
@@ -4399,8 +4401,67 @@ struct ExerciseLog: View {
         return rows.firstIndex { !$0.bool("done") }
     }
 
+    // Unterer Bereich aufgeräumt (Jonas 2026-12-16, Bild 5): Anleitung (So geht's, Warum im Plan, Hinweise),
+    // Muskeln und Notiz liegen hinter drei Knöpfen unter den Sätzen. Sichtbar bleibt nur, was jetzt zählt.
+    private func kind(_ n: UINode, _ k: Int, _ list: [UINode]) -> ExtraKind? {
+        switch n.t {
+        case "muscles": return .muscles
+        case "field" where n.bool("multi"): return .note
+        case "header" where (n.str("text") ?? "").hasPrefix("So geht"): return .guide
+        case "list" where k > 0 && list[k - 1].t == "header" && (list[k - 1].str("text") ?? "").hasPrefix("So geht"): return .guide
+        case "text":
+            let t = n.str("text") ?? ""
+            if n.str("style") == "note" || t.hasPrefix("Warum im Plan") || t.hasPrefix("Erstes Mal") { return .guide }
+            return nil
+        default: return nil
+        }
+    }
+    private var sorted: (main: [UINode], extras: [ExtraKind: [UINode]]) {
+        let all = rest
+        var main: [UINode] = [], ex: [ExtraKind: [UINode]] = [:]
+        for (k, n) in all.enumerated() {
+            if let c = kind(n, k, all) { ex[c, default: []].append(n) } else { main.append(n) }
+        }
+        return (main, ex)
+    }
+
+    private func extrasBar(_ ex: [ExtraKind: [UINode]]) -> some View {
+        let noteFilled = !((ex[.note]?.first?.str("value") ?? "").isEmpty)
+        let items: [(ExtraKind, String, String)] = [(.guide, "Anleitung", "list.number"), (.muscles, "Muskeln", "figure.strengthtraining.traditional"),
+                                                    (.note, noteFilled ? "Notiz ✓" : "Notiz", "square.and.pencil")].filter { ex[$0.0] != nil }
+        return HStack(spacing: 8) {
+            // Symbol über dem Wort: passt auch auf schmalen iPhones ohne „…“
+            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                Button { extra = it.0 } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: it.2).symbolA11y(it.2).font(.body)
+                        Text(it.1).font(.caption.weight(.semibold)).fixedSize()
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .glowStyle(prominent: false)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .controlSize(.regular)
+            }
+        }
+    }
+
     var body: some View {
-        NodeList(nodes: rest, eyebrow: nil, showModeSwitch: false, head: AnyView(logger))
+        let parts = sorted
+        NodeList(nodes: parts.main, eyebrow: nil, showModeSwitch: false, head: AnyView(VStack(alignment: .leading, spacing: 14) {
+            logger
+            if !parts.extras.isEmpty { extrasBar(parts.extras) }
+        }))
+            .sheet(item: $extra) { k in
+                NavigationStack {
+                    NodeList(nodes: sorted.extras[k] ?? [], eyebrow: nil, showModeSwitch: false)
+                        .navigationTitle(k == .guide ? "Anleitung" : k == .muscles ? "Muskeln" : "Notiz")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { extra = nil } } }
+                }
+                .environmentObject(engine)
+                .presentationDetents([.medium, .large])
+            }
             .task(id: engine.sheet?.str("sub")) { picked = nil }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -4439,7 +4500,7 @@ struct ExerciseLog: View {
         VStack(alignment: .leading, spacing: 14) {
             if let st = stage {
                 ExerciseStage(exercise: st.str("ex") ?? "")
-                    .frame(height: 230)
+                    .frame(height: 190)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -4491,7 +4552,7 @@ struct ExerciseLog: View {
             let r = rows[i]
             let done = r.bool("done")
             let fields = r.list("fields")
-            VStack(spacing: 18) {
+            VStack(spacing: 10) {
                 HStack {
                     Text(Int(r.str("i") ?? "") != nil ? "\(setTitle(r, i)) von \(rows.count)" : setTitle(r, i)).font(.caption.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
                     // nach „Weiter“ in der Pause läuft die Zeit für diesen Satz
@@ -4506,11 +4567,8 @@ struct ExerciseLog: View {
                     Spacer()
                     SetDots(rows: rows, focus: i)
                 }
-                HStack(alignment: .top, spacing: 4) {
+                HStack(alignment: .top, spacing: 12) {
                     ForEach(Array(fields.enumerated()), id: \.offset) { k, f in
-                        if k > 0 {
-                            Text("×").scaledFont(size: 28, weight: .light, design: .rounded).foregroundStyle(.tertiary).padding(.top, 14)
-                        }
                         let u = k < head.count ? head[k] : ""
                         // Gewichtsschritt sitzt zwischen − und + beim Gewicht: symmetrisch zur Einheit bei Wdh (Jonas 2026-12-09)
                         if k == 0, !done, u.lowercased() == "kg", let inc = sets?.num("inc"), inc > 0 {
@@ -4520,10 +4578,7 @@ struct ExerciseLog: View {
                         }
                     }
                 }
-                if hintSeen < 4 {
-                    Text("Zum Ändern wischen oder antippen").font(.caption).foregroundStyle(.tertiary)
-                }
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     Button {
                         engine.tap(r.str("ok"))
                         if !done { checked += 1; hintSeen += 1 }
@@ -4534,14 +4589,11 @@ struct ExerciseLog: View {
                     }
                     .glowStyle(prominent: !done)
                     .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    if !done, let p = restHint {
-                        Text("Pause \(p) startet automatisch").font(.caption).foregroundStyle(.secondary)
-                    }
+                    .controlSize(.regular)
                 }
             }
-            .padding(18)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .animation(.snappy, value: i)
         } else if !rows.isEmpty {
             HStack(spacing: 12) {
@@ -4568,11 +4620,12 @@ struct ExerciseLog: View {
                 }
             }
         } label: {
-            VStack(spacing: 0) {
-                Text("KG").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                Text("kg").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text("± \(InfoLine.kg(inc))").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.tertiary)
             }
-            .frame(minWidth: 34)
+            .fixedSize()
+            .frame(minHeight: 22)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Gewichtsschritt \(InfoLine.kg(inc)) Kilo pro Tipp, ändern")
@@ -4691,7 +4744,11 @@ struct BigValue: View {
     private var shown: String { text.isEmpty ? (node.str("ph") ?? "–") : text }
 
     var body: some View {
-        VStack(spacing: 6) {
+        // Kompakt (Jonas 2026-12-16, Bild 4): − links, + rechts neben der Zahl, Einheit klein darunter.
+        // Vorher Zahl und darunter eine eigene Zeile − Einheit +: die Satzliste rutschte aus dem Bild.
+        HStack(spacing: 4) {
+            step("minus", node.str("dec"))
+            VStack(spacing: 0) {
             ZStack {
                 // Unsichtbares Eingabefeld: übernimmt die Tastatur, die große Zahl liegt darüber
                 TextField("", text: $text)
@@ -4699,18 +4756,18 @@ struct BigValue: View {
                     .focused($focused)
                     .opacity(focused ? 1 : 0)
                     .multilineTextAlignment(.center)
-                    .scaledFont(size: 52, weight: .heavy, design: .rounded).monospacedDigit()
+                    .scaledFont(size: 40, weight: .heavy, design: .rounded).monospacedDigit()
                     .minimumScaleFactor(0.5)
                 if !focused {
                     Text(shown)
-                        .scaledFont(size: 52, weight: .heavy, design: .rounded).monospacedDigit()
+                        .scaledFont(size: 40, weight: .heavy, design: .rounded).monospacedDigit()
                         .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(dragging ? theme.day : .primary))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .contentTransition(.numericText())
                         .scaleEffect(dragging ? 1.06 : 1)
                         .animation(.snappy(duration: 0.18), value: text)
                         .animation(.snappy, value: dragging)
-                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .frame(maxWidth: .infinity, minHeight: 48)
                         .contentShape(Rectangle())
                         .onTapGesture { focused = true }
                         .accessibilityAddTraits(.isButton)
@@ -4729,17 +4786,16 @@ struct BigValue: View {
                         }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 64)
-            HStack(spacing: 10) {
-                step("minus", node.str("dec"))
-                if let m = unitMenu {
-                    m
-                } else {
-                    Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(minWidth: 34)
-                }
-                step("plus", node.str("inc"))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            if let m = unitMenu {
+                m
+            } else {
+                Text(unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .fixedSize()
             }
+            }
+            .frame(maxWidth: .infinity)
+            step("plus", node.str("inc"))
         }
         .frame(maxWidth: .infinity)
         .onAppear { text = node.str("v") ?? "" }
