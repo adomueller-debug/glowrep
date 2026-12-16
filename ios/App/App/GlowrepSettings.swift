@@ -302,6 +302,7 @@ struct AISettings: View {
         ("Home-Texte", "Formuliert den Satz auf Home persönlicher. Erkennbar am Funken-Zeichen."),
         ("Frag celado", "Fragen an deine Trainingsdaten, unten auf Home."),
         ("Sprache", "Sätze per Mikrofon eintragen, auch mit Siri."),
+        ("Siri und Suche", "„Starte mein Training in celado“, „Was steht heute in celado an?“, „Frag celado“. Übungen findest du auch in der iPhone-Suche."),
         ("Beschwerden", "Beschreib in eigenen Worten, was weh tut."),
         ("Übungssuche", "Suche in Alltagssprache, zum Beispiel „etwas für den Rücken ohne Geräte“.")
     ]

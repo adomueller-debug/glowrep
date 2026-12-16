@@ -158,12 +158,18 @@ struct LoadingScreen: View {
     }
 }
 
+struct RouteExercise: Identifiable { let id: String; let name: String }
+
 struct MainTabs: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var theme = GlowTheme.shared
     @Namespace private var zoom
 
     @State private var askOpen = false
+    @State private var askPreset: String?          // Frage von Siri („Frag celado“)
+    @State private var painOpen = false            // Siri „Etwas tut weh“
+    @State private var exOpen: RouteExercise?      // Siri/Spotlight: Verlauf einer Übung
+    @ObservedObject private var route = CeladoRoute.shared
 
     // Frag celado (Jonas 2026-12-15): ab iOS 26 ein eigener runder Knopf rechts neben der Tab-Leiste
     // (Tab mit Rolle .search, das System setzt ihn gleichwertig daneben). Er wird nie ausgewählt, sondern öffnet das Blatt.
@@ -245,6 +251,23 @@ struct MainTabs: View {
     // Vor iOS 26 (ohne Such-Tab): kleiner Kreis rechts über der Tab-Leiste, nur wenn nichts anderes unten schwebt
     private var askShown: Bool { !usesAccessory && CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
 
+    private func follow(_ t: CeladoRoute.Target?) {
+        guard let t else { return }
+        route.pending = nil
+        switch t {
+        case .train:
+            engine.show("today")
+            engine.js("(function(){try{S.selDate=today();liveStart();}catch(e){}})()")
+        case .ask(let q):
+            askPreset = q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : q
+            askOpen = true
+        case .pain:
+            painOpen = true
+        case .exercise(let id, let name):
+            exOpen = RouteExercise(id: id, name: name)
+        }
+    }
+
     var body: some View {
         tabs
         .contentMargins(.bottom, barShown ? 80 : 0, for: .scrollContent)
@@ -259,13 +282,30 @@ struct MainTabs: View {
         .animation(.smooth, value: askShown)
         .background {
             // eigenes Blatt (mehrere .sheet an einer Ansicht stören sich): erst halbhoch, hochziehbar
-            Color.clear.sheet(isPresented: $askOpen) {
-                AskSheet(tab: engine.shown)
+            Color.clear.sheet(isPresented: $askOpen, onDismiss: { askPreset = nil }) {
+                AskSheet(tab: engine.shown, preset: askPreset)
                     .environmentObject(engine)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
         }
+        .background {
+            Color.clear.sheet(isPresented: $painOpen) { PainSheet().environmentObject(engine) }
+        }
+        .background {
+            Color.clear.sheet(item: $exOpen) { x in
+                NavigationStack {
+                    ExerciseProgressDetail(ex: x.id, name: x.name, thumb: nil)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { exOpen = nil } } }
+                }
+                .environmentObject(engine)
+            }
+        }
+        // Siri, Kurzbefehle, Spotlight (GlowrepIntents.swift): Ziel ausführen, sobald die App bereit ist
+        .onAppear { follow(route.pending) }
+        .onChange(of: route.pending) { _, t in follow(t) }
+        // Katalog für Siri und die iPhone-Suche aktuell halten
+        .task { await CeladoCatalog.refresh(engine) }
         .overlay(alignment: .bottom) {
             // Läuft ein Training, steckt die Satzpause in der Live-Leiste unten (kein extra schwebender Bereich)
             if engine.sheet == nil, engine.live == nil, let timer = engine.timer {

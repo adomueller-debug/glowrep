@@ -196,6 +196,7 @@ final class AskChatBox { var raw: AnyObject? }
 
 struct AskSheet: View {
     var tab = "home"   // Tab, auf dem Frag celado geöffnet wurde: Vorschläge passen dazu
+    var preset: String? = nil   // Frage von Siri: gleich stellen
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var data = AskData.shared
@@ -279,7 +280,10 @@ struct AskSheet: View {
             if #available(iOS 26.0, *) { chat()?.warm() }
             #endif
         }
-        .task { await loadIdeas() }
+        .task {
+            if let p = preset, turns.isEmpty { question = p; await ask() }
+            await loadIdeas()
+        }
     }
 
     #if canImport(FoundationModels)
