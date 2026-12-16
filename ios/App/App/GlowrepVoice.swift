@@ -119,7 +119,7 @@ final class VoiceRecorder: ObservableObject {
 @available(iOS 26.0, *)
 @MainActor
 final class ModernSpeech {
-    static let locale = Locale(identifier: "de-DE")
+    nonisolated static let locale = Locale(identifier: "de-DE")
     private let engine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?
     private var cont: AsyncStream<AnalyzerInput>.Continuation?
