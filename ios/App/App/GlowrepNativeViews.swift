@@ -958,7 +958,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["dayhero", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["hrEx", "dayhero", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -1671,6 +1671,7 @@ struct NodeRow: View {
         case "cardTitle": Text(node.str("text") ?? "").font(.headline)
         case "step": StepRow(node: node)
         case "muscles": MusclesView(node: node)
+        case "hrEx": HrExerciseCard(node: node)
         case "grid": SportGrid(node: node)
         case "pager": PagerView(node: node)
         case "menu": MenuRow(node: node)
@@ -4450,6 +4451,8 @@ struct ExerciseLog: View {
         let all = rest
         var main: [UINode] = [], ex: [ExtraKind: [UINode]] = [:]
         for (k, n) in all.enumerated() {
+            // Überschrift „Puls bei dieser Übung“ steckt jetzt in der Karte selbst
+            if n.t == "header", (n.str("text") ?? "").hasPrefix("Puls bei"), k + 1 < all.count, all[k + 1].t == "hrEx" { continue }
             if let c = kind(n, k, all) { ex[c, default: []].append(n) } else { main.append(n) }
         }
         return (main, ex)
@@ -5532,6 +5535,120 @@ struct TourArt: View {
                     }
                 }
                 Spacer()
+            }
+        }
+    }
+}
+
+
+// Puls bei dieser Übung (Jonas 2026-12-16, Bild 2: „veraltet“): heute ein Balken pro Satz, die wachsen beim Öffnen,
+// darunter die letzten Male als ruhige Linie und ein Satz dazu. Herz schlägt leise, Farben ruhig (nur das Herz rot).
+struct HrExerciseCard: View {
+    let node: UINode
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private var today: [Int] { (node.raw["today"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue } }
+    private var rec: [Int?] { (node.raw["rec"] as? [Any] ?? []).map { ($0 as? NSNumber)?.intValue } }
+    private var hist: [UINode] { node.list("hist") }
+
+    var body: some View {
+        let all = today + hist.compactMap { $0.num("hr").map(Int.init) }
+        let lo = Double((all.min() ?? 100) - 12), hi = Double((all.max() ?? 160) + 6)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Label {
+                    Text("Puls").font(.headline)
+                } icon: {
+                    Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.red)
+                        .symbolEffect(.pulse, options: .repeating, isActive: !reduce)
+                }
+                Spacer()
+                if !today.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(today.reduce(0, +) / today.count)").scaledFont(size: 28, weight: .bold, design: .rounded).monospacedDigit()
+                        Text("Ø heute").font(.footnote).foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+            }
+            if !today.isEmpty {
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(Array(today.enumerated()), id: \.offset) { i, hr in
+                        VStack(spacing: 6) {
+                            Text("\(hr)").font(.footnote.weight(.semibold)).monospacedDigit()
+                            Capsule()
+                                .fill(Glow.ink.gradient)
+                                .frame(width: 26, height: shown ? max(14, 84 * (Double(hr) - lo) / max(1, hi - lo)) : 6)
+                                .animation(reduce ? nil : .spring(duration: 0.7, bounce: 0.25).delay(Double(i) * 0.08), value: shown)
+                            Text("Satz \(i + 1)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                            if i < rec.count, let r = rec[i] {
+                                Text("−\(r)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Satz \(i + 1): Puls \(hr)" + (i < rec.count && rec[i] != nil ? ", Erholung minus \(rec[i]!) in einer Minute" : ""))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 140, alignment: .bottom)
+            }
+            if hist.count >= 2 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Letzte Male").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    HrLine(values: hist.compactMap { $0.num("hr") }, lo: lo, hi: hi, shown: shown)
+                        .frame(height: 54)
+                    HStack {
+                        Text(hist.first?.str("d") ?? "").fixedSize()
+                        Spacer()
+                        Text(hist.last?.str("d") ?? "").fixedSize()
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Puls der letzten Male: " + hist.compactMap { n in n.num("hr").map { "\(n.str("d") ?? "") \(Int($0))" } }.joined(separator: ", "))
+            } else if let h = hist.first, let hr = h.num("hr") {
+                HStack {
+                    Text(h.str("d") ?? "").font(.subheadline.weight(.semibold))
+                    if let l = h.str("load"), !l.isEmpty { Text(l).font(.subheadline).foregroundStyle(.secondary) }
+                    Spacer()
+                    Text("\(Int(hr))").font(.subheadline.weight(.semibold)).monospacedDigit()
+                }
+            }
+            if let ins = node.str("ins"), !ins.isEmpty {
+                Text(ins).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .onAppear { shown = true }
+    }
+}
+
+private struct HrLine: View {
+    let values: [Double]
+    let lo: Double, hi: Double
+    let shown: Bool
+    var body: some View {
+        GeometryReader { g in
+            let pts: [CGPoint] = values.enumerated().map { i, v in
+                CGPoint(x: values.count > 1 ? 5 + (g.size.width - 10) * CGFloat(i) / CGFloat(values.count - 1) : g.size.width / 2,
+                        y: 5 + (g.size.height - 10) * (1 - CGFloat((v - lo) / max(1, hi - lo))))
+            }
+            ZStack {
+                Path { p in
+                    guard let f = pts.first else { return }
+                    p.move(to: f); pts.dropFirst().forEach { p.addLine(to: $0) }
+                }
+                .trim(from: 0, to: shown ? 1 : 0)
+                .stroke(Glow.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .animation(.easeOut(duration: 0.9), value: shown)
+                ForEach(Array(pts.enumerated()), id: \.offset) { i, pt in
+                    Circle().fill(i == pts.count - 1 ? Glow.ink : Color(uiColor: .secondarySystemGroupedBackground))
+                        .overlay(Circle().strokeBorder(Glow.ink, lineWidth: 2))
+                        .frame(width: 9, height: 9).position(pt)
+                        .opacity(shown ? 1 : 0)
+                        .animation(.easeOut.delay(0.9 * Double(i) / Double(max(1, pts.count - 1))), value: shown)
+                }
             }
         }
     }
