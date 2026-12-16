@@ -2506,6 +2506,8 @@ function pickList(q) {
   const row = id => SH.lib ? `<button class="pick-r" data-libex="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq))}</span><span class="cap">${esc(famRowCap(id, !nq))}</span></span><span class="chev">${CHEV_R}</span></button>` : add ? `<button class="pick-r" ${inDay.has(id) ? 'disabled aria-disabled="true"' : `data-addex="${id}"`}><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span><span class="cap">${esc(famRowCap(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span></span>${inDay.has(id) ? '<span class="chip">Im Training</span>' : '<span class="pick-plus" aria-hidden="true">+</span>'}</button>` : `<button class="pick-r ${id === cur ? 'on' : ''}" data-swap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}${id === base && !(dayItems(SH.day)[SH.idx] || {}).added ? ' <span class="cap">· Plan</span>' : ''}</span><span class="cap">${esc(famRowCap(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)))}</span></span>${id === cur ? '<span class="chip acc">Aktiv</span>' : ''}</button>`;
   const dn = id => famRowName(id, !nq && !(bf0 != null && FAM_OF[id] === bf0)), byName = (a, b) => (b === base) - (a === base) || dn(a).localeCompare(dn(b), 'de');
   let h = '';
+  // Übung per Foto (Jonas 2026-12-17: der Kamera-Knopf oben rechts war zu unauffällig): sichtbarer Knopf über der Liste
+  if (SH.addMode && !SH.lib && !SH.prepAdd && !nq && window.GLOWREP_SWIFTUI && window.glowrepAsk) h += `<button class="btn sec" id="pickPhotoRow" style="margin-bottom:12px">Übung per Foto erkennen</button>`;
   // Suche in Alltagssprache (Jonas 2026-12-15): passende Übungen aus dem eigenen Katalog oben
   const sm = SH.smart && SH.smart.q === q ? SH.smart.ids.filter(id => EX[id] && all.includes(id)) : [];
   if (nq && sm.length) h += `<div class="pick-g">${esc(SH.smart.label)}</div>` + sm.slice(0, 12).map(row).join('');
@@ -5731,7 +5733,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.id === 'pickOpen') { SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); $('#sheet').scrollTop = 0; return; }
   if (t.id === 'pickClose') { if (SH.addMode) { SH.pick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); return; } SH.pick = false; renderSheet(); return; }
   if (t.dataset.addex) { addExToday(t.dataset.addex); return; }
-  if (t.id === 'pickPhoto') { photoAdd(); return; }
+  if (t.id === 'pickPhoto' || t.id === 'pickPhotoRow') { photoAdd(); return; }
   if (t.dataset.addprep) {
     const ex = t.dataset.addprep, g = SH.prepAdd === 'r' ? 'r' : 'w', key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), P = PW(s), j = P.findIndex(w => w.ex === ex);
     if (j >= 0) s.wskip = Object.assign({}, s.wskip, { [ex]: 0 });
