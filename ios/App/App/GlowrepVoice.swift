@@ -414,5 +414,25 @@ struct CeladoShortcuts: AppShortcutsProvider {
                     phrases: ["Trag in \(.applicationName) ein", "Training in \(.applicationName) eintragen", "\(.applicationName) Satz eintragen"],
                     shortTitle: "Training eintragen",
                     systemImageName: "mic.fill")
+        AppShortcut(intent: StartTrainingIntent(),
+                    phrases: ["Starte mein Training in \(.applicationName)", "\(.applicationName) Training starten", "Training mit \(.applicationName) starten"],
+                    shortTitle: "Training starten",
+                    systemImageName: "figure.strengthtraining.traditional")
+        AppShortcut(intent: TodayIntent(),
+                    phrases: ["Was steht heute in \(.applicationName) an", "\(.applicationName) heute", "Welches Training habe ich heute in \(.applicationName)"],
+                    shortTitle: "Heute",
+                    systemImageName: "calendar")
+        AppShortcut(intent: AskCeladoIntent(),
+                    phrases: ["Frag \(.applicationName)", "Frage an \(.applicationName)"],
+                    shortTitle: "Frag celado",
+                    systemImageName: "sparkles")
+        AppShortcut(intent: ReportPainIntent(),
+                    phrases: ["Etwas tut weh in \(.applicationName)", "Beschwerden in \(.applicationName) eintragen"],
+                    shortTitle: "Etwas tut weh",
+                    systemImageName: "bandage")
+        AppShortcut(intent: OpenExerciseIntent(),
+                    phrases: ["Zeig \(\.$target) in \(.applicationName)", "\(.applicationName) Verlauf \(\.$target)"],
+                    shortTitle: "Übung öffnen",
+                    systemImageName: "chart.line.uptrend.xyaxis")
     }
 }
