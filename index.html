@@ -5294,6 +5294,7 @@ function nativeUIStart(post) {
     if (has(e, 'lib-btn')) return { t: 'row', title: one(e), sf: 'magnifyingglass', act: id(e), chev: true };
     if (has(e, 'card') && has(e, 'rest')) { const t = one(e.querySelector('.row-name')), ic = /Yoga/.test(t) ? ['figure.mind.and.body', 'purple'] : /entfernt/.test(t) ? ['calendar.badge.minus', 'gray'] : /Rad|Cross/.test(t) ? ['figure.outdoor.cycle', 'green'] : ['figure.walk', 'green']; return { t: 'section', items: [{ t: 'row', title: t, sub: [...e.querySelectorAll(':scope > p')].map(one).filter(Boolean), ic: ic[0], icTint: ic[1], info: true }].concat([...e.querySelectorAll(':scope > button')].filter(vis).map(button)) }; }
     if (has(e, 'supp-ed')) return { t: 'section', items: nodes(e, ctx) };
+    if (has(e, 'hr-ex') && e.dataset.hr) { try { return Object.assign({ t: 'hrEx' }, JSON.parse(e.dataset.hr)); } catch (x) { } }
     if (tag === 'LABEL' && has(e, 'btn')) return button(e);
     if (has(e, 'field') && e.querySelector('.tchips')) { const l = e.querySelector('label'); const tn = node(e.querySelector('.tchips'), ctx, [], 0); tn.label = l ? one(l) : ''; return tn; }
     if (has(e, 'wk-h')) { const wk = kids[k + 1] && has(kids[k + 1], 'wk') ? kids[k + 1] : null; if (wk) { kids[k + 1] = D.createElement('i'); return weekNodes(e, wk); } const bs = e.querySelectorAll('button'); return { t: 'pager', title: one(e.querySelector('.wk-t,b')), sub: one(e.querySelector('.cap')), prev: bs[0] && !bs[0].disabled ? id(bs[0]) : null, next: bs[1] && !bs[1].disabled ? id(bs[1]) : null }; }
@@ -8070,7 +8071,9 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
       const h2 = [...document.querySelectorAll('#sheetIn h2')].find(x => /So geht/.test(x.textContent));
       const rows = H.slice(-4).reverse().map(x => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(x.date))}</div><div class="pv">${esc(loadTxt(x.best, it.ex))}${x.hrr != null ? ` · Erholung <b>−${x.hrr}</b> in 1 min` : ''}</div></div><div class="num" style="font-weight:750;font-size:17px">${HEART} ${x.hr}</div></div>`).join('');
       const today_ = now.length ? `<div class="pad" style="padding-bottom:4px"><div class="cap">Heute pro Satz</div><div class="hr-sets">${now.map((x, i) => `<span class="num">${i + 1}: ${x.hr}</span>`).join('')}</div></div>` : '';
-      const html = `<h2>Puls bei dieser Übung</h2><div class="card hr-ex">${today_}${rows}<div class="pad" style="padding-top:4px"><p class="hr-ins">${esc(hrInsight(H))}</p></div></div>`;
+      // iPhone-App: eigene native Karte (HrExerciseCard, Jonas 2026-12-16 „veraltet“), die Daten gehen als JSON mit
+      const data = { today: now.map(x => x.hr), rec: now.map(x => x.hrr || null), hist: H.filter(x => x.date !== curDate()).slice(-6).map(x => ({ d: shortDate(x.date), hr: x.hr, hrr: x.hrr, load: loadTxt(x.best, it.ex) })), ins: hrInsight(H) };
+      const html = `<h2>Puls bei dieser Übung</h2><div class="card hr-ex" data-hr="${esc(JSON.stringify(data))}">${today_}${rows}<div class="pad" style="padding-top:4px"><p class="hr-ins">${esc(hrInsight(H))}</p></div></div>`;
       if (h2) h2.insertAdjacentHTML('beforebegin', html); else $('#sheetIn').insertAdjacentHTML('beforeend', html);
     } catch (e) { }
     return r;
