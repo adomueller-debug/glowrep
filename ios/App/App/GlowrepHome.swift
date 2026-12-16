@@ -306,33 +306,7 @@ struct HomeScreen: View {
 
     @ViewBuilder private var compactBar: some View {
         if let top {
-            let c = top.night ? Color.indigo : theme.day
-            HStack(spacing: 10) {
-                NowMark(color: c, width: 20)
-                    .id(collapse > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
-                // Moment und Datum (Jonas 2026-12-15: beim Scrollen fehlte das Datum)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(top.label).font(.subheadline.weight(.semibold))
-                    Text(dateShortDay).font(.caption).foregroundStyle(.secondary)
-                }
-                .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 12)
-                // die drei Werte auch im eingeklappten Kopf, sie hüpfen beim Erscheinen wie das Pulszeichen
-                ScorePills(t: coach.today, spacing: 6)
-                    .id(collapse > 0.5)
-                // Profil bleibt beim Scrollen erreichbar, wie auf den anderen Seiten (Jonas 2026-12-16)
-                InitialsButton(size: 30)
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 50)
-            .frame(maxWidth: .infinity)
-            .background {
-                Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
-                    .overlay(alignment: .bottom) { Divider() }
-            }
-            .opacity(collapse)
-            .offset(y: (1 - collapse) * -10)
-            .allowsHitTesting(collapse > 0.5)   // eingeklappt sind die Pillen antippbar
+            CompactHead(label: top.label, sub: dateShortDay, color: top.night ? Color.indigo : theme.day, progress: collapse)
         }
     }
 
@@ -1820,7 +1794,7 @@ struct ScorePills: View {
     var body: some View {
         HStack(spacing: spacing) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
-                    let s = TopBar.score(t, kind)
+                    let s = CompactHead.score(t, kind)
                     NavigationLink(value: kind) {
                         // Symbol + Zahl, alle drei Pillen gleich breit
                         HStack(spacing: 5) {
@@ -1855,54 +1829,87 @@ struct ScorePills: View {
     }
 }
 
-// Die Ringe öffnen die Details (navigationDestination für CoachKind muss im NavigationStack sitzen).
-struct TopBar: View {
-    // Wie auf Home (Jonas 2026-12-16): oben gehört die Zeile ohne Trennlinie zur Seite, erst beim Scrollen wird sie zur Kopfleiste
-    var scrolled = false
+// Kopf jeder Seite wie auf Home (Jonas 2026-12-16): oben Datum und Profil, darunter Marke, Gruß und die drei Werte.
+// Er scrollt mit der Seite; ist er weg, übernimmt der schmale Kopf (CompactHead).
+struct PageHead: View {
+    var label: String
+    var onCalendar: () -> Void
     @ObservedObject private var coach = GlowrepCoach.shared
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var calendar = false
-    @State private var route: HealthRoute?
-    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
-    var body: some View {
-        let t = coach.today
+    @ObservedObject private var theme = GlowTheme.shared
+
+    private func date(_ format: String) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "d. MMM"
-        // Drei Pillen genau in der Mitte, Datum links und Profil rechts auf gleicher Höhe (Jonas 2026-12-15)
-        return ZStack {
-            ScorePills(t: t)
-                .id(scrolled)   // hüpfen neu, sobald die Kopfleiste erscheint
-            .fixedSize()
-            HStack(spacing: 0) {
-                DateChevron(text: f.string(from: Date()), font: .subheadline.weight(.semibold)) { calendar = true }
-                    .foregroundStyle(.primary)
-                    .fixedSize()
-                Spacer(minLength: 0)
-                InitialsButton(size: 34)
+        f.dateFormat = format
+        return f.string(from: Date())
+    }
+
+    private var mark: some View {
+        HStack(spacing: 10) {
+            NowMark(color: theme.day)
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                HStack(spacing: 6) {
+                    DayDot(size: 7)
+                    ViewThatFits(in: .horizontal) {
+                        DateChevron(text: date("EEEE, d. MMMM")) { onCalendar() }.fixedSize()
+                        DateChevron(text: date("d. MMM")) { onCalendar() }.fixedSize()
+                    }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 8)
+                InitialsButton()
+            }
+            .padding(.top, 2)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { mark; Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6) }
+                VStack(alignment: .leading, spacing: 10) { mark; ScorePills(t: coach.today, spacing: 6) }
             }
         }
-        .frame(height: 36)
-        // Kopfzeile wie eine Systemleiste: Schrift nur bis xLarge, damit drei Pillen, Datum und Knopf in eine Zeile passen
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .task { await coach.loadIfNeeded() }
+    }
+}
+
+// Schmaler Kopf beim Scrollen, auf allen Seiten gleich: Marke, Titel mit Datum, die drei Werte, Profil
+struct CompactHead: View {
+    let label: String
+    let sub: String
+    let color: Color
+    let progress: CGFloat      // 0 unsichtbar, 1 ganz da
+    @ObservedObject private var coach = GlowrepCoach.shared
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NowMark(color: color, width: 20)
+                .id(progress > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
+            VStack(alignment: .leading, spacing: 0) {
+                Text(label).font(.subheadline.weight(.semibold))
+                Text(sub).font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 12)
+            ScorePills(t: coach.today, spacing: 6)
+                .id(progress > 0.5)
+            InitialsButton(size: 30)
+        }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .padding(.horizontal, 16)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
+        .frame(height: 50)
+        .frame(maxWidth: .infinity)
         .background {
             Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) { Divider() }
-                .opacity(scrolled ? 1 : 0)
         }
-        .animation(.easeOut(duration: 0.2), value: scrolled)
-        .task { await coach.loadIfNeeded() }
-        .sheet(isPresented: $calendar) {
-            HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
-                route = HealthRoute(kind: k, day: d)
-            }
-        }
-        .navigationDestination(item: $route) { r in
-            ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
-        }
+        .opacity(progress)
+        .offset(y: (1 - progress) * -10)
+        .allowsHitTesting(progress > 0.5)
     }
 
     static func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
@@ -1973,7 +1980,7 @@ struct HealthTrends: View {
             if let t = coach.today, !(t.sleep.long.isEmpty && t.recovery.long.isEmpty && t.strain.long.isEmpty) {
                 Text("Gesundheit").font(.title3.bold()).padding(.top, 4)
                 ForEach(CoachKind.allCases, id: \.self) { kind in
-                    TrendTile(kind: kind, all: TopBar.score(t, kind)?.long ?? [], days: days)
+                    TrendTile(kind: kind, all: CompactHead.score(t, kind)?.long ?? [], days: days)
                 }
             }
         }

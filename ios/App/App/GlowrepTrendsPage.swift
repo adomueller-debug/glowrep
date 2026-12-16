@@ -383,7 +383,7 @@ struct TrendsPage: View {
     }
 
     private func healthAvg(_ kind: CoachKind, first: Bool) -> Double? {
-        guard let all = TopBar.score(coach.today, kind)?.long, !all.isEmpty else { return nil }
+        guard let all = CompactHead.score(coach.today, kind)?.long, !all.isEmpty else { return nil }
         let today = GlowrepShared.day(Date())
         let start = CoachMath.addDays(today, -(days - 1))
         let pts = all.filter { $0.day >= start }
@@ -572,7 +572,7 @@ struct TrendsPage: View {
         guard let t = coach.today else { return [] }
         let start = CoachMath.addDays(GlowrepShared.day(Date()), -(days - 1))
         return CoachKind.allCases.compactMap { k in
-            let pts = (TopBar.score(t, k)?.long ?? []).filter { $0.day >= start }
+            let pts = (CompactHead.score(t, k)?.long ?? []).filter { $0.day >= start }
             guard !pts.isEmpty else { return nil }
             return (k, Int((Double(pts.map(\.value).reduce(0, +)) / Double(pts.count)).rounded()))
         }
