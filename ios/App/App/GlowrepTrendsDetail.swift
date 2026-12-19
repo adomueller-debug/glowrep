@@ -192,7 +192,8 @@ struct TrendTip: View {
     }
 }
 
-private extension View {
+// Auch für das Fitnessalter (GlowrepHealthIdeas.swift), daher nicht privat
+extension View {
     func trendPage(_ title: String) -> some View {
         self
             .readableWidth()
