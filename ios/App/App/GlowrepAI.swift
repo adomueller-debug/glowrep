@@ -92,6 +92,35 @@ enum CeladoAI {
         return false
     }
 
+    // MARK: Kurzen Text natürlicher formulieren (Trainingsnotiz, Jonas 2026-12-19)
+    // Zahlen, Namen und Wochentage bleiben: die Antwort zählt nur, wenn sie genau dieselben Zahlen enthält.
+    static func rephrase(_ text: String) async -> String? {
+        guard available, !text.isEmpty else { return nil }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let s = CeladoAI.session(instructions: """
+            Du formulierst kurze Trainingsnotizen in einer Fitness-App auf Deutsch um: freundlich, direkt, per du, \
+            höchstens drei Sätze, keine Emojis. Behalte alle Zahlen, Einheiten, Übungsnamen und Wochentage genau bei. \
+            Erfinde nichts dazu und lass nichts weg.
+            """)
+            guard let r = try? await s.respond(to: text) else { return nil }
+            let out = r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !out.isEmpty, out.count <= text.count * 2, numbers(out) == numbers(text) else { return nil }
+            return out
+        }
+        #endif
+        return nil
+    }
+
+    static func numbers(_ s: String) -> [String] {
+        var out: [String] = [], cur = ""
+        for ch in s {
+            if ch.isNumber || (ch == "," && !cur.isEmpty) { cur.append(ch) } else if !cur.isEmpty { out.append(cur); cur = "" }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out.map { $0.hasSuffix(",") ? String($0.dropLast()) : $0 }.sorted()
+    }
+
     // Einmal vorwärmen, wenn eine KI-Ansicht aufgeht: Apples Modell lädt schon, während die Person tippt oder spricht
     nonisolated(unsafe) private static var warmed = Date.distantPast
     static func warm() {

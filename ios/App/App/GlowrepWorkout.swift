@@ -1201,6 +1201,8 @@ struct SummaryHead: View {
                 .padding(14)
                 .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
+            // Trainingsnotiz + Deine Woche (Jonas 2026-12-19, Idee aus Apples neuer Health-App, eigener Stil)
+            if node.has("note") { TrainingNote(node: node) }
             // Ruhige Kennzahlen: alle in Graphit, Kalorien nur, wenn der Wert aussagekräftig ist
             let kcal = Int(node.num("kcal") ?? 0)
             HStack(spacing: 8) {
@@ -1254,6 +1256,84 @@ struct SummaryHead: View {
 
     static func kg(_ v: Double) -> String {
         v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v)) kg"
+    }
+}
+
+// MARK: - Trainingsnotiz nach dem Training (Jonas 2026-12-19)
+// Drei Sätze, die nur zu dieser Einheit passen: ein Meilenstein, der Vergleich zum letzten Mal, ein Tipp fürs nächste Mal.
+// Feste Regeln liefern die Fakten, die Apple-KI darf sie höchstens umformulieren (gleiche Zahlen, sonst fester Text).
+// Darunter „Deine Woche“ in drei Zahlen.
+struct TrainingNote: View {
+    let node: UINode
+    @State private var text: String?
+    @State private var byAI = false
+    @MainActor private static var cache: [String: String] = [:]
+
+    private var note: UINode? { node.node("note") }
+
+    private var facts: String {
+        var out: [String] = []
+        let recs = node.list("recs")
+        if let r = recs.first, let n = r.str("n"), let v = r.str("v") {
+            out.append("\(n) zum ersten Mal mit \(v).")
+            if recs.count > 1 { out.append(recs.count == 2 ? "Dazu ein weiterer Bestwert." : "Dazu \(recs.count - 1) weitere Bestwerte.") }
+        } else if let u = node.node("cmp")?.list("ups").first, let n = u.str("n"), let v = u.str("v") {
+            out.append("\(n): \(v) gegenüber dem letzten Mal.")
+        }
+        let ups = node.node("cmp")?.list("ups").count ?? 0
+        if ups >= 2 { out.append("Bei \(ups) Übungen warst du stärker als beim letzten Mal.") }
+        if let t = note?.node("tip"), let n = t.str("n"), let kg = t.num("kg") {
+            let w = t.str("wd").map { "am \($0)" } ?? "nächstes Mal"
+            out.append("\(n): \(w) \(ProfileEditor.fmt(kg)) kg versuchen, du hast alle Sätze geschafft.")
+        }
+        if out.isEmpty { out.append("Geschafft. Jede Einheit bringt dich deinem Ziel näher.") }
+        return out.joined(separator: " ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Trainingsnotiz").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text(text ?? facts).font(.body).fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                if byAI {
+                    Label("Von deinem iPhone formuliert", systemImage: "sparkle").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            if let n = note {
+                let wd = Int(n.num("wd") ?? 0), wn = Int(n.num("wn") ?? 0), wr = Int(n.num("wr") ?? 0), st = Int(n.num("st") ?? 0)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Deine Woche").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        tile(wn > 0 ? "\(wd)/\(wn)" : "\(wd)", wd == 1 && wn <= 1 ? "Training" : "Trainings")
+                        tile("\(wr)", wr == 1 ? "Bestwert" : "Bestwerte")
+                        if st > 0 { tile("\(st)", st == 1 ? "Woche im Plan" : "Wochen am Stück") }
+                    }
+                }
+            }
+        }
+        .task(id: node.str("sid") ?? "") {
+            let key = (node.str("sid") ?? "") + "|" + facts
+            if let c = Self.cache[key] { text = c; byAI = true; return }
+            if let r = await CeladoAI.rephrase(facts) {
+                Self.cache[key] = r
+                withAnimation(.smooth) { text = r; byAI = true }
+            }
+        }
+    }
+
+    private func tile(_ v: String, _ l: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(v).font(.title3.weight(.bold)).monospacedDigit().lineLimit(1).fixedSize()
+            Text(l).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

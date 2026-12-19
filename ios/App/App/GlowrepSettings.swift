@@ -1702,6 +1702,8 @@ struct PlanBoard: View {
             trainingsSection
             PlanWeekBoard(compact: true) { day in if let k = day.key { openTrain = TrainCard(["key": k, "wd": day.wd]) } }
                 .padding(.top, 6)
+            // Form-Check alle vier Wochen (Jonas 2026-12-19, Idee aus Apples Health-App)
+            FormCheckCard().padding(.top, 6)
             Text("Training").font(.title3.bold()).padding(.horizontal, 4).padding(.top, 10)
             rehaCard
             if d.reha { painCard }
