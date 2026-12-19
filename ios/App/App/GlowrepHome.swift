@@ -1829,54 +1829,6 @@ struct ScorePills: View {
     }
 }
 
-// Kopf jeder Seite wie auf Home (Jonas 2026-12-16): oben Datum und Profil, darunter Marke, Gruß und die drei Werte.
-// Er scrollt mit der Seite; ist er weg, übernimmt der schmale Kopf (CompactHead).
-struct PageHead: View {
-    var label: String
-    var onCalendar: () -> Void
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @ObservedObject private var theme = GlowTheme.shared
-
-    private func date(_ format: String) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = format
-        return f.string(from: Date())
-    }
-
-    private var mark: some View {
-        HStack(spacing: 10) {
-            NowMark(color: theme.day)
-            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                HStack(spacing: 6) {
-                    DayDot(size: 7)
-                    ViewThatFits(in: .horizontal) {
-                        DateChevron(text: date("EEEE, d. MMMM")) { onCalendar() }.fixedSize()
-                        DateChevron(text: date("d. MMM")) { onCalendar() }.fixedSize()
-                    }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 8)
-                InitialsButton()
-            }
-            .padding(.top, 2)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { mark; Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6) }
-                VStack(alignment: .leading, spacing: 10) { mark; ScorePills(t: coach.today, spacing: 6) }
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .task { await coach.loadIfNeeded() }
-    }
-}
-
 // Schmaler Kopf beim Scrollen, auf allen Seiten gleich: Marke, Titel mit Datum, die drei Werte, Profil
 struct CompactHead: View {
     let label: String
