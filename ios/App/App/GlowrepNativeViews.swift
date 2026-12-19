@@ -345,9 +345,6 @@ struct TabScreen: View {
     @State private var pinWeek = false
     @State private var headTop: CGFloat?      // Lage des Seitenkopfs vor dem Scrollen
     @State private var shift: CGFloat = 0      // wie weit der Seitenkopf nach oben geschoben ist
-    @State private var calendar = false
-    @State private var healthRoute: HealthRoute?
-    @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
     // 0 oben, 1 sobald Datum und Werte unter dem Rand verschwunden sind (wie Home)
     private var collapse: CGFloat { min(1, max(0, (shift - 8) / 56)) }
     private var dateSmall: String {
@@ -591,14 +588,13 @@ struct TabScreen: View {
                 let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "dayhero" }) : nil
                 NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
-                             // Kopf wie Home (Jonas 2026-12-16): scrollt mit, beim Scrollen übernimmt der schmale Kopf
-                             PageHead(label: NowEngine.greeting(Date())) { calendar = true }
-                                 .opacity(1 - collapse)
-                                 .padding(.bottom, 10)
+                             // Kein Home-Inhalt oben (Datum, Gruß, Werte; Jonas 2026-12-19): die Seite beginnt mit ihrem Titel.
+                             // Erst beim Scrollen erscheint der schmale Kopf mit Titel, Datum und Werten, wie auf Home.
                              // Entwurf A (Jonas 2026-12-16): der Titel sagt, wo du stehst, statt den Tab-Namen
                              // zu wiederholen, den die Tab-Leiste schon zeigt
                              let head = pageHead(week: week)
                              TabTitle(title: head.0, toolbar: screen?.list("toolbar") ?? [], sub: head.1)
+                                 .padding(.top, 14)
                              if let w = week {
                                  WeekView(node: w, showHeader: false) { y in
                                      let p = y < 0
@@ -622,6 +618,8 @@ struct TabScreen: View {
                              let d = min(72, (max(0, (headTop ?? y) - y) / 4).rounded() * 4)
                              if d != shift { shift = d }
                          }))
+                // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
+                .scrollContentBackground(.hidden)
                 .coordinateSpace(.named("fitList"))
                 .overlay(alignment: .top) {
                     VStack(spacing: 0) {
@@ -643,8 +641,10 @@ struct TabScreen: View {
                     }
                     }
                 }
-                .clipped()
                 }
+                // Hintergrund bis unter Statusleiste und Tab-Leiste wie auf Home: vorher schnitt .clipped() die Liste
+                // am sicheren Bereich ab, oben und unten blieben weiße Balken stehen (Jonas 2026-12-19, Bild 2)
+                .background(Glow.bg.ignoresSafeArea())
                     .safeAreaInset(edge: .bottom) {
                         // Ein einziger schwebender Knopf (Entwurf Fitness, Jonas 2026-12-14)
                         if tabID == "today", let a = NodePrune.find(screen?.list("nodes") ?? [], { $0.t == "button" && $0.str("label") == "Training starten" })?.str("act") {
@@ -663,14 +663,6 @@ struct TabScreen: View {
                     .task(id: "\(engine.ready)|\(engine.dataRev)|\(engine.app?.str("title") ?? "")") { if engine.ready && tabID == "setup" { await loadPlanHead() } }
                     .navigationDestination(for: CoachKind.self) { kind in
                         ScoreDetail(kind: kind, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
-                    }
-                    .navigationDestination(item: $healthRoute) { r in
-                        ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
-                    }
-                    .sheet(isPresented: $calendar) {
-                        HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
-                            healthRoute = HealthRoute(kind: k, day: d)
-                        }
                     }
                     // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
                     .environment(\.openTrend) { r in trendRoute = r }

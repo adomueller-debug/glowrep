@@ -527,7 +527,8 @@ struct NowHome: View {
             // Die drei Werte rechts neben dem Moment, wie auf den anderen Seiten (Jonas 2026-12-16).
             // Passt es nicht in eine Zeile (lange Überschrift, große Schrift), rücken die Pillen darunter.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { momentLabel(m, color: color); Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6) }
+                // rechter Rand der Pillen bündig mit dem Profil-Knopf darüber, nicht weiter rechts (Jonas 2026-12-19, Bild 1)
+                HStack(spacing: 10) { momentLabel(m, color: color); Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6).padding(.trailing, 4) }
                 VStack(alignment: .leading, spacing: 10) { momentLabel(m, color: color); ScorePills(t: coach.today, spacing: 6) }
             }
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
