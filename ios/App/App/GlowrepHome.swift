@@ -1925,6 +1925,7 @@ struct MorphLayer<Content: View>: View {
     @ObservedObject var head: MorphHead
     let mode: MorphMode
     var pin: CGFloat = 4
+    var divider = true
     var onBottom: (CGFloat) -> Void = { _ in }
     @ViewBuilder let content: (CGFloat) -> Content
     @State private var origin: CGPoint = .zero
@@ -1951,7 +1952,7 @@ struct MorphLayer<Content: View>: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                     .background(alignment: .bottom) {
                         Rectangle().fill(.bar)
-                            .overlay(alignment: .bottom) { Divider().opacity(p > 0.97 ? 1 : 0) }
+                            .overlay(alignment: .bottom) { Divider().opacity(divider && p > 0.97 ? 1 : 0) }
                             .padding(.horizontal, -400).padding(.top, -400).padding(.bottom, -8)
                             .opacity(glass)
                             .allowsHitTesting(false)
