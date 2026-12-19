@@ -347,10 +347,6 @@ struct TabScreen: View {
     @State private var shift: CGFloat = 0      // wie weit der Seitenkopf nach oben geschoben ist
     // 0 oben, 1 sobald Datum und Werte unter dem Rand verschwunden sind (wie Home)
     private var collapse: CGFloat { min(1, max(0, (shift - 8) / 56)) }
-    private var dateSmall: String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EEEE, d. MMM"
-        return f.string(from: Date())
-    }
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
     @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
@@ -558,6 +554,18 @@ struct TabScreen: View {
         }
     }
 
+    // Eine Zeile unter dem Seitennamen: „Woche 3 von 13“, „Dein Monat“, „Noch 11 Wochen bis 70,5 kg“
+    private func lage(week: UINode?) -> String? {
+        let h = pageHead(week: week)
+        switch tabID {
+        case "today": return h.0
+        case "setup":
+            let parts = [h.0 == "Dein Plan" ? nil : h.0, h.1].compactMap { $0 }.filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        default: return h.0
+        }
+    }
+
     private func loadPlanHead() async {
         let o = await engine.json("(function(){var P=S.profile.plan||{},g=goalWeek(today()),sp=+P.span||0,kg=bwGoalVal();return {left:g.pre||!sp?null:sp-g.w+1,kg:kg==null?null:+kg};})()") as? [String: Any]
         let left = (o?["left"] as? NSNumber)?.intValue
@@ -589,13 +597,10 @@ struct TabScreen: View {
                 NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
                          bottomMargin: 110,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
-                             // Kein Home-Inhalt oben (Datum, Gruß, Werte; Jonas 2026-12-19): die Seite beginnt mit ihrem Titel.
-                             // Erst beim Scrollen erscheint der schmale Kopf mit Titel, Datum und Werten, wie auf Home.
-                             // Entwurf A (Jonas 2026-12-16): der Titel sagt, wo du stehst, statt den Tab-Namen
-                             // zu wiederholen, den die Tab-Leiste schon zeigt
-                             let head = pageHead(week: week)
-                             TabTitle(title: head.0, toolbar: screen?.list("toolbar") ?? [], sub: head.1)
-                                 .padding(.top, 14)
+                             // Titel-Entwurf A (Jonas 2026-12-19): Seitenname groß, darunter grau, wo du stehst, rechts das Profil.
+                             // Kein Home-Inhalt (Datum, Gruß, Werte). Beim Scrollen übernimmt der schmale Kopf beides.
+                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [], sub: lage(week: week), profile: true)
+                                 .padding(.top, 8)
                              if let w = week {
                                  WeekView(node: w, showHeader: false) { y in
                                      let p = y < 0
@@ -624,7 +629,7 @@ struct TabScreen: View {
                 .coordinateSpace(.named("fitList"))
                 .overlay(alignment: .top) {
                     VStack(spacing: 0) {
-                    CompactHead(label: pageHead(week: week).0, sub: dateSmall, color: GlowTheme.shared.day, progress: collapse)
+                    CompactHead(label: tabTitle, sub: lage(week: week) ?? "", color: GlowTheme.shared.day, progress: collapse, plain: true)
                     if pinWeek, let w = week {
                         WeekView(node: w, compact: true)
                             // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe,
@@ -700,19 +705,24 @@ struct TabTitle: View {
     let title: String
     let toolbar: [UINode]
     var sub: String? = nil
+    var profile = false   // Profil-Knopf rechts neben dem Titel (Fitness, Trends, Plan)
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: profile ? .center : .firstTextBaseline) {
                 Text(title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
                     ToolbarButton(node: b).font(.title3)
                 }
+                if profile { InitialsButton(size: 36) }
             }
             if let sub = sub, !sub.isEmpty {
-                Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                // ganze Zeile, kein Abschneiden; etwas Luft links, damit runde Buchstaben am Rand nicht beschnitten werden
+                Text(sub).font(.body).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 1)
+                    .transaction { $0.animation = nil }
             }
         }
         .padding(.top, 6)
