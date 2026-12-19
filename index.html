@@ -1781,7 +1781,7 @@ const warmName = (w, cur) => w.ex === 'warmsets' ? 'Aufwärmsätze: ' + EX[cur].
 function warmSkipped(s, w) { return !!(s && ((s.wskip && s.wskip[w.ex]) || (s.noWarm && wg(w) === 'w'))); }
 // Aufwärmen und Reha dieses Trainings: Liste aus dem Profil (WARM) plus spontan hinzugefügte Übungen (s.wadd, Jonas 2026-12-08).
 // Freies Training (Tag F) hat nur die hinzugefügten. Positionen ab WARM.length zeigen in s.wadd.
-function PW(s) { const base = s && s.day === 'F' ? [] : WARM, x = s && Array.isArray(s.wadd) ? s.wadd.filter(w => w && EX[w.ex]) : []; return x.length ? base.concat(x) : base; }
+function PW(s) { const base = s && isFree(s.day) ? [] : WARM, x = s && Array.isArray(s.wadd) ? s.wadd.filter(w => w && EX[w.ex]) : []; return x.length ? base.concat(x) : base; }
 const PWs = () => PW(S.sessions[sidFor(curDate(), SH.day || curDayKey())]);
 const GRP = { w: { t: 'Aufwärmen', get sub() { const o = WARM_OPT.find(x => x[0] === (S.profile.warm || 'erg')); return S.profile.warm ? (o ? o[1] : '') + (S.profile.mob !== false && !rehaLegacy() ? ' und Mobilisation' : '') : 'Rad oder Ergometer'; } },
   r: { t: 'Reha', get sub() { return rehaLegacy() ? 'Dehnen, Mobilität, Adduktoren' : rehaAreas().map(a => REHA[a].t).join(', '); } } };
@@ -1860,8 +1860,18 @@ const JWD_MAP = { 1: 'A', 3: 'B', 5: 'C', 0: 'D', 4: 'Y' };
 // active plan (rebuilt by applyPlan from profile.myPlan; falls back to JDAYS)
 const DAYS = Object.assign({}, JDAYS), WD_MAP = Object.assign({}, JWD_MAP);
 // Freies Training (Jonas 2026-12-08): ohne Plan starten und Übungen, Aufwärmen und Reha spontan hinzufügen.
-// Tag „F“ ist nicht aufzählbar: Plan, Wochenplan und Export sehen ihn nicht, „'F' in DAYS“ gilt aber.
-Object.defineProperty(DAYS, 'F', { value: { wd: -1, short: 'Frei', title: 'Freies Training', dur: '', items: [] }, enumerable: false, configurable: true, writable: true });
+// Der Tag ist nicht aufzählbar: Plan, Wochenplan und Export sehen ihn nicht, „FREE in DAYS“ gilt aber.
+// Schlüssel „_F“ statt „F“ (Jonas 2026-12-19): Pläne vergeben Buchstaben A, B, C …, ein Plan-Tag „F“ überschrieb das
+// freie Training, das dann mit den Übungen dieses Plan-Tags startete. Alte freie Trainings mit „F“ bleiben lesbar,
+// solange der Plan selbst keinen Tag „F“ hat.
+const FREE = '_F';
+const isFree = k => k === FREE || (k === 'F' && !!DAYS.F && DAYS.F.wd === -1);
+function defineFree() {
+  const day = () => ({ wd: -1, short: 'Frei', title: 'Freies Training', dur: '', items: [] });
+  Object.defineProperty(DAYS, FREE, { value: day(), enumerable: false, configurable: true, writable: true });
+  if (!('F' in DAYS)) Object.defineProperty(DAYS, 'F', { value: day(), enumerable: false, configurable: true, writable: true });
+}
+defineFree();
 const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const PLAN_START = '2026-11-30';
@@ -3079,7 +3089,7 @@ function goalWeek(dISO) {
   return { w: diff + 1, span: +pl.span || 0 };
 }
 const sidFor = (date, day) => `s-${date}-${day}`;
-const dayTag = k => k === 'F' ? 'Freies Training' : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
+const dayTag = k => isFree(k) ? 'Freies Training' : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
 // Tagesname = Art des Trainings, ohne Buchstaben (Jonas 2026-12-14): „Ganzkörper A“ -> „Ganzkörper“, „Tag 1“/leer -> berechnet
 // (Push, Pull, Oberkörper, Beine, Ganzkörper …). Gleiche Namen bekommen den Schwerpunkt dazu: „Ganzkörper · Beine“.
 const DN_G = ['Rücken', 'Brust', 'Schultern', 'Arme', 'Beine'];
@@ -3095,7 +3105,7 @@ function dayType(k) {
 function dayEmph(k) { const m = dayMus(k), tot = Object.values(m).reduce((a, x) => a + x, 0); if (!tot) return ''; const r = DN_G.map(g => [g, (m[g] || 0) / tot]).sort((a, b) => b[1] - a[1]), st = r.filter(x => x[1] >= .22).slice(0, 2); return (st.length ? st : r.slice(0, 1)).map(x => x[0]).join(' & '); }
 function dayBase(k) { const t = String((DAYS[k] || {}).title || '').trim().replace(/^Tag\s*\d+$/i, '').replace(/\s+[A-H1-9]$/, '').trim(); return t || dayType(k); }
 function dayName(k) {
-  if (k === 'Y') return 'Yoga'; if (k === 'F') return 'Freies Training'; if (!DAYS[k] || !DAYS[k].items) return 'Training';
+  if (k === 'Y') return 'Yoga'; if (isFree(k)) return 'Freies Training'; if (!DAYS[k] || !DAYS[k].items) return 'Training';
   const b = dayBase(k), dup = Object.keys(DAYS).some(x => x !== k && DAYS[x] && DAYS[x].items && DAYS[x].items.length && dayBase(x) === b);
   const e = dup ? dayEmph(k) : ''; return e && e !== b ? b + ' · ' + e : b;
 }
@@ -3156,7 +3166,7 @@ function weekDayData(off) {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
     const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
-    const tag = k === 'F' ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+    const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
   });
 }
@@ -3167,7 +3177,7 @@ window.GW_DAYS = function (from, n) { try { const sel = curDate(), td = today();
   return Array.from({ length: n }, (_, i) => addDays(from, i)).map(dt => {
   const d = parseISO(dt), k = dayKeyFor(dt), ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
   const logged = done.has(dt) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
-  const tag = k === 'F' ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+  const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
   return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
 }); } catch (e) { return null; } };
 // Tag wählen (Band ist eingerastet): Woche folgt dem Tag
@@ -3187,7 +3197,7 @@ function weekStrip() {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
     const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
-    const tag = k === 'F' ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
+    const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     h += `<button data-date="${dt}" aria-pressed="${dt === sel}" class="${dt === td ? 'is-today' : ''} ${k === 'R' && !ac.length ? 'rest' : ''}"><small>${WD[d.getDay()].slice(0, 2)}</small><b class="num">${d.getDate()}</b><span class="tag">${tag}</span>${logged ? '<i class="ld"></i>' : ''}</button>`;
   });
   return h + '</div>';
@@ -3254,9 +3264,9 @@ function renderToday() {
     const extra = rehaEx.map(({ it, i }) => { const n = s ? doneSets(s, it.ex).length : 0; return { done: n >= it.sets, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(it, i, s, sid)}</div>` }; });
     h += prepCard('w', s, []);
     const firstTime = items.some(it => it.ex !== 'copen' && it.type !== 'cardio' && !baselineOf(it.ex) && !exHistory(it.ex, sid).length);
-    h += items.length ? `<h2>Training</h2>${trainHint(firstTime, ssHint(key, d, s))}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${key === 'F' ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
+    h += items.length ? `<h2>Training</h2>${trainHint(firstTime, ssHint(key, d, s))}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${isFree(key) ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
     // Aufwärmen und Reha spontan dazunehmen: im freien Training und während eines Trainings
-    if (key === 'F' || (s && s.started && !s.finished && d === today())) h += PREP_ADD;
+    if (isFree(key) || (s && s.started && !s.finished && d === today())) h += PREP_ADD;
     if (rehaIn(s)) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
     if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>` : `<button class="btn pri" id="finish">Training abschließen</button>`;
@@ -4248,7 +4258,7 @@ function headHTML(d, key, ov) {
   const when = isToday ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : d === addDays(today(), -1) ? 'Gestern' : 'Am ' + WD[wd];
   const s = S.sessions[sidFor(d, key)];
   const ac = actsFor(d), acN = ac.map(actName).join(' + ');
-  const line = key === 'F' ? (s && s.finished ? pick(MOT.done) : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
+  const line = isFree(key) ? (s && s.finished ? pick(MOT.done) : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
   const tag = key in DAYS ? dayTag(key) : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
   const meta = (key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : ac.length ? fmtMin(ac.reduce((x, a) => x + (+a.min || 0), 0) * 60) + ' · ' + INT[Math.max(...ac.map(a => +a.int || 1))][0] : '8.000+ Schritte') + ((key in DAYS || key === 'Y') && ac.length ? ' · + ' + acN : '');
   return `<div class="hdr-top"><div class="hdr-txt"><div class="eyebrow">${esc(longDate(d))}</div><h1 class="hdr-date">${esc(when)}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 44, 4.5, 'ring-mini', !ov.pct ? '<span class="num" style="font-size:10px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><div class="hdr2"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS || ac.length ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
@@ -4822,7 +4832,7 @@ const GW = window.GW = {
   },
   warmItem(L, w, i) {
     const cur = warmEx(L.s, w), dn = L.s.warm && L.s.warm[w.ex];
-    return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (L.s.day === 'F' ? 0 : WARM.length) ? 1 : 0 };
+    return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (isFree(L.s.day) ? 0 : WARM.length) ? 1 : 0 };
   },
   // Zeiten einer Übung: dran seit (s.at) und fertig um (letzter Satz)
   times(L, x) {
@@ -4844,7 +4854,7 @@ const GW = window.GW = {
       .concat(items.map((it, i) => it.ex === 'copen' && !isSkipped(s, i) ? GW.times(L, GW.item(L, i)) : null).filter(Boolean)) : [];
     blk.push({ g: 'r', t: 'Reha', items: R, ended: !!(R.length && R.every(x => x.done >= x.sets)), a: ph.t || null, b: null });
     const dd = dayDur(key), lf = dayLeft(key, s), on = $('#timer').classList.contains('on');
-    return { sid: L.sid, key, title: dayName(key), free: key === 'F', start: s.started, phase: st ? st.g : null, cur,
+    return { sid: L.sid, key, title: dayName(key), free: isFree(key), start: s.started, phase: st ? st.g : null, cur,
       left: lf == null ? dd.total : lf, total: dd.total, dur: [dd.warm, dd.train, rehaIn(s) ? dd.reha : 0],
       rest: on && TM.end ? { end: TM.end, total: TM.total, name: TM.name || '' } : null, focus: s.focus || null,
       blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length), skipped: skipCount(s) + Object.values(s.wskip || {}).filter(Boolean).length };
@@ -5024,7 +5034,7 @@ function liveOpen(detail) {
 // Freies Training: heute ohne Plan-Tag starten (Ruhetag, anderer Sport, Training entfernt)
 function freeStart() {
   const d = today(); S.selDate = d;
-  S.profile.ovr = Object.assign({}, S.profile.ovr, { [d]: 'F' }); persist('profile');
+  S.profile.ovr = Object.assign({}, S.profile.ovr, { [d]: FREE }); persist('profile');
   liveStart();
 }
 function liveStart() {
@@ -5059,12 +5069,12 @@ function liveEnd() {
   // Freies Training ohne einen Satz: ganz verwerfen, auch die darin hinzugefügten Übungen. Sonst stand beim nächsten
   // „Freies Training“ am selben Tag die alte Liste schon drin (Jonas 2026-12-19). Rückgängig holt alles zurück.
   const FREE_KEYS = ['add', 'wadd', 'sw', 'ord', 'ss', 'skip', 'wskip', 'focus', 'at', 'nset', 'ph', 'pend', 'ex', 'warm'];
-  const kept = {}; if (s.day === 'F') FREE_KEYS.forEach(k => { if (k in s) { kept[k] = s[k]; delete s[k]; } });
+  const kept = {}; if (isFree(s.day)) FREE_KEYS.forEach(k => { if (k in s) { kept[k] = s[k]; delete s[k]; } });
   persist('session', L.sid);
-  const ovr = S.profile.ovr || {}, freeDay = ovr[s.date] === 'F' && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
+  const ovr = S.profile.ovr || {}, freeDay = isFree(ovr[s.date]) && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
   if (freeDay) { S.profile.ovr = Object.assign({}, ovr); delete S.profile.ovr[s.date]; persist('profile'); }
   hideSheetIfOpen(); renderToday(); liveSig = ''; liveTick();
-  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; Object.assign(x, kept); if (freeDay) { S.profile.ovr = Object.assign({}, S.profile.ovr, { [x.date]: 'F' }); persist('profile'); } x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
+  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; Object.assign(x, kept); if (freeDay) { S.profile.ovr = Object.assign({}, S.profile.ovr, { [x.date]: ovr[s.date] }); persist('profile'); } x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
 }
 function hideSheetIfOpen() { try { if ($('#sheet').classList.contains('show')) hideSheet(); } catch (e) { } }
 setInterval(liveTick, 1000);
@@ -5830,7 +5840,7 @@ const rehaOn = () => S.profile.reha != null ? !!S.profile.reha : legacy();
 const WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
 function applyPlan() {
   const P = S.profile.myPlan;
-  for (const k of Object.keys(DAYS)) delete DAYS[k];
+  for (const k of Object.getOwnPropertyNames(DAYS)) delete DAYS[k];   // auch die nicht aufzählbaren freien Tage
   for (const k of Object.keys(WD_MAP)) delete WD_MAP[k];
   if (P && P.days) {
     for (const [k, d] of Object.entries(P.days).sort((a, b) => WD_ORDER.indexOf(a[1].wd) - WD_ORDER.indexOf(b[1].wd))) {
@@ -5842,6 +5852,7 @@ function applyPlan() {
     }
     for (const [wd, v] of Object.entries(P.extra || {})) if (!(wd in WD_MAP)) WD_MAP[wd] = v;
   } else if (!S.profile.isNew) { Object.assign(DAYS, JDAYS); Object.assign(WD_MAP, JWD_MAP); }
+  defineFree();
   for (const ex in TRACK) TRACK[ex].days = [];
   for (const d of Object.keys(DAYS)) DAYS[d].items.forEach(it => { if (!TRACK[it.ex]) TRACK[it.ex] = Object.assign({ days: [] }, it); TRACK[it.ex].days.push(d); });
 }
@@ -8238,7 +8249,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   // Training von heute (ohne Plan an diesem Tag: freies Training anlegen). Für Nachrichten der Uhr ohne sid.
   function todaySid(create) {
     const td = today(); let key = dayKeyFor(td);
-    if (!(key in DAYS)) { if (!create) return ''; S.profile.ovr = Object.assign({}, S.profile.ovr, { [td]: 'F' }); persist('profile'); key = 'F'; }
+    if (!(key in DAYS)) { if (!create) return ''; S.profile.ovr = Object.assign({}, S.profile.ovr, { [td]: FREE }); persist('profile'); key = FREE; }
     return sidFor(td, key);
   }
   function applySet(m) {
