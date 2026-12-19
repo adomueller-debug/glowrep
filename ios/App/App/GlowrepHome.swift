@@ -1835,20 +1835,27 @@ struct CompactHead: View {
     let sub: String
     let color: Color
     let progress: CGFloat      // 0 unsichtbar, 1 ganz da
+    // Fitness, Trends, Plan (Titel-Entwurf A, Jonas 2026-12-19): nur Seitenname + Lage und Profil, ohne Zeichen und Werte,
+    // damit der Titel nie mit „…“ abgeschnitten wird
+    var plain = false
     @ObservedObject private var coach = GlowrepCoach.shared
 
     var body: some View {
         HStack(spacing: 10) {
-            NowMark(color: color, width: 20)
-                .id(progress > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
+            if !plain {
+                NowMark(color: color, width: 20)
+                    .id(progress > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
+            }
             VStack(alignment: .leading, spacing: 0) {
-                Text(label).font(.subheadline.weight(.semibold))
-                Text(sub).font(.caption).foregroundStyle(.secondary)
+                Text(label).font(plain ? .headline : .subheadline.weight(.semibold))
+                Text(sub).font(plain ? .footnote : .caption).foregroundStyle(.secondary)
             }
             .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 12)
-            ScorePills(t: coach.today, spacing: 6)
-                .id(progress > 0.5)
+            if !plain {
+                ScorePills(t: coach.today, spacing: 6)
+                    .id(progress > 0.5)
+            }
             InitialsButton(size: 30)
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
