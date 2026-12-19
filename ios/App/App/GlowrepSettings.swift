@@ -711,6 +711,8 @@ struct ProfileEditor: View {
                 GlowCardRow("Erinnern ans Training") { Toggle("Erinnern ans Training", isOn: $noteTrain).labelsHidden().tint(Glow.toggle) }
                 Divider()
                 GlowCardRow("Erinnern ans Schlafengehen") { Toggle("Erinnern ans Schlafengehen", isOn: $noteBed).labelsHidden().tint(Glow.toggle) }
+                Divider()
+                StudioSettingsRow()
             }
             .onChange(of: noteTrain) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
             .onChange(of: noteBed) { _, _ in Task { await NowNotes.schedule(engine, force: true) } }
