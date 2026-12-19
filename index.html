@@ -4956,6 +4956,15 @@ const GW = window.GW = {
   unskip() { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); L.s.skip = {}; L.s.wskip = {}; GW.touch(L); },
   // Trainings-Dialog (Jonas 2026-12-08): Übung selbst wählen („Jetzt machen“), Aufwärmen/Reha spontan hinzufügen,
   // umsortieren und Supersätze auch während des Trainings, Pause verlängern oder überspringen
+  // Nur EINE Trainingssicht (Jonas 2026-12-19): Läuft das Training, öffnet Tippen im Fitness-Tab auf eine Übung
+  // (oder ihren Satz-Kreis) kein zweites Übungsblatt mehr, sondern den Trainings-Dialog, mit dieser Übung als „jetzt dran“.
+  toLive(kind, i) {
+    if (!window.GLOWREP_SWIFTUI) return false;
+    const L = GW.live(); if (!L || curDate() !== L.d || curDayKey() !== L.key) return false;
+    if (i != null) { const k = (kind === 'warm' ? 'w:' : 'x:') + i; if (L.s.focus !== k) { L.s.focus = k; GW.touch(L); } }
+    if ($('#sheet').classList.contains('show')) hideSheet();
+    GW.post('overview'); return true;
+  },
   focus(kind, i) {
     const L = GW.live(); if (!L) return; const k = (kind === 'warm' ? 'w:' : 'x:') + i;
     if (L.s.focus === k) delete L.s.focus; else L.s.focus = k;
@@ -5007,7 +5016,9 @@ function liveOpen(detail) {
   S.selDate = today();
   if (S.tab !== 'today') setTab('today'); else renderToday();
   // iPhone-App: der Dialog zeigt alle Übungen; über die Live-Leiste unten geht direkt die aktuelle Übung darüber auf
-  if (window.GLOWREP_SWIFTUI) { GW.post('overview'); if (detail) setTimeout(() => openStep(liveInfo()), 550); return; }
+  // iPhone-App: nur der Trainings-Dialog. Früher ging über die Live-Leiste zusätzlich das Übungsblatt darüber auf,
+  // das wirkte wie eine zweite Trainingssicht (Jonas 2026-12-19).
+  if (window.GLOWREP_SWIFTUI) { GW.post('overview'); return; }
   if (!openStep(L)) { const f = $('#finish'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 }
 // Freies Training: heute ohne Plan-Tag starten (Ruhetag, anderer Sport, Training entfernt)
@@ -5447,6 +5458,7 @@ function nativeUIStart(post) {
     const [k, i, dir] = a.split(':'), n = +i;
     if (k === 'swpw') { const fake = { dx: dir === 'l' ? -999 : 999, row: { style: {} }, w: { classList: { remove() { }, add() { }, toggle() { } }, dataset: {} } }; try { warmSwipe(fake, n); } catch (e) { } return true; }
     if (dir === 'l') { skipEx(n, true); const nm = EX[itemFor(curDayKey(), n, curDate()).ex].n; toast(`${nm} für heute entfernt`, 'Rückgängig', () => skipEx(n, false)); }
+    else if (GW.toLive(null, null)) setTimeout(() => GW.swap(n), 550);   // im Training: tauschen im Dialog
     else { openEx(curDayKey(), n); SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); }
     NUI.schedule(); return true;
   }
@@ -5663,9 +5675,9 @@ $('#app').addEventListener('click', e => {
   if (t.dataset.wk && (t.dataset.wk === '1' || t.dataset.wk === '-1')) { S.weekOff += +t.dataset.wk; const n = parseISO(curDate()); n.setDate(n.getDate() + 7 * +t.dataset.wk); S.selDate = iso(n) === today() ? null : iso(n); renderToday(); return; }
   if (t.dataset.toggle) { S.open[t.dataset.toggle] = !S.open[t.dataset.toggle]; renderToday(); return; }
   if (t.dataset.ovr != null) { if (!t.dataset.ovr && movedWith(curDate())) { undoMove(curDate()); return; } const o = S.profile.ovr = Object.assign({}, S.profile.ovr), cut = addDays(today(), -30); if (t.dataset.ovr) o[curDate()] = t.dataset.ovr; else delete o[curDate()]; Object.keys(o).forEach(k => { if (k < cut && (o[k] !== 'R' || k < addDays(today(), -365))) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovr; persist('profile'); renderToday(); return; }
-  if (t.dataset.warm != null) { openWarm(+t.dataset.warm); return; }
+  if (t.dataset.warm != null) { if (GW.toLive('warm', +t.dataset.warm)) return; openWarm(+t.dataset.warm); return; }
   if (t.dataset.wcheck) { const key = curDayKey(), d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.warm = s.warm || {}; s.warm[t.dataset.wcheck] = s.warm[t.dataset.wcheck] ? 0 : 1; persist('session', sid); renderToday(); return; }
-  if (t.dataset.ex != null) { openEx(curDayKey(), +t.dataset.ex); return; }
+  if (t.dataset.ex != null) { if (GW.toLive('ex', +t.dataset.ex)) return; openEx(curDayKey(), +t.dataset.ex); return; }
   if (t.id === 'finish') { openFinish(); return; }
   if (t.id === 'goRing' || t.dataset.go === 'setup') { setTab(t.id === 'goRing' && overall().n ? 'progress' : 'setup'); return; }
   if (t.id === 'yogaDone') { const d = curDate(), sid = sidFor(d, 'Y'), s = sess(sid, 'Y', d, true); s.yoga = s.yoga ? 0 : 1; persist('session', sid); renderToday(); return; }

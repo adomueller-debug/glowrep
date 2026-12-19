@@ -1758,7 +1758,9 @@ struct RowView: View {
             if let ring = node.node("ring") {
                 // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
                 ProgressCheck(done: Int(ring.num("d") ?? 0), total: Int(ring.num("n") ?? 1)) {
-                    engine.js("(function(){try{GW.quick(\(Int(ring.num("i") ?? 0)));}catch(e){}})()")
+                    // läuft das Training, öffnet der Kreis den Trainings-Dialog (nur eine Trainingssicht, Jonas 2026-12-19)
+                    let i = Int(ring.num("i") ?? 0)
+                    engine.js("(function(){try{if(!GW.toLive('ex',\(i)))GW.quick(\(i));}catch(e){}})()")
                 }
                 .padding(.horizontal, -7)
             } else if node.has("check") {
