@@ -519,6 +519,11 @@ struct NowHome: View {
         .animation(.smooth(duration: 0.45), value: m.kind)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: minHeight, alignment: .top)
+        // Für Uhr und Widgets bereitlegen (App Group): Stufe + nächstes Training
+        .task(id: "\(coach.today?.level ?? 9)|\(train.title ?? "")|\(train.time ?? "")") {
+            TagesStufe.publish(TagesStufe.from(coach.today),
+                               next: train.title.map { t in train.time.map { "\(t) \($0)" } ?? t })
+        }
     }
 
     @ViewBuilder private func moment(_ m: NowMoment, color: Color) -> some View {
@@ -528,6 +533,12 @@ struct NowHome: View {
             // nach oben und bleibt dort als Kopf stehen (Jonas 2026-12-19). Hier steht nur der Platzhalter, der die Lage misst.
             HomeHeadRow(label: m.label, color: color)
                 .morphSource(MorphHead.home)
+            // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
+            // Die Begründung steckt hinter „Warum?“, keine eigene Karte.
+            if !m.night, let st = TagesStufe.from(coach.today) {
+                TagesformBar(stufe: st, color: color) { why = true }
+                    .padding(.top, 18)
+            }
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
             Button { why = true } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
@@ -805,8 +816,31 @@ struct NowWhySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let st = TagesStufe.from(coach.today) {
+                        Text("Tagesform: \(st.word)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    }
                     if let v = verdict {
                         Text(v).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    // Was die Tagesform hebt und was sie senkt (aus den Hinweisen der Nacht und dem Befinden)
+                    let moves = (coach.today?.chips ?? []).filter { $0.tone != 0 }
+                    if !moves.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(moves.enumerated()), id: \.element.id) { i, c in
+                                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                    Text(c.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 8)
+                                    Text(c.tone > 0 ? "hebt" : "senkt").font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(c.tone > 0 ? Color.green : Color.orange)
+                                        .fixedSize()
+                                }
+                                .padding(.vertical, 10)
+                                .overlay(alignment: .top) { if i > 0 { Divider() } }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(rows) { r in
@@ -1722,5 +1756,76 @@ enum NowNotes {
         }
         #endif
         return rule
+    }
+}
+
+
+// MARK: - Tagesform als Wort (Jonas 2026-12-19: Idee aus Apples neuer Health-App, eigener Stil)
+// Vier Stufen aus der bestehenden Tagesempfehlung (CoachToday.level): -1 Pause, 0 leichter, 1 wie geplant, 2 steigern.
+enum TagesStufe: Int, CaseIterable {
+    case schonen = -1, locker = 0, bereit = 1, vollekraft = 2
+
+    var word: String {
+        switch self {
+        case .schonen: return "Schonen"
+        case .locker: return "Locker"
+        case .bereit: return "Bereit"
+        case .vollekraft: return "Volle Kraft"
+        }
+    }
+    var key: String {
+        switch self {
+        case .schonen: return "schonen"
+        case .locker: return "locker"
+        case .bereit: return "bereit"
+        case .vollekraft: return "vollekraft"
+        }
+    }
+
+    static func from(_ t: CoachToday?) -> TagesStufe? { t?.level.flatMap { TagesStufe(rawValue: $0) } }
+
+    // Für die Uhr (Komplikation) und Widgets: App Group, Schlüssel siehe Absprache mit dem Uhr-Thread
+    static let sharedKey = "celado.tagesform"
+    static let nextKey = "celado.tagesform.next"
+    static func publish(_ s: TagesStufe?, next: String?) {
+        let d = GlowrepShared.groupDefaults ?? UserDefaults.standard
+        d.set(s?.key, forKey: sharedKey)
+        d.set(next, forKey: nextKey)
+    }
+}
+
+// Wort + vier ruhige Segmente, nur die aktive Stufe in der Tagesfarbe. Antippen öffnet „Warum?“.
+struct TagesformBar: View {
+    let stufe: TagesStufe
+    let color: Color
+    var open: () -> Void = {}
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Tagesform").font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                    Text(stufe.word).font(.subheadline.weight(.semibold)).fixedSize()
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 6) {
+                    ForEach(TagesStufe.allCases, id: \.rawValue) { s in
+                        VStack(spacing: 5) {
+                            Capsule().fill(s == stufe ? color : Color(.systemGray5)).frame(height: 6)
+                            Text(s.word).font(.caption2.weight(s == stufe ? .semibold : .regular))
+                                .foregroundStyle(s == stufe ? Color.primary : Color.secondary)
+                                .lineLimit(1).fixedSize()
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.smooth, value: stufe)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tagesform: \(stufe.word)")
+        .accessibilityHint("Zeigt, was die Tagesform hebt und senkt")
     }
 }

@@ -9,7 +9,7 @@ import Charts
 // eine Seite öffnen. Das navigationDestination dafür sitzt am Tab (GlowrepNativeViews.swift).
 
 enum TrendRoute: Hashable, Identifiable {
-    case health(CoachKind), training, muscles, balance, goal, progress, vitals
+    case health(CoachKind), training, muscles, balance, goal, progress, vitals, fitAge
     var id: String {
         switch self {
         case .health(let k): return "health-\(k.rawValue)"
@@ -19,6 +19,7 @@ enum TrendRoute: Hashable, Identifiable {
         case .goal: return "goal"
         case .progress: return "progress"
         case .vitals: return "vitals"
+        case .fitAge: return "fitAge"
         }
     }
 }
@@ -46,6 +47,7 @@ struct TrendRouteView: View {
         case .goal: GoalWeightDetail()
         case .progress: ProgressOverview()
         case .vitals: VitalsTrendPage()
+        case .fitAge: FitAgePage()
         }
     }
 }

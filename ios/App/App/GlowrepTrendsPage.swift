@@ -31,6 +31,7 @@ final class TrendsPageData: ObservableObject {
     @Published var weightNow: Double?
     @Published var weightGoal: Double?
     @Published var records: [TrendsRecord] = []
+    @Published var gain: (name: String, kg: Double, pts: [Double])?   // stärkster Anstieg im Zeitraum (Gewicht)
     @Published var loaded = false
 
     var strengthPct: Double? {
@@ -45,11 +46,13 @@ final class TrendsPageData: ObservableObject {
           var has=function(s){return s.day&&s.day!=='Y'&&Object.keys(s.ex||{}).some(function(k){return doneSets(s,k).length;});};
           var all=sessionsSorted().filter(function(x){return has(x[1]);}),gym={};all.forEach(function(x){gym[x[1].date]=1;});
           var step=p==='365'?7:p==='90'?3:1,days=[];for(var d=from;d<=to;d=addDays(d,step))days.push(d);if(days[days.length-1]!==to)days.push(to);
-          var exs=[];Object.keys(TRACK).forEach(function(ex){var t=TRACK[ex].type;if(t==='cardio'||!EX[ex])return;var h=exHistory(ex);if(!h.length)return;
+          var exs=[],gn=null;Object.keys(TRACK).forEach(function(ex){var t=TRACK[ex].type;if(t==='cardio'||!EX[ex])return;var h=exHistory(ex);if(!h.length)return;
             var val=function(x){return (t==='w'||t==='carry')?(x.best.e||x.best.kg||0):(metricOf(x.best,t)||0);};
             var bef=h.filter(function(x){return x.date<from;}),inR=h.filter(function(x){return x.date>=from&&x.date<=to;});
             var ref=bef.length?Math.max.apply(null,bef.map(val)):null;if(!inR.length&&ref==null)return;
-            exs.push({ref:ref,pts:inR.map(function(x){return [x.date,val(x)];})});});
+            exs.push({ref:ref,pts:inR.map(function(x){return [x.date,val(x)];})});
+            if(t==='w'&&ref!=null&&inR.length){var mx=Math.max.apply(null,inR.map(function(x){return x.best.kg||0;})),rk=Math.max.apply(null,bef.map(function(x){return x.best.kg||0;})),g=mx-rk;
+              if(g>0&&(!gn||g/Math.max(1,rk)>gn.r))gn={n:EX[ex].n,d:g,r:g/Math.max(1,rk),pts:[rk].concat(inR.map(function(x){return x.best.kg||0;}))};}});
           var kr=days.map(function(d){var s=0,n=0;exs.forEach(function(e){var ref=e.ref,best=ref;e.pts.forEach(function(q){if(q[0]<=d){if(ref==null){ref=q[1];best=q[1];}if(q[1]>best)best=q[1];}});if(ref&&ref>0){s+=best/ref;n++;}});return [d,n?s/n*100:100];});
           var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=(S.profile.actDone||{})[dt],pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
             cp.push(dt>td?'f':gym[dt]?'k':(act&&Object.keys(act).length)?'y':pauseOn(dt)?'p':(pl&&dt<td)?'x':'');}
@@ -61,7 +64,7 @@ final class TrendsPageData: ObservableObject {
           bw.forEach(function(x){if(x.d<=from)b0=+x.kg;b1=+x.kg;});if(b0==null){var f=bw.find(function(x){return x.d>=from;});b0=f?+f.kg:null;}
           var rc=recordsList().filter(function(r){return r.date>=from&&r.date<=to&&EX[r.ex];}).sort(function(a,b){return a.date<b.date?1:-1;}).filter(function(r,i,a){return a.findIndex(function(q){return q.ex===r.ex;})===i;}).slice(0,3)
             .map(function(r){return {ex:r.ex,n:EX[r.ex].n,v:r.v,d:r.d,u:r.t==='iso'?'s':r.t==='bw'?'Wdh.':'kg',day:r.date};});
-          return JSON.stringify({n:all.length,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,b0:b0,b1:b1,goal:bwGoalVal(),rc:rc});
+          return JSON.stringify({n:all.length,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,b0:b0,b1:b1,goal:bwGoalVal(),rc:rc,gn:gn});
         }catch(e){return '';}})(\(jsString(String(days))))
         """
         guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
@@ -82,6 +85,9 @@ final class TrendsPageData: ObservableObject {
             TrendsRecord(id: "\(r["ex"] as? String ?? "")-\(i)", name: r["n"] as? String ?? "", value: n(r["v"]) ?? 0,
                          delta: n(r["d"]) ?? 0, unit: r["u"] as? String ?? "", day: r["day"] as? String ?? "")
         }
+        if let g = o["gn"] as? [String: Any], let name = g["n"] as? String, let d = n(g["d"]) {
+            gain = (name, d, (g["pts"] as? [Any] ?? []).compactMap { n($0) })
+        } else { gain = nil }
         loaded = true
     }
 }
@@ -118,6 +124,9 @@ struct TrendsPage: View {
                 }
                 .pickerStyle(.segmented)
                 .sensoryFeedback(.selection, trigger: storedDays)
+                // Aufgefallen: die größten Veränderungen als Sätze (Jonas 2026-12-19, Idee aus Apples Health-App)
+                let notes = TrendsNoticed.build(data: data, today: coach.today, days: days)
+                if !notes.isEmpty { TrendsNoticedCard(items: notes).padding(.top, 18) }
                 carousel.padding(.top, 18)
                 overview.padding(.top, 18)
                 if !data.records.isEmpty { bests.padding(.top, 26) }
@@ -629,6 +638,16 @@ struct TrendsPage: View {
                     }
                 }
             }
+            // Fitnessalter (Jonas 2026-12-19): eigene Seite, hier nur der Wert der Woche
+            Divider().padding(.leading, 16)
+            row("Fitnessalter", "Schätzung aus Ausdauer, Schlaf, Kraft und mehr", .fitAge) {
+                if let v = FitAgeModel.current {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(v)").font(.headline).monospacedDigit()
+                        Text("Jahre").font(.footnote).foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+            }
             if muscles.anyTrained {
                 Divider().padding(.leading, 16)
                 let ready = muscles.groups.filter { $0.level == .ready }.count
@@ -760,5 +779,122 @@ private extension View {
         self.opacity(on ? 1 : 0)
             .offset(y: on ? 0 : 12)
             .animation(reduce ? nil : .spring(duration: 0.5, bounce: 0.25).delay(Double(i) * 0.08), value: on)
+    }
+}
+
+
+// MARK: - Aufgefallen (Jonas 2026-12-19): höchstens drei Sätze mit kleiner Kurve, Warnungen zuerst
+struct TrendsNote: Identifiable {
+    let id: String
+    let title: String
+    let sub: String
+    let points: [Double]
+    let tone: Int          // 1 gut, 0 neutral, -1 aufpassen
+    let route: TrendRoute
+}
+
+@MainActor
+enum TrendsNoticed {
+    static func build(data: TrendsPageData, today t: CoachToday?, days: Int) -> [TrendsNote] {
+        var warn: [TrendsNote] = [], good: [TrendsNote] = []
+        func avg(_ a: [Double]) -> Double { a.isEmpty ? 0 : a.reduce(0, +) / Double(a.count) }
+        func fmt(_ x: Double) -> String { ProfileEditor.fmt((x * 10).rounded() / 10) }
+        // Ruhepuls und HRV: letzte 4 Tage gegen die 10 Tage davor
+        for key in ["rhr", "hrv"] {
+            guard let v = t?.vitals.first(where: { $0.key == key }) else { continue }
+            let h = v.history.map(\.v)
+            guard h.count >= 8 else { continue }
+            let recent = Array(h.suffix(4)), before = Array(h.dropLast(4))
+            let a = avg(recent), b = avg(before)
+            guard b > 0 else { continue }
+            if key == "rhr" {
+                let d = Int((a - b).rounded())
+                if d >= 3 { warn.append(TrendsNote(id: "rhr", title: "Ruhepuls \(d) Schläge höher als sonst.", sub: "Seit ein paar Tagen. Oft zu wenig Schlaf, Stress oder ein Infekt.", points: h, tone: -1, route: .vitals)) }
+                else if d <= -3 { good.append(TrendsNote(id: "rhr", title: "Ruhepuls \(-d) Schläge niedriger als sonst.", sub: "Ein gutes Zeichen für deine Ausdauer und Erholung.", points: h, tone: 1, route: .vitals)) }
+            } else {
+                let p = Int(((a / b - 1) * 100).rounded())
+                if p <= -12 { warn.append(TrendsNote(id: "hrv", title: "HRV \(-p) % unter deinem Schnitt.", sub: "Dein Körper steht unter mehr Belastung. Plane einen leichteren Tag ein.", points: h, tone: -1, route: .vitals)) }
+                else if p >= 12 { good.append(TrendsNote(id: "hrv", title: "HRV \(p) % über deinem Schnitt.", sub: "Du bist gerade gut erholt.", points: h, tone: 1, route: .vitals)) }
+            }
+        }
+        // Kraft: stärkster Anstieg einer Übung im Zeitraum
+        if let g = data.gain, g.pts.count >= 2 {
+            good.insert(TrendsNote(id: "gain", title: "\(g.name) \(fmt(g.kg)) kg mehr als vor \(TrendsSpan.ago(days)).",
+                                   sub: "Dein stärkster Anstieg in diesem Zeitraum.", points: g.pts, tone: 1, route: .progress), at: 0)
+        }
+        // Schlaf: letzte 7 Tage gegen die Wochen davor (Schlafwert)
+        if let pts = t?.sleep.long, pts.count >= 14 {
+            let v = pts.map { Double($0.value) }
+            let a = avg(Array(v.suffix(7))), b = avg(Array(v.dropLast(7)))
+            let d = Int((a - b).rounded())
+            if d <= -8 { warn.append(TrendsNote(id: "sleep", title: "Du schläfst diese Woche schlechter als sonst.", sub: "Schlafwert im Schnitt \(-d) Punkte unter den Wochen davor.", points: v, tone: -1, route: .health(.sleep))) }
+            else if d >= 8 { good.append(TrendsNote(id: "sleep", title: "Du schläfst diese Woche besser als sonst.", sub: "Schlafwert im Schnitt \(d) Punkte über den Wochen davor.", points: v, tone: 1, route: .health(.sleep))) }
+        }
+        // Gewicht: Veränderung im Zeitraum, in Richtung Ziel gut
+        if let s = data.weightStart, let n = data.weightNow, abs(n - s) >= 0.5 {
+            let toward = data.weightGoal.map { abs($0 - n) < abs($0 - s) } ?? false
+            let title = "\(fmt(abs(n - s))) kg \(n < s ? "weniger" : "mehr") als vor \(TrendsSpan.ago(days))."
+            let note = TrendsNote(id: "bw", title: title, sub: toward ? "Du kommst deinem Zielgewicht näher." : "Weg von deinem Zielgewicht, behalte es im Blick.",
+                                  points: [s, n], tone: toward ? 1 : 0, route: .goal)
+            if toward { good.append(note) } else { warn.append(note) }
+        }
+        // Regelmäßigkeit
+        if data.streak >= 3 {
+            good.append(TrendsNote(id: "streak", title: "\(data.streak) Wochen am Stück im Plan.", sub: "Regelmäßigkeit bringt am meisten.", points: [], tone: 1, route: .training))
+        }
+        return Array((warn + good).prefix(3))
+    }
+}
+
+struct TrendsNoticedCard: View {
+    let items: [TrendsNote]
+    @Environment(\.openTrend) private var openTrend
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Aufgefallen").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, n in
+                if i > 0 { Divider().padding(.leading, 16) }
+                Button { openTrend(n.route) } label: {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(n.title).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                            Text(n.sub).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        if n.points.count >= 2 {
+                            NoticedSpark(points: n.points)
+                                .stroke(color(n.tone), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                                .frame(width: 64, height: 26)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .padding(.vertical, 12).padding(.horizontal, 16)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.bottom, 2)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func color(_ tone: Int) -> Color { tone > 0 ? .green : tone < 0 ? .orange : Glow.onSoft }
+}
+
+struct NoticedSpark: Shape {
+    let points: [Double]
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        guard points.count >= 2, let lo = points.min(), let hi = points.max() else { return p }
+        let span = max(hi - lo, 0.0001)
+        for (i, v) in points.enumerated() {
+            let pt = CGPoint(x: r.minX + r.width * CGFloat(i) / CGFloat(points.count - 1),
+                             y: r.maxY - 2 - (r.height - 4) * CGFloat((v - lo) / span))
+            i == 0 ? p.move(to: pt) : p.addLine(to: pt)
+        }
+        return p
     }
 }

@@ -42,6 +42,7 @@ struct CoachRaw {
     var steps: [String: Double] = [:]
     var spo2: [String: Double] = [:]         // % Sauerstoffsättigung im Schlaf
     var energy: [String: Double] = [:]       // kcal aktive Energie je Tag
+    var vo2: [String: Double] = [:]          // VO2max (ml/kg/min), Schätzung der Apple Watch beim Gehen/Laufen im Freien
     var hrMinutes: [String: [(Date, Double)]] = [:]  // Puls je Minute (letzte 31 Tage, für Belastung + Trends)
     var stepBins: [String: [(Date, Double)]] = [:]   // Schritte je 15 Minuten (letzte 31 Tage, Alltagsaktivität)
     var hrvAll: [(Date, Double)] = []                // alle HRV-Messungen, auch die von tagsüber
@@ -268,6 +269,7 @@ final class GlowrepCoach: ObservableObject {
             HKQuantityType(.appleSleepingWristTemperature),
             HKQuantityType(.bodyMass),
             HKQuantityType(.height),
+            HKQuantityType(.vo2Max),
             HKObjectType.workoutType()
         ]
         if let dob = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) { s.insert(dob) }
@@ -430,6 +432,9 @@ final class GlowrepCoach: ObservableObject {
         r.energy = (try? await perDay(HKQuantityType(.activeEnergyBurned), .cumulativeSum, .kilocalorie(), from: start, to: now)) ?? [:]
 
         r.rhr = try await perDay(HKQuantityType(.restingHeartRate), .discreteAverage, bpm, from: start, to: now)
+        // Ausdauer (VO2max) fürs Fitnessalter: die Watch schätzt sie nur ab und zu, deshalb ein Jahr zurück
+        let vStart = cal.date(byAdding: .day, value: -365, to: now) ?? start
+        r.vo2 = (try? await perDay(HKQuantityType(.vo2Max), .discreteAverage, HKUnit(from: "ml/kg*min"), from: vStart, to: now)) ?? [:]
         r.steps = try await perDay(HKQuantityType(.stepCount), .cumulativeSum, .count(), from: start, to: now)
 
         // Puls je Minute der letzten 8 Tage (für die Belastung)

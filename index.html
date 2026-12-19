@@ -4558,6 +4558,16 @@ function openWorkout(sid, fresh) {
       const ups = woOrder(s).map(ex => { const t = (TRACK[ex] || {}).type, a = metricOf(bestOf(doneSets(s, ex), t), t), b = metricOf(bestOf(doneSets(pv[1], ex), t), t); return a != null && b != null && a > b ? { n: EX[ex].n, v: `+${fmt(a - b)} ${t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg'}` } : null; }).filter(Boolean);
       nat.cmp = { date: trDate(pv[1].date), vol: Math.round(p.vol), sets: p.sets, min: p.min, ups };
     }
+    // Trainingsnotiz (Jonas 2026-12-19): Tipp fürs nächste Mal (alle Sätze voll -> Gewicht +Schritt) und die Woche in drei Zahlen
+    try {
+      const its = DAYS[s.day] ? dayItems(s.day, s.date) : [];
+      let tip = null;
+      woOrder(s).forEach(ex => { if (tip) return; const it = its.find(x => x.ex === ex); if (!it || it.type !== 'w') return; const ds = doneSets(s, ex).filter(x => !x.w), top = topRep(it.reps);
+        if (top && ds.length >= (+it.sets || 1) && ds.every(x => (num(x.reps) || 0) >= top)) { const kg = Math.max(...ds.map(x => +x.kg || 0)); if (kg > 0) tip = { n: EX[ex].n, kg: kg + (incOf(ex, it.inc) || 2.5) }; } });
+      if (tip) { for (let i = 1; i <= 14; i++) { const d = addDays(s.date, i); if (dayKeyFor(d) === s.day) { tip.wd = WD[parseISO(d).getDay()]; break; } } }
+      const wk = monday(s.date), wr = recordsList().filter(x => x.date >= wk && x.date <= addDays(wk, 6)).length;
+      nat.note = { tip, wd: weekCount(wk), wn: weekNeed(wk), wr, st: streak() };
+    } catch (e) { }
     h += `<div data-nat="summary" data-json="${esc(JSON.stringify(nat))}"></div>`;
   } else {
   if (fresh) h += `<div class="eyebrow" style="color:var(--good)">Training fertig${rec.length ? ' · neuer Rekord' : ''}</div>`;
