@@ -85,7 +85,7 @@ class SetDetector {
   push(s) { // s: {t, ax..gz}; gibt einen Satz zurück (merged: verlängert den letzten), {rejected} oder null
     this.buf.push(s);
     const cap = C.rate * (this.state === 'set' ? C.maxDur + C.win + 5 : C.win + 2);
-    if (this.buf.length > cap) this.buf.splice(0, this.buf.length - cap);
+    if (this.buf.length > cap + C.rate * 5) this.buf.splice(0, this.buf.length - cap); // in Blöcken kürzen (wie Swift)
     if (++this.k < C.rate * C.hop || this.buf.length < C.rate * C.win) return null;
     this.k = 0;
     const w = this.buf.slice(-C.rate * C.win), a = analyse(w);

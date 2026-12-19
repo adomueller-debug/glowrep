@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import SwiftUI
 import WatchConnectivity
 
 // Verbindung zur celado-Watch-App.
@@ -42,7 +43,13 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
 
     /// Hängt hrHi und lvl an den Plan an (die Uhr warnt damit bei lange sehr hohem Puls)
     private func withCoach(_ json: String) -> String {
-        guard let extra = defaults.dictionary(forKey: Self.coachKey), let data = json.data(using: .utf8),
+        var extra = defaults.dictionary(forKey: Self.coachKey) ?? [:]
+        // Tagesform als Wort + nächstes Training (GlowrepNow, App-Group), für die Uhr-Ansicht (Jonas 2026-12-19)
+        if let g = UserDefaults(suiteName: GlowrepShared.groupID) {
+            if let tf = g.string(forKey: "celado.tagesform"), !tf.isEmpty { extra["tf"] = tf }
+            if let next = g.string(forKey: "celado.tagesform.next"), !next.isEmpty { extra["tfNext"] = next }
+        }
+        guard !extra.isEmpty, let data = json.data(using: .utf8),
               var o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return json }
         for (k, v) in extra { o[k] = v }
         guard let out = try? JSONSerialization.data(withJSONObject: o), let str = String(data: out, encoding: .utf8) else { return json }
@@ -122,7 +129,18 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        // „Satz erkannt“ von der Uhr: nur eine Meldung, kein Satz (der kommt danach als „set“)
+        if let a = message["action"] as? String, a == "det" || a == "detx" {
+            Task { @MainActor in WatchDetect.shared.handle(message) }
+            return
+        }
         store(message)
+    }
+
+    /// Antwort aus der iPhone-Meldung an die Uhr: „Stimmt“ (ok) oder „Kein Satz“
+    func answerDetection(ref: String, ok: Bool) {
+        guard let s = session, s.isReachable else { return }
+        s.sendMessage(["cmd": "det", "ref": ref, "ok": ok], replyHandler: nil, errorHandler: { e in print("celado Watch Antwort:", e) })
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
@@ -155,4 +173,59 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
         try? FileManager.default.removeItem(at: dest)
         do { try FileManager.default.moveItem(at: file.fileURL, to: dest) } catch { print("celado Bewegungsdaten:", error) }
     }
+}
+
+// MARK: - „Satz erkannt“ auf dem iPhone (Jonas 2026-12-19)
+// Die Uhr meldet einen erkannten Satz (det) mit Ablaufzeit. Das iPhone zeigt oben eine Meldung mit
+// „Stimmt“ und „Kein Satz“ und dem ablaufenden Timer. Läuft er ab, trägt die Uhr den Satz ein (detx auto)
+// und die Meldung zeigt kurz „Satz eingetragen“ mit „Ändern“ (öffnet den Trainings-Dialog).
+@MainActor
+final class WatchDetect: ObservableObject {
+    static let shared = WatchDetect()
+
+    struct Item: Equatable {
+        let ref: String
+        var name: String
+        var reps: Int?
+        var kg: Double?
+        /// nil: Timer auf der Uhr angehalten (dort wird gerade etwas geändert)
+        var until: Date?
+        var logged = false
+    }
+    @Published var item: Item?
+
+    func handle(_ m: [String: Any]) {
+        guard let ref = m["ref"] as? String else { return }
+        let action = m["action"] as? String
+        if action == "det" {
+            let ms = (m["until"] as? NSNumber)?.doubleValue ?? 0
+            let new = Item(ref: ref, name: m["n"] as? String ?? "Satz", reps: (m["reps"] as? NSNumber)?.intValue,
+                           kg: (m["kg"] as? NSNumber)?.doubleValue, until: ms > 0 ? Date(timeIntervalSince1970: ms / 1000) : nil)
+            withAnimation(.snappy) { item = new }
+            return
+        }
+        guard item?.ref == ref else { return }
+        if m["how"] as? String == "no" {
+            withAnimation(.snappy) { item = nil }
+        } else {
+            withAnimation(.snappy) { item?.logged = true; item?.until = nil }
+            // „Satz eingetragen“ nach 5 Sekunden ausblenden
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if WatchDetect.shared.item?.ref == ref, WatchDetect.shared.item?.logged == true {
+                    withAnimation(.snappy) { WatchDetect.shared.item = nil }
+                }
+            }
+        }
+    }
+
+    func answer(_ ok: Bool) {
+        guard let it = item else { return }
+        GlowrepWatchLink.shared.answerDetection(ref: it.ref, ok: ok)
+        withAnimation(.snappy) {
+            if ok { item?.logged = true; item?.until = nil } else { item = nil }
+        }
+    }
+
+    func dismiss() { withAnimation(.snappy) { item = nil } }
 }

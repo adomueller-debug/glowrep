@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import Observation
 
 // Krafttraining auf der Uhr: Live-Puls, Kalorien und Dauer.
 // Solange es läuft, bleibt celado auf der Uhr vorne (auch bei gesenktem Arm),
@@ -7,20 +8,25 @@ import HealthKit
 // Das iPhone legt dann kein zweites Workout an (GlowrepHealth.saveWorkout prüft das).
 
 @MainActor
-final class WatchWorkout: NSObject, ObservableObject {
+@Observable
+final class WatchWorkout: NSObject {
     let store = HKHealthStore()
 
-    @Published private(set) var running = false
-    @Published private(set) var paused = false
-    @Published private(set) var heartRate: Double = 0
-    @Published private(set) var averageHeartRate: Double = 0
-    @Published private(set) var energy: Double = 0 // kcal
-    @Published private(set) var startDate: Date?
-    @Published private(set) var summary: WorkoutSummary?
-    @Published private(set) var problem: String?
+    /// WatchModel hört hier mit (Sensoren an/aus, Pulswarnung), statt über Combine
+    @ObservationIgnored var onRunning: (@MainActor (Bool) -> Void)?
+    @ObservationIgnored var onHeartRate: (@MainActor (Double) -> Void)?
 
-    private var session: HKWorkoutSession?
-    private var builder: HKLiveWorkoutBuilder?
+    private(set) var running = false
+    private(set) var paused = false
+    private(set) var heartRate: Double = 0
+    private(set) var averageHeartRate: Double = 0
+    private(set) var energy: Double = 0 // kcal
+    private(set) var startDate: Date?
+    private(set) var summary: WorkoutSummary?
+    private(set) var problem: String?
+
+    @ObservationIgnored private var session: HKWorkoutSession?
+    @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
 
     struct WorkoutSummary: Equatable {
         let duration: TimeInterval
@@ -37,8 +43,8 @@ final class WatchWorkout: NSObject, ObservableObject {
     }
 
     /// Startet gerade (wartet z. B. auf die Apple-Health-Freigabe)
-    @Published private(set) var starting = false
-    private var asking = false
+    private(set) var starting = false
+    @ObservationIgnored private var asking = false
 
     /// Apple-Health-Freigabe nur abfragen, wenn sie noch fehlt. Schon beim Öffnen der App (WatchAppDelegate),
     /// damit „Training starten“ nicht still auf die Abfrage wartet.
@@ -80,7 +86,7 @@ final class WatchWorkout: NSObject, ObservableObject {
             s.startActivity(with: now)
             try await b.beginCollection(at: now)
             startDate = now
-            running = true
+            setRunning(true)
             paused = false
             summary = nil
             problem = nil
@@ -98,7 +104,7 @@ final class WatchWorkout: NSObject, ObservableObject {
         if paused { s.resume() } else { s.pause() }
     }
 
-    private var finishing = false
+    @ObservationIgnored private var finishing = false
 
     func finish(sets: Int = 0) async {
         guard let s = session, let b = builder else { return }
@@ -114,7 +120,7 @@ final class WatchWorkout: NSObject, ObservableObject {
             print("celado Watch Workout beenden:", error)
         }
         summary = WorkoutSummary(duration: Date().timeIntervalSince(start), energy: energy, averageHeartRate: averageHeartRate, sets: sets)
-        running = false
+        setRunning(false)
         paused = false
         session = nil
         builder = nil
@@ -125,7 +131,7 @@ final class WatchWorkout: NSObject, ObservableObject {
     func discard() {
         session?.end()
         builder?.discardWorkout()
-        running = false
+        setRunning(false)
         paused = false
         session = nil
         builder = nil
@@ -134,11 +140,18 @@ final class WatchWorkout: NSObject, ObservableObject {
 
     func clearSummary() { summary = nil }
 
+    private func setRunning(_ r: Bool) {
+        guard r != running else { return }
+        running = r
+        onRunning?(r)
+    }
+
     fileprivate func update(_ stats: HKStatistics) {
         switch stats.quantityType {
         case HKQuantityType(.heartRate):
             let unit = HKUnit.count().unitDivided(by: .minute())
-            heartRate = stats.mostRecentQuantity()?.doubleValue(for: unit) ?? heartRate
+            let hr = stats.mostRecentQuantity()?.doubleValue(for: unit) ?? heartRate
+            if hr != heartRate { heartRate = hr; onHeartRate?(hr) }
             averageHeartRate = stats.averageQuantity()?.doubleValue(for: unit) ?? averageHeartRate
         case HKQuantityType(.activeEnergyBurned):
             energy = stats.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? energy
@@ -160,7 +173,7 @@ final class WatchWorkout: NSObject, ObservableObject {
     }
 
     private func reset() {
-        running = false
+        setRunning(false)
         paused = false
         session = nil
         builder = nil

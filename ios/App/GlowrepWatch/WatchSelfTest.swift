@@ -163,15 +163,29 @@ enum WatchSelfTest {
               found.map { "\($0.reps) Wdh, \(Int($0.duration)) s" }.joined(separator: " | "))
         if let set = found.first, w.running {
             m.detected(set)
-            check("Erkannter Satz eingetragen", m.lastAuto?.ex == "curl" && (m.sentLog?.last?["auto"] as? Int) == 1,
-                  "\(m.lastAuto.map { "\($0.name) \($0.reps) Wdh" } ?? "nichts")")
+            check("Satz erkannt: Meldung mit Timer", m.pending != nil && m.pending?.until != nil
+                  && (m.sentLog?.last?["action"] as? String) == "det", "\(m.pending.map { "\($0.name) \($0.reps) Wdh" } ?? "nichts")")
+            await snap("satz-erkannt")
+            let ref = m.pending?.ref
+            // Timer läuft ab: Satz wird von selbst eingetragen
+            let logged = await wait(WatchModel.confirmSeconds + 3) { m.pending == nil }
+            let setMsg = m.sentLog?.last(where: { $0["action"] as? String == "set" })
+            check("Nach Ablauf eingetragen", logged && m.lastSet?.ex == "curl" && (setMsg?["auto"] as? Int) == 1
+                  && setMsg?["id"] as? String == ref, "\(m.lastSet.map { "\($0.name) \(Int($0.reps ?? 0)) Wdh" } ?? "nichts")")
+            check("iPhone erfährt es", (m.sentLog?.last?["action"] as? String) == "detx" && (m.sentLog?.last?["how"] as? String) == "auto")
             await snap("auto-satz")
-            m.adjustAuto(by: 1)
-            check("Wiederholungen korrigieren", m.sentLog?.last?["action"] as? String == "upd" && (m.sentLog?.last?["reps"] as? Int) == (set.reps + 1))
-            m.undoAuto()
-            check("Rückgängig", m.sentLog?.last?["action"] as? String == "unset" && m.current?.ex == "curl")
+            m.adjustLast(by: 1)
+            check("Wiederholungen nachträglich ändern", m.sentLog?.last?["action"] as? String == "upd" && (m.sentLog?.last?["reps"] as? Double) == Double(set.reps + 1))
+            m.editLast("kg", 15)
+            check("Gewicht nachträglich ändern", m.sentLog?.last?["action"] as? String == "upd" && (m.sentLog?.last?["kg"] as? Double) == 15)
+            m.undoLast()
+            check("Satz löschen", m.sentLog?.last?["action"] as? String == "unset" && m.current?.ex == "curl")
+            // Zweite Erkennung: „Kein Satz“
+            m.detected(DetectedSet(start: Date().timeIntervalSince1970 + 100, end: Date().timeIntervalSince1970 + 120, reps: 9, period: 2, rhythm: 0.8))
+            m.rejectPending()
+            check("Kein Satz verwirft", m.pending == nil && (m.sentLog?.last?["how"] as? String) == "no")
         } else {
-            check("Erkannter Satz eingetragen", false, w.running ? "kein Satz erkannt" : "Workout läuft nicht, Erkennung aus")
+            check("Satz erkannt", false, w.running ? "kein Satz erkannt" : "Workout läuft nicht, Erkennung aus")
         }
 
         // 6. Workout pausieren und fortsetzen
