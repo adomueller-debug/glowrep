@@ -5055,11 +5055,16 @@ function liveEnd() {
   S.selDate = today();
   if (S.tab !== 'today') setTab('today');
   if (any) { hideSheetIfOpen(); openFinish(); liveSig = ''; liveTick(); return; }
-  const was = s.started; delete s.started; s.updated = Date.now(); persist('session', L.sid);
+  const was = s.started; delete s.started; s.updated = Date.now();
+  // Freies Training ohne einen Satz: ganz verwerfen, auch die darin hinzugefügten Übungen. Sonst stand beim nächsten
+  // „Freies Training“ am selben Tag die alte Liste schon drin (Jonas 2026-12-19). Rückgängig holt alles zurück.
+  const FREE_KEYS = ['add', 'wadd', 'sw', 'ord', 'ss', 'skip', 'wskip', 'focus', 'at', 'nset', 'ph', 'pend', 'ex', 'warm'];
+  const kept = {}; if (s.day === 'F') FREE_KEYS.forEach(k => { if (k in s) { kept[k] = s[k]; delete s[k]; } });
+  persist('session', L.sid);
   const ovr = S.profile.ovr || {}, freeDay = ovr[s.date] === 'F' && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
   if (freeDay) { S.profile.ovr = Object.assign({}, ovr); delete S.profile.ovr[s.date]; persist('profile'); }
   hideSheetIfOpen(); renderToday(); liveSig = ''; liveTick();
-  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; if (freeDay) { S.profile.ovr = Object.assign({}, S.profile.ovr, { [x.date]: 'F' }); persist('profile'); } x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
+  toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; Object.assign(x, kept); if (freeDay) { S.profile.ovr = Object.assign({}, S.profile.ovr, { [x.date]: 'F' }); persist('profile'); } x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
 }
 function hideSheetIfOpen() { try { if ($('#sheet').classList.contains('show')) hideSheet(); } catch (e) { } }
 setInterval(liveTick, 1000);
