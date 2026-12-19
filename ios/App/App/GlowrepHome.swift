@@ -185,6 +185,10 @@ struct HomeScreen: View {
     @State private var top: NowTop?
     @State private var scrolled: CGFloat = 0      // wie weit Home nach oben geschoben ist (für den Kopf)
     @State private var visit = 0                  // jeder Besuch spielt die Animationen neu ab
+    @State private var loadedOnce = false         // Plan, Supplemente, Woche einmal geladen
+    @State private var waited = false             // Höchstwartezeit vorbei
+    // Satz erst zeigen, wenn die Daten da sind (Jonas 2026-12-20: der Satz wechselte kurz nach dem Öffnen)
+    private var homeReady: Bool { waited || (loadedOnce && (coach.today != nil || !coach.loading || !coach.available)) }
     @ObservedObject private var theme = GlowTheme.shared
     @State private var calendar = false
     @State private var route: HealthRoute?
@@ -231,7 +235,7 @@ struct HomeScreen: View {
                     // darunter „Dein Tag“ und der Weg zum Ziel. Neuer Besuch = neue id, damit die Animationen wieder laufen.
                     // Hinweis nur, wenn ein Training heute oder morgen mit einem Kalendertermin kollidiert (Jonas 2026-12-16)
                     ClashBanner()
-                    NowHome(train: train, supps: supps, week: week, state: now) { v in top = v }
+                    NowHome(train: train, supps: supps, week: week, state: now, ready: homeReady) { v in top = v }
                         .id(visit)
                     // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
                     if let t = coach.today { FeelCard(t: t, week: week) }
@@ -275,8 +279,10 @@ struct HomeScreen: View {
             }
         }
         .task { await coach.loadIfNeeded() }
-        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine, force: true); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
-        .onAppear { GlowrepUser.learn(from: greet?.str("title")); visit += 1 }
+        .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); loadedOnce = true; await NowNotes.schedule(engine, force: true); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
+        .onAppear { GlowrepUser.learn(from: greet?.str("title")); NowPhrase.shared.newVisit(); visit += 1 }
+        // Spätestens nach 2,5 s zeigen, auch wenn Health noch lädt
+        .task { try? await Task.sleep(for: .seconds(2.5)); waited = true }
         .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         // Blatt zu (Einrichtung, Ziel-Assistent, Plan bearbeitet): Plan und Rhythmus sofort neu laden.
@@ -288,6 +294,8 @@ struct HomeScreen: View {
             Task { await train.load(engine, force: true); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine, force: true) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            // Neuer Besuch: Satz neu einblenden statt sichtbar umzuschreiben
+            NowPhrase.shared.newVisit(); visit += 1
             Task { await coach.loadIfNeeded(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); await NowNotes.schedule(engine) }
             // Neue Messung der Waage aus Apple Health übernehmen (aktuelles Gewicht für Plan und Trends)
             Task { try? await Task.sleep(for: .seconds(2)); await GlowrepHealth.shared.syncWeights(engine) }

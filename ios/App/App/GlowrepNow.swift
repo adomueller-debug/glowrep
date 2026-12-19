@@ -440,6 +440,7 @@ struct NowHome: View {
     @ObservedObject var week: HomeWeek
     @ObservedObject var state: NowState
     var minHeight: CGFloat = 0
+    var ready = true            // erst zeigen, wenn Plan und Health geladen sind: sonst wechselt der Satz sichtbar
     var onTop: (NowTop) -> Void = { _ in }
     @ObservedObject private var studio = NowStudio.shared
     @ObservedObject private var phrase = NowPhrase.shared
@@ -453,7 +454,9 @@ struct NowHome: View {
         TimelineView(.everyMinute) { ctx in
             let m = NowEngine.pick(now: ctx.date, t: coach.today, train: train, supps: supps.items, week: week,
                                    state: state, inStudio: studio.inside, studioSaved: studio.saved)
-            content(m)
+            Group {
+                if ready { content(m) } else { Color.clear.frame(height: max(minHeight, 320)) }
+            }
                 .task(id: m.key) { await phrase.refine(m) }
                 .onAppear { onTop(NowTop(label: m.label, night: m.night)) }
                 .onChange(of: NowTop(label: m.label, night: m.night)) { _, v in onTop(v) }
@@ -535,8 +538,9 @@ struct NowHome: View {
                 .morphSource(MorphHead.home)
             // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
             // Die Begründung steckt hinter „Warum?“, keine eigene Karte.
-            if !m.night, let st = TagesStufe.from(coach.today) {
-                TagesformBar(stufe: st, color: color) { why = true }
+            // Auch nachts (Jonas 2026-12-20: fehlte um 0:23); Farbe immer die Tagesfarbe, nicht das Nacht-Indigo
+            if let st = TagesStufe.from(coach.today) {
+                TagesformBar(stufe: st, color: theme.day) { why = true }
                     .padding(.top, 18)
             }
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
@@ -1380,6 +1384,8 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let shared = NowStudio()
     @Published private(set) var saved: Bool
     @Published private(set) var inside: Bool
+    @Published private(set) var auth: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var busy = false     // Ort wird gerade bestimmt
 
     private let manager = CLLocationManager()
     private var saving = false
@@ -1394,6 +1400,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         inside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600
         super.init()
         manager.delegate = self
+        auth = manager.authorizationStatus
     }
 
     // Früh beim App-Start (AppDelegate): iOS weckt die App beim Betreten des Studios im Hintergrund
@@ -1404,7 +1411,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // Während eines Trainings: „Studio hier merken“
     func remember() {
-        saving = true
+        saving = true; busy = true
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
@@ -1430,10 +1437,11 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func save(_ c: CLLocationCoordinate2D) {
-        saving = false
+        saving = false; busy = false
+        for r in manager.monitoredRegions where r.identifier == Self.regionID { manager.stopMonitoring(for: r) }
         UserDefaults.standard.set([c.latitude, c.longitude], forKey: Self.placeKey)
         saved = true
-        let r = CLCircularRegion(center: c, radius: 120, identifier: Self.regionID)
+        let r = CLCircularRegion(center: c, radius: 150, identifier: Self.regionID)   // 150 m: iOS meldet kleinere Kreise oft gar nicht
         r.notifyOnEntry = true
         r.notifyOnExit = true
         manager.startMonitoring(for: r)
@@ -1459,8 +1467,9 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         let st = m.authorizationStatus
         Task { @MainActor in
+            self.auth = st
             if self.saving, st == .authorizedWhenInUse || st == .authorizedAlways { self.manager.requestLocation() }
-            else if self.saving, st == .denied || st == .restricted { self.saving = false }
+            else if self.saving, st == .denied || st == .restricted { self.saving = false; self.busy = false }
         }
     }
 
@@ -1473,7 +1482,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in self.saving = false }
+        Task { @MainActor in self.saving = false; self.busy = false }
     }
 
     nonisolated func locationManager(_ m: CLLocationManager, didEnterRegion region: CLRegion) {
@@ -1541,8 +1550,15 @@ final class NowPhrase: ObservableObject {
     private func source(_ m: NowMoment) -> String { m.lead + " " + m.rest + " " + (m.meta ?? "") }
 
     // Liefert den Text und ob ihn das Modell auf dem iPhone formuliert hat (für das Funken-Zeichen)
+    // Was in diesem Besuch schon als Regel-Satz zu sehen war, bleibt so (Jonas 2026-12-20: der Satz wechselte kurz nach
+    // dem Öffnen sichtbar auf die KI-Fassung). Die KI-Fassung wird gespeichert und beim nächsten Öffnen gleich gezeigt.
+    private var plain: Set<String> = []
+    func newVisit() { plain = [] }
+
     func line(_ m: NowMoment) -> (String, String, Bool) {
-        guard !UserDefaults.standard.bool(forKey: Self.offKey), let l = lines[id(m)], l.count == 3 else { return (m.lead, m.rest, false) }
+        let k = id(m)
+        if plain.contains(k) { return (m.lead, m.rest, false) }
+        guard !UserDefaults.standard.bool(forKey: Self.offKey), let l = lines[k], l.count == 3 else { plain.insert(k); return (m.lead, m.rest, false) }
         let old = l[2].isEmpty ? [] : l[2].components(separatedBy: ","), cur = Self.ordered(source(m))
         guard old.count == cur.count else { return (m.lead, m.rest, false) }
         var map: [String: String] = [:]
@@ -1583,6 +1599,7 @@ final class NowPhrase: ObservableObject {
 
     // „Anders formulieren“: gespeicherte Fassung verwerfen und neu fragen
     func redo(_ m: NowMoment) async {
+        plain.remove(id(m))
         lines[id(m)] = nil
         UserDefaults.standard.set(lines, forKey: Self.key)
         await refine(m)
@@ -1827,5 +1844,46 @@ struct TagesformBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tagesform: \(stufe.word)")
         .accessibilityHint("Zeigt, was die Tagesform hebt und senkt")
+    }
+}
+
+
+// MARK: - Einstellungen > Training: Studio merken (Jonas 2026-12-20: die Studio-Mitteilung kam nie, weil der Ort
+// nur während eines laufenden Trainings auf Home gemerkt werden konnte). Für Mitteilungen bei geschlossener App braucht iOS „Immer“.
+struct StudioSettingsRow: View {
+    @ObservedObject private var studio = NowStudio.shared
+
+    private var sub: String {
+        if studio.busy { return "Ort wird bestimmt …" }
+        if !studio.saved { return "Bist du gerade im Studio? Dann merk dir den Ort. Beim nächsten Mal kommt eine Mitteilung, und Home zeigt „Training starten“." }
+        switch studio.auth {
+        case .authorizedAlways: return studio.inside ? "Gemerkt. Du bist gerade im Studio." : "Gemerkt. Beim Betreten kommt eine Mitteilung."
+        case .authorizedWhenInUse: return "Gemerkt. Für die Mitteilung bei geschlossener App braucht celado den Standort „Immer“."
+        default: return "Gemerkt, aber der Standort ist aus. Erlaube ihn in den Einstellungen."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Dein Studio").foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                if studio.saved {
+                    Button("Vergessen", role: .destructive) { studio.forget() }.font(.subheadline).fixedSize()
+                }
+            }
+            Text(sub).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !studio.saved || studio.auth == .authorizedWhenInUse || studio.auth == .denied {
+                Button {
+                    if studio.saved, let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    else { studio.remember() }
+                } label: {
+                    Text(studio.saved ? "Standort auf „Immer“ stellen" : "Ich bin im Studio: Ort merken").frame(maxWidth: .infinity)
+                }
+                .glowStyle(prominent: false)
+                .disabled(studio.busy)
+            }
+        }
+        .padding(.vertical, 10)
     }
 }
