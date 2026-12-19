@@ -9,13 +9,13 @@ import WatchKit
 @main
 struct GlowrepWatchApp: App {
     @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate
-    @StateObject private var model = WatchModel.shared
+    @State private var model = WatchModel.shared
 
     var body: some Scene {
         WindowGroup {
             WatchRootView()
-                .environmentObject(model)
-                .environmentObject(model.workout)
+                .environment(model)
+                .environment(model.workout)
                 .tint(.glowAccent)
         }
     }

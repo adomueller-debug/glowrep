@@ -89,7 +89,8 @@ struct SetDetector {
     mutating func push(_ s: MotionSample) -> DetectedSet? {
         buffer.append(s)
         let cap = Int(Self.rate * (inSet ? Self.maxDuration + Self.window + 5 : Self.window + 2))
-        if buffer.count > cap { buffer.removeFirst(buffer.count - cap) }
+        // In Blöcken kürzen statt bei jedem Messwert (50 Mal pro Sekunde alles verschieben kostet Akku)
+        if buffer.count > cap + Int(Self.rate) * 5 { buffer.removeFirst(buffer.count - cap) }
         tick += 1
         let winCount = Int(Self.rate * Self.window)
         guard tick >= Int(Self.rate), buffer.count >= winCount else { return nil }

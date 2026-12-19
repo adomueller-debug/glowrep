@@ -259,6 +259,7 @@ struct LiveWorkout: View {
                 Text((data.model?.any ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
             }
         }
+        .overlay(alignment: .top) { WatchDetectBanner() }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(drag.active)
         // Übungsseite, Auswahl beim Hinzufügen/Tauschen: als Sheet über dem Dialog
@@ -1821,6 +1822,110 @@ struct VoiceMicBeside: ViewModifier {
         HStack(spacing: 10) {
             content
             VoiceMicButton()
+        }
+    }
+}
+
+// MARK: - „Satz erkannt“ von der Uhr (Jonas 2026-12-19)
+// Oben eingeblendet (Wurzel und Trainings-Dialog): was die Uhr erkannt hat, „Kein Satz“ / „Stimmt“
+// und ein Strich, der bis zum Eintragen abläuft. Danach kurz „Satz eingetragen“ mit „Ändern“.
+struct WatchDetectBanner: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var det = WatchDetect.shared
+
+    var body: some View {
+        if let it = det.item {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: it.logged ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
+                        .symbolA11y(it.logged ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
+                        .font(.title2)
+                        .foregroundStyle(it.logged ? Color.green : Glow.ink)
+                        .contentTransition(.symbolEffect(.replace))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(it.logged ? "Satz eingetragen" : "Satz erkannt")
+                            .font(.subheadline.weight(.semibold))
+                        Text(Self.detail(it))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    if it.logged {
+                        Button("Ändern") {
+                            det.dismiss()
+                            if engine.live != nil { engine.liveOpen = true }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize()
+                    }
+                }
+                if !it.logged {
+                    HStack(spacing: 10) {
+                        Button { det.answer(false) } label: {
+                            Text("Kein Satz").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        Button { det.answer(true) } label: {
+                            Label("Stimmt", systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Glow.ink)
+                    }
+                    .controlSize(.large)
+                    DetectCountdown(until: it.until)
+                }
+            }
+            .padding(14)
+            .glassCard(cornerRadius: 24)
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .sensoryFeedback(.impact(weight: .medium), trigger: it.ref)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    static func detail(_ it: WatchDetect.Item) -> String {
+        var parts = [it.name]
+        if let r = it.reps, r > 0 { parts.append("\(r) Wdh") }
+        if let kg = it.kg, kg > 0 {
+            let s = kg == kg.rounded() ? String(Int(kg)) : String(format: "%.2f", kg)
+                .replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
+                .replacingOccurrences(of: ".", with: ",")
+            parts.append("\(s)\u{00A0}kg")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Ablaufender Strich + „Wird in 7 s eingetragen“ (nur dieser Teil zeichnet laufend neu)
+private struct DetectCountdown: View {
+    let until: Date?
+
+    var body: some View {
+        if let until {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+                let left = max(0, until.timeIntervalSince(ctx.date))
+                VStack(alignment: .leading, spacing: 4) {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.08))
+                            Capsule().fill(Glow.ink).frame(width: g.size.width * min(1, left / 10))
+                        }
+                    }
+                    .frame(height: 4)
+                    Text("Wird in \(Int(left.rounded(.up))) s eingetragen")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text("Wird auf der Uhr gerade geändert")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }

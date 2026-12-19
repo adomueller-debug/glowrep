@@ -25,6 +25,8 @@ struct NativeRootView: View {
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, engine.gated ? 24 : 96) }
         .overlay { CeleView() }
+        // „Satz erkannt“ von der Uhr (im Trainings-Dialog zeigt LiveWorkout dieselbe Meldung)
+        .overlay(alignment: .top) { if !engine.liveOpen { WatchDetectBanner() } }
         // Sehr große Schrift (Bedienungshilfen) auf AX3 begrenzen: darüber brachen Titel, Kacheln und Knöpfe
         // in Silben oder „…“ (KI-Tester renate, XXXL, 13.12.2026). Seit der HIG-Prüfung (14.12.2026) rücken Kacheln
         // bei großer Schrift untereinander (Glow.columns, Home-Kacheln), daher eine Stufe mehr als vorher (AX2).

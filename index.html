@@ -8289,6 +8289,11 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   function applyUpd(m) {
     const f = findWid(m); if (!f) return true;
     ['kg', 'reps', 'sec', 'min'].forEach(k => { if (m[k] != null) f.arr[f.j][k] = +m[k]; });
+    // Gewicht auf der Uhr nachträglich geändert: gilt auch für die nächsten offenen Sätze (wie beim Eintragen)
+    if (m.kg != null) {
+      const p = /^s-(\d{4}-\d{2}-\d{2})-(.+)$/.exec(m.sid || '');
+      if (p && p[2] in DAYS) dayItems(p[2], p[1]).forEach((_, i) => { const it = itemFor(p[2], i, p[1]); if (it && it.ex === m.ex) carryKg(f.s, m.sid, it, f.j, +m.kg); });
+    }
     f.s.updated = Date.now(); persist('session', m.sid); return true;
   }
   function applyUnset(m) {
