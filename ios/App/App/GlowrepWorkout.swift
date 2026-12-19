@@ -166,6 +166,14 @@ struct LiveWorkout: View {
                             allDone(m)
                         }
                         upNext(m)
+                        // Freies Training: die nächste Übung gleich hier anhängen, nicht nur über „…“ (Jonas 2026-12-19)
+                        if m.free, m.current != nil {
+                            Button { act("GW.addEx()") } label: {
+                                Label("Nächste Übung hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 2)
+                            }
+                            .glowStyle(prominent: false)
+                            .buttonBorderShape(.capsule)
+                        }
                         doneList(m)
                         if m.skipped > 0 {
                             Button { act("GW.unskip()") } label: {
@@ -510,15 +518,34 @@ struct LiveWorkout: View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
                 .frame(width: 64, height: 64).background(Color.green, in: Circle())
-            Text("Alles erledigt").font(.title3.weight(.bold))
-            Text("Noch etwas dranhängen oder das Training abschließen.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if m.any {
-                Button { engine.closeLive(then: "openFinish()") } label: {
-                    Label("Training abschließen", systemImage: "flag.checkered").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+            Text(m.free ? "Was machst du als Nächstes?" : "Alles erledigt").font(.title3.weight(.bold))
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(m.free ? "Wähle die nächste Übung oder schließ das Training ab." : "Noch etwas dranhängen oder das Training abschließen.")
+                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            // Direkt hier weitermachen statt über „…“ oben (Jonas 2026-12-19): im freien Training ist „Nächste Übung“
+            // der Hauptknopf, im Plan-Training „Training abschließen“.
+            let addFirst = m.free || !m.any
+            VStack(spacing: 10) {
+                Button { act("GW.addEx()") } label: {
+                    Label(m.free ? "Nächste Übung wählen" : "Übung hinzufügen", systemImage: "plus").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
                 }
-                .glowStyle(prominent: true)
-                .buttonBorderShape(.capsule)
+                .glowStyle(prominent: addFirst)
+                if m.any {
+                    Button { engine.closeLive(then: "openFinish()") } label: {
+                        Label("Training abschließen", systemImage: "flag.checkered").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+                    }
+                    .glowStyle(prominent: !addFirst)
+                }
+                Menu {
+                    Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen", systemImage: "flame") }
+                    Button { act("GW.addPrep('r')") } label: { Label("Reha und Mobilisation", systemImage: "cross.case") }
+                } label: {
+                    Text("Aufwärmen oder Reha hinzufügen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).tapArea(6)
+                }
+                .foregroundStyle(.secondary)
             }
+            .buttonBorderShape(.capsule)
+            .padding(.top, 4)
         }
         .padding(20)
         .frame(maxWidth: .infinity)
