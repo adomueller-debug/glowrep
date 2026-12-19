@@ -625,7 +625,8 @@ struct TabScreen: View {
                 .scrollContentBackground(.hidden)
                 .coordinateSpace(.named("fitList"))
                 .overlay(alignment: .top) {
-                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, onBottom: { barBottom = $0 }) { p in
+                    // Mit eingerasteter Tage-Leiste kein Strich zwischen Titel und Woche: beides ist ein Kopf (Jonas 2026-12-20)
+                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, divider: !pinWeek, onBottom: { barBottom = $0 }) { p in
                         MorphTitle(title: tabTitle, sub: lage(week: week), toolbar: screen?.list("toolbar") ?? [], p: p)
                     }
                 }
@@ -663,7 +664,9 @@ struct TabScreen: View {
                             .glowStyle(prominent: true, floating: true)
                             .buttonBorderShape(.capsule)
                             .padding(.horizontal, 20)
-                            .padding(.bottom, 8)
+                            // über der schwebenden Glas-Tab-Leiste: deren Platz kommt hier nicht als sicherer Bereich an,
+                            // der Knopf lag sonst unter der Leiste (Jonas 2026-12-20, Bild 1)
+                            .padding(.bottom, 8 + TabBarSpace.bottom)
                             .frame(maxWidth: 560)
                         }
                     }
@@ -4216,6 +4219,16 @@ struct LiveBar: View {
     }
 }
 
+// Platz für die eigene Glas-Tab-Leiste ab iOS 26 (davor regelt die System-Leiste den sicheren Bereich selbst)
+enum TabBarSpace {
+    static var bottom: CGFloat {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { return GlassTabBar.height }
+        #endif
+        return 0
+    }
+}
+
 #if compiler(>=6.2)
 // Ab iOS 26: eigene Tab-Leiste aus Liquid Glass, Frag celado als getönter Kreis rechts daneben (Jonas 2026-12-16, Bild 1).
 // Die System-Leiste ist ausgeblendet; die Seiten bekommen unten Platz über safeAreaPadding.
@@ -4228,13 +4241,22 @@ struct GlassTabBar: View {
     let select: (String) -> Void
     var ask: (() -> Void)?
     @Namespace private var ns
+    // Wie die Apple-Leiste: mit dem Finger über die Tabs ziehen, die Glas-Linse folgt und wird beim Loslassen gewählt
+    @State private var hover: String?
+    @State private var width: CGFloat = 0
+
+    private func tab(at x: CGFloat) -> String? {
+        guard width > 0, !tabs.isEmpty else { return nil }
+        let i = Int((x / (width / CGFloat(tabs.count))).rounded(.down))
+        return tabs[min(tabs.count - 1, max(0, i))].id
+    }
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
                 HStack(spacing: 0) {
                     ForEach(tabs, id: \.id) { t in
-                        let on = t.id == selected
+                        let on = t.id == (hover ?? selected)
                         Button { select(t.id) } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: t.symbol).font(.system(size: 19, weight: .semibold)).frame(height: 24)
@@ -4243,7 +4265,11 @@ struct GlassTabBar: View {
                             .foregroundStyle(on ? tint : Color.primary)
                             .frame(maxWidth: .infinity).frame(height: 54)
                             .background {
-                                if on { Capsule().fill(Color.primary.opacity(0.08)).matchedGeometryEffect(id: "sel", in: ns) }
+                                if on {
+                                    Capsule().fill(Color.primary.opacity(hover == nil ? 0.08 : 0.12))
+                                        .matchedGeometryEffect(id: "sel", in: ns)
+                                        .scaleEffect(hover == nil ? 1 : 1.12)   // Linse wird beim Ziehen größer
+                                }
                             }
                             .contentShape(Capsule())
                         }
@@ -4252,6 +4278,19 @@ struct GlassTabBar: View {
                         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { v in
+                            let t = tab(at: v.location.x)
+                            if t != hover { withAnimation(.snappy(duration: 0.22)) { hover = t } }
+                        }
+                        .onEnded { v in
+                            if let t = tab(at: v.location.x) { select(t) }
+                            withAnimation(.snappy(duration: 0.25)) { hover = nil }
+                        }
+                )
+                .sensoryFeedback(.selection, trigger: hover)
                 .padding(4)
                 .glassEffect(.regular.interactive(), in: Capsule())
                 if let ask {
