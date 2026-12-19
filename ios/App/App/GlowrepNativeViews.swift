@@ -587,6 +587,7 @@ struct TabScreen: View {
                 let listNodes = nodes(screen, back: back)
                 let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "dayhero" }) : nil
                 NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
+                         bottomMargin: 110,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
                              // Kein Home-Inhalt oben (Datum, Gruß, Werte; Jonas 2026-12-19): die Seite beginnt mit ihrem Titel.
                              // Erst beim Scrollen erscheint der schmale Kopf mit Titel, Datum und Werten, wie auf Home.
@@ -670,7 +671,7 @@ struct TabScreen: View {
                         TrendRouteView(route: r).environmentObject(engine)
                     }
             } else {
-                NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
+                NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false, bottomMargin: 110)
                     .navigationTitle(screen?.str("title") ?? "")
                     .navigationBarTitleDisplayMode(.inline)
                     .navigationBarBackButtonHidden(true)
@@ -1153,6 +1154,8 @@ struct NodeList: View {
     let nodes: [UINode]
     let eyebrow: String?
     let showModeSwitch: Bool
+    // Hauptseiten der Tabs: Platz für die schwebende Tab-Leiste, sonst liegt der letzte Knopf darunter (Jonas 2026-12-19)
+    var bottomMargin: CGFloat = 24
     var head: AnyView? = nil
     @EnvironmentObject var engine: GlowrepEngine
     // Einklappbare Abschnitte (z. B. Startwerte je Trainingstag): der erste ist offen, die anderen zu
@@ -1214,7 +1217,7 @@ struct NodeList: View {
         .listSectionSpacing(.compact)
         .readableWidth()
         .contentMargins(.top, head == nil ? nil : 0, for: .scrollContent)
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .contentMargins(.bottom, bottomMargin, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
         .scrollDisabled(drag.active)
