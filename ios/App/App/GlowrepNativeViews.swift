@@ -343,10 +343,9 @@ struct TabScreen: View {
     @ObservedObject private var planFocus = PlanFocus.shared
     // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
     @State private var pinWeek = false
-    @State private var headTop: CGFloat?      // Lage des Seitenkopfs vor dem Scrollen
-    @State private var shift: CGFloat = 0      // wie weit der Seitenkopf nach oben geschoben ist
-    // 0 oben, 1 sobald Datum und Werte unter dem Rand verschwunden sind (wie Home)
-    private var collapse: CGFloat { min(1, max(0, (shift - 8) / 56)) }
+    // Titel, der beim Scrollen fließend zum schmalen Kopf wird (Jonas 2026-12-19), und Unterkante dieses Kopfs
+    @StateObject private var morph = MorphHead()
+    @State private var barBottom: CGFloat = 56
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
     @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
@@ -598,12 +597,15 @@ struct TabScreen: View {
                          bottomMargin: 110,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
                              // Titel-Entwurf A (Jonas 2026-12-19): Seitenname groß, darunter grau, wo du stehst, rechts das Profil.
-                             // Kein Home-Inhalt (Datum, Gruß, Werte). Beim Scrollen übernimmt der schmale Kopf beides.
-                             TabTitle(title: tabTitle, toolbar: screen?.list("toolbar") ?? [], sub: lage(week: week), profile: true)
+                             // Kein Home-Inhalt (Datum, Gruß, Werte). Gezeichnet wird der Titel in der Ebene über der Liste
+                             // (MorphTitle): beim Scrollen schrumpft er fließend zum schmalen Kopf. Hier misst nur der Platzhalter.
+                             MorphTitle(title: tabTitle, sub: lage(week: week), toolbar: screen?.list("toolbar") ?? [], p: 0)
+                                 .morphSource(morph, inList: true)
                                  .padding(.top, 8)
                              if let w = week {
                                  WeekView(node: w, showHeader: false) { y in
-                                     let p = y < 0
+                                     // fest, sobald die Leiste die Unterkante des geschrumpften Titels erreicht
+                                     let p = y < barBottom
                                      if p != pinWeek { withAnimation(.snappy(duration: 0.22)) { pinWeek = p } }
                                  }
                              }
@@ -616,20 +618,17 @@ struct TabScreen: View {
                                  // Neue Trends-Seite: Antwort als Satz + Kraft/Rhythmus/Vergleich + ruhige Liste (GlowrepTrendsPage.swift)
                                  TrendsPage()
                              }
-                         }
-                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-                             // erster Wert = Ruhelage (Herunterziehen zählt nicht)
-                             if headTop == nil { headTop = y }
-                             // in 4-pt-Schritten und nur bis 72 pt, damit die Liste beim Scrollen nicht ständig neu rechnet
-                             let d = min(72, (max(0, (headTop ?? y) - y) / 4).rounded() * 4)
-                             if d != shift { shift = d }
                          }))
                 // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
                 .scrollContentBackground(.hidden)
                 .coordinateSpace(.named("fitList"))
                 .overlay(alignment: .top) {
+                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, onBottom: { barBottom = $0 }) { p in
+                        MorphTitle(title: tabTitle, sub: lage(week: week), toolbar: screen?.list("toolbar") ?? [], p: p)
+                    }
+                }
+                .overlay(alignment: .top) {
                     VStack(spacing: 0) {
-                    CompactHead(label: tabTitle, sub: lage(week: week) ?? "", color: GlowTheme.shared.day, progress: collapse, plain: true)
                     if pinWeek, let w = week {
                         WeekView(node: w, compact: true)
                             // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe,
@@ -646,6 +645,8 @@ struct TabScreen: View {
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     }
+                    // direkt unter dem geschrumpften Titel
+                    .padding(.top, barBottom)
                 }
                 }
                 // Hintergrund bis unter Statusleiste und Tab-Leiste wie auf Home: vorher schnitt .clipped() die Liste
@@ -697,36 +698,6 @@ struct TabScreen: View {
                     }
             }
         }
-    }
-}
-
-// Großer Tab-Titel als erste Zeile der Liste, rechts die Knöpfe der Seite (z. B. Teilen)
-struct TabTitle: View {
-    let title: String
-    let toolbar: [UINode]
-    var sub: String? = nil
-    var profile = false   // Profil-Knopf rechts neben dem Titel (Fitness, Trends, Plan)
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: profile ? .center : .firstTextBaseline) {
-                Text(title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.85)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
-                    ToolbarButton(node: b).font(.title3)
-                }
-                if profile { InitialsButton(size: 36) }
-            }
-            if let sub = sub, !sub.isEmpty {
-                // ganze Zeile, kein Abschneiden; etwas Luft links, damit runde Buchstaben am Rand nicht beschnitten werden
-                Text(sub).font(.body).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 1)
-                    .transaction { $0.animation = nil }
-            }
-        }
-        .padding(.top, 6)
-        .padding(.bottom, 2)
     }
 }
 

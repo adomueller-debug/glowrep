@@ -524,13 +524,10 @@ struct NowHome: View {
     @ViewBuilder private func moment(_ m: NowMoment, color: Color) -> some View {
         let line = phrase.line(m)
         VStack(alignment: .leading, spacing: 0) {
-            // Die drei Werte rechts neben dem Moment, wie auf den anderen Seiten (Jonas 2026-12-16).
-            // Passt es nicht in eine Zeile (lange Überschrift, große Schrift), rücken die Pillen darunter.
-            ViewThatFits(in: .horizontal) {
-                // rechter Rand der Pillen bündig mit dem Profil-Knopf darüber, nicht weiter rechts (Jonas 2026-12-19, Bild 1)
-                HStack(spacing: 10) { momentLabel(m, color: color); Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6).padding(.trailing, 4) }
-                VStack(alignment: .leading, spacing: 10) { momentLabel(m, color: color); ScorePills(t: coach.today, spacing: 6) }
-            }
+            // Moment + Werte. Gezeichnet wird die Zeile in der Ebene über Home (HomeHeadRow): beim Scrollen wandert sie
+            // nach oben und bleibt dort als Kopf stehen (Jonas 2026-12-19). Hier steht nur der Platzhalter, der die Lage misst.
+            HomeHeadRow(label: m.label, color: color)
+                .morphSource(MorphHead.home)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
             Button { why = true } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
@@ -590,14 +587,6 @@ struct NowHome: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
-    }
-
-    private func momentLabel(_ m: NowMoment, color: Color) -> some View {
-        HStack(spacing: 10) {
-            NowMark(color: color)
-            Text(m.label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func act(_ m: NowMoment) {

@@ -211,13 +211,6 @@ struct HomeScreen: View {
         return f.string(from: Date())
     }
 
-    private var dateShortDay: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "EEEE, d. MMM"
-        return f.string(from: Date())
-    }
-
     private var dateShort: String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
@@ -229,8 +222,10 @@ struct HomeScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    // Datum und Profil verwischen beim Scrollen, während die Zeile darunter zum Kopf wird
                     header
                         .opacity(1 - collapse)
+                        .blur(radius: 6 * collapse)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { scrolled = -$0 }
                     // „Jetzt dran“ (Jonas 2026-12-15): oben die eine Sache, die jetzt dran ist, als Satz mit Knopf,
                     // darunter „Dein Tag“ und der Weg zum Ziel. Neuer Besuch = neue id, damit die Animationen wieder laufen.
@@ -254,7 +249,15 @@ struct HomeScreen: View {
             }
             .readableWidth()
             // Beim Scrollen wird aus Datum und Strichen ein schmaler Kopf mit Marke, Moment und Strichen (Jonas 2026-12-15, Bild 2)
-            .overlay(alignment: .top) { compactBar }
+            // Statt eingeblendeter Leiste wird die Zeile mit Moment und Werten selbst zum Kopf (Jonas 2026-12-19)
+            .overlay(alignment: .top) {
+                if let top {
+                    MorphLayer(head: MorphHead.home, mode: .approach(48), pin: 2) { p in
+                        HomeHeadRow(label: top.label, color: top.night ? Color.indigo : theme.day, p: p)
+                            .padding(.vertical, 8 * p)
+                    }
+                }
+            }
             .background(Glow.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await coach.load(force: true); await train.load(engine, force: true); await supps.load(engine); await now.load(engine) }
@@ -302,13 +305,7 @@ struct HomeScreen: View {
     }
 
     // 0 oben, 1 sobald Datum und Striche unter dem Rand verschwunden sind
-    private var collapse: CGFloat { min(1, max(0, (scrolled - 8) / 56)) }
-
-    @ViewBuilder private var compactBar: some View {
-        if let top {
-            CompactHead(label: top.label, sub: dateShortDay, color: top.night ? Color.indigo : theme.day, progress: collapse)
-        }
-    }
+    private var collapse: CGFloat { min(1, max(0, (scrolled - 4) / 48)) }
 
     // Kopf: nur Datum (Kalender) und Einstellungen. Die Begrüßung steckt im Moment („Guten Morgen“, „Gute Nacht“).
     private var header: some View {
@@ -1782,8 +1779,6 @@ struct HealthPrimer: View {
     }
 }
 
-// Kleine Kopfleiste: Datum links, die drei Ringe in der Mitte, Profil-Knopf rechts.
-// Auf Home erscheint sie beim Scrollen, auf Fitness, Trends und Plan steht sie immer oben.
 // Die drei Werte Schlaf, Erholung, Belastung als Pillen (Kopfzeile Fitness/Trends/Plan und Home neben dem Moment)
 // Beim Erscheinen hüpfen Mond, Herz und Flamme nacheinander, wie das Pulszeichen sich zeichnet (Jonas 2026-12-16)
 struct ScorePills: View {
@@ -1808,7 +1803,19 @@ struct ScorePills: View {
                         .fixedSize()
                         .frame(minWidth: 40)
                         .padding(.horizontal, 9).frame(height: 32)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                        // Füllstand (Jonas 2026-12-19): die Pille ist von unten so weit gefüllt, wie der Wert hoch ist (0–100)
+                        .background {
+                            let v = CGFloat(min(100, max(0, s?.value ?? 0))) / 100
+                            let shown = still || step > (CoachKind.allCases.firstIndex(of: kind) ?? 0)
+                            ZStack(alignment: .bottom) {
+                                Color(uiColor: .secondarySystemGroupedBackground)
+                                Rectangle().fill(ScoreTile.color(kind).opacity(0.26))
+                                    .frame(height: 32 * (shown ? v : 0))
+                                    .animation(.smooth(duration: 0.7), value: shown)
+                                    .animation(.smooth(duration: 0.7), value: v)
+                            }
+                            .clipShape(Capsule())
+                        }
                     }
                     .buttonStyle(.plain)
                     // ohne Werte trotzdem antippbar: die Detailseite erklärt, was fehlt
@@ -1829,51 +1836,171 @@ struct ScorePills: View {
     }
 }
 
-// Schmaler Kopf beim Scrollen, auf allen Seiten gleich: Marke, Titel mit Datum, die drei Werte, Profil
-struct CompactHead: View {
+// Zeile auf Home: Pulszeichen + Moment links, die drei Werte rechts. Platzhalter in der Seite und Kopf beim Scrollen.
+// Passt es nicht in eine Zeile (lange Überschrift, große Schrift), rücken die Pillen darunter.
+struct HomeHeadRow: View {
     let label: String
-    let sub: String
     let color: Color
-    let progress: CGFloat      // 0 unsichtbar, 1 ganz da
-    // Fitness, Trends, Plan (Titel-Entwurf A, Jonas 2026-12-19): nur Seitenname + Lage und Profil, ohne Zeichen und Werte,
-    // damit der Titel nie mit „…“ abgeschnitten wird
-    var plain = false
+    var p: CGFloat = 0
     @ObservedObject private var coach = GlowrepCoach.shared
 
-    var body: some View {
+    private var mark: some View {
         HStack(spacing: 10) {
-            if !plain {
-                NowMark(color: color, width: 20)
-                    .id(progress > 0.5)   // zeichnet sich neu, sobald der Kopf erscheint
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(label).font(plain ? .headline : .subheadline.weight(.semibold))
-                Text(sub).font(plain ? .footnote : .caption).foregroundStyle(.secondary)
-            }
-            .lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 12)
-            if !plain {
-                ScorePills(t: coach.today, spacing: 6)
-                    .id(progress > 0.5)
-            }
-            InitialsButton(size: 30)
+            NowMark(color: color)
+            Text(label).font(.subheadline.weight(.semibold))
+                .foregroundStyle(p > 0.5 ? Color.primary : Color.secondary)
+                .fixedSize()
         }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, 16)
-        .frame(height: 50)
-        .frame(maxWidth: .infinity)
-        .background {
-            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
-                .overlay(alignment: .bottom) { Divider() }
-        }
-        .opacity(progress)
-        .offset(y: (1 - progress) * -10)
-        .allowsHitTesting(progress > 0.5)
+        .accessibilityElement(children: .combine)
     }
 
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            // rechter Rand der Pillen bündig mit dem Profil-Knopf darüber (Jonas 2026-12-19, Bild 1)
+            HStack(spacing: 10) { mark; Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6).padding(.trailing, 4) }
+            VStack(alignment: .leading, spacing: 10) { mark; ScorePills(t: coach.today, spacing: 6) }
+        }
+    }
+}
+
+// Werte eines Tages je Art (früher am schmalen Kopf; der Kopf entsteht jetzt beim Scrollen aus dem Inhalt, MorphLayer)
+enum CompactHead {
     static func score(_ t: CoachToday?, _ k: CoachKind) -> CoachScore? {
         guard let t = t else { return nil }
         return k == .sleep ? t.sleep : k == .recovery ? t.recovery : t.strain
+    }
+}
+
+// MARK: - Kopf, der beim Scrollen aus dem Inhalt selbst entsteht
+// Jonas 2026-12-19 (Aufnahme einer anderen App als Vorbild, eigener Stil): keine zweite Kopfleiste, die eingeblendet wird.
+// Das Element auf der Seite (Home: Moment + Werte, Fitness/Trends/Plan: Titel) wandert beim Scrollen nach oben,
+// bleibt dort stehen und wird fließend kleiner; dahinter verwischt der Inhalt unter einer Glasfläche.
+// Technik: das Original in der Liste bleibt fast unsichtbar als Platzhalter (misst seine Lage), gezeichnet wird es
+// in einer Ebene über der Seite. Nur diese kleine Ebene rechnet pro Bild neu, nicht die ganze Seite.
+@MainActor
+final class MorphHead: ObservableObject {
+    @Published var frame: CGRect = .zero    // Lage des Originals (global); .zero = gerade keins da
+    var rest: CGFloat?                       // Lage vor dem Scrollen (Titel ganz oben)
+    static let home = MorphHead()
+
+    private var owner: UUID?
+    func update(_ f: CGRect, from id: UUID) {
+        owner = id
+        // Ruhelage nur aus einer ruhenden Seite nehmen (nicht mitten im Seitenwechsel von der Seite her)
+        if rest == nil, f.minY > 0, f.minX >= 0, f.minX < 80 { rest = f.minY }
+        if abs(f.minY - frame.minY) > 0.2 || abs(f.width - frame.width) > 0.5 || abs(f.minX - frame.minX) > 0.5 { frame = f }
+    }
+    // nur wer zuletzt gemessen hat, darf abmelden (neuer Home-Besuch: neue Zeile erscheint vor dem Verschwinden der alten)
+    func clear(from id: UUID) { if owner == id, frame != .zero { frame = .zero } }
+    // Liste gibt die Zeile weit oben aus der Hand: Kopf bleibt geschrumpft oben stehen
+    func gone(from id: UUID) { if owner == id, frame != .zero { frame.origin.y = -10_000 } }
+}
+
+enum MorphMode {
+    case approach(CGFloat)   // verwandelt sich auf den letzten n pt, bevor es oben ankommt (Home)
+    case fromRest(CGFloat)   // steht schon oben: verwandelt sich auf den ersten n pt Scrollweg (Titel)
+}
+
+// Unsichtbar, aber antippbar: so bleiben Knöpfe im Original bedienbar, solange die Ebene darüber Berührungen durchlässt
+extension View {
+    // inList: in einer List verschwindet die Zeile beim Wegscrollen, der Kopf soll dann oben bleiben
+    func morphSource(_ head: MorphHead, inList: Bool = false) -> some View {
+        modifier(MorphSource(head: head, inList: inList))
+    }
+}
+
+struct MorphSource: ViewModifier {
+    let head: MorphHead
+    let inList: Bool
+    @State private var id = UUID()
+    func body(content: Content) -> some View {
+        content.opacity(0.011)
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { head.update($0, from: id) }
+            .onDisappear { if inList { head.gone(from: id) } else { head.clear(from: id) } }
+    }
+}
+
+struct MorphLayer<Content: View>: View {
+    @ObservedObject var head: MorphHead
+    let mode: MorphMode
+    var pin: CGFloat = 4
+    var onBottom: (CGFloat) -> Void = { _ in }
+    @ViewBuilder let content: (CGFloat) -> Content
+    @State private var origin: CGPoint = .zero
+    @State private var height: CGFloat = 0
+
+    private static func ease(_ x: CGFloat) -> CGFloat { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
+
+    var body: some View {
+        let f = head.frame
+        let y = f.minY - origin.y
+        let p: CGFloat = {
+            switch mode {
+            case .approach(let d): return Self.ease((pin + d - y) / d)
+            case .fromRest(let d): return Self.ease(((head.rest ?? f.minY) - f.minY) / d)
+            }
+        }()
+        let top = max(pin, y)
+        // Glasfläche: bei Home erst kurz vor dem Ankommen, beim Titel sofort, sobald Inhalt darunter rutscht
+        let glass: CGFloat = { if case .approach = mode { return Self.ease((p - 0.35) / 0.65) }; return Self.ease(p * 4) }()
+        ZStack(alignment: .topLeading) {
+            if f != .zero {
+                content(p)
+                    .frame(width: f.width, alignment: .topLeading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .background(alignment: .bottom) {
+                        Rectangle().fill(.bar)
+                            .overlay(alignment: .bottom) { Divider().opacity(p > 0.97 ? 1 : 0) }
+                            .padding(.horizontal, -400).padding(.top, -400).padding(.bottom, -8)
+                            .opacity(glass)
+                            .allowsHitTesting(false)
+                    }
+                    .offset(x: f.minX - origin.x, y: top)
+                    // vor dem Ankommen gehen Berührungen durch (Scrollen, Antippen im Original), danach bedient man den Kopf
+                    .allowsHitTesting(p > 0.9)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
+        .onChange(of: (top + height + 8).rounded()) { _, v in onBottom(v) }
+    }
+}
+
+// Titel von Fitness, Trends, Plan: groß wie TabTitle, wird beim Scrollen zu einer schmalen Zeile (Name + Lage)
+struct MorphTitle: View {
+    let title: String
+    let sub: String?
+    let toolbar: [UINode]
+    let p: CGFloat
+    @ScaledMetric(relativeTo: .largeTitle) private var big: CGFloat = 34
+    @ScaledMetric(relativeTo: .headline) private var small: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var subBig: CGFloat = 17
+    @ScaledMetric(relativeTo: .footnote) private var subSmall: CGFloat = 13
+
+    private func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: mix(2, 0)) {
+            HStack(alignment: .center) {
+                Text(title)
+                    .font(p == 0 ? .largeTitle.bold() : .system(size: mix(big, small), weight: .bold))
+                    .lineLimit(1).fixedSize()
+                Spacer()
+                ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
+                    ToolbarButton(node: b).font(p > 0.5 ? .body : .title3)
+                }
+                InitialsButton(size: mix(36, 30))
+            }
+            if let sub = sub, !sub.isEmpty {
+                Text(sub).font(p == 0 ? .body : .system(size: mix(subBig, subSmall)))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(p > 0.5 ? 1 : 2).minimumScaleFactor(0.8)
+                    .padding(.leading, 1)
+            }
+        }
+        .padding(.top, mix(6, 2))
+        .padding(.bottom, mix(2, 4))
     }
 }
 
