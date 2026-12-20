@@ -3375,6 +3375,17 @@ function hintFor(it, sid) {
   const bt = t === 'w' ? `${fmt(b.kg)} kg × ${fmt(b.reps, 0)}` : t === 'carry' ? `${fmt(b.kg)} kg` : t === 'iso' ? `${fmt(b.sec, 0)} s` : `${fmt(b.reps, 0)} Wdh`;
   return `<div class="hint"><div>Startwert <b class="num">${esc(bt)}</b>${b.src === 'first' ? ' (1. Training)' : ''}${goal}. Werte vom letzten Mal sind vorausgefüllt: bestätigen, senken oder steigern.</div></div>`;
 }
+// Training noch nicht begonnen (Jonas 2026-12-20): in der Übungsansicht geht es ums Ansehen und Anpassen,
+// nicht ums Abhaken. Unten dann „Tauschen“ und „Entfernen“ statt „Erledigt“ / „Nächste Übung“.
+function preStart(d, key) {
+  const sid = sidFor(d, key), s = S.sessions[sid];
+  if (d < today() || (typeof liveSid === 'function' && liveSid() === sid)) return false;
+  return !(s && (s.started || s.finished || Object.keys(s.ex || {}).some(q => doneSets(s, q).length) || Object.keys(s.warm || {}).length));
+}
+function preBot(kind, i) {
+  $('#shBotIn').style.gridTemplateColumns = '1fr 1fr';
+  return `<button class="btn sec" id="preSwap" data-k="${kind}" data-i="${i}">Tauschen</button><button class="btn danger" id="preDel" data-k="${kind}" data-i="${i}">Entfernen</button>`;
+}
 function renderSheet() {
   if (SH.stat) { stopAnim(); $('#sheetIn').innerHTML = statHTML(SH.stat); $('#shBotIn').innerHTML = ''; startAnim($('#stage'), SH.stat); return; }
   if (SH.lib) { stopAnim(); $('#sheetIn').innerHTML = pickHTML(); $('#shBotIn').innerHTML = ''; return; }
@@ -3399,7 +3410,7 @@ function renderSheet() {
       h += `<div class="card pad"><div class="row-name">Knie-zur-Wand-Test</div><div class="cap">Abstand Zehen zur Wand, bei dem das Knie die Wand gerade noch berührt. Ziel: mindestens 10 cm pro Seite.</div><div class="setup-grid two"><div class="field"><label for="kwL">Links (cm)</label><input class="inp" id="kwL" inputmode="decimal" value="${kw.l != null ? esc(fmt(kw.l)) : ''}" placeholder="–"></div><div class="field"><label for="kwR">Rechts (cm)</label><input class="inp" id="kwR" inputmode="decimal" value="${kw.r != null ? esc(fmt(kw.r)) : ''}" placeholder="–"></div></div></div>`;
     }
     if (wx === 'squeeze') h += `<div class="note">Gleichzeitig dein Schmerz-Check. Morgen-Check: Rückenlage, Faust zwischen die Knie, 5 s maximal drücken, Schmerz 0–10 notieren.</div>`;
-    bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige" ${SH.warm === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${on ? 'sec' : 'pri'}" id="warmDone">${on ? 'Erledigt ✓  Weiter' : live && !openG ? (wg(w) === 'w' ? 'Erledigt · weiter zum Training' : 'Erledigt · Reha fertig') : 'Erledigt'}</button>`;
+    if (preStart(d, key)) bot = preBot('warm', SH.warm); else bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige" ${SH.warm === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${on ? 'sec' : 'pri'}" id="warmDone">${on ? 'Erledigt ✓  Weiter' : live && !openG ? (wg(w) === 'w' ? 'Erledigt · weiter zum Training' : 'Erledigt · Reha fertig') : 'Erledigt'}</button>`;
   } else {
     const it = itemFor(key, SH.idx, curDate()), ex = EX[it.ex], sid = sidFor(d, key), s = S.sessions[sid];
     const t = it.type, fl = fieldsFor(t);
@@ -3421,7 +3432,7 @@ function renderSheet() {
     if (why) after = `<div class="note why"><b>Warum im Plan:</b> ${esc(why)}</div>` + after;
     if (it.note) after += `<div class="note">${esc(String(it.note).replace('Ziele-Tab', 'Plan-Tab'))}</div>`;
     if (it.ex === 'copen') after += `<div class="note"><b>Deine Stufe: ${S.profile.copen || 1}</b> · ${esc(COPEN[(S.profile.copen || 1) - 1])}. Steigern erst nach 3 Sätzen mit höchstens 2/10 Schmerz, auch am nächsten Morgen.</div>`;
-    h += `<div class="sets"><div class="sets-h ${fl.length === 1 ? 'one' : ''}"><span style="text-align:center">#</span>${fl.map(f => `<span style="text-align:center">${f[1]}</span>`).join('')}<span></span></div>`;
+    h += `<div class="sets"${preStart(d, key) ? ' data-pre="1"' : ''}><div class="sets-h ${fl.length === 1 ? 'one' : ''}"><span style="text-align:center">#</span>${fl.map(f => `<span style="text-align:center">${f[1]}</span>`).join('')}<span></span></div>`;
     const wl = setLabels(Array.from({ length: n }, (_, i) => (s && s.ex && s.ex[it.ex] && s.ex[it.ex][i]) || null));
     for (let i = 0; i < n; i++) {
       const v = prefill(it, sid, i), done = !!(s && s.ex && s.ex[it.ex] && s.ex[it.ex][i] && s.ex[it.ex][i].d);
@@ -3432,7 +3443,7 @@ function renderSheet() {
     const doneN = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].filter(x => x && x.d).length : 0, allSetsDone = doneN >= n;
     const nx = nextExIdx(key, SH.idx, s), co = it.ex === 'copen', rehaLeft = !co && rehaOn() && !phaseEnded(s, 'r') && (prepOpenIdx(s, 'r').length || trainOpenIdx(s, key, d, true).length);
     if (co && liveSid() === sid) h += `<button class="btn ghost" id="phaseEnd" data-g="r">Reha beenden</button>`;
-    bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${allSetsDone ? 'pri' : 'sec'}" id="shNext">${nx != null ? 'Nächste Übung' : rehaLeft ? 'Weiter zur Reha' : 'Fertig'}</button>`;
+    if (preStart(d, key)) bot = preBot('ex', SH.idx); else bot = `<button class="icon-btn" id="shPrev" aria-label="Vorherige Übung" ${SH.idx === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn ${allSetsDone ? 'pri' : 'sec'}" id="shNext">${nx != null ? 'Nächste Übung' : rehaLeft ? 'Weiter zur Reha' : 'Fertig'}</button>`;
   }
   $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = bot;
   const ex = SH.warm != null ? warmEx(S.sessions[sidFor(curDate(), key)], PW(S.sessions[sidFor(curDate(), key)])[SH.warm]) : itemFor(key, SH.idx, curDate()).ex;
@@ -5251,7 +5262,7 @@ function nativeUIStart(post) {
     // läuft die Zeit für den nächsten Satz (nach „Weiter“ in der Pause)? Endet mit dem nächsten Haken.
     let go = null; try { if (TM.go && SH.idx != null && SH.warm == null) { const d = curDate(), it = itemFor(SH.day, SH.idx, d), ss = S.sessions[sidFor(d, SH.day)], arr = (ss && ss.ex && it && ss.ex[it.ex]) || []; if (it && it.ex === TM.go.ex && !arr.some(x => x && x.d && x.ts > TM.go.ts) && Date.now() - TM.go.ts < 15 * 60000) go = TM.go.ts; } } catch (e) { }
     let inc = null; try { if (SH.idx != null && SH.warm == null) { const it = itemFor(SH.day, SH.idx, curDate()); if (it && (it.type === 'w' || it.type === 'carry')) inc = it.inc || 2.5; } } catch (e) { }
-    return { t: 'sets', head, rows, go, inc };
+    return { t: 'sets', head, rows, go, inc, pre: s.dataset.pre === '1' };
   }
   function tilesNode(e) {
     return { t: 'tiles', items: [...e.querySelectorAll('.tile')].map(ti => { const ic = ti.querySelector('.tile-ic'); const bg = ti.querySelector('.tile-big'), u = bg && bg.querySelector('small'), bc = bg && bg.cloneNode(true); if (bc) bc.querySelectorAll('small').forEach(x => x.remove()); return { title: one(ti.querySelector('.tile-t')), big: bc ? one(bc) : '', unit: u ? one(u) : null, sub: one(ti.querySelector('.tile-sub')), color: ic ? bgColor(ic) : null, img: ic && ic.querySelector('svg') ? svgImg(ic.querySelector('svg')) : null, act: ti.tagName === 'BUTTON' ? id(ti) : null }; }) };
@@ -5808,6 +5819,8 @@ $('#sheet').addEventListener('input', e => { if (e.target.id === 'painR') painUI
 $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shClose2') { hideSheet(); return; }
+  if (t.id === 'preSwap') { const i = +t.dataset.i; if (t.dataset.k === 'warm') GW.wswap(i); else GW.swap(i); return; }
+  if (t.id === 'preDel') { const i = +t.dataset.i, k = t.dataset.k; hideSheet(); GW.rm(k === 'warm' ? 'warm' : 'ex', i); return; }
   if (t.id === 'gaBack') { if (GA.step > 0) { GA.step--; renderGA(); } return; }
   if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast('Bitte dein Gewicht in kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
   if (t.id === 'gaSave') {
