@@ -135,7 +135,7 @@ h2{font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:-.018em;m
 .opts{display:flex;flex-direction:column;gap:10px}
 .opt{min-height:60px;border-radius:18px;background:var(--card);box-shadow:var(--shadow);text-align:left;padding:14px 18px;font-size:17px;font-weight:600;border:2px solid transparent}
 .opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
-.opt.ic{display:flex;gap:12px;align-items:center}.opt.ic .row-ic{width:38px;height:38px;border-radius:11px;background:var(--fill);display:grid;place-items:center;flex:none}
+.bkg-steps{background:var(--card,#fff);border-radius:20px;padding:4px 14px;margin-top:14px}.bkgen{padding-top:36px}.bkgen .chips{margin-top:12px}.bkg-st{display:grid!important;grid-template-columns:22px 1fr;gap:12px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line,#EEF1F5)}.bkg-st:last-child{border:0}.bkg-st .row-name{color:var(--ink3,#A3AAB5)}.bkg-v{visibility:hidden}.bkg-st.bkg-ok .row-name,.bkg-st.bkg-run .row-name{color:inherit}.bkg-st.bkg-ok .bkg-v{visibility:visible}.bkg-ic{display:block;box-sizing:border-box;width:22px;height:22px;border-radius:50%;border:2px solid #C9D2DE;flex:none;transition:all .25s}.bkg-st.bkg-run .bkg-ic{border:3px solid #DCE4EE;border-top-color:var(--accent);animation:bkspin .8s linear infinite}.bkg-st.bkg-ok .bkg-ic{border:0;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}@keyframes bkspin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion: reduce){.bkg-st.bkg-run .bkg-ic{animation:none}}.opt.ic{display:flex;gap:12px;align-items:center}.opt.ic .row-ic{width:38px;height:38px;border-radius:11px;background:var(--fill);display:grid;place-items:center;flex:none}
 .tgl{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;cursor:pointer}
 .tgl input{position:absolute;opacity:0;width:1px;height:1px}
 .tgl i{width:51px;height:31px;border-radius:16px;background:var(--fill);position:relative;transition:.25s}
@@ -4710,7 +4710,7 @@ async function woShare(sid) {
 }
 $('#sheet').addEventListener('click', e => { const b = e.target.closest('#woShare'); if (!b || !SH.wo) return; woShare(SH.wo); });
 $('#sheet').addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('wo-ex') && SH.woOpen) { if (d.open) SH.woOpen.add(d.dataset.wox); else SH.woOpen.delete(d.dataset.wox); } }, true);
-$('#sheet').addEventListener('toggle', e => { if (e.target && e.target.id === 'wzFine') WZ.fineOpen = e.target.open; }, true);
+$('#sheet').addEventListener('toggle', e => { if (e.target && e.target.id === 'wzFine') WZ.fineOpen = e.target.open; if (e.target && e.target.id === 'wzInfo') WZ.infoOpen = e.target.open; }, true);
 $('#sheet').addEventListener('click', e => {
   const b = e.target.closest('[data-wsw]'); if (!b) return;
   const [sid, ex, i] = b.dataset.wsw.split('|'), s = S.sessions[sid], x = s && s.ex && s.ex[ex] && s.ex[ex][+i]; if (!x) return;
@@ -5357,6 +5357,7 @@ function nativeUIStart(post) {
   function node(e, ctx, kids, k) {
     const tag = e.tagName;
     // besondere Teile
+    if (e.dataset && e.dataset.bk && has(e, 'bkgen')) { try { return Object.assign({ t: 'bkRun' }, JSON.parse(e.dataset.bk)); } catch (x) { } }
     if (e.dataset && e.dataset.pg && (has(e, 'pg') || has(e, 'pr-g'))) { try { return Object.assign({ t: has(e, 'pg') ? 'pgRun' : 'pgGraph' }, JSON.parse(e.dataset.pg)); } catch (x) { } }
     if (e.id === 'recCard' && e.dataset.rec) { try { return Object.assign({ t: 'recovery' }, JSON.parse(e.dataset.rec)); } catch (x) { } }
     if (e.dataset && e.dataset.nat) { try { return Object.assign({ t: 'nat', kind: e.dataset.nat }, JSON.parse(e.dataset.json || '{}')); } catch (x) { return SKIP; } }
@@ -5988,11 +5989,11 @@ const WZ = { step: 0, days: [1, 3, 5], focus: 'bal', exp: '2', warm: 'erg', mob:
          eq: [free|machine|cable|kb|bw] (leer = egal), focus: bal|lower|upper|arms|core, split: auto|full|ul|ppl,
          load: std|heavy|light, ss: true|false } */
 const BK_STYLE = {
-  muscle:   { name: 'Hypertrophie', main: ['8–12', 120], acc: ['10–15', 75], rir: '1–2', sets: [2, 3, 3, 4] },
-  strength: { name: 'Maximalkraft', main: ['4–6', 180], acc: ['8–10', 90], rir: '2', sets: [2, 3, 3, 4] },
-  fat:      { name: 'Hypertrophie, kurze Pausen', main: ['8–12', 90], acc: ['10–15', 60], rir: '1–2', sets: [2, 3, 3, 3] },
-  fit:      { name: 'Kraftausdauer', main: ['15–20', 45], acc: ['15–20', 30], rir: '1–3', sets: [2, 2, 3, 3] },
-  health:   { name: 'Gesundheitstraining', main: ['10–15', 90], acc: ['10–15', 60], rir: '2–3', sets: [2, 2, 3, 3] },
+  muscle:   { name: 'Muskelaufbau', term: 'Hypertrophie', main: ['8–12', 120], acc: ['10–15', 75], rir: '1–2', sets: [2, 3, 3, 4] },
+  strength: { name: 'Kraft', term: 'Maximalkraft', main: ['4–6', 180], acc: ['8–10', 90], rir: '2', sets: [2, 3, 3, 4] },
+  fat:      { name: 'Muskelaufbau, dichter', term: 'Hypertrophie mit kurzen Pausen', main: ['8–12', 90], acc: ['10–15', 60], rir: '1–2', sets: [2, 3, 3, 3] },
+  fit:      { name: 'Kraftausdauer', term: 'Kraftausdauer', main: ['15–20', 45], acc: ['15–20', 30], rir: '1–3', sets: [2, 2, 3, 3] },
+  health:   { name: 'Gesund und fit', term: 'Gesundheitstraining', main: ['10–15', 90], acc: ['10–15', 60], rir: '2–3', sets: [2, 2, 3, 3] },
 };
 // Plätze nach Bewegungsart; Kandidaten in sinnvoller Reihenfolge, die Auswahl nimmt Ort, Vorliebe und Erfahrung dazu
 const BK_SLOT = {
@@ -6071,7 +6072,7 @@ function bkMinutes(items) { return items.reduce((t, it) => t + 1 + it.sets * (40
 function bkStyle(a) {
   const st = Object.assign({}, BK_STYLE[a.goal] || BK_STYLE.muscle), exp = Math.min(4, Math.max(1, +a.exp || 2));
   st.main = st.main.slice(); st.acc = st.acc.slice();
-  if (a.goal === 'strength' && exp <= 2) { st.main = ['6–10', 150]; st.name = 'Maximalkraft, Einstieg'; } // erst Technik und Grundkraft
+  if (a.goal === 'strength' && exp <= 2) { st.main = ['6–10', 150]; st.name = 'Kraft, Einstieg'; } // erst Technik und Grundkraft
   if (a.load === 'heavy') { st.main = a.goal === 'strength' ? ['3–5', 210] : ['6–8', 150]; st.acc = ['8–10', 90]; }
   if (a.load === 'light') { st.main = ['12–15', 75]; st.acc = ['15–20', 45]; }
   st.n = st.sets[exp - 1]; st.exp = exp; return st;
@@ -6115,7 +6116,7 @@ function bkBuild(a) {
     for (let k = 0; bkMinutes(d.items) < budget - 10 && k < d.items.length; k++) if (d.items[k].sets < (k < 2 || (+a.min || 60) >= 75 ? 4 : 3) && st.exp >= 2) d.items[k].sets++;
   });
   const sp = bkSplit(a), split = { full: 'Ganzkörper', ul: 'Ober- und Unterkörper', ppl: 'Push, Pull, Beine', mix: 'Push, Pull, Beine + Ober/Unter' }[sp];
-  return { days: out, style: { key: a.goal, name: st.name, reps: st.main[0], rest: st.main[1], rir: st.rir, perWeek: bkPerWeek(out) }, split: sp, splitName: split, a };
+  return { days: out, style: { key: a.goal, name: st.name, term: st.term || st.name, reps: st.main[0], rest: st.main[1], rir: st.rir, perWeek: bkPerWeek(out) }, split: sp, splitName: split, a };
 }
 // Sätze pro Muskelgruppe und Woche (Hauptmuskel voll, Hilfsmuskel halb wie in MUS), Mittelwert der großen Gruppen
 function bkPerWeek(days) {
@@ -6126,7 +6127,7 @@ function bkPerWeek(days) {
 }
 /* BK-END */
 // Plan-Baukasten: Fragen in Alltagssprache (Analyse-Doc 2026-12-20). Antworten liegen in S.profile.bk.
-const BK_GOALS = [['muscle', 'Muskeln aufbauen', 'Hypertrophie: sichtbar mehr Muskeln'], ['strength', 'Stärker werden', 'Maximalkraft: schwerere Gewichte heben'], ['fat', 'Abnehmen und straffen', 'Fett weg, Muskeln behalten'], ['fit', 'Fit und ausdauernd', 'Kraftausdauer: länger durchhalten'], ['health', 'Gesund und beweglich', 'Rücken, Gelenke, Alltag']];
+const BK_GOALS = [['muscle', 'Muskeln aufbauen', 'Sichtbar mehr Muskeln'], ['strength', 'Stärker werden', 'Schwerere Gewichte heben'], ['fat', 'Abnehmen und straffen', 'Fett weg, Muskeln behalten'], ['fit', 'Fit und ausdauernd', 'Länger durchhalten'], ['health', 'Gesund und beweglich', 'Rücken, Gelenke, Alltag']];
 const BK_XP = [['1', 'Ganz neu', 'Noch nie mit Gewichten trainiert'], ['2', 'Ein paar Monate', 'Die wichtigsten Übungen kenne ich'], ['3', '1 bis 3 Jahre', 'Ich trainiere regelmäßig'], ['4', 'Länger als 3 Jahre', 'Ich trainiere schon lange']];
 const BK_PLACES = [['gym', 'Fitnessstudio', 'Geräte, Kabelzug, Hanteln'], ['homedb', 'Zuhause mit Hanteln', 'Kurzhanteln oder Kettlebell'], ['homebw', 'Zuhause ohne Geräte', 'Nur dein Körpergewicht'], ['out', 'Draußen', 'Park, Klimmzugstange, Bank']];
 const BK_EQS = [['free', 'Freie Gewichte', 'Kurz- und Langhantel'], ['machine', 'Maschinen', 'Geführt, leicht zu lernen'], ['cable', 'Kabelzug', 'Gleichmäßiger Zug'], ['kb', 'Kettlebell', 'Schwungvoll, ganzer Körper'], ['bw', 'Eigengewicht', 'Liegestütze, Klimmzüge'], ['any', 'Egal, misch es', 'celado wählt passend aus']];
@@ -6181,7 +6182,48 @@ function bkWhy(B) {
   if (a.goal !== 'fit' && B.days.some(d => d.items.some(it => it.ss))) out.push(`Damit alles in ${a.min} Minuten passt, laufen einige Übungen als Supersatz.`);
   return out.join(' ');
 }
+// „Mehr zu deinem Plan“ (Jonas 2026-12-20): Fachbegriffe nur hier, die Fragen bleiben in Alltagssprache
+const BK_TYPES = [['Hypertrophie', 'Muskelaufbau: 6–15 Wiederholungen, kurz vor der Grenze, 10–20 Sätze pro Muskel und Woche.'], ['Maximalkraft', 'Stärker werden: 1–6 schwere Wiederholungen, lange Pausen, Technik zuerst.'], ['Kraftausdauer', 'Länger durchhalten: 15–25 Wiederholungen, kurze Pausen, oft im Zirkel.'], ['Gesundheitstraining', 'Alle großen Muskeln, 10–15 Wiederholungen mit Reserve, schont Gelenke.']];
+function bkInfo(B) {
+  const st = B.style, a = B.a, ex = B.days.reduce((t, d) => t + d.items.length, 0) / Math.max(1, B.days.length);
+  return { term: st.term, rows: [['Trainingsart', st.term], ['Wiederholungen', `${st.reps} pro Satz, ${st.rir} Wiederholungen Reserve`], ['Pause', st.rest >= 60 && st.rest % 60 === 0 ? `${st.rest / 60} Min bei Grundübungen` : `${st.rest} s bei Grundübungen`], ['Sätze pro Muskel', st.perWeek ? `${st.perWeek} pro Woche` : '–'], ['Häufigkeit', `jeder Muskel ${B.split === 'full' ? B.days.length : 2}-mal pro Woche`], ['Übungen', `ca. ${Math.round(ex)} pro Training`]],
+    types: BK_TYPES.map(([t, d]) => ({ t, d, on: t === String(st.term).split(' ')[0] })), src: 'Grundlage: Empfehlungen des American College of Sports Medicine (2026) zu Krafttraining.' };
+}
+function bkInfoHTML(B) {
+  const I = bkInfo(B);
+  return `<details class="fold" id="wzInfo"${WZ.infoOpen ? ' open' : ''}><summary><span class="fold-t">Mehr zu deinem Plan</span>${CHEV_R}</summary><div class="fold-b">`
+    + I.rows.map(([k, v]) => `<div class="cap" style="font-size:14px;margin-top:4px"><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')
+    + `<div class="row-name" style="margin-top:8px">Die Trainingsarten</div>` + I.types.map(x => `<div class="cap" style="font-size:14px;margin-top:4px"><b>${esc(x.t)}${x.on ? ' (deine)' : ''}.</b> ${esc(x.d)}</div>`).join('')
+    + `<div class="cap" style="margin-top:8px">${esc(I.src)}</div></div></details>`;
+}
+// „Plan wird erstellt“ nach der letzten Frage (Entwurf A, Jonas 2026-12-20): Antworten als Kapseln, dann hakt celado
+// Schritt für Schritt ab und zeigt jedes Ergebnis. iPhone-App: PlanBuildRun in Swift animiert, ruft danach bkGenDone().
+function bkGenData() {
+  const a = wzAnswers(), B = bkBuild(a), st = B.style, lab = (L, v) => (L.find(x => String(x[0]) === String(v)) || [])[1] || '';
+  const rest = st.rest >= 60 && st.rest % 60 === 0 ? st.rest / 60 + ' Min Pause' : st.rest + ' s Pause';
+  const eq = wzNoEq() ? 'Eigengewicht' : a.eq.length ? a.eq.map(e => lab(BK_EQS, e)).join(', ') : 'Alle Geräte';
+  const chips = [lab(BK_GOALS, a.goal), lab(BK_XP, a.exp), a.days.length + ' Tage · ' + (a.min >= 75 ? '75+' : a.min) + ' Min', lab(BK_PLACES, a.place), eq, lab(BK_FOCI, a.focus)].filter(Boolean);
+  const nEx = new Set(B.days.flatMap(d => d.items.map(it => it.ex))).size;
+  const avg = Math.round((B.days.reduce((t, d) => t + bkMinutes(d.items), 0) / Math.max(1, B.days.length) + 8) / 5) * 5;
+  const pw = st.perWeek, hyp = (a.goal === 'muscle' || a.goal === 'fat') && pw >= 10;
+  const steps = [['Trainingsart', `${st.name} · ${st.reps} Wdh · ${rest}`], ['Aufteilung', `${B.splitName}, ${B.days.length}-mal pro Woche`], ['Übungen', `${nEx} Übungen, passend zu ${lab(BK_PLACES, a.place)}`], ['Zeit', `ca. ${avg} Min pro Training mit Aufwärmen`]];
+  if (pw) steps.push(['Sätze pro Muskel', `${pw} pro Woche${hyp ? ', im Bereich für Muskelaufbau' : ''}`]);
+  return { chips, steps, dur: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1200 : 3800 };
+}
+function bkGenRender() {
+  const D = bkGenData();
+  $('#sheetIn').innerHTML = `<div class="bkgen" aria-live="polite" data-bk="${esc(JSON.stringify(D))}"><h1 class="ex-name">celado baut deinen Plan</h1><div class="chips">${D.chips.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>`
+    + `<div class="bkg-steps">${D.steps.map(([t, v]) => `<div class="bkg-st"><i class="bkg-ic" aria-hidden="true"></i><div><div class="row-name">${esc(t)}</div><div class="cap bkg-v">${esc(v)}</div></div></div>`).join('')}</div></div>`;
+  $('#shBotIn').innerHTML = '';
+  window.bkGenDone = () => { if (!$('#sheetIn .bkgen')) return; WZ.step = 7; renderWizard(); $('#sheet').scrollTop = 0; };
+  if (window.GLOWREP_SWIFTUI) return;
+  const L = [...$('#sheetIn').querySelectorAll('.bkg-st')], per = D.dur / (L.length + 1);
+  L.forEach((n, i) => { setTimeout(() => n.classList.add('bkg-run'), per * i); setTimeout(() => { n.classList.remove('bkg-run'); n.classList.add('bkg-ok'); }, per * (i + 1)); });
+  setTimeout(() => { const h = $('#sheetIn .bkgen h1'); if (h) h.textContent = 'Dein Plan steht'; }, per * L.length);
+  setTimeout(() => window.bkGenDone(), per * L.length + 700);
+}
 function renderWizard() {
+  if (WZ.step === 7 && WZ.gen) { WZ.gen = 0; if (WZ.focus !== 'empty') { bkGenRender(); return; } }
   const N = 8; let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Schritt ${Math.min(WZ.step + 1, N)} von ${N}</span><span style="width:44px"></span></div><div class="prog" style="width:100%;margin:0"><i style="width:${(WZ.step + 1) / N * 100}%;background:var(--accent)"></i></div>`;
   let bot = `<button class="icon-btn" id="wzBack" aria-label="Zurück" ${WZ.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="wzNext">Weiter</button>`;
   const opt = (attr, cur, ic) => ([v, t, d]) => `<button class="opt${ic ? ' ic' : ''}" data-${attr}="${v}" aria-pressed="${Array.isArray(cur) ? cur.includes(v) : String(cur) === String(v)}">${ic && BK_ICONS[v] ? BK_IC(BK_ICONS[v]) : ''}<span class="opt-t"><b>${t}</b>${d ? `<span class="cap" style="display:block;margin-top:2px;font-weight:400">${d}</span>` : ''}</span></button>`;
@@ -6210,9 +6252,10 @@ function renderWizard() {
     const B = bkBuild(wzAnswers()), P = wizPlan(), n = B.days.length, st = B.style, g = (BK_GOALS.find(x => x[0] === WZ.goal) || [])[1] || '';
     const rest = st.rest >= 120 ? `${fmt(st.rest / 60)} Min Pause` : `${st.rest} s Pause`;
     h += `<h1 class="ex-name">${WZ.sw ? 'Dein neues Training' : 'Dein Training'}</h1>`;
-    h += `<div class="card pad"><div class="eyebrow">${esc(g + ' · ' + st.name)}</div><div class="row-name" style="font-size:20px;margin-top:2px">${esc(B.splitName)}, ${n}-mal pro Woche</div><div class="chips" style="margin-top:10px"><span class="chip">${esc(st.reps)} Wiederholungen</span><span class="chip">${rest}</span>${st.perWeek ? `<span class="chip">${st.perWeek} Sätze pro Muskel und Woche</span>` : ''}</div><div class="cap" style="font-size:14px;margin-top:10px">${esc(bkWhy(B))}</div></div>`;
+    h += `<div class="card pad"><div class="eyebrow">${esc(WZ.goal === 'muscle' || WZ.goal === 'strength' ? g : g + ' · ' + st.name)}</div><div class="row-name" style="font-size:20px;margin-top:2px">${esc(B.splitName)}, ${n}-mal pro Woche</div><div class="chips" style="margin-top:10px"><span class="chip">${esc(st.reps)} Wiederholungen</span><span class="chip">${rest}</span>${st.perWeek ? `<span class="chip">${st.perWeek} Sätze pro Muskel und Woche</span>` : ''}</div><div class="cap" style="font-size:14px;margin-top:10px">${esc(bkWhy(B))}</div></div>`;
     h += `<div class="card">${Object.entries(P.days).map(([k, d]) => `<div class="prow" style="grid-template-columns:44px 1fr"><span class="thumb">${d.items[0] && EX[d.items[0].ex] ? figSVG(d.items[0].ex) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(String(d.title || 'Training'))}</div><div class="cap">${d.items.length ? d.items.map(it => esc(EX[it.ex].n)).join(', ') : 'Noch keine Übungen'}</div></div></div>`).join('')}</div>`;
     const seg = (attr, cur, L) => `<div class="seg" style="grid-template-columns:repeat(${L.length},1fr)">${L.map(([v, t]) => `<button data-${attr}="${v}" aria-pressed="${cur === v}"><b>${t}</b></button>`).join('')}</div>`;
+    h += bkInfoHTML(B);
     h += `<details class="fold" id="wzFine"${WZ.fineOpen ? ' open' : ''}><summary><span class="fold-t">Feinjustieren</span>${CHEV_R}</summary><div class="fold-b"><div class="cap" style="font-size:14px">Für Einsteiger muss hier nichts geändert werden.</div>`
       + `<div class="row-name" style="margin-top:6px">Aufteilung der Woche</div>${seg('wzs', WZ.split, [['auto', 'Automatisch'], ['full', 'Ganzkörper'], ['ul', 'Ober/Unter'], ['ppl', 'Push/Pull']])}`
       + `<div class="row-name" style="margin-top:6px">Gewicht und Wiederholungen</div>${seg('wzk', WZ.load, [['heavy', 'Schwerer'], ['std', 'Normal'], ['light', 'Leichter']])}`
@@ -6452,7 +6495,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.wzo) { WZ.bf = t.dataset.wzo; WZ.step = 6; renderWizard(); return; }
   if (t.dataset.wzs) { WZ.split = t.dataset.wzs; WZ.fineOpen = true; renderWizard(); return; }
   if (t.dataset.wzk) { WZ.load = t.dataset.wzk; WZ.fineOpen = true; renderWizard(); return; }
-  if (t.dataset.wzr) { WZ.reha = t.dataset.wzr === 'true'; if (!WZ.reha) WZ.step = 7; renderWizard(); return; }
+  if (t.dataset.wzr) { WZ.reha = t.dataset.wzr === 'true'; if (!WZ.reha) { WZ.step = 7; WZ.gen = 1; } renderWizard(); return; }
   if (t.dataset.rall) { openRehaSheet(t.dataset.rall); return; }
   if (t.dataset.wza) { const a = t.dataset.wza; WZ.areas = WZ.areas.includes(a) ? WZ.areas.filter(x => x !== a) : WZ.areas.concat(a); renderWizard(); return; }
   if (t.dataset.wzl) { WZ.lvl = +t.dataset.wzl; renderWizard(); return; }
@@ -6461,7 +6504,7 @@ $('#sheet').addEventListener('click', e => {
 $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'wzBack') { if (WZ.step > 0) { WZ.step = WZ.step === 5 && wzNoEq() ? 3 : WZ.step - 1; renderWizard(); } return; }
-  if (t.id === 'wzNext') { if (WZ.step === 2 && (WZ.days.length < 2 || WZ.days.length > 6)) return; if (WZ.step === 6 && WZ.reha && !WZ.areas.length) return; WZ.step = WZ.step === 3 && wzNoEq() ? 5 : WZ.step + 1; renderWizard(); $('#sheet').scrollTop = 0; return; }
+  if (t.id === 'wzNext') { if (WZ.step === 2 && (WZ.days.length < 2 || WZ.days.length > 6)) return; if (WZ.step === 6 && WZ.reha && !WZ.areas.length) return; WZ.step = WZ.step === 3 && wzNoEq() ? 5 : WZ.step + 1; if (WZ.step === 7) WZ.gen = 1; renderWizard(); $('#sheet').scrollTop = 0; return; }
   if (t.id === 'wzSave') { saveWizard(); return; }
 });
 $('#sheet').addEventListener('input', e => { if (e.target.id === 'ppQ') $('#ppList').innerHTML = planPickList(e.target.value); });
@@ -6949,7 +6992,7 @@ window.GW_BK = {
   },
   preview(a) {
     this.setup(a); const B = bkBuild(wzAnswers()), P = wizPlan(), g = (BK_GOALS.find(x => x[0] === WZ.goal) || [])[1] || '';
-    return { title: B.splitName + ', ' + B.days.length + '-mal pro Woche', goal: g, style: B.style.name, reps: B.style.reps, rest: B.style.rest, perWeek: B.style.perWeek || 0, why: bkWhy(B),
+    return { title: B.splitName + ', ' + B.days.length + '-mal pro Woche', goal: g, style: WZ.goal === 'muscle' || WZ.goal === 'strength' ? '' : B.style.name, reps: B.style.reps, rest: B.style.rest, perWeek: B.style.perWeek || 0, why: bkWhy(B), info: bkInfo(B),
       days: Object.values(P.days).map(d => ({ wd: d.wd, day: WD[d.wd], title: String(d.title || 'Training'), n: d.items.length, min: Math.round(bkMinutes(d.items.map(it => Object.assign({ sets: 2 }, it)))), ex: d.items.map(it => EX[it.ex] ? EX[it.ex].n : it.ex) })) };
   },
   apply(a) { if (!a || !Array.isArray(a.days) || a.days.length < 1 || a.days.length > 6) return false; this.setup(a); saveWizard(); return true; }

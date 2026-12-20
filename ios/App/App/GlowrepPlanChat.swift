@@ -96,6 +96,11 @@ struct PlanPreview {
     struct Day: Identifiable { let id = UUID(); let day: String; let title: String; let n: Int; let min: Int; let ex: [String] }
     var title = "", goal = "", style = "", reps = "", rest = 0, perWeek = 0, why = ""
     var days: [Day] = []
+    // „Mehr zu deinem Plan“: Fachbegriffe wie Hypertrophie nur hier (Jonas 2026-12-20)
+    struct InfoType: Identifiable { let id = UUID(); let t: String; let d: String; let on: Bool }
+    var infoRows: [(String, String)] = []
+    var types: [InfoType] = []
+    var src = ""
 
     init?(_ o: [String: Any]?) {
         guard let o, let t = o["title"] as? String else { return nil }
@@ -110,6 +115,13 @@ struct PlanPreview {
             Day(day: $0["day"] as? String ?? "", title: $0["title"] as? String ?? "",
                 n: ($0["n"] as? NSNumber)?.intValue ?? 0, min: ($0["min"] as? NSNumber)?.intValue ?? 0,
                 ex: $0["ex"] as? [String] ?? [])
+        }
+        if let info = o["info"] as? [String: Any] {
+            infoRows = (info["rows"] as? [[String]] ?? []).compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil }
+            types = (info["types"] as? [[String: Any]] ?? []).map {
+                InfoType(t: $0["t"] as? String ?? "", d: $0["d"] as? String ?? "", on: $0["on"] as? Bool ?? false)
+            }
+            src = info["src"] as? String ?? ""
         }
     }
 
@@ -221,7 +233,7 @@ struct PlanChatSheet: View {
         }
     }
 
-    private func planCard(_ p: PlanPreview) -> some View {
+    @ViewBuilder private func planCard(_ p: PlanPreview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.goal == p.style || p.style.isEmpty ? p.goal : "\(p.goal) · \(p.style)")
@@ -256,7 +268,7 @@ struct PlanChatSheet: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .accessibilityElement(children: .combine)
+        if !p.infoRows.isEmpty { PlanInfoFold(p: p) }
     }
 
     private func tag(_ s: String) -> some View {
@@ -553,5 +565,136 @@ enum PlanChatWords {
         }
         #endif
         return nil
+    }
+}
+
+// MARK: - „Plan wird erstellt“ nach den 7 Fragen (Entwurf A, Jonas 2026-12-20)
+// Deine Antworten als Kapseln, darunter hakt celado Schritt für Schritt ab und zeigt jedes Ergebnis
+// (Trainingsart, Aufteilung, Übungen, Zeit, Sätze pro Muskel). Daten aus index.html bkGenData(),
+// am Ende (oder beim Antippen) ruft iOS window.bkGenDone(), dann zeigt die Web-App das Ergebnis.
+struct PlanBuildRun: View {
+    let node: UINode
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var shown = 0          // wie viele Schritte abgehakt sind
+    @State private var finished = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var chips: [String] { node.strings("chips") }
+    private var steps: [(String, String)] {
+        (node.raw["steps"] as? [[Any]] ?? []).compactMap { s in
+            guard s.count >= 2, let t = s[0] as? String, let v = s[1] as? String else { return nil }
+            return (t, v)
+        }
+    }
+    private var per: Double { ((node.num("dur") ?? 3800) / 1000) / Double(max(1, steps.count + 1)) }
+    private var done: Bool { shown >= steps.count }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(done ? "Dein Plan steht" : "celado baut deinen Plan")
+                    .font(.largeTitle.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                    .animation(.smooth, value: done)
+                FlowLayout(spacing: 7) {
+                    ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
+                        Text(c).font(done || shown > 0 ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                            .foregroundStyle(shown > 0 ? Glow.onSoft : Color.primary)
+                            .padding(.horizontal, shown > 0 ? 9 : 12).padding(.vertical, shown > 0 ? 5 : 8)
+                            .background(shown > 0 ? AnyShapeStyle(Glow.soft) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                    }
+                }
+                .animation(reduceMotion ? nil : .spring(duration: 0.45), value: shown > 0)
+                VStack(spacing: 0) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, st in
+                        if i > 0 { Divider().padding(.leading, 36) }
+                        row(i, st.0, st.1)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 4)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Glow.bg.ignoresSafeArea())
+        .contentShape(Rectangle())
+        .onTapGesture { finish() }   // Antippen überspringt
+        .accessibilityAction(named: "Überspringen") { finish() }
+        .task {
+            for i in 1...max(1, steps.count) {
+                try? await Task.sleep(nanoseconds: UInt64(per * 1_000_000_000))
+                guard !finished else { return }
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.4)) { shown = i }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            finish()
+        }
+    }
+
+    @ViewBuilder private func row(_ i: Int, _ title: String, _ value: String) -> some View {
+        let ok = i < shown, run = i == shown && !finished
+        HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                if ok {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink)
+                        .transition(.scale.combined(with: .opacity))
+                } else if run {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Circle().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 2)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(ok || run ? Color.primary : Color.secondary)
+                Text(ok ? value : run ? "wird berechnet …" : " ")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        shown = steps.count
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { engine.js("window.bkGenDone&&bkGenDone()") }
+    }
+}
+
+// Aufklappbar unter dem Plan-Vorschlag: Werte des Plans und die Trainingsarten mit Fachbegriffen
+struct PlanInfoFold: View {
+    let p: PlanPreview
+    @State private var open = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(p.infoRows.enumerated()), id: \.offset) { _, r in
+                    (Text(r.0 + ": ").bold() + Text(r.1)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Die Trainingsarten").font(.headline).padding(.top, 6)
+                ForEach(p.types) { x in
+                    (Text(x.t + (x.on ? " (deine)" : "") + ". ").bold() + Text(x.d))
+                        .font(.subheadline).foregroundStyle(x.on ? Color.primary : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !p.src.isEmpty { Text(p.src).font(.footnote).foregroundStyle(.secondary).padding(.top, 4).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+        } label: {
+            Text("Mehr zu deinem Plan").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
