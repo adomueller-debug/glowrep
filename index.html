@@ -4988,6 +4988,14 @@ const GW = window.GW = {
     s.ex = Object.assign({}, s.ex); const na = arr.slice(); if (j < na.length) na.splice(j, 1); s.ex[it.ex] = na;
     s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n - 1 }); SH.draft = {}; GW.touch(L);
   },
+  // Einen Satz weniger (Jonas 2026-12-20): den letzten offenen Satz streichen, erledigte bleiben
+  fewer(i) {
+    const L = GW.live() || GW.sel(); if (!L) return; const it = itemFor(L.key, i, L.d); if (!it) return;
+    const arr = (L.s.ex && L.s.ex[it.ex]) || [], n = setN(it, arr);
+    let j = n - 1; while (j >= 0 && arr[j] && arr[j].d) j--;
+    if (j < 0) { toast('Alle Sätze sind schon erledigt'); return; }
+    GW.del(i, j);
+  },
   kind(i, j) { const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return; s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || []; for (let k = arr.length; k <= j; k++) arr[k] = arr[k] || null; if (!arr[j]) { const p = Object.assign({}, prefill(it, sid, j), { d: 0 }); delete p.pre; arr[j] = p; } cycleKind(arr[j], j === 0); GW.touch(L); },
   open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); if (GW.live() && window.GLOWREP_SWIFTUI) { SH.guide = true; renderSheet(); } },
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
