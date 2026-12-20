@@ -6648,6 +6648,14 @@ window.GW_EDIT = {
   del(k) { if (Object.keys(DAYS).filter(x => x !== 'Y').length <= 1) return false; peEdit(P => { delete P.days[k]; }); return true; },
   free() { return WD_ORDER.filter(w => !(WD_MAP[w] && isTrainKey(WD_MAP[w]))); },
   addDay(wd, title) { if (WD_MAP[wd] && isTrainKey(WD_MAP[wd])) return null; let key = null; peEdit(P => { key = newDayKey(P); P.days[key] = { wd: +wd, title: String(title || 'Training').slice(0, 40), items: [] }; }); return key; },
+  // Übung hinzufügen im Trainingsplan (Jonas 2026-12-20): nach Kategorie sortiert, Varianten einer Übung stehen zusammen
+  pick(q, cat) {
+    const nq = normQ(q || ''), order = PICK_CATS.concat('Weitere'), sec = id => catsOf(id)[0] || 'Weitere', fam = id => { const f = famOf(id); return f ? f[0] : EX[id].n; };
+    const m = {};
+    Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id) && pickHit(id, nq) && (!cat || catsOf(id).includes(cat))).forEach(id => { const g = cat || sec(id); (m[g] = m[g] || []).push(id); });
+    const rk = g => { const i = order.indexOf(g); return i < 0 ? 99 : i; };
+    return Object.keys(m).sort((a, b) => rk(a) - rk(b)).map(g => ({ g, rows: m[g].sort((a, b) => fam(a).localeCompare(fam(b), 'de') || EX[a].n.localeCompare(EX[b].n, 'de')).map(id => ({ id, n: EX[id].n, c: eqOf(id) || groupOf(id) })) }));
+  },
   search(q) { const nq = normQ(q || ''); return Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id) && pickHit(id, nq)).slice(0, 60).map(id => ({ id, n: EX[id].n, g: groupOf(id) })); }
 };
 window.GW_TPL = {
