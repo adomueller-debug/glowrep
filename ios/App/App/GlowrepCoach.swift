@@ -354,7 +354,7 @@ final class GlowrepCoach: ObservableObject {
     }
 
     func recompute() {
-        guard let fetched = base else { return }
+        guard let fetched = self.base else { return }
         let raw = CoachManual.merge(fetched)
         self.raw = raw
         var t = CoachMath.home(raw: raw, need: sleepNeed)
@@ -362,8 +362,8 @@ final class GlowrepCoach: ObservableObject {
         today = t
         // Für die Uhr: Pulsgrenze „sehr hoch“ (90 % Pulsreserve, an schwachen Tagen 85 %) und die Empfehlung von heute
         let day = GlowrepShared.day(Date())
-        let base = CoachMath.baseline(raw.rhr, before: day)
-        let rest = raw.rhr[day] ?? (base.isEmpty ? 60 : CoachMath.mean(base))
+        let rhrBase = CoachMath.baseline(raw.rhr, before: day)
+        let rest = raw.rhr[day] ?? (rhrBase.isEmpty ? 60 : CoachMath.mean(rhrBase))
         let lvl = today?.level ?? 1
         let hrHi = rest + (lvl <= 0 ? 0.85 : 0.9) * max(40, raw.hrMax - rest)
         UserDefaults.standard.set(["hrHi": hrHi.rounded(), "lvl": lvl], forKey: GlowrepWatchLink.coachKey)
