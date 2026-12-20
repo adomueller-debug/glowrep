@@ -13,7 +13,7 @@ import FoundationModels
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, reward, done, week, walk, bed, night, training, open, act, actDone, rest
+    case pause, live, gym, place, reward, done, week, walk, bed, night, training, open, act, actDone, rest
 }
 
 struct NowMoment: Equatable {
@@ -25,6 +25,7 @@ struct NowMoment: Equatable {
     var action: String? = nil
     var secondary: String? = nil
     var chips: [String] = []
+    var links: [String] = []   // leise Antworten unter dem Knopf (Studio-Frage: „Nein“, „Hier wohne ich“)
     var night = false
     var key: String { kind.rawValue + "|" + lead + "|" + rest }
 }
@@ -245,13 +246,21 @@ enum NowEngine {
         }
     }
 
+    // Während des Trainings: leise Frage, ob hier das Studio ist (mit Namen aus Apple Karten, wenn bekannt)
+    static func liveSecondary(_ ask: PlaceAsk?, studioSaved: Bool, inStudio: Bool) -> String? {
+        if case .studio(let name)? = ask { return name.map { "Im \($0)? Hier merken" } ?? "Studio hier merken" }
+        if inStudio || studioSaved { return nil }
+        return NowStudio.shared.canAddStudio ? "Studio hier merken" : nil
+    }
+
     static func weekDone(_ week: HomeWeek) -> Bool {
         let planned = week.days.filter { ($0.train || $0.yoga || $0.act) && !$0.pause }
         return !planned.isEmpty && planned.allSatisfy(\.done)
     }
 
     static func pick(now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp], week: HomeWeek,
-                     state: NowState, inStudio: Bool, studioSaved: Bool) -> NowMoment {
+                     state: NowState, inStudio: Bool, studioSaved: Bool,
+                     studioName: String? = nil, ask: PlaceAsk? = nil) -> NowMoment {
         let h = Calendar.current.component(.hour, from: now)
         let title = train.title ?? "Dein Training"
         let running = train.started != nil && train.finished == nil
@@ -266,12 +275,31 @@ enum NowEngine {
             let m = max(1, Int(now.timeIntervalSince(train.started ?? now) / 60))
             return NowMoment(kind: .live, label: "Training läuft", lead: "\(title) läuft.",
                              rest: "Seit \(m) Minuten. Mach bei der nächsten Übung weiter.",
-                             action: "Weiter trainieren", secondary: studioSaved ? nil : "Studio hier merken")
+                             action: "Weiter trainieren", secondary: liveSecondary(ask, studioSaved: studioSaved, inStudio: inStudio))
         }
         if inStudio && planned {
             let first = train.exercises.first.map { " Los geht es mit \($0.name)." } ?? ""
-            return NowMoment(kind: .gym, label: "Im Studio", lead: "Du bist im Studio.", rest: "\(title) ist bereit." + first,
+            return NowMoment(kind: .gym, label: "Im Studio", lead: studioName.map { "Du bist im \($0)." } ?? "Du bist im Studio.",
+                             rest: "\(title) ist bereit." + first,
                              meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
+        }
+        // Studio erkennen (Jonas 2026-12-20, Variante A): die Frage ist für einen Augenblick der Moment auf Home.
+        // Eine frische Belohnung nach dem Training hat Vorrang, die Frage kommt danach.
+        let rewardPending = state.session.map { !state.isSeen("r|" + $0.sid) } ?? false
+        switch rewardPending ? nil : ask {
+        case .studio(let name)?:
+            return NowMoment(kind: .place, label: "Neuer Ort",
+                             lead: name.map { "Bist du gerade im \($0)?" } ?? "Bist du gerade im Studio?",
+                             rest: "Dann merkt sich celado den Ort für nächstes Mal.",
+                             meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Studio merken",
+                             links: ["Nein", "Hier wohne ich"])
+        case .always(let name)?:
+            return NowMoment(kind: .place, label: "Gemerkt", lead: "Das ist jetzt dein Studio.",
+                             rest: "Soll celado dich im \(name) begrüßen, auch wenn die App zu ist?",
+                             meta: "Dafür braucht celado den Standort „Immer“.", action: "Ja, beim Ankommen melden",
+                             links: ["Nur wenn ich die App öffne"])
+        default:
+            break
         }
         if let s = state.session, !state.isSeen("r|" + s.sid) {
             // Was die Einheit fürs Ziel bedeutet (Gemini-Abgleich): Kurs statt Tonnen
@@ -321,6 +349,13 @@ enum NowEngine {
                 return NowMoment(kind: .night, label: "Gute Nacht", lead: "Zeit zu schlafen.",
                                  rest: "Bis \(CoachMath.clock(b.wake)) bleiben noch \(CoachMath.hm(left))." + tomorrow, night: true)
             }
+        }
+        // Standort nie erlaubt: einmal an einem Trainingstag fragen, ob es ein Studio gibt
+        if case .permission? = ask, planned {
+            return NowMoment(kind: .place, label: "Studio", lead: "Trainierst du in einem Studio?",
+                             rest: "celado kann es sich merken und dich dort mit deinem Training begrüßen.",
+                             meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Standort erlauben",
+                             links: ["Ich trainiere zu Hause"])
         }
         // Supplemente übernehmen nie den Coach-Satz (Gemini-Abgleich, Jonas 2026-12-15): sie bleiben eine ruhige Zeile in „Dein Tag“
         if planned {
@@ -449,11 +484,13 @@ struct NowHome: View {
     @State private var suppTime: String?   // Supplemente dieser Uhrzeit abhaken (Zeile in „Dein Tag“)
     @State private var why = false         // Begründung des Coach-Satzes
     @State private var adjust = false      // „Passt heute nicht?“
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TimelineView(.everyMinute) { ctx in
             let m = NowEngine.pick(now: ctx.date, t: coach.today, train: train, supps: supps.items, week: week,
-                                   state: state, inStudio: studio.inside, studioSaved: studio.saved)
+                                   state: state, inStudio: studio.inside, studioSaved: studio.saved,
+                                   studioName: studio.insideName, ask: studio.ask)
             Group {
                 if ready { content(m) } else { Color.clear.frame(height: max(minHeight, 320)) }
             }
@@ -461,6 +498,9 @@ struct NowHome: View {
                 .onAppear { onTop(NowTop(label: m.label, night: m.night)) }
                 .onChange(of: NowTop(label: m.label, night: m.night)) { _, v in onTop(v) }
         }
+        // Beim Öffnen einmal schauen, ob du im Studio bist (GlowrepPlaces.swift: Regeln, Zuhause, Datenschutz)
+        .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
+        .onChange(of: phase) { _, p in if p == .active { checkPlace() } }
         .sheet(isPresented: $review) {
             NavigationStack {
                 ScrollView { WeekReviewCard(week: week).padding(16) }
@@ -537,7 +577,7 @@ struct NowHome: View {
             HomeHeadRow(label: m.label, color: color)
                 .morphSource(MorphHead.home)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
-            Button { why = true } label: {
+            Button { if m.kind != .place { why = true } } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -571,20 +611,22 @@ struct NowHome: View {
                 .padding(.top, 20)
             }
             // Zwei leise Wege: Begründung ansehen, und widersprechen, wenn das Leben dazwischenkommt
-            HStack(spacing: 18) {
-                Button("Warum?") { why = true }
-                if [.training, .open, .gym].contains(m.kind), train.started == nil, train.finished == nil {
-                    Button("Passt heute nicht?") { adjust = true }
+            if m.kind != .place {
+                HStack(spacing: 18) {
+                    Button("Warum?") { why = true }
+                    if [.training, .open, .gym].contains(m.kind), train.started == nil, train.finished == nil {
+                        Button("Passt heute nicht?") { adjust = true }
+                    }
                 }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                .buttonStyle(.plain)
+                .frame(minHeight: 44)
+                .padding(.top, 10)
             }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-            .buttonStyle(.plain)
-            .frame(minHeight: 44)
-            .padding(.top, 10)
             // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
             // Unter dem Satz, über dem Knopf (Jonas 2026-12-20). Die Begründung steckt hinter „Warum?“, keine eigene Karte.
-            // Auch nachts; Farbe immer die Tagesfarbe, nicht das Nacht-Indigo
-            if let st = TagesStufe.from(coach.today) {
+            // Auch nachts; Farbe immer die Tagesfarbe, nicht das Nacht-Indigo. Nicht bei der Studio-Frage.
+            if m.kind != .place, let st = TagesStufe.from(coach.today) {
                 TagesformBar(stufe: st, color: theme.day) { why = true }
                     .padding(.top, 16)
             }
@@ -592,8 +634,20 @@ struct NowHome: View {
             if let a = m.action {
                 Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
             }
+            if !m.links.isEmpty {
+                // Nein (erste) und „Hier wohne ich“ (zweite); volle Breite geteilt, damit nichts abgeschnitten wird
+                HStack(spacing: 0) {
+                    ForEach(Array(m.links.enumerated()), id: \.offset) { i, l in
+                        Button(l) { withAnimation(.smooth) { i == 0 ? studio.answerNo() : studio.answerHome() } }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(i == 0 ? Glow.ink : Color.secondary)
+                            .fixedSize()
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }
+            }
             if let s = m.secondary {
-                Button(s) { studio.remember() }
+                Button(s) { if case .studio? = studio.ask { studio.answerYes() } else { studio.remember() } }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
                     .frame(maxWidth: .infinity, minHeight: 44)
             } else if m.kind == .gym {
@@ -604,8 +658,15 @@ struct NowHome: View {
         }
     }
 
+    private func checkPlace() {
+        studio.check(planned: train.dayKey != nil && train.started == nil && train.finished == nil,
+                     running: train.started != nil && train.finished == nil)
+    }
+
     private func act(_ m: NowMoment) {
         switch m.kind {
+        case .place:
+            studio.answerYes()
         case .pause:
             Task { await week.setPause(nil, engine) }
         case .reward, .done:
@@ -1377,133 +1438,6 @@ struct NowConfetti: View {
     }
 }
 
-// MARK: - Studio-Erkennung: Ort merken, beim Betreten Mitteilung (Geofence 120 m)
-
-@MainActor
-final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
-    static let shared = NowStudio()
-    @Published private(set) var saved: Bool
-    @Published private(set) var inside: Bool
-    @Published private(set) var auth: CLAuthorizationStatus = .notDetermined
-    @Published private(set) var busy = false     // Ort wird gerade bestimmt
-
-    private let manager = CLLocationManager()
-    private var saving = false
-    private static let placeKey = "glowrep.now.studio"      // [Breite, Länge]
-    private static let insideKey = "glowrep.now.inStudio"   // Zeitpunkt des Betretens
-    private static let regionID = "celado.studio"
-
-    private override init() {
-        let d = UserDefaults.standard
-        saved = d.array(forKey: Self.placeKey) != nil
-        let ts = d.double(forKey: Self.insideKey)
-        inside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600
-        super.init()
-        manager.delegate = self
-        auth = manager.authorizationStatus
-    }
-
-    // Früh beim App-Start (AppDelegate): iOS weckt die App beim Betreten des Studios im Hintergrund
-    func start() {
-        guard saved, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
-        if let r = manager.monitoredRegions.first(where: { $0.identifier == Self.regionID }) { manager.requestState(for: r) }
-    }
-
-    // Während eines Trainings: „Studio hier merken“
-    func remember() {
-        saving = true; busy = true
-        switch manager.authorizationStatus {
-        case .notDetermined: manager.requestWhenInUseAuthorization()
-        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
-        default:
-            saving = false
-            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-        }
-    }
-
-    func leave() { setInside(false) }
-
-    func forget() {
-        for r in manager.monitoredRegions where r.identifier == Self.regionID { manager.stopMonitoring(for: r) }
-        UserDefaults.standard.removeObject(forKey: Self.placeKey)
-        saved = false
-        setInside(false)
-    }
-
-    private func setInside(_ on: Bool) {
-        inside = on
-        if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.insideKey) }
-        else { UserDefaults.standard.removeObject(forKey: Self.insideKey) }
-    }
-
-    private func save(_ c: CLLocationCoordinate2D) {
-        saving = false; busy = false
-        for r in manager.monitoredRegions where r.identifier == Self.regionID { manager.stopMonitoring(for: r) }
-        UserDefaults.standard.set([c.latitude, c.longitude], forKey: Self.placeKey)
-        saved = true
-        let r = CLCircularRegion(center: c, radius: 150, identifier: Self.regionID)   // 150 m: iOS meldet kleinere Kreise oft gar nicht
-        r.notifyOnEntry = true
-        r.notifyOnExit = true
-        manager.startMonitoring(for: r)
-        // Fürs Erkennen bei geschlossener App braucht iOS „Immer“; Mitteilungen fürs „Du bist im Studio“
-        manager.requestAlwaysAuthorization()
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-    }
-
-    private func entered() {
-        let was = inside
-        setInside(true)
-        guard !was, UIApplication.shared.applicationState != .active,
-              let p = UserDefaults.standard.dictionary(forKey: NowState.planKey),
-              p["day"] as? String == GlowrepShared.day(Date()), let title = p["title"] as? String,
-              (p["started"] as? Bool) != true else { return }
-        let c = UNMutableNotificationContent()
-        c.title = "Du bist im Studio"
-        c.body = "\(title) ist bereit. Tippe, um zu starten."
-        c.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "glowrep.studio", content: c, trigger: nil))
-    }
-
-    nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
-        let st = m.authorizationStatus
-        Task { @MainActor in
-            self.auth = st
-            if self.saving, st == .authorizedWhenInUse || st == .authorizedAlways { self.manager.requestLocation() }
-            else if self.saving, st == .denied || st == .restricted { self.saving = false; self.busy = false }
-        }
-    }
-
-    nonisolated func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let c = locations.last?.coordinate else { return }
-        let lat = c.latitude, lon = c.longitude
-        Task { @MainActor in
-            if self.saving { self.save(CLLocationCoordinate2D(latitude: lat, longitude: lon)) }
-        }
-    }
-
-    nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in self.saving = false; self.busy = false }
-    }
-
-    nonisolated func locationManager(_ m: CLLocationManager, didEnterRegion region: CLRegion) {
-        guard region.identifier == "celado.studio" else { return }
-        Task { @MainActor in self.entered() }
-    }
-
-    nonisolated func locationManager(_ m: CLLocationManager, didExitRegion region: CLRegion) {
-        guard region.identifier == "celado.studio" else { return }
-        Task { @MainActor in self.setInside(false) }
-    }
-
-    nonisolated func locationManager(_ m: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
-        guard region.identifier == "celado.studio" else { return }
-        let on = state == .inside
-        Task { @MainActor in
-            if on { if !self.inside { self.setInside(true) } } else if state == .outside { self.setInside(false) }
-        }
-    }
-}
-
 // MARK: - Sätze von Apples Modell auf dem Gerät (ab iOS 26, Apple Intelligence)
 // Die Regeln entscheiden, was gesagt wird. Das Modell formuliert nur neu. Antworten mit fremden Zahlen
 // oder zu langen Sätzen werden verworfen, dann bleibt der Regel-Satz. Ältere iPhones: immer Regel-Satz.
@@ -1578,7 +1512,7 @@ final class NowPhrase: ObservableObject {
 
     func refine(_ m: NowMoment) async {
         let k = id(m)
-        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward else { return }
+        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, m.kind != .place else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         #if canImport(FoundationModels)
@@ -1848,42 +1782,3 @@ struct TagesformBar: View {
 }
 
 
-// MARK: - Einstellungen > Training: Studio merken (Jonas 2026-12-20: die Studio-Mitteilung kam nie, weil der Ort
-// nur während eines laufenden Trainings auf Home gemerkt werden konnte). Für Mitteilungen bei geschlossener App braucht iOS „Immer“.
-struct StudioSettingsRow: View {
-    @ObservedObject private var studio = NowStudio.shared
-
-    private var sub: String {
-        if studio.busy { return "Ort wird bestimmt …" }
-        if !studio.saved { return "Bist du gerade im Studio? Dann merk dir den Ort. Beim nächsten Mal kommt eine Mitteilung, und Home zeigt „Training starten“." }
-        switch studio.auth {
-        case .authorizedAlways: return studio.inside ? "Gemerkt. Du bist gerade im Studio." : "Gemerkt. Beim Betreten kommt eine Mitteilung."
-        case .authorizedWhenInUse: return "Gemerkt. Für die Mitteilung bei geschlossener App braucht celado den Standort „Immer“."
-        default: return "Gemerkt, aber der Standort ist aus. Erlaube ihn in den Einstellungen."
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Dein Studio").foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                if studio.saved {
-                    Button("Vergessen", role: .destructive) { studio.forget() }.font(.subheadline).fixedSize()
-                }
-            }
-            Text(sub).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if !studio.saved || studio.auth == .authorizedWhenInUse || studio.auth == .denied {
-                Button {
-                    if studio.saved, let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    else { studio.remember() }
-                } label: {
-                    Text(studio.saved ? "Standort auf „Immer“ stellen" : "Ich bin im Studio: Ort merken").frame(maxWidth: .infinity)
-                }
-                .glowStyle(prominent: false)
-                .disabled(studio.busy)
-            }
-        }
-        .padding(.vertical, 10)
-    }
-}
