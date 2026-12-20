@@ -238,7 +238,12 @@ struct HomeScreen: View {
                     NowHome(train: train, supps: supps, week: week, state: now, ready: homeReady) { v in top = v }
                         .id(visit)
                     // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
-                    if let t = coach.today { FeelCard(t: t, week: week) }
+                    // Während Home nach der Nacht ohne Uhr fragt, kommt das Befinden dort als dritte Frage
+                    if let t = coach.today, !t.askNight { FeelCard(t: t, week: week) }
+                    // Schlaf heute von Hand geschätzt: ruhige Zeile mit „Ändern“ (Jonas 2026-12-20)
+                    if coach.today?.sleep.estimated == true, coach.today?.carryDay == nil, CoachManual.get(HealthDay.today) != nil {
+                        NightEstimatedRow(day: HealthDay.today)
+                    }
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
                     // Supplemente stehen in „Dein Tag“ und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
@@ -1805,7 +1810,8 @@ struct ScorePills: View {
                                 .foregroundStyle(ScoreTile.color(kind))
                                 .symbolEffect(.bounce.up, options: .nonRepeating, value: step > (CoachKind.allCases.firstIndex(of: kind) ?? 0))
                             // „34“ stand als „3“ über „4“ (Jonas 2026-12-15): Zahl nie umbrechen
-                            Text(s?.value.map(String.init) ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
+                            // Geschätzt (Uhr nachts nicht getragen): „≈70“ mit gestricheltem Rand
+                            Text(s?.value.map { (s?.estimated == true ? "≈" : "") + String($0) } ?? "–").font(.subheadline.weight(.bold)).monospacedDigit()
                                 .lineLimit(1).fixedSize()
                         }
                         .fixedSize()
@@ -1824,11 +1830,16 @@ struct ScorePills: View {
                             }
                             .clipShape(Capsule())
                         }
+                        .overlay {
+                            if s?.estimated == true {
+                                Capsule().strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                     // ohne Werte trotzdem antippbar: die Detailseite erklärt, was fehlt
                     .accessibilityLabel(kind.title)
-                    .accessibilityValue(s?.value.map { "\($0) Prozent" } ?? "keine Daten")
+                    .accessibilityValue(s?.value.map { (s?.estimated == true ? "etwa " : "") + "\($0) Prozent" + (s?.estimated == true ? ", geschätzt" : "") } ?? "keine Daten")
                 }
             }
         .fixedSize()

@@ -28,6 +28,9 @@ struct CoachNight {
     var bed: Date = .distantPast
     var wake: Date = .distantPast
     var wakeups = 0
+    var manual = false         // von Hand geschätzt (Uhr nachts nicht getragen, GlowrepSleepManual.swift)
+    var quality = 3            // nur geschätzt: 1 mies … 5 super
+    var wakeAnswer = 1         // nur geschätzt: 0 nie, 1 ein- bis zweimal, 2 öfter wach
     var hasStages: Bool { deep + rem + core > 0 }
     var span: Double { max(asleep, wake.timeIntervalSince(bed) / 60) }
     var efficiency: Double { span > 0 ? asleep / span : 0 }
@@ -47,6 +50,7 @@ struct CoachRaw {
     var stepBins: [String: [(Date, Double)]] = [:]   // Schritte je 15 Minuten (letzte 31 Tage, Alltagsaktivität)
     var hrvAll: [(Date, Double)] = []                // alle HRV-Messungen, auch die von tagsüber
     var workouts: [CoachWorkout] = []                // Trainings aus Apple Health seit gestern
+    var inBed: [String: (Date, Date)] = [:]          // „Im Bett“ der Schlafenszeit (auch ohne Uhr vom iPhone), Vorschlag fürs Schätzen
     var hrMax: Double = 190
     var female = false
     var age: Int?
@@ -66,6 +70,7 @@ struct CoachScore {
     var value: Int?
     var calibrating = false
     var provisional = false  // Erholung ohne HRV der Nacht: vorläufig, bis die Messung da ist
+    var estimated = false    // aus deinen Antworten geschätzt, Uhr nachts nicht getragen (Anzeige mit ≈)
     var word = ""          // gut / mittel / niedrig
     var sub = ""           // kleine Zeile unter dem Ring
     var summary = ""
@@ -174,6 +179,7 @@ struct CoachToday {
     var pathDays = 0                  // Tage mit Belastungsdaten (Korridor ab 14 Tagen)
     var feel: CoachFeel?              // Befinden heute (selbst eingetragen)
     var pause: CoachPause?            // laufende Pause (krank, verletzt, Auszeit)
+    var askNight = false              // Home fragt nach der Nacht (Uhr nicht getragen), siehe CoachManual.shouldAsk
 }
 
 // Ein Tag im Rhythmus-Korridor (Werte als Belastung in %, wie die Kachel)
@@ -249,7 +255,8 @@ final class GlowrepCoach: ObservableObject {
     @Published var available = HKHealthStore.isHealthDataAvailable()
 
     private let store = HKHealthStore()
-    private(set) var raw: CoachRaw?
+    private(set) var base: CoachRaw?     // nur Apple Health
+    private(set) var raw: CoachRaw?      // Apple Health + von Hand geschätzte Nächte (gemessene haben Vorrang)
 
     var sleepNeed: Double {
         get { let v = UserDefaults.standard.double(forKey: Self.needKey); return v >= 300 ? v : 480 }
@@ -299,7 +306,7 @@ final class GlowrepCoach: ObservableObject {
         if loading { dirty = true; return }
         loading = true
         do {
-            raw = try await fetch()
+            base = try await fetch()
             recompute()
         } catch {
             print("celado Coach:", error)
@@ -347,8 +354,12 @@ final class GlowrepCoach: ObservableObject {
     }
 
     func recompute() {
-        guard let raw = raw else { return }
-        today = CoachMath.home(raw: raw, need: sleepNeed)
+        guard let fetched = base else { return }
+        let raw = CoachManual.merge(fetched)
+        self.raw = raw
+        var t = CoachMath.home(raw: raw, need: sleepNeed)
+        t.askNight = CoachManual.shouldAsk(base: fetched)
+        today = t
         // Für die Uhr: Pulsgrenze „sehr hoch“ (90 % Pulsreserve, an schwachen Tagen 85 %) und die Empfehlung von heute
         let day = GlowrepShared.day(Date())
         let base = CoachMath.baseline(raw.rhr, before: day)
@@ -413,6 +424,7 @@ final class GlowrepCoach: ObservableObject {
         let bpm = HKUnit.count().unitDivided(by: .minute())
 
         r.nights = try await nights(from: start, to: now)
+        r.inBed = (try? await inBed(from: cal.date(byAdding: .day, value: -2, to: now) ?? now, to: now)) ?? [:]
 
         // HRV: Messungen in der Nacht (Schlaffenster), sonst zwischen 0 und 10 Uhr
         let hrvSamples = try await samples(HKQuantityType(.heartRateVariabilitySDNN), from: start, to: now)
@@ -545,6 +557,21 @@ final class GlowrepCoach: ObservableObject {
                 if n.asleep > (best?.asleep ?? 0) { best = n }
             }
             if let b = best, b.asleep >= 60 { out[day] = b }
+        }
+        return out
+    }
+
+    // „Im Bett“ je Nacht (Schlafenszeit des iPhones schreibt das auch ohne Uhr): frühester Beginn, spätestes Ende
+    private func inBed(from: Date, to: Date) async throws -> [String: (Date, Date)] {
+        let q = HKSampleQueryDescriptor(predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis),
+                                                                     predicate: HKQuery.predicateForSamples(withStart: from, end: to))],
+                                        sortDescriptors: [SortDescriptor(\.startDate)], limit: 2000)
+        var out: [String: (Date, Date)] = [:]
+        for s in try await q.result(for: store) where s.value == HKCategoryValueSleepAnalysis.inBed.rawValue {
+            let h = Calendar.current.component(.hour, from: s.endDate)
+            if h >= 14 && h < 19 { continue }
+            let k = CoachMath.nightKey(s.endDate)
+            if let o = out[k] { out[k] = (min(o.0, s.startDate), max(o.1, s.endDate)) } else { out[k] = (s.startDate, s.endDate) }
         }
         return out
     }
@@ -928,10 +955,16 @@ enum CoachMath {
         var parts: [(String, Double, Double)] = [] // Name, Gewicht, Punkte 0…1
         parts.append(("Dauer", 40, clamp((n.asleep / need - 0.6) / 0.4)))
         parts.append(("Schlafmangel", 10, clamp(1 - debt / 240)))
-        parts.append(("Effizienz", 15, clamp((n.efficiency - 0.74) / 0.11)))
         let waso = max(0, n.span - n.asleep)
-        let wasoPts = clamp(1 - (waso - 20) / 31), wakePts = clamp(1 - Double(max(0, n.wakeups - 1)) / 3)
-        parts.append(("Wachphasen", 10, n.hasStages ? 0.6 * wasoPts + 0.4 * wakePts : wasoPts))
+        if n.manual {
+            // Ohne Uhr: Effizienz und Wachphasen (25) werden zu „Erholsamkeit“ (20) aus deinen Antworten, Phasen fallen weg
+            let q = clamp(Double(n.quality - 1) / 4), w = [1.0, 0.6, 0.15][max(0, min(2, n.wakeAnswer))]
+            parts.append(("Erholsamkeit", 20, 0.6 * q + 0.4 * w))
+        } else {
+            parts.append(("Effizienz", 15, clamp((n.efficiency - 0.74) / 0.11)))
+            let wasoPts = clamp(1 - (waso - 20) / 31), wakePts = clamp(1 - Double(max(0, n.wakeups - 1)) / 3)
+            parts.append(("Wachphasen", 10, n.hasStages ? 0.6 * wasoPts + 0.4 * wakePts : wasoPts))
+        }
         if n.hasStages {
             let age = Double(raw.age ?? 30)
             let deepA = age < 30 ? 0.13 : age < 50 ? 0.11 : 0.08
@@ -950,7 +983,9 @@ enum CoachMath {
             parts.append(("Regelmäßigkeit", 15, clamp(1 - ((sdBed + sdWake) / 2 - 30) / 60)))
         }
         let total = parts.reduce(0) { $0 + $1.1 }
-        let score = parts.reduce(0) { $0 + $1.1 * $1.2 } / total * 100
+        var score = parts.reduce(0) { $0 + $1.1 * $1.2 } / total * 100
+        // Geschätzt: höchstens 90 (ohne Messung keine Bestnote), auf 5 gerundet (keine falsche Genauigkeit)
+        if n.manual { score = min(90, (score / 5).rounded() * 5) }
         func pts(_ name: String) -> Double? { parts.first(where: { $0.0 == name })?.2 }
         func share(_ name: String) -> String {
             guard let p = parts.first(where: { $0.0 == name }) else { return "" }
@@ -959,6 +994,17 @@ enum CoachMath {
         func eff(_ p: Double?) -> Int { guard let p = p else { return 0 }; return p >= 0.8 ? 1 : p < 0.5 ? -1 : 0 }
 
         var f: [CoachFactor] = []
+        if n.manual {
+            f.append(CoachFactor(name: "Dauer (geschätzt)", detail: "≈ \(hm(n.asleep)) von \(hm(need)) Bedarf · \(hm(n.span)) im Bett" + share("Dauer"), effect: eff(pts("Dauer"))))
+            f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
+            let qw = CoachManual.qualityWords[max(0, min(4, n.quality - 1))], ww = CoachManual.wakeWords[max(0, min(2, n.wakeAnswer))]
+            f.append(CoachFactor(name: "Wie die Nacht war", detail: "„\(qw)“, wach: \(ww) (deine Angabe)" + share("Erholsamkeit"), effect: eff(pts("Erholsamkeit"))))
+            if let reg = pts("Regelmäßigkeit") {
+                f.append(CoachFactor(name: "Regelmäßigkeit", detail: (reg >= 0.8 ? "feste Schlafzeiten" : reg < 0.4 ? "Schlafzeiten schwanken stark" : "Schlafzeiten schwanken etwas") + share("Regelmäßigkeit"), effect: eff(reg)))
+            }
+            f.append(CoachFactor(name: "Tiefschlaf und REM", detail: "Ohne Uhr nicht messbar, zählt heute nicht", effect: 0))
+            return SleepResult(value: Int(score.rounded()), factors: f, need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
+        }
         f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
         f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
         f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen" + share("Effizienz"), effect: eff(pts("Effizienz"))))
@@ -1000,6 +1046,9 @@ enum CoachMath {
         }
         var parts: [(String, Double, Double)] = []   // Name, Gewicht, z
         func tag(_ z: Double) -> Int { z >= 0.3 ? 1 : z <= -0.5 ? -1 : 0 }
+        // Nacht ohne Uhr, von Hand geschätzt: Befinden ersetzt einen Teil der fehlenden Messungen
+        // (Saw et al. 2016, Review: Selbstauskunft zeigt Ermüdung oft empfindlicher als Messwerte)
+        let manual = raw.nights[day]?.manual == true
         let lnBase = hrvBase.map { log($0) }
         let m = mean(lnBase), s = max(0.08, sd(lnBase))
 
@@ -1013,7 +1062,7 @@ enum CoachMath {
             r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "\(Int(hrv.rounded())) ms · Normal \(Int(exp(m - s).rounded()))–\(Int(exp(m + s).rounded())) ms · 35 %", effect: tag(zH)))
         } else {
             r.missingHRV = true
-            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "Keine Messung der Apple Watch · Wert ohne HRV der Nacht", effect: 0))
+            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: manual ? "Uhr nicht getragen · Wert geschätzt" : "Keine Messung der Apple Watch · Wert ohne HRV der Nacht", effect: 0))
         }
 
         // HRV-Trend (7 Nächte inkl. heute). Fehlt die HRV der Nacht, trägt der Trend mehr (30 %).
@@ -1021,7 +1070,7 @@ enum CoachMath {
         if last7.count >= 4 {
             let m7 = mean(last7.map { log($0) })
             let z7 = clamp((m7 - m) / s, -3, 3)   // innerhalb ±0,5 Streuung (kleinste relevante Änderung) gilt als stabil
-            let w = r.missingHRV ? 0.3 : 0.15
+            let w = r.missingHRV ? (manual ? 0.25 : 0.3) : 0.15
             parts.append(("trend", w, z7))
             let d = exp(m7) / exp(m) - 1
             r.factors.append(CoachFactor(name: "HRV-Trend (7 Nächte)", detail: "Schnitt \(Int(exp(m7).rounded())) ms · \(CoachMath.pct(d)) zum Normalwert · \(Int(w * 100)) %", effect: abs(m7 - m) < 0.5 * s ? 0 : tag(z7)))
@@ -1039,24 +1088,33 @@ enum CoachMath {
         // Schlaf
         if let sc = sleepScore {
             let zS = clamp((Double(sc) - 70) / 15, -3, 3)
-            parts.append(("sleep", 0.2, zS))
-            r.factors.append(CoachFactor(name: "Schlaf", detail: "Schlaf-Score \(sc) · 20 %", effect: sc >= 75 ? 1 : sc < 60 ? -1 : 0))
+            let w = manual && r.missingHRV ? 0.25 : 0.2
+            parts.append(("sleep", w, zS))
+            r.factors.append(CoachFactor(name: "Schlaf", detail: (manual ? "geschätzt ≈ \(sc)" : "Schlaf-Score \(sc)") + " · \(Int(w * 100)) %", effect: sc >= 75 ? 1 : sc < 60 ? -1 : 0))
+        }
+
+        // Befinden (nur bei geschätzter Nacht ohne HRV-Messung)
+        if manual, r.missingHRV, let f = CoachFeel.get(day) {
+            let zF: Double = [1.0, 0.5, 0, -0.8, -1.6][f.rawValue - 1]
+            parts.append(("feel", 0.35, zF))
+            r.factors.append(CoachFactor(name: "Befinden", detail: "„\(f.title)“ (deine Angabe) · 35 %", effect: zF > 0 ? 1 : zF < 0 ? -1 : 0))
         }
 
         // Belastung der Vortage
         if let ratio = load?.ratio {
             // 0,8–1,3 gilt als ausgewogen; darüber zieht es ab, deutlich darunter (Entlastung) hilft etwas
             let zL = ratio > 1.3 ? -clamp((ratio - 1.3) / 0.2, 0, 3) : ratio < 0.8 ? clamp((0.8 - ratio) / 0.4, 0, 1) : 0
-            parts.append(("load", 0.1, zL))
+            let wL = manual && r.missingHRV ? 0.15 : 0.1
+            parts.append(("load", wL, zL))
             r.factors.append(CoachFactor(name: "Belastung der letzten 7 Tage",
-                                         detail: "\(Int((ratio * 100).rounded())) % deines 4-Wochen-Schnitts · 10 %",
+                                         detail: "\(Int((ratio * 100).rounded())) % deines 4-Wochen-Schnitts · \(Int(wL * 100)) %",
                                          effect: ratio > 1.3 ? -1 : ratio < 0.8 ? 1 : 0))
         }
 
         // Ohne HRV der Nacht braucht es mindestens den HRV-Trend oder den Ruhepuls und dazu den Schlaf oder den anderen Wert
         if r.missingHRV {
             let have = Set(parts.map(\.0))
-            guard (have.contains("trend") || have.contains("rhr")), have.subtracting(["load"]).count >= 2 else {
+            guard (have.contains("trend") || have.contains("rhr") || have.contains("feel")), have.subtracting(["load"]).count >= 2 else {
                 r.factors = []
                 return r
             }
@@ -1064,7 +1122,7 @@ enum CoachMath {
 
         // Was den Wert heute am meisten bewegt (Gewicht × Abweichung)
         let names = ["hrv": "deine HRV der letzten Nacht", "trend": "dein HRV-Trend der letzten 7 Nächte", "rhr": "dein Ruhepuls",
-                     "sleep": "dein Schlaf", "load": "deine Belastung der letzten Tage"]
+                     "sleep": "dein Schlaf", "load": "deine Belastung der letzten Tage", "feel": "dein Befinden"]
         if let lo = parts.min(by: { $0.1 * $0.2 < $1.1 * $1.2 }), lo.1 * lo.2 <= -0.1 {
             r.driver = "Am stärksten drückt heute \(names[lo.0] ?? lo.0)."
         } else if let hi = parts.max(by: { $0.1 * $0.2 < $1.1 * $1.2 }), hi.1 * hi.2 >= 0.1 {
@@ -1091,6 +1149,8 @@ enum CoachMath {
         r.factors.append(CoachFactor(name: "Infekt-Zeichen", detail: notes.isEmpty ? "Atmung und Temperatur normal · Abzug nur bei Abweichung" : notes.joined(separator: " · "), effect: notes.isEmpty ? 0 : -1))
         r.z = z
         r.value = Int((100 * clamp(phi(0.2 + 1.25 * z), 0.01, 0.99)).rounded())
+        // Geschätzt: auf 5 gerundet, damit keine falsche Genauigkeit entsteht
+        if manual && r.missingHRV, let v = r.value { r.value = max(5, min(95, Int((Double(v) / 5).rounded()) * 5)) }
         return r
     }
 
@@ -1148,6 +1208,13 @@ enum CoachMath {
             t.sleep.summary = sl.value >= 80 ? "Erholsame Nacht. Dauer, Phasen und Rhythmus passen."
                 : sl.value >= 60 ? "Ordentliche Nacht, aber nicht ganz das, was dein Körper braucht."
                 : "Zu wenig oder unruhiger Schlaf. Heute Abend früher ins Bett hilft am meisten."
+            if n.manual {
+                t.sleep.estimated = true
+                t.sleep.sub = "≈ " + hm(n.asleep)
+                t.sleep.summary = (sl.value >= 75 ? "Klingt nach einer guten Nacht." : sl.value >= 60 ? "Eine ordentliche Nacht, aber nicht ganz, was dein Körper braucht."
+                    : "Eher wenig oder unruhiger Schlaf. Heute Abend früher ins Bett hilft am meisten.")
+                    + " Geschätzt aus deinen Antworten, weil die Apple Watch nachts nicht getragen wurde. Tiefschlaf und REM lassen sich so nicht schätzen. Kommen noch Daten der Uhr, ersetzen sie die Schätzung."
+            }
         } else {
             t.sleep.sub = "keine Daten"
             t.sleep.summary = "Für heute Nacht gibt es keine Schlafdaten. Trag die Apple Watch beim Schlafen und schalte in der Health-App den Schlaf-Fokus ein."
@@ -1170,7 +1237,11 @@ enum CoachMath {
                 : v >= 34 ? "Mittel erholt. Normal trainieren geht, steigere nur, wenn sich die ersten Sätze gut anfühlen."
                 : "Wenig erholt. Dein Körper arbeitet noch an den letzten Tagen. Heute leichter trainieren oder aktiv erholen."
             if !rec.sick && !rec.driver.isEmpty { t.recovery.summary += " " + rec.driver }
-            if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung der Apple Watch, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
+            if rec.missingHRV, t.night?.manual == true {
+                t.recovery.estimated = true
+                t.recovery.sub = "geschätzt"
+                t.recovery.summary += " Geschätzt: Ohne Uhr fehlen HRV und Ruhepuls der Nacht. Der Wert stützt sich auf dein Befinden, deinen geschätzten Schlaf, den HRV-Trend der Nächte davor und deine Belastung."
+            } else if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung der Apple Watch, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
             t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich: \(rec.hrvNights) von 7 Nächten mit HRV-Messung der Apple Watch. Danach gibt es hier einen Wert."
@@ -1230,7 +1301,7 @@ enum CoachMath {
             if lv != v {
                 t.recovery.morning = v
                 t.recovery.value = lv
-                t.recovery.sub = "morgens \(v)" + (rec.missingHRV ? " · vorläufig" : "")
+                t.recovery.sub = "morgens \(v)" + (t.recovery.estimated ? " · geschätzt" : rec.missingHRV ? " · vorläufig" : "")
                 t.recovery.summary += lv < v ? " Seit dem Morgen ist der Wert durch deine Aktivität auf \(lv) gesunken." : " Frische Messungen von tagsüber heben den Wert auf \(lv)."
             }
         }
