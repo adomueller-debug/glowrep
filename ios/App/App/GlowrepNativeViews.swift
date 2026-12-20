@@ -181,8 +181,8 @@ struct MainTabs: View {
     }
 
     // Der gewählte Tab leuchtet in der Tagesfarbe, der Inhalt bleibt Graphit.
-    // Ab iOS 26 eine eigene Glas-Leiste mit Frag celado als gleichwertigem Kreis rechts daneben (Jonas 2026-12-16, Bild 1):
-    // der Such-Tab des Systems landete auf dem iPhone in der Leiste statt daneben.
+    // Ab iOS 26 wieder die Tab-Leiste des Systems (Liquid Glass, Linse wächst beim Halten und Ziehen; Jonas 2026-12-20:
+    // die eigene Glas-Leiste vom 16.12. wirkte statisch). Frag celado ist der Such-Tab rechts daneben.
     @ViewBuilder private var tabView: some View {
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
@@ -190,18 +190,15 @@ struct MainTabs: View {
                 ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
-                            .toolbarVisibility(.hidden, for: .tabBar)
-                            .safeAreaPadding(.bottom, GlassTabBar.height)
+                    }
+                }
+                if CeladoAI.available {
+                    SwiftUI.Tab("Frag celado", systemImage: "sparkles", value: Self.askSlot, role: .search) {
+                        Color.clear
                     }
                 }
             }
             .tint(theme.day)
-            .overlay(alignment: .bottom) {
-                if engine.sheet == nil && !engine.settingsOpen {
-                    GlassTabBar(tabs: GlowrepTabBarController.nativeTabs, selected: engine.shown, tint: theme.day,
-                                select: { engine.show($0) }, ask: CeladoAI.available ? { askOpen = true } : nil)
-                }
-            }
             .animation(.smooth(duration: 0.6), value: theme.tone)
         } else {
             legacyTabView
@@ -596,7 +593,6 @@ struct TabScreen: View {
                 let listNodes = nodes(screen, back: back)
                 let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "dayhero" }) : nil
                 NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
-                         bottomMargin: 110,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
                              // Titel-Entwurf A (Jonas 2026-12-19): Seitenname groß, darunter grau, wo du stehst, rechts das Profil.
                              // Kein Home-Inhalt (Datum, Gruß, Werte). Gezeichnet wird der Titel in der Ebene über der Liste
@@ -664,9 +660,7 @@ struct TabScreen: View {
                             .glowStyle(prominent: true, floating: true)
                             .buttonBorderShape(.capsule)
                             .padding(.horizontal, 20)
-                            // über der schwebenden Glas-Tab-Leiste: deren Platz kommt hier nicht als sicherer Bereich an,
-                            // der Knopf lag sonst unter der Leiste (Jonas 2026-12-20, Bild 1)
-                            .padding(.bottom, 8 + TabBarSpace.bottom)
+                            .padding(.bottom, 8)
                             .frame(maxWidth: 560)
                         }
                     }
@@ -682,7 +676,7 @@ struct TabScreen: View {
                         TrendRouteView(route: r).environmentObject(engine)
                     }
             } else {
-                NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false, bottomMargin: 110)
+                NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
                     .navigationTitle(screen?.str("title") ?? "")
                     .navigationBarTitleDisplayMode(.inline)
                     .navigationBarBackButtonHidden(true)
@@ -1140,8 +1134,6 @@ struct NodeList: View {
     let nodes: [UINode]
     let eyebrow: String?
     let showModeSwitch: Bool
-    // Hauptseiten der Tabs: Platz für die schwebende Tab-Leiste, sonst liegt der letzte Knopf darunter (Jonas 2026-12-19)
-    var bottomMargin: CGFloat = 24
     var head: AnyView? = nil
     @EnvironmentObject var engine: GlowrepEngine
     // Einklappbare Abschnitte (z. B. Startwerte je Trainingstag): der erste ist offen, die anderen zu
@@ -1203,7 +1195,7 @@ struct NodeList: View {
         .listSectionSpacing(.compact)
         .readableWidth()
         .contentMargins(.top, head == nil ? nil : 0, for: .scrollContent)
-        .contentMargins(.bottom, bottomMargin, for: .scrollContent)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .animation(.default, value: nodes.count)
         .scrollDisabled(drag.active)
@@ -4218,100 +4210,6 @@ struct LiveBar: View {
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
     }
 }
-
-// Platz für die eigene Glas-Tab-Leiste ab iOS 26 (davor regelt die System-Leiste den sicheren Bereich selbst)
-enum TabBarSpace {
-    static var bottom: CGFloat {
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) { return GlassTabBar.height }
-        #endif
-        return 0
-    }
-}
-
-#if compiler(>=6.2)
-// Ab iOS 26: eigene Tab-Leiste aus Liquid Glass, Frag celado als getönter Kreis rechts daneben (Jonas 2026-12-16, Bild 1).
-// Die System-Leiste ist ausgeblendet; die Seiten bekommen unten Platz über safeAreaPadding.
-@available(iOS 26, *)
-struct GlassTabBar: View {
-    static let height: CGFloat = 70
-    let tabs: [GlowrepTabBarController.Tab]
-    let selected: String
-    let tint: Color
-    let select: (String) -> Void
-    var ask: (() -> Void)?
-    @Namespace private var ns
-    // Wie die Apple-Leiste: mit dem Finger über die Tabs ziehen, die Glas-Linse folgt und wird beim Loslassen gewählt
-    @State private var hover: String?
-    @State private var width: CGFloat = 0
-
-    private func tab(at x: CGFloat) -> String? {
-        guard width > 0, !tabs.isEmpty else { return nil }
-        let i = Int((x / (width / CGFloat(tabs.count))).rounded(.down))
-        return tabs[min(tabs.count - 1, max(0, i))].id
-    }
-
-    var body: some View {
-        GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                HStack(spacing: 0) {
-                    ForEach(tabs, id: \.id) { t in
-                        let on = t.id == (hover ?? selected)
-                        Button { select(t.id) } label: {
-                            VStack(spacing: 2) {
-                                Image(systemName: t.symbol).font(.system(size: 19, weight: .semibold)).frame(height: 24)
-                                Text(t.title).font(.system(size: 10, weight: .semibold)).lineLimit(1).fixedSize()
-                            }
-                            .foregroundStyle(on ? tint : Color.primary)
-                            .frame(maxWidth: .infinity).frame(height: 54)
-                            .background {
-                                if on {
-                                    Capsule().fill(Color.primary.opacity(hover == nil ? 0.08 : 0.12))
-                                        .matchedGeometryEffect(id: "sel", in: ns)
-                                        .scaleEffect(hover == nil ? 1 : 1.12)   // Linse wird beim Ziehen größer
-                                }
-                            }
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(t.title)
-                        .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 8)
-                        .onChanged { v in
-                            let t = tab(at: v.location.x)
-                            if t != hover { withAnimation(.snappy(duration: 0.22)) { hover = t } }
-                        }
-                        .onEnded { v in
-                            if let t = tab(at: v.location.x) { select(t) }
-                            withAnimation(.snappy(duration: 0.25)) { hover = nil }
-                        }
-                )
-                .sensoryFeedback(.selection, trigger: hover)
-                .padding(4)
-                .glassEffect(.regular.interactive(), in: Capsule())
-                if let ask {
-                    Button(action: ask) {
-                        Image(systemName: "sparkle").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
-                            .frame(width: 62, height: 62)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(Glow.ink).interactive(), in: Circle())
-                    .accessibilityLabel("Frag celado")
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .animation(.smooth(duration: 0.3), value: selected)
-    }
-}
-#endif
 
 // Ziel-Assistent im Plan: Ziel groß, Zeitraum als Chip, kleiner Knopf „Fragen neu beantworten“
 struct GoalCard: View {
