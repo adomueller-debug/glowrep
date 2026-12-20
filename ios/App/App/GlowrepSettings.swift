@@ -2461,6 +2461,7 @@ struct PlanDay: Identifiable, Equatable {
     let logged: Bool
     let moved: String?
     let acts: [String]
+    let lt: String?        // erledigter Tag: was wirklich trainiert wurde (Web loggedDay)
     var locked: Bool { past || logged }
 
     init(_ o: [String: Any], base: Bool) {
@@ -2478,6 +2479,7 @@ struct PlanDay: Identifiable, Equatable {
         logged = o["logged"] as? Bool ?? false
         moved = o["moved"] as? String
         acts = o["acts"] as? [String] ?? []
+        lt = o["lt"] as? String
     }
 }
 
@@ -2723,7 +2725,7 @@ struct PlanWeekBoard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // Nie abschneiden (Jonas 2026-12-15): Trainingsart als Titel, Schwerpunkt („Arme & Schultern“) in die zweite Zeile,
                         // beide dürfen umbrechen statt mit „…“ zu enden
-                        Text(k == "Y" ? "Yoga" : head(k)).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text(k == "Y" ? "Yoga" : day.lt.map { $0.components(separatedBy: " · ").first ?? $0 } ?? head(k)).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         if let c = c {
                             Button { clash = day } label: {
                                 Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
@@ -2834,7 +2836,10 @@ struct PlanWeekBoard: View {
 
     private func meta(_ d: PlanDay) -> String {
         var p: [String] = []
-        if let s = sub(d.key) { p.append(s) }
+        if let lt = d.lt {
+            let parts = lt.components(separatedBy: " · ")
+            if parts.count > 1 { p.append(parts.dropFirst().joined(separator: " · ")) }
+        } else if let s = sub(d.key) { p.append(s) }
         if d.key != "Y", d.n > 0 { p.append("\(d.n) Übungen") }
         p.append("\(d.min) min")
         if let m = d.moved { p.append("verschoben von \(m)") }
