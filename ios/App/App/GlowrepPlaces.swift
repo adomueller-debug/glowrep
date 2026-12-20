@@ -781,9 +781,9 @@ struct HomeMap: View {
                         .scaleEffect(pop ? 1 : 0.6)
                 }
             }
+            .annotationTitles(.hidden)   // MapContent-Modifier: gehört an die Markierung, nicht an die Karte
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .annotationTitles(.hidden)
         .id("\(coordinate.latitude),\(coordinate.longitude)")
         .overlay(alignment: .topLeading) {
             if justSaved {
