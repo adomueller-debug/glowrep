@@ -462,6 +462,12 @@ struct LiveWorkout: View {
                                  set: { text in engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))") })
                     }
                 }
+                .background(Glow.bg)
+                // Nach links wischen löscht diesen Satz (Jonas 2026-12-20), wie in der Satz-Tabelle
+                .swipeReveal([
+                    SwipeAction(label: "Satz löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
+                ], cornerRadius: 20)
+                .accessibilityAction(named: "Satz löschen") { act("GW.del(\(it.index),\(j))") }
                 HStack(spacing: 14) {
                     let prev = it.rows.prefix(j).filter(\.done)
                     if let last = prev.last {
