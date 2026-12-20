@@ -5925,7 +5925,7 @@ function ensureMyPlan() { // first edit of the built-in plan: copy it, keep Jona
 }
 function newDayKey(P) { // day letters stay fixed once used, so logged trainings keep pointing at the right day
   const used = new Set(Object.keys(P.days).concat(Object.values(S.sessions).map(s => s && s.day)));
-  for (let c = 65; c <= 90; c++) { const k = String.fromCharCode(c); if (k !== 'R' && k !== 'Y' && !used.has(k)) return k; }
+  for (let c = 65; c <= 90; c++) { const k = String.fromCharCode(c); if (k !== 'R' && k !== 'Y' && k !== 'F' && !used.has(k)) return k; } // F = Freies Training
   return 'Z';
 }
 function savePlan() { applyPlan(); persist('profile'); rerender(); dataChanged(); }
@@ -6889,14 +6889,31 @@ $('#sheet').addEventListener('click', e => {
 /* ---------- Wochenplanung für die iPhone-Seite „Trainingsplan“ (v42, Jonas 2026-12-08) ---------- */
 // profile.ovt[date] = 'HH:MM': Uhrzeit nur für diesen Tag. Sonst gilt die Uhrzeit des Trainingstags (cal.t['k:A']) bzw. Werktag/Wochenende.
 function dayTime(dt, k) { const o = (S.profile.ovt || {})[dt]; if (o && /^\d\d:\d\d$/.test(o)) return o; const T = calTimes(), wd = parseISO(dt).getDay(); return calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk); }
+// Erledigter Tag (Jonas 2026-12-20): zeigt, was wirklich trainiert wurde (Übungen, Dauer, Art), nicht den heutigen Plan.
+// Nach einem Planwechsel passten alte Trainings sonst nicht mehr: „Ganzkörper · 20 min“ ohne Übungen.
+function loggedDay(dt) {
+  const s = Object.values(S.sessions).find(x => x && x.date === dt && !x.yoga && Object.keys(x.ex || {}).some(q => doneSets(x, q).length));
+  if (!s) return null;
+  const exs = Object.keys(s.ex).filter(q => EX[q] && doneSets(s, q).length && q !== 'copen');
+  let lt = 'Training';
+  if (isFree(s.day)) lt = 'Freies Training';
+  else if (s.day in DAYS && Object.keys(DAYS).includes(s.day) && dayKeyFor(dt) === s.day) lt = dayName(s.day);
+  else { Object.defineProperty(DAYS, '__lg', { value: { wd: -1, items: exs.map(ex => ({ ex, type: (TRACK[ex] || {}).type || 'w' })) }, configurable: true, enumerable: false });
+    try { const t = dayType('__lg'), e = dayEmph('__lg'); lt = t === 'Ganzkörper' && e ? t + ' · ' + e : t; } finally { delete DAYS.__lg; } }
+  return { lt, n: exs.length, min: trSess(s).min || 0 };
+}
 const dayMin = k => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k).total / 60 / 5) * 5);
 window.GW_PLAN = {
   // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
   week(off) {
     const L = weekDates(off), td = today();
-    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt);
+    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt), lg = loggedDay(dt);
+      if (lg && tr && k !== 'Y') return Object.assign(this._day(dt, k, td, p), lg);
+      return this._day(dt, k, td, p); });
+  },
+  _day(dt, k, td, p) { const tr = isTrainKey(k);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0,
-        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) }; });
+        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) };
   },
   // fester Wochenplan (jede Woche)
   base() {
