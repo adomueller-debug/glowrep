@@ -36,14 +36,16 @@ const cases = [
   ['Gehen 40 s', [{ kind: 'rest', dur: 15 }, { kind: 'walk', dur: 40 }, { kind: 'rest', dur: 15 }], 0, 0],
   ['Herumhantieren 30 s', [{ kind: 'rest', dur: 15 }, { kind: 'fidget', dur: 30 }, { kind: 'rest', dur: 15 }], 0, 0],
   ['Satz kurz unterbrochen (3 s), gleiches Tempo', [{ kind: 'rest', dur: 15 }, { kind: 'curl', period: 2.5, dur: 20 }, { kind: 'rest', dur: 3 }, { kind: 'curl', period: 2.5, dur: 15 }, { kind: 'rest', dur: 15 }], 1, 14],
+  ['Rudergerät 3 min (Cardio, kein Satz)', [{ kind: 'rest', dur: 15 }, { kind: 'curl', period: 2.2, dur: 180 }, { kind: 'rest', dur: 25 }], 0, 0],
+  ['Langer Satz 15x à 3 s (45 s)', [{ kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 45 }, { kind: 'rest', dur: 20 }], 1, 15],
   ['2 Sätze mit Pause + Gehen', [{ kind: 'rest', dur: 10 }, { kind: 'curl', period: 2.5, dur: 25 }, { kind: 'rest', dur: 30 }, { kind: 'walk', dur: 20 }, { kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 30 }, { kind: 'rest', dur: 10 }], 2, null],
 ];
 let ok = 0;
 for (const [name, segs, wantSets, wantReps] of cases) {
   const d = new SetDetector(), evs = [], rej = [];
-  for (const s of gen(segs)) { const e = d.push(s); if (e && e.reps) { if (e.merged) evs.pop(); evs.push(e); } else if (e) rej.push(e.rejected); }
+  for (const s of gen(segs)) { const e = d.push(s); if (e && e.reps) { if (e.merged) evs.pop(); evs.push(e); } else if (e) rej.push(e.cardio ? 'cardio' : e.rejected); }
   const pass = evs.length === wantSets && (wantReps == null || !evs.length || Math.abs(evs[0].reps - wantReps) <= 1);
   ok += pass;
-  console.log((pass ? 'OK  ' : 'FAIL') + ' ' + name + ': ' + evs.map(e => `Satz ${e.start.toFixed(1)}–${e.end.toFixed(1)} s, ${e.reps} Wdh (Periode ${e.period.toFixed(1)} s, r ${e.r.toFixed(2)}, gehen ${e.walk.toFixed(2)})`).join(' | ') + (rej.length ? ' · verworfen: ' + rej.map(a => a ? `r ${a.r.toFixed(2)} p ${a.period.toFixed(1)} gehen ${a.walk.toFixed(2)} schnell ${a.fast.toFixed(2)} wdh ${a.reps} dauer ${a.dur.toFixed(0)}` : 'zu kurz').join(', ') : ''));
+  console.log((pass ? 'OK  ' : 'FAIL') + ' ' + name + ': ' + evs.map(e => `Satz ${e.start.toFixed(1)}–${e.end.toFixed(1)} s, ${e.reps} Wdh (Periode ${e.period.toFixed(1)} s, r ${e.r.toFixed(2)}, gehen ${e.walk.toFixed(2)})`).join(' | ') + (rej.length ? ' · verworfen: ' + rej.map(a => a === true ? 'kein Satz' : a === 'cardio' ? 'Cardio' : a ? `r ${a.r.toFixed(2)} p ${a.period.toFixed(1)} gehen ${a.walk.toFixed(2)} schnell ${a.fast.toFixed(2)} wdh ${a.reps} dauer ${a.dur.toFixed(0)}` : 'zu kurz').join(', ') : ''));
 }
 console.log(ok + '/' + cases.length);

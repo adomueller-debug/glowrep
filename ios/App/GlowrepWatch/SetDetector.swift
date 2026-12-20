@@ -40,10 +40,16 @@ struct SetDetector {
     static let startRun = 2         // rhythmische Fenster in Folge, bis ein Satz beginnt
     static let endMiss = 4          // Sekunden ohne Rhythmus, bis der Satz vorbei ist
     static let periodTolerance = 0.35
-    static let mergeGap = 8.0       // s, kürzere Unterbrechung bei gleichem Tempo = derselbe Satz
+    static let mergeGap = 10.0      // s, kürzere Unterbrechung bei gleichem Tempo = derselbe Satz
     static let minDuration = 6.0    // s
     static let minReps = 4
-    static let maxDuration = 150.0  // s
+    static let maxDuration = 90.0   // s, länger am Stück ist kein Kraftsatz (Cardio)
+    // Cardio (Rudergerät, Crosstrainer, Rad): nach 60 s Satz mit mind. 80 % rhythmischen Sekunden in der letzten Minute
+    // ist es kein Satz. Danach nichts melden, bis 20 s ohne Rhythmus vergangen sind.
+    // Aus Jonas' Aufnahmen 12/2026: Aufwärmen am Gerät lief als „Latzug 79 Wdh“, echte Sätze hatten höchstens 42 %.
+    static let cardioMin = 60.0
+    static let cardioFrac = 0.8
+    static let cardioQuiet = 20
     static let minAccel = 0.04      // g, Mindestbewegung
     static let minRotation = 0.2    // rad/s
     static let minRhythm = 0.55
@@ -64,6 +70,11 @@ struct SetDetector {
     private var start = 0.0
     private var lastGood = 0.0
     private var previous: DetectedSet?
+    /// Rhythmisch ja/nein der letzten 60 Sekunden (für die Cardio-Erkennung)
+    private var history: [Bool] = []
+    /// Gerade Cardio: keine Sätze melden
+    private(set) var cardio = false
+    private var quiet = 0
     /// Wiederholungen im laufenden Satz (Phase 3, live auf der Uhr)
     private(set) var liveReps = 0
     /// +1, wenn die x-Achse der Uhr zur Hand zeigt (linkes Handgelenk, Krone rechts), sonst -1
@@ -83,6 +94,17 @@ struct SetDetector {
         start = 0; lastGood = 0
         previous = nil
         liveReps = 0
+        history.removeAll(keepingCapacity: true)
+        cardio = false
+        quiet = 0
+    }
+
+    private mutating func toCardio() -> DetectedSet? {
+        inSet = false; run = 0; miss = 0; liveReps = 0
+        previous = nil
+        cardio = true
+        quiet = 0
+        return nil
     }
 
     /// Ein Messwert rein, ein fertiger Satz raus (oder nil). `merged` = verlängert den letzten Satz.
@@ -102,6 +124,14 @@ struct SetDetector {
         for x in w { accel += hypot3(x.ax, x.ay, x.az); rot += hypot3(x.rx, x.ry, x.rz) }
         accel /= Double(winCount); rot /= Double(winCount)
         let good = accel > Self.minAccel && rot > Self.minRotation && a.map { Self.rhythmic($0, slack: 0.4) } == true
+        history.append(good)
+        if history.count > 60 { history.removeFirst(history.count - 60) }
+        if cardio {
+            quiet = good ? 0 : quiet + 1
+            if quiet < Self.cardioQuiet { return nil }
+            cardio = false
+            run = 0
+        }
 
         if !inSet {
             guard good, let a = a else { run = 0; return nil }
@@ -111,7 +141,10 @@ struct SetDetector {
             return nil
         }
         if good { lastGood = s.t; miss = 0 } else { miss += 1 }
-        if miss >= Self.endMiss || s.t - start > Self.maxDuration { return finish() }
+        if s.t - start > Self.maxDuration { return toCardio() }
+        if s.t - start >= Self.cardioMin, history.count >= 60,
+           Double(history.filter { $0 }.count) >= Self.cardioFrac * 60 { return toCardio() }
+        if miss >= Self.endMiss { return finish() }
         if good { updateLive() }
         return nil
     }
