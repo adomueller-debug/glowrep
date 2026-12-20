@@ -3755,7 +3755,27 @@ struct TemplateSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if step == 0 {
                         Text("Wie willst du trainieren?").font(.title.bold()).fixedSize(horizontal: false, vertical: true)
-                        Text("Direkt wählen. Die Fragen brauchst du dafür nicht.").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Direkt wählen. Oder in 7 Fragen zum Plan, der zu Ziel, Zeit und Geräten passt.").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        // die 7 Fragen des Plan-Baukastens (Jonas 2026-12-20: „Wann und wo kommen diese Fragen?“)
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "list.bullet.clipboard").symbolA11y("list.bullet.clipboard")
+                                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Glow.ink).frame(width: 74)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Plan mit Fragen erstellen").font(.headline).foregroundStyle(.primary)
+                                    Text("Ziel, Erfahrung, Zeit, Ort, Geräte").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
                         ForEach(Array(list.enumerated()), id: \.offset) { _, o in tplRow(o) }
                         // Plan importieren zog von der alten Trainingsplan-Seite hierher (Jonas 2026-12-16)
                         Button { importing = true } label: {

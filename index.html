@@ -5988,11 +5988,11 @@ const WZ = { step: 0, days: [1, 3, 5], focus: 'bal', exp: '2', warm: 'erg', mob:
          eq: [free|machine|cable|kb|bw] (leer = egal), focus: bal|lower|upper|arms|core, split: auto|full|ul|ppl,
          load: std|heavy|light, ss: true|false } */
 const BK_STYLE = {
-  muscle:   { name: 'Muskelaufbau', main: ['8–12', 120], acc: ['10–15', 75], rir: '1–2', sets: [2, 3, 3, 4] },
-  strength: { name: 'Kraft', main: ['4–6', 180], acc: ['8–10', 90], rir: '2', sets: [2, 3, 3, 4] },
-  fat:      { name: 'Muskelaufbau, dichter', main: ['8–12', 90], acc: ['10–15', 60], rir: '1–2', sets: [2, 3, 3, 3] },
+  muscle:   { name: 'Hypertrophie', main: ['8–12', 120], acc: ['10–15', 75], rir: '1–2', sets: [2, 3, 3, 4] },
+  strength: { name: 'Maximalkraft', main: ['4–6', 180], acc: ['8–10', 90], rir: '2', sets: [2, 3, 3, 4] },
+  fat:      { name: 'Hypertrophie, kurze Pausen', main: ['8–12', 90], acc: ['10–15', 60], rir: '1–2', sets: [2, 3, 3, 3] },
   fit:      { name: 'Kraftausdauer', main: ['15–20', 45], acc: ['15–20', 30], rir: '1–3', sets: [2, 2, 3, 3] },
-  health:   { name: 'Gesund und fit', main: ['10–15', 90], acc: ['10–15', 60], rir: '2–3', sets: [2, 2, 3, 3] },
+  health:   { name: 'Gesundheitstraining', main: ['10–15', 90], acc: ['10–15', 60], rir: '2–3', sets: [2, 2, 3, 3] },
 };
 // Plätze nach Bewegungsart; Kandidaten in sinnvoller Reihenfolge, die Auswahl nimmt Ort, Vorliebe und Erfahrung dazu
 const BK_SLOT = {
@@ -6058,8 +6058,8 @@ function bkPick(slot, a, used, day, depth) {
 function bkSplit(a) {
   const n = (a.days || []).length, s = a.split && a.split !== 'auto' ? a.split : null;
   if (s) return s;
-  if (n <= 3 || (+a.exp || 2) <= 2 && n <= 4) return 'full';
-  return n === 4 ? 'ul' : 'mix';
+  if (n <= 4) return 'full'; // bis 4 Tage Ganzkörper (Jonas 2026-12-20), Ober/Unter bleibt im Feinjustieren
+  return 'mix';
 }
 function bkTemplates(a, n) {
   const sp = bkSplit(a);
@@ -6071,7 +6071,7 @@ function bkMinutes(items) { return items.reduce((t, it) => t + 1 + it.sets * (40
 function bkStyle(a) {
   const st = Object.assign({}, BK_STYLE[a.goal] || BK_STYLE.muscle), exp = Math.min(4, Math.max(1, +a.exp || 2));
   st.main = st.main.slice(); st.acc = st.acc.slice();
-  if (a.goal === 'strength' && exp <= 2) { st.main = ['6–10', 150]; st.name = 'Kraft, Einstieg'; } // erst Technik und Grundkraft
+  if (a.goal === 'strength' && exp <= 2) { st.main = ['6–10', 150]; st.name = 'Maximalkraft, Einstieg'; } // erst Technik und Grundkraft
   if (a.load === 'heavy') { st.main = a.goal === 'strength' ? ['3–5', 210] : ['6–8', 150]; st.acc = ['8–10', 90]; }
   if (a.load === 'light') { st.main = ['12–15', 75]; st.acc = ['15–20', 45]; }
   st.n = st.sets[exp - 1]; st.exp = exp; return st;
@@ -6097,7 +6097,9 @@ function bkBuild(a) {
     let slots = base.slice(0, 2).concat(fx.filter(s => !base.includes(s) || s === 'core' ? !base.includes(s) : false), base.slice(2));
     const legDay = title === 'Unterkörper' || title === 'Beine', upDay = title === 'Oberkörper' || title === 'Push' || title === 'Pull';
     if (a.focus === 'lower' && upDay || (a.focus === 'upper' || a.focus === 'arms') && legDay) slots = base.slice();
-    slots = slots.slice(0, (+a.exp || 2) <= 2 || a.goal === 'fit' ? 6 : 7); // Neue und Zirkel: höchstens 6 Übungen
+    const cap = ((+a.exp || 2) <= 2 || a.goal === 'fit' ? 6 : 7) + ((+a.min || 60) >= 75 && (+a.exp || 2) >= 2 ? 1 : 0); // Neue und Zirkel: höchstens 6 Übungen, bei 75+ Minuten eine mehr
+    for (const x of legDay ? ['calf', 'core', 'abd'] : upDay ? ['rdelt', 'bi', 'tri', 'core'] : ['core', 'calf', 'rdelt', 'bi', 'tri']) if (slots.length < cap && !slots.includes(x)) slots.push(x);
+    slots = slots.slice(0, cap);
     const day = [], items = [];
     slots.forEach((s, j) => { const id = bkPick(s, a, used, day, 0); if (!id) return; day.push(id); used[id] = (used[id] || 0) + 1; items.push(bkItem(id, j < 2, st, fset.includes(s) && a.focus !== 'bal' ? 1 : 0)); });
     return { wd, title, items };
@@ -6110,7 +6112,7 @@ function bkBuild(a) {
     if (bkMinutes(d.items) > budget && a.ss !== false && !circuit) pair();
     while (bkMinutes(d.items) > budget && d.items.length > 4) { const x = d.items.pop(); if (x.ss) d.items.forEach(it => { if (it.ss === x.ss) { delete it.ss; it.rest = (BK_STYLE[a.goal] || BK_STYLE.muscle).acc[1]; } }); }
     for (let k = d.items.length - 1; bkMinutes(d.items) > budget && k >= 0; k--) if (d.items[k].sets > 2) d.items[k].sets--;
-    for (let k = 0; bkMinutes(d.items) < budget - 10 && k < d.items.length; k++) if (d.items[k].sets < (k < 2 ? 4 : 3) && st.exp >= 2) d.items[k].sets++;
+    for (let k = 0; bkMinutes(d.items) < budget - 10 && k < d.items.length; k++) if (d.items[k].sets < (k < 2 || (+a.min || 60) >= 75 ? 4 : 3) && st.exp >= 2) d.items[k].sets++;
   });
   const sp = bkSplit(a), split = { full: 'Ganzkörper', ul: 'Ober- und Unterkörper', ppl: 'Push, Pull, Beine', mix: 'Push, Pull, Beine + Ober/Unter' }[sp];
   return { days: out, style: { key: a.goal, name: st.name, reps: st.main[0], rest: st.main[1], rir: st.rir, perWeek: bkPerWeek(out) }, split: sp, splitName: split, a };
@@ -6124,7 +6126,7 @@ function bkPerWeek(days) {
 }
 /* BK-END */
 // Plan-Baukasten: Fragen in Alltagssprache (Analyse-Doc 2026-12-20). Antworten liegen in S.profile.bk.
-const BK_GOALS = [['muscle', 'Muskeln aufbauen', 'Sichtbar mehr Muskeln'], ['strength', 'Stärker werden', 'Schwerere Gewichte heben'], ['fat', 'Abnehmen und straffen', 'Fett weg, Muskeln behalten'], ['fit', 'Fit und ausdauernd', 'Länger durchhalten'], ['health', 'Gesund und beweglich', 'Rücken, Gelenke, Alltag']];
+const BK_GOALS = [['muscle', 'Muskeln aufbauen', 'Hypertrophie: sichtbar mehr Muskeln'], ['strength', 'Stärker werden', 'Maximalkraft: schwerere Gewichte heben'], ['fat', 'Abnehmen und straffen', 'Fett weg, Muskeln behalten'], ['fit', 'Fit und ausdauernd', 'Kraftausdauer: länger durchhalten'], ['health', 'Gesund und beweglich', 'Rücken, Gelenke, Alltag']];
 const BK_XP = [['1', 'Ganz neu', 'Noch nie mit Gewichten trainiert'], ['2', 'Ein paar Monate', 'Die wichtigsten Übungen kenne ich'], ['3', '1 bis 3 Jahre', 'Ich trainiere regelmäßig'], ['4', 'Länger als 3 Jahre', 'Ich trainiere schon lange']];
 const BK_PLACES = [['gym', 'Fitnessstudio', 'Geräte, Kabelzug, Hanteln'], ['homedb', 'Zuhause mit Hanteln', 'Kurzhanteln oder Kettlebell'], ['homebw', 'Zuhause ohne Geräte', 'Nur dein Körpergewicht'], ['out', 'Draußen', 'Park, Klimmzugstange, Bank']];
 const BK_EQS = [['free', 'Freie Gewichte', 'Kurz- und Langhantel'], ['machine', 'Maschinen', 'Geführt, leicht zu lernen'], ['cable', 'Kabelzug', 'Gleichmäßiger Zug'], ['kb', 'Kettlebell', 'Schwungvoll, ganzer Körper'], ['bw', 'Eigengewicht', 'Liegestütze, Klimmzüge'], ['any', 'Egal, misch es', 'celado wählt passend aus']];
@@ -6208,7 +6210,7 @@ function renderWizard() {
     const B = bkBuild(wzAnswers()), P = wizPlan(), n = B.days.length, st = B.style, g = (BK_GOALS.find(x => x[0] === WZ.goal) || [])[1] || '';
     const rest = st.rest >= 120 ? `${fmt(st.rest / 60)} Min Pause` : `${st.rest} s Pause`;
     h += `<h1 class="ex-name">${WZ.sw ? 'Dein neues Training' : 'Dein Training'}</h1>`;
-    h += `<div class="card pad"><div class="eyebrow">${esc(WZ.goal === 'muscle' || WZ.goal === 'strength' ? g : g + ' · ' + st.name)}</div><div class="row-name" style="font-size:20px;margin-top:2px">${esc(B.splitName)}, ${n}-mal pro Woche</div><div class="chips" style="margin-top:10px"><span class="chip">${esc(st.reps)} Wiederholungen</span><span class="chip">${rest}</span>${st.perWeek ? `<span class="chip">${st.perWeek} Sätze pro Muskel und Woche</span>` : ''}</div><div class="cap" style="font-size:14px;margin-top:10px">${esc(bkWhy(B))}</div></div>`;
+    h += `<div class="card pad"><div class="eyebrow">${esc(g + ' · ' + st.name)}</div><div class="row-name" style="font-size:20px;margin-top:2px">${esc(B.splitName)}, ${n}-mal pro Woche</div><div class="chips" style="margin-top:10px"><span class="chip">${esc(st.reps)} Wiederholungen</span><span class="chip">${rest}</span>${st.perWeek ? `<span class="chip">${st.perWeek} Sätze pro Muskel und Woche</span>` : ''}</div><div class="cap" style="font-size:14px;margin-top:10px">${esc(bkWhy(B))}</div></div>`;
     h += `<div class="card">${Object.entries(P.days).map(([k, d]) => `<div class="prow" style="grid-template-columns:44px 1fr"><span class="thumb">${d.items[0] && EX[d.items[0].ex] ? figSVG(d.items[0].ex) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(String(d.title || 'Training'))}</div><div class="cap">${d.items.length ? d.items.map(it => esc(EX[it.ex].n)).join(', ') : 'Noch keine Übungen'}</div></div></div>`).join('')}</div>`;
     const seg = (attr, cur, L) => `<div class="seg" style="grid-template-columns:repeat(${L.length},1fr)">${L.map(([v, t]) => `<button data-${attr}="${v}" aria-pressed="${cur === v}"><b>${t}</b></button>`).join('')}</div>`;
     h += `<details class="fold" id="wzFine"${WZ.fineOpen ? ' open' : ''}><summary><span class="fold-t">Feinjustieren</span>${CHEV_R}</summary><div class="fold-b"><div class="cap" style="font-size:14px">Für Einsteiger muss hier nichts geändert werden.</div>`
