@@ -45,7 +45,11 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var auth: CLAuthorizationStatus = .notDetermined
     @Published private(set) var busy = false          // Ort wird gerade bestimmt
     @Published private(set) var ask: PlaceAsk?
-    @Published private(set) var hasHome: Bool
+    @Published private(set) var home: CLLocationCoordinate2D?
+    @Published private(set) var homeBusy = false       // Zuhause wird gerade bestimmt (Animation in „Deine Orte“)
+    @Published private(set) var homeFailed = false
+    @Published private(set) var homeJustSaved = false  // kurz „Gemerkt“ auf der Karte
+    var hasHome: Bool { home != nil }
     @Published var askOn: Bool { didSet { d.set(askOn, forKey: K.askOn); if !askOn { ask = nil } } }
 
     var saved: Bool { !studios.isEmpty }
@@ -94,7 +98,9 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let isInside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600   // vor super.init nicht self lesen
         inside = isInside
         insideName = isInside ? d.string(forKey: K.insideName) : nil
-        hasHome = d.array(forKey: K.home) != nil
+        if let a = d.array(forKey: K.home) as? [Double], a.count == 2 {
+            home = CLLocationCoordinate2D(latitude: a[0], longitude: a[1])
+        }
         askOn = d.object(forKey: K.askOn) as? Bool ?? true
         super.init()
         manager.delegate = self
@@ -289,7 +295,27 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func rememberHome() {
+        homeFailed = false
+        homeJustSaved = false
+        homeStarted = Date()
+        withAnimation(.smooth) { homeBusy = true }
         locate(.saveHome)
+    }
+
+    // Die Animation soll sichtbar sein, auch wenn der Ort sofort da ist (mindestens 1,6 s)
+    private var homeStarted = Date()
+    private func finishHome(_ c: CLLocationCoordinate2D?) {
+        let wait = max(0, 1.6 - Date().timeIntervalSince(homeStarted))
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            withAnimation(.smooth(duration: 0.5)) {
+                if let c { self.setHome(c); self.homeJustSaved = true } else { self.homeFailed = true }
+                self.homeBusy = false
+            }
+            guard c != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            withAnimation(.smooth) { self.homeJustSaved = false }
+        }
     }
 
     func forget(_ s: SavedStudio) {
@@ -302,7 +328,8 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     func forgetHome() {
         d.removeObject(forKey: K.home)
         d.removeObject(forKey: K.votes)
-        hasHome = false
+        home = nil
+        homeJustSaved = false
     }
 
     // „Alle Orte löschen“: Studios, Zuhause, abgelehnte Orte, Zähler
@@ -348,6 +375,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
         default:
             purpose = .none; busy = false
+            if p == .saveHome { homeBusy = false }
             openSettings()
         }
     }
@@ -378,7 +406,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func setHome(_ c: CLLocationCoordinate2D) {
         d.set([c.latitude, c.longitude], forKey: K.home)
         d.removeObject(forKey: K.votes)
-        hasHome = true
+        home = c
     }
 
     private func setInside(_ on: Bool, name: String? = nil) {
@@ -488,7 +516,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
             self.auth = st
             let ok = st == .authorizedWhenInUse || st == .authorizedAlways
             if ok, self.purpose != .none { self.manager.requestLocation() }
-            else if st == .denied || st == .restricted { self.purpose = .none; self.busy = false; self.ask = nil }
+            else if st == .denied || st == .restricted { self.purpose = .none; self.busy = false; self.homeBusy = false; self.ask = nil }
             else if ok, first {
                 // Gerade erlaubt: gleich einmal schauen (vielleicht ist man schon im Studio)
                 if case .permission? = self.ask { self.ask = nil }
@@ -504,7 +532,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         Task { @MainActor in
             switch self.purpose {
             case .saveStudio: self.lastLoc = loc; self.save(loc.coordinate, name: nil)
-            case .saveHome: self.lastLoc = loc; self.setHome(loc.coordinate); self.purpose = .none; self.busy = false
+            case .saveHome: self.lastLoc = loc; self.purpose = .none; self.busy = false; self.finishHome(loc.coordinate)
             case .check: self.purpose = .none; await self.evaluate(loc)
             case .none: break
             }
@@ -512,7 +540,11 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in self.purpose = .none; self.busy = false }
+        Task { @MainActor in
+            let wasHome = self.purpose == .saveHome
+            self.purpose = .none; self.busy = false
+            if wasHome { self.finishHome(nil) }
+        }
     }
 
     nonisolated func locationManager(_ m: CLLocationManager, didEnterRegion region: CLRegion) {
@@ -598,7 +630,7 @@ struct PlacesSettings: View {
                 }
                 if studio.canAddStudio {
                     Button { studio.remember() } label: {
-                        Label(studio.busy ? "Ort wird bestimmt …" : "Ich bin im Studio: Ort merken", systemImage: "mappin.circle.fill")
+                        Label(studio.busy && !studio.homeBusy ? "Ort wird bestimmt …" : "Ich bin im Studio: Ort merken", systemImage: "mappin.circle.fill")
                             .symbolRenderingMode(.hierarchical)
                             .font(.body.weight(.semibold))
                     }
@@ -610,21 +642,10 @@ struct PlacesSettings: View {
             }
 
             Section {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(studio.hasHome ? "Erkannt" : "Wird noch gelernt").font(.body.weight(.semibold))
-                        Text("Hier fragt celado nie nach dem Studio").font(.footnote).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                Button(studio.hasHome ? "Ich bin zu Hause: Ort neu merken" : "Ich bin zu Hause: Ort merken") { studio.rememberHome() }
-                    .disabled(studio.busy)
-                if studio.hasHome {
-                    Button("Zuhause vergessen", role: .destructive) { studio.forgetHome() }
-                }
+                HomePlaceCard(studio: studio)
+                    .listRowInsets(EdgeInsets())
             } header: { Text("Zuhause") } footer: {
-                Text("celado erkennt Zuhause selbst: der Ort, an dem du die App spät abends und früh morgens öffnest.")
+                Text("Ohne Antippen lernt celado dein Zuhause selbst: der Ort, an dem du die App spät abends und früh morgens öffnest.")
             }
 
             Section {
@@ -662,5 +683,172 @@ struct PlacesSettings: View {
     private func sub(_ s: SavedStudio) -> String {
         let d = Self.since.string(from: Date(timeIntervalSince1970: s.since))
         return "Seit \(d), \(s.visits) \(s.visits == 1 ? "Besuch" : "Besuche")"
+    }
+}
+
+// MARK: - Zuhause in „Deine Orte“ (Jonas 2026-12-20): Animation beim Bestimmen, Karte mit Haus, klare Knöpfe
+
+struct HomePlaceCard: View {
+    @ObservedObject var studio: NowStudio
+    @State private var confirmForget = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                if studio.homeBusy {
+                    HomeLocating().transition(.opacity)
+                } else if let c = studio.home {
+                    HomeMap(coordinate: c, justSaved: studio.homeJustSaved)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                } else {
+                    HomeEmpty(failed: studio.homeFailed).transition(.opacity)
+                }
+            }
+            .frame(height: 190)
+            .frame(maxWidth: .infinity)
+            .clipped()
+
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold))
+                        .contentTransition(.opacity)
+                    Text(sub).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button { studio.rememberHome() } label: {
+                    Label(studio.hasHome ? "Hier neu merken" : "Ich bin zu Hause: hier merken", systemImage: "location.fill")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .glowStyle(prominent: !studio.hasHome)
+                .buttonBorderShape(.capsule)
+                .disabled(studio.homeBusy || studio.busy)
+                if studio.hasHome {
+                    Button("Zuhause vergessen", role: .destructive) { confirmForget = true }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .disabled(studio.homeBusy)
+                }
+            }
+            .buttonStyle(.borderless)
+            .padding(16)
+        }
+        .animation(.smooth(duration: 0.45), value: studio.homeBusy)
+        .animation(.smooth(duration: 0.45), value: studio.hasHome)
+        .confirmationDialog("Zuhause vergessen?", isPresented: $confirmForget, titleVisibility: .visible) {
+            Button("Zuhause vergessen", role: .destructive) { withAnimation(.smooth) { studio.forgetHome() } }
+        } message: {
+            Text("celado lernt es danach wieder von selbst.")
+        }
+    }
+
+    private var title: String {
+        if studio.homeBusy { return "Standort wird bestimmt …" }
+        if studio.homeJustSaved { return "Zuhause gemerkt" }
+        if studio.hasHome { return "Dein Zuhause" }
+        return studio.homeFailed ? "Standort nicht gefunden" : "Noch nicht erkannt"
+    }
+
+    private var sub: String {
+        if studio.homeBusy { return "Bleib kurz, wo du bist." }
+        if studio.hasHome { return "Hier fragt celado nie nach dem Studio." }
+        if studio.homeFailed { return "Versuch es am Fenster oder draußen noch einmal." }
+        return "Bist du gerade zu Hause? Dann merk dir den Ort jetzt."
+    }
+}
+
+// Karte mit Haus-Markierung, nicht verschiebbar
+struct HomeMap: View {
+    let coordinate: CLLocationCoordinate2D
+    var justSaved = false
+    @State private var pop = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 450, longitudinalMeters: 450)),
+            interactionModes: []) {
+            Annotation("Zuhause", coordinate: coordinate, anchor: .center) {
+                ZStack {
+                    Circle().fill(Glow.ink.opacity(0.18)).frame(width: 64, height: 64)
+                        .scaleEffect(pop ? 1 : 0.4).opacity(pop ? 1 : 0)
+                    Image(systemName: "house.fill").symbolA11y("house.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Glow.onInk)
+                        .frame(width: 40, height: 40)
+                        .background(Glow.ink, in: Circle())
+                        .overlay(Circle().stroke(.white, lineWidth: 2.5))
+                        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+                        .scaleEffect(pop ? 1 : 0.6)
+                }
+            }
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .annotationTitles(.hidden)
+        .id("\(coordinate.latitude),\(coordinate.longitude)")
+        .overlay(alignment: .topLeading) {
+            if justSaved {
+                Label("Gemerkt", systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(10)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Karte mit deinem Zuhause")
+        .onAppear {
+            if still { pop = true } else { withAnimation(.spring(response: 0.5, dampingFraction: 0.6).delay(0.15)) { pop = true } }
+        }
+    }
+}
+
+// Während der Standort bestimmt wird: Wellen um den Standort-Punkt
+struct HomeLocating: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        ZStack {
+            Glow.soft
+            if still {
+                Image(systemName: "location.fill").symbolA11y("location.fill")
+                    .font(.system(size: 22, weight: .semibold)).foregroundStyle(Glow.onInk)
+                    .frame(width: 48, height: 48).background(Glow.ink, in: Circle())
+            } else {
+                TimelineView(.animation) { ctx in
+                    let t = ctx.date.timeIntervalSinceReferenceDate
+                    ZStack {
+                        ForEach(0..<3, id: \.self) { i in
+                            let ph = (t / 2.1 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                            Circle().stroke(Glow.ink.opacity(0.5 * (1 - ph)), lineWidth: 2)
+                                .frame(width: 48 + 130 * ph, height: 48 + 130 * ph)
+                        }
+                        Image(systemName: "location.fill").symbolA11y("location.fill")
+                            .font(.system(size: 22, weight: .semibold)).foregroundStyle(Glow.onInk)
+                            .frame(width: 48, height: 48).background(Glow.ink, in: Circle())
+                            .scaleEffect(1 + 0.05 * sin(t * 3))
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Standort wird bestimmt")
+    }
+}
+
+// Noch kein Zuhause: ruhiges Haus-Symbol
+struct HomeEmpty: View {
+    var failed = false
+    var body: some View {
+        ZStack {
+            Glow.soft
+            Image(systemName: failed ? "location.slash.fill" : "house")
+                .symbolA11y(failed ? "location.slash.fill" : "house")
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(Glow.onSoft)
+                .frame(width: 76, height: 76)
+                .background(Glow.bg.opacity(0.6), in: Circle())
+        }
+        .accessibilityHidden(true)
     }
 }
