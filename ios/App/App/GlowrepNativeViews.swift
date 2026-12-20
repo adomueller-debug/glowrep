@@ -677,6 +677,7 @@ struct TabScreen: View {
                          }))
                 // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
                 .scrollContentBackground(.hidden)
+                .morphScroll([morph, weekMorph])
                 .coordinateSpace(.named("fitList"))
                 // Whoop-artig (Jonas 2026-12-20, Aufnahme 2), eigener Stil: die Tage-Leiste selbst rückt nach oben, rastet
                 // unter dem Titel ein und geht beim Weiterscrollen fließend in die schmale Leiste über. Keine zweite Leiste, die aufpoppt.
