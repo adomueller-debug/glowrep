@@ -1061,7 +1061,7 @@ struct NowDayView: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
                     // Jede Zeile führt zu ihrem Ziel (Jonas 2026-12-15): Supplemente abhaken, Training öffnen, Schlaf ansehen
                     if r.id == "bed" {
-                        NavigationLink(value: CoachKind.sleep) { row(r, i) }.buttonStyle(.plain)
+                        CoachLink(kind: CoachKind.sleep) { row(r, i) }.buttonStyle(.plain)
                     } else {
                         Button { onTap(r) } label: { row(r, i) }.buttonStyle(.plain)
                     }
