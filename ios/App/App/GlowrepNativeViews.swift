@@ -887,6 +887,8 @@ struct SheetScreen: View {
             ExerciseLog(nodes: nodes, guide: guide)
         } else if let run = nodes.first(where: { $0.t == "pgRun" }) {
             PlanGenRun(node: run)
+        } else if let run = nodes.first(where: { $0.t == "bkRun" }) {
+            PlanBuildRun(node: run)
         } else {
             NodeList(nodes: nodes, eyebrow: nil, showModeSwitch: false)
         }
