@@ -1915,7 +1915,11 @@ enum CompactHead {
 @MainActor
 final class MorphHead: ObservableObject {
     @Published var frame: CGRect = .zero    // Lage des Originals (global); .zero = gerade keins da
-    var rest: CGFloat?                       // Lage vor dem Scrollen (Titel ganz oben)
+    var rest: CGFloat?                       // Lage vor dem Scrollen (Titel ganz oben), nur Ersatz vor iOS 18
+    // Wie weit die Liste gescrollt ist (0 = ganz oben). Ab iOS 18 direkt von der Liste, nicht aus der ersten Messung:
+    // die konnte beim Laden der Seite an falscher Stelle liegen, dann war der Titel ganz oben schon geschrumpft und
+    // zwischen Titel und Tage-Leiste stand ein grauer Streifen (Jonas 2026-12-21, Bild)
+    @Published var offset: CGFloat?
     // In Ruhe zeigt die Seite das echte Original (z. B. Tage-Leiste, die man wischen kann); erst beim Scrollen übernimmt die Ebene
     @Published var restVisible = false
     static let home = MorphHead()
@@ -1936,6 +1940,22 @@ final class MorphHead: ObservableObject {
 enum MorphMode {
     case approach(CGFloat)   // verwandelt sich auf den letzten n pt, bevor es oben ankommt (Home)
     case fromRest(CGFloat)   // steht schon oben: verwandelt sich auf den ersten n pt Scrollweg (Titel)
+}
+
+extension View {
+    // Scrollweg der Liste an die Köpfe melden (ab iOS 18); in 0,5-pt-Schritten, damit nicht jedes Bild neu rechnet
+    @ViewBuilder func morphScroll(_ heads: [MorphHead]) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollGeometryChange(for: CGFloat.self) { g in
+                ((g.contentOffset.y + g.contentInsets.top) * 2).rounded() / 2
+            } action: { _, y in
+                let v = max(0, y)
+                for h in heads where h.offset != v { h.offset = v }
+            }
+        } else {
+            self
+        }
+    }
 }
 
 // Unsichtbar, aber antippbar: so bleiben Knöpfe im Original bedienbar, solange die Ebene darüber Berührungen durchlässt
@@ -1978,7 +1998,7 @@ struct MorphLayer<Content: View>: View {
         let p: CGFloat = {
             switch mode {
             case .approach(let d): return Self.ease((pin + d - y) / d)
-            case .fromRest(let d): return Self.ease(((head.rest ?? f.minY) - f.minY) / d)
+            case .fromRest(let d): return Self.ease((head.offset ?? ((head.rest ?? f.minY) - f.minY)) / d)
             }
         }()
         let top = max(pin, y)
