@@ -177,6 +177,11 @@ struct MainTabs: View {
     // Frag celado (Jonas 2026-12-15): ab iOS 26 ein eigener runder Knopf rechts neben der Tab-Leiste
     // (Tab mit Rolle .search, das System setzt ihn gleichwertig daneben). Er wird nie ausgewählt, sondern öffnet das Blatt.
     private static let askSlot = "ask"
+    @available(iOS 18, *)
+    private static var askRole: TabRole {
+        if #available(iOS 27, *) { return .prominent }
+        return .search
+    }
     private var selection: Binding<String> {
         Binding(get: { engine.shown }, set: { id in if id == Self.askSlot { askOpen = true } else { engine.show(id) } })
     }
@@ -194,8 +199,11 @@ struct MainTabs: View {
                             .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
                     }
                 }
+                // Frag celado als eigener schwebender Glas-Kreis rechts neben der Leiste (Jonas 2026-12-20).
+                // Ab iOS 27 landet der Such-Tab in der Leiste, nur die Rolle .prominent setzt ihn daneben.
+                // Er wird nie ausgewählt: die Auswahl (selection) öffnet stattdessen das Blatt.
                 if CeladoAI.available {
-                    SwiftUI.Tab("Frag celado", systemImage: "sparkles", value: Self.askSlot, role: .search) {
+                    SwiftUI.Tab("Frag celado", systemImage: "sparkle", value: Self.askSlot, role: Self.askRole) {
                         Color.clear
                     }
                 }
@@ -372,6 +380,8 @@ struct TabScreen: View {
     // Titel, der beim Scrollen fließend zum schmalen Kopf wird (Jonas 2026-12-19), und Unterkante dieses Kopfs
     @StateObject private var morph = MorphHead()
     @State private var barBottom: CGFloat = 56
+    // Fitness: die Tage-Leiste wandert beim Scrollen unter den Titel und verwandelt sich dort fließend in die schmale Leiste
+    @StateObject private var weekMorph = MorphHead()
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
     @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
@@ -650,8 +660,10 @@ struct TabScreen: View {
                                  WeekView(node: w, showHeader: false) { y in
                                      // fest, sobald die Leiste die Unterkante des geschrumpften Titels erreicht
                                      let p = y < barBottom
-                                     if p != pinWeek { withAnimation(.snappy(duration: 0.22)) { pinWeek = p } }
+                                     if p != pinWeek { pinWeek = p }
                                  }
+                                 // gezeichnet in der Ebene über der Liste (WeekMorph), hier misst nur der Platzhalter
+                                 .morphSource(weekMorph, inList: true)
                              }
                              if let h = hero {
                                  DayHero(node: h.with(["eyebrow": Self.heroEyebrow(week: week, training: h.raw["thread"] != nil)]))
@@ -666,32 +678,20 @@ struct TabScreen: View {
                 // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
                 .scrollContentBackground(.hidden)
                 .coordinateSpace(.named("fitList"))
+                // Whoop-artig (Jonas 2026-12-20, Aufnahme 2), eigener Stil: die Tage-Leiste selbst rückt nach oben, rastet
+                // unter dem Titel ein und geht beim Weiterscrollen fließend in die schmale Leiste über. Keine zweite Leiste, die aufpoppt.
+                .overlay(alignment: .top) {
+                    if let w = week {
+                        MorphLayer(head: weekMorph, mode: .fromRest(90), pin: barBottom, extendTop: 0, liveAtRest: true) { p in
+                            WeekMorph(node: w, p: p)
+                        }
+                    }
+                }
                 .overlay(alignment: .top) {
                     // Mit eingerasteter Tage-Leiste kein Strich zwischen Titel und Woche: beides ist ein Kopf (Jonas 2026-12-20)
                     MorphLayer(head: morph, mode: .fromRest(64), pin: 2, divider: !pinWeek, onBottom: { barBottom = $0 }) { p in
                         MorphTitle(title: tabTitle, sub: lage(week: week), toolbar: screen?.list("toolbar") ?? [], p: p)
                     }
-                }
-                .overlay(alignment: .top) {
-                    VStack(spacing: 0) {
-                    if pinWeek, let w = week {
-                        WeekView(node: w, compact: true)
-                            // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe,
-                            // die .bar-Fläche legte sich als Nebel über die Liste, die Tage standen in der Mitte
-                            // und nichts war mehr antippbar (KI-Tester renate/ben/lena/tim, „Fitness verschwommen“)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: 720)
-                            .frame(maxWidth: .infinity)
-                            .background {
-                                Rectangle().fill(.bar)
-                                    .overlay(alignment: .bottom) { Divider() }
-                            }
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    }
-                    // direkt unter dem geschrumpften Titel
-                    .padding(.top, barBottom)
                 }
                 }
                 // Hintergrund bis unter Statusleiste und Tab-Leiste wie auf Home: vorher schnitt .clipped() die Liste
@@ -2519,6 +2519,36 @@ struct ScrollTouch: ViewModifier {
         } else {
             content.simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in on() })
         }
+    }
+}
+
+// Tage-Leiste im Fitness-Kopf: p = 0 groß wie in der Seite, p = 1 schmal. Dazwischen blendet die große Leiste aus
+// (etwas kleiner, leicht verwischt) und die schmale ein, die Höhe geht stufenlos mit, damit nichts springt.
+struct WeekMorph: View {
+    let node: UINode
+    let p: CGFloat
+    @State private var fullH: CGFloat = 0
+    @State private var smallH: CGFloat = 0
+
+    var body: some View {
+        let h: CGFloat? = fullH > 0 && smallH > 0 ? fullH + (smallH - fullH) * p : nil
+        ZStack(alignment: .top) {
+            WeekView(node: node, showHeader: false)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullH = $0 }
+                .scaleEffect(1 - 0.1 * p, anchor: .top)
+                .blur(radius: 3 * p)
+                .opacity(1 - p)
+                .allowsHitTesting(p < 0.5)
+            // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe (KI-Tester „Fitness verschwommen“)
+            WeekView(node: node, compact: true)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { smallH = $0 }
+                .opacity(p)
+                .allowsHitTesting(p >= 0.5)
+        }
+        .frame(height: h, alignment: .top)
+        .clipped()
     }
 }
 
