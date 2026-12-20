@@ -412,6 +412,8 @@ struct LiveWorkout: View {
                     Menu {
                         Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                         Button { act("GW.add(\(it.index))") } label: { Label("Satz hinzufügen", systemImage: "plus") }
+                        if it.rows.count > 1 { Button { act("GW.fewer(\(it.index))") } label: { Label("Einen Satz weniger", systemImage: "minus") } }
+                        supersetMenu(it, m)
                         Button { withAnimation(.snappy) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
                             Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
                         }
@@ -423,8 +425,26 @@ struct LiveWorkout: View {
                     }
                     .accessibilityLabel("Aktionen für \(it.name)")
                 }
-                Text(j.map { "Satz \($0 + 1) von \(it.rows.count)" } ?? "Alle Sätze erledigt")
-                    .font(.headline).foregroundStyle(.secondary)
+                // Satzzahl direkt hier ändern: − streicht den letzten offenen Satz, + hängt einen an (Jonas 2026-12-20)
+                HStack(spacing: 10) {
+                    Text(j.map { "Satz \($0 + 1) von \(it.rows.count)" } ?? "Alle Sätze erledigt")
+                        .font(.headline).foregroundStyle(.secondary).fixedSize()
+                    Spacer(minLength: 8)
+                    Button { act("GW.fewer(\(it.index))") } label: {
+                        Image(systemName: "minus").symbolA11y("minus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(it.rows.count <= 1 || j == nil)
+                    .opacity(it.rows.count <= 1 || j == nil ? 0.35 : 1)
+                    .accessibilityLabel("Einen Satz weniger")
+                    Button { act("GW.add(\(it.index))") } label: {
+                        Image(systemName: "plus").symbolA11y("plus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Einen Satz mehr")
+                }
                 if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
                     Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
@@ -643,6 +663,7 @@ struct LiveWorkout: View {
                             Label(expanded ? "Sätze ausblenden" : "Sätze vorab eintragen", systemImage: "list.number")
                         }
                     }
+                    if it.kind == "ex", let m = data.model { supersetMenu(it, m) }
                     Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
                     Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
@@ -662,6 +683,18 @@ struct LiveWorkout: View {
             SwipeAction(label: "Entfernen", symbol: "trash", tint: .red) { remove(it) },
         ])
         .modifier(ExerciseDragRow(mv: it.mv, keys: keys, label: it.name, drag: drag, perform: dropped))
+    }
+
+    // Supersatz per Menü (Jonas 2026-12-20: Ziehen allein fand man nicht): andere offene Übung wählen, beide im Wechsel
+    @ViewBuilder private func supersetMenu(_ it: LWItem, _ m: LWModel) -> some View {
+        let others = m.all.filter { $0.kind == "ex" && $0.phase == "t" && !$0.done && $0.id != it.id && ($0.group == nil || $0.group != it.group) }
+        if it.phase == "t", !others.isEmpty {
+            Menu {
+                ForEach(others) { o in
+                    Button(o.name) { withAnimation(.snappy) { act("GW.link(\(o.index),\(it.index))") } }
+                }
+            } label: { Label("Supersatz mit …", systemImage: "link") }
+        }
     }
 
     private func swap(_ it: LWItem) {
