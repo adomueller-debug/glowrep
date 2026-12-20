@@ -158,7 +158,9 @@ enum ExerciseClassifier {
 
     // MARK: Eigene Beispiele (lernt mit jedem gespeicherten Satz)
 
-    private static let examplesKey = "glowrep.watch.examples"
+    // v2 (2026-12-20): die alten Beispiele stammten aus Sätzen, die die Uhr ohne Bestätigung selbst eingetragen hatte,
+    // oft mit falscher Übung (Maschinen-Training von Jonas). Neu anfangen, gelernt wird nur noch aus bestätigten Sätzen.
+    private static let examplesKey = "glowrep.watch.examples2"
     private static let namesKey = "glowrep.watch.exnames"
     static let maxPerExercise = 20
 

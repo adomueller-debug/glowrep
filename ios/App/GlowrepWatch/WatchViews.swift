@@ -415,6 +415,7 @@ struct DetectView: View {
     @Environment(WatchModel.self) private var model
     let pending: WatchModel.PendingSet
     @FocusState private var focused: String?
+    @State private var choosing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -426,10 +427,21 @@ struct DetectView: View {
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color.glowGreen)
-            Text(pending.name)
-                .font(.headline)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            // Falsche Übung? Antippen und aus dem Training wählen
+            Button { choosing = true } label: {
+                HStack(spacing: 4) {
+                    Text(pending.name)
+                        .font(.headline)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.glowAccent)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Andere Übung wählen")
             if let item = model.items.first(where: { $0.ex == pending.ex }) {
                 HStack(spacing: 6) {
                     ForEach(item.fields) { f in
@@ -465,6 +477,23 @@ struct DetectView: View {
         }
         .padding(.horizontal, 2)
         .onAppear { focused = "reps" }
+        .sheet(isPresented: $choosing) {
+            List {
+                ForEach(model.items.filter { model.done($0) < $0.sets || $0.ex == pending.ex }) { item in
+                    Button {
+                        model.changePendingExercise(item)
+                        choosing = false
+                    } label: {
+                        HStack {
+                            Text(item.n).font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if item.ex == pending.ex { Image(systemName: "checkmark").foregroundStyle(Color.glowGreen) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Welche Übung?")
+        }
     }
 }
 
