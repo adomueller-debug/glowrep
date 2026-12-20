@@ -44,7 +44,7 @@ final class CoachHistory {
     private var seriesCache: [HealthMetric: [CoachValuePoint]] = [:]
 
     private func check() {
-        let s = "\(coach.raw?.loadedAt.timeIntervalSince1970 ?? 0)-\(coach.sleepNeed)"
+        let s = "\(coach.raw?.loadedAt.timeIntervalSince1970 ?? 0)-\(coach.sleepNeed)-\(CoachManual.stamp)"
         if s != stamp { stamp = s; days = [:]; scoreCache = nil; seriesCache = [:] }
     }
 
@@ -1133,6 +1133,7 @@ struct ScoreDetail: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @State private var calendar = false
     @State private var scrolled = false
+    @State private var editNight = false
 
     init(kind: CoachKind, day: String? = nil) {
         _kind = State(initialValue: kind)
@@ -1158,7 +1159,22 @@ struct ScoreDetail: View {
                 VStack(spacing: 6) {
                     Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 190, line: 18,
                            unit: kind == .strain ? "%" : "", band: kind == .strain ? t?.strainTarget : nil)
-                    if kind == .recovery, s?.provisional == true {
+                    if kind != .strain, s?.estimated == true {
+                        // Von Hand geschätzt (Uhr nachts nicht getragen): Hinweis + Ändern, solange es um heute geht
+                        HStack(spacing: 10) {
+                            Label("Von dir geschätzt · ohne Uhr", systemImage: "moon")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Glow.soft, in: Capsule())
+                                .fixedSize()
+                            if CoachManual.get(day) != nil {
+                                Button("Ändern") { editNight = true }
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
+                                    .fixedSize()
+                                    .frame(minHeight: 44)
+                            }
+                        }
+                    } else if kind == .recovery, s?.provisional == true {
                         Label("Vorläufig · ohne HRV der Nacht", systemImage: "clock.badge.questionmark")
                             .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     }
@@ -1220,6 +1236,7 @@ struct ScoreDetail: View {
             }
         }
         .toolbar(.visible, for: .navigationBar)
+        .sheet(isPresented: $editNight) { NightAskSheet(day: day) }
         .sheet(isPresented: $calendar) {
             HealthCalendar(kind: kind, selected: day) { k, d in
                 withAnimation(.snappy) { kind = k; day = d }

@@ -13,7 +13,7 @@ import FoundationModels
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, place, reward, done, week, walk, bed, night, training, open, act, actDone, rest
+    case pause, live, gym, place, reward, done, week, walk, sleepAsk, bed, night, training, open, act, actDone, rest
 }
 
 struct NowMoment: Equatable {
@@ -333,6 +333,14 @@ enum NowEngine {
                              rest: "Deine Uhr hat \(what) erkannt. Was war es?",
                              chips: w.name == "Laufen" ? ["Lauf", "Spaziergang", "Mit Hund"] : ["Spaziergang", "Mit Hund", "Rad"])
         }
+        // Uhr nachts nicht getragen (Jonas 2026-12-20): morgens einmal nach der Nacht fragen, daraus schätzt celado
+        // Schlaf und Erholung (GlowrepSleepManual.swift). Kommt vor dem Training, damit die Empfehlung passt.
+        if t?.askNight == true, h >= 5, h < 12 {
+            return NowMoment(kind: .sleepAsk, label: "Letzte Nacht", lead: "Deine Uhr war heute Nacht nicht dabei.",
+                             rest: "Sag kurz, wie es war, dann schätzt celado Schlaf und Erholung.",
+                             meta: "3 kurze Fragen, etwa 15 Sekunden", action: "Nacht schätzen",
+                             links: ["Heute ohne Werte"])
+        }
         // Abend und Nacht: ab 15 min vor dem Abschalten bis zum Aufwachen
         if h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) {
             let b = bed(now)
@@ -484,6 +492,7 @@ struct NowHome: View {
     @State private var suppTime: String?   // Supplemente dieser Uhrzeit abhaken (Zeile in „Dein Tag“)
     @State private var why = false         // Begründung des Coach-Satzes
     @State private var adjust = false      // „Passt heute nicht?“
+    @State private var nightAsk = false    // Fragen zur Nacht ohne Uhr laufen gerade (an Stelle des Moments)
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -537,6 +546,14 @@ struct NowHome: View {
             Group {
                 if m.kind == .reward, let s = state.session {
                     NowRewardView(session: s, color: color, kurs: m.rest.hasPrefix("Gut gemacht. ") ? String(m.rest.dropFirst(13)) : nil) { act(m) } close: { state.ack("r|" + s.sid) }
+                } else if m.kind == .sleepAsk, nightAsk {
+                    // Ein Ding nach dem anderen: die drei Fragen stehen dort, wo sonst der Satz steht
+                    VStack(alignment: .leading, spacing: 0) {
+                        HomeHeadRow(label: m.label, color: color)
+                            .morphSource(MorphHead.home)
+                        NightAskFlow(day: GlowrepShared.day(Date())) { nightAsk = false }
+                            .padding(.top, 22)
+                    }
                 } else {
                     moment(m, color: color)
                 }
@@ -577,7 +594,7 @@ struct NowHome: View {
             HomeHeadRow(label: m.label, color: color)
                 .morphSource(MorphHead.home)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
-            Button { if m.kind != .place { why = true } } label: {
+            Button { if m.kind != .place, m.kind != .sleepAsk { why = true } } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -611,7 +628,7 @@ struct NowHome: View {
                 .padding(.top, 20)
             }
             // Zwei leise Wege: Begründung ansehen, und widersprechen, wenn das Leben dazwischenkommt
-            if m.kind != .place {
+            if m.kind != .place, m.kind != .sleepAsk {
                 HStack(spacing: 18) {
                     Button("Warum?") { why = true }
                     if [.training, .open, .gym].contains(m.kind), train.started == nil, train.finished == nil {
@@ -626,7 +643,7 @@ struct NowHome: View {
             // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
             // Unter dem Satz, über dem Knopf (Jonas 2026-12-20). Die Begründung steckt hinter „Warum?“, keine eigene Karte.
             // Auch nachts; Farbe immer die Tagesfarbe, nicht das Nacht-Indigo. Nicht bei der Studio-Frage.
-            if m.kind != .place, let st = TagesStufe.from(coach.today) {
+            if m.kind != .place, m.kind != .sleepAsk, let st = TagesStufe.from(coach.today) {
                 TagesformBar(stufe: st, color: theme.day) { why = true }
                     .padding(.top, 16)
             }
@@ -638,9 +655,16 @@ struct NowHome: View {
                 // Nein (erste) und „Hier wohne ich“ (zweite); volle Breite geteilt, damit nichts abgeschnitten wird
                 HStack(spacing: 0) {
                     ForEach(Array(m.links.enumerated()), id: \.offset) { i, l in
-                        Button(l) { withAnimation(.smooth) { i == 0 ? studio.answerNo() : studio.answerHome() } }
+                        Button(l) {
+                            withAnimation(.smooth) {
+                                if m.kind == .sleepAsk {
+                                    CoachManual.skip(GlowrepShared.day(Date()))
+                                    coach.recompute()
+                                } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
+                            }
+                        }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(i == 0 ? Glow.ink : Color.secondary)
+                            .foregroundStyle(i == 0 && m.kind != .sleepAsk ? Glow.ink : Color.secondary)
                             .fixedSize()
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -667,6 +691,8 @@ struct NowHome: View {
         switch m.kind {
         case .place:
             studio.answerYes()
+        case .sleepAsk:
+            withAnimation(.snappy) { nightAsk = true }
         case .pause:
             Task { await week.setPause(nil, engine) }
         case .reward, .done:
@@ -839,13 +865,14 @@ struct NowWhySheet: View {
         if let n = t?.night, n.asleep >= 60 {
             let need = t?.sleepNeed ?? 480
             r.append(Row(id: "sleep", symbol: "moon", title: "Schlaf",
-                         text: "Letzte Nacht \(CoachMath.hm(n.asleep)), dein Bedarf liegt bei \(CoachMath.hm(need))."))
+                         text: (n.manual ? "Letzte Nacht etwa \(CoachMath.hm(n.asleep)), von dir geschätzt" : "Letzte Nacht \(CoachMath.hm(n.asleep))") + ", dein Bedarf liegt bei \(CoachMath.hm(need))."))
         } else {
             r.append(Row(id: "sleep", symbol: "moon", title: "Schlaf", text: "Für letzte Nacht liegt keine Messung vor."))
         }
         if let v = t?.recovery.value {
             var s = "\(v) %" + (t?.recovery.word.isEmpty == false ? ", \(t!.recovery.word)" : "") + "."
-            if t?.recovery.provisional == true { s += " Vorläufig, die HRV der Nacht fehlt noch." }
+            if t?.recovery.estimated == true { s += " Geschätzt aus deinen Antworten, die Uhr war nachts nicht dabei." }
+            else if t?.recovery.provisional == true { s += " Vorläufig, die HRV der Nacht fehlt noch." }
             r.append(Row(id: "rec", symbol: "heart", title: "Erholung", text: s))
         }
         if muscles.anyTrained {
@@ -1512,7 +1539,7 @@ final class NowPhrase: ObservableObject {
 
     func refine(_ m: NowMoment) async {
         let k = id(m)
-        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, m.kind != .place else { return }
+        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, m.kind != .place, m.kind != .sleepAsk else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         #if canImport(FoundationModels)
