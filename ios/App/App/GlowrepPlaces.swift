@@ -1,0 +1,665 @@
+import CoreLocation
+import MapKit
+import SwiftUI
+import UIKit
+import UserNotifications
+
+// MARK: - Deine Orte: Studio erkennen und auf Home fragen (Jonas 2026-12-20, Variante A „Frage als Moment“)
+// Bisher ließ sich das Studio nur versteckt in den Einstellungen merken, deshalb kam die Studio-Mitteilung nie.
+// Jetzt fragt Home selbst, aber nur wenn es wirklich nach Studio aussieht:
+// - nicht zu Hause (mehr als 300 m weg) UND Apple Karten kennt ein Fitnessstudio in höchstens 80 m, oder ein Training läuft
+// - höchstens einmal am Tag, nie zwischen 22 und 6 Uhr
+// - „Nein“ an einem Ort: dort nie wieder (200 m). Zweimal unbeantwortet: 14 Tage Ruhe
+// - bis zu 3 Studios (zweites Studio, Urlaub)
+// Zuhause lernt celado selbst: wo die App spät abends und früh morgens (22 bis 7 Uhr) an mindestens 3 Tagen geöffnet wird, oder „Hier wohne ich“.
+// Datenschutz: alle Orte nur in UserDefaults auf dem iPhone, nie in Supabase. Für den Studionamen fragt das iPhone
+// Apple Karten nach Orten in der Nähe (ohne Konto), zu Hause wird nie gesucht.
+// Erlaubnis gestaffelt: erst „Beim Verwenden“ nach einem Tipp, „Immer“ erst beim zweiten Besuch im gemerkten Studio.
+
+struct SavedStudio: Codable, Identifiable, Equatable {
+    var id: String
+    var lat: Double
+    var lon: Double
+    var name: String
+    var since: Double
+    var visits: Int
+    var lastVisit: String
+
+    var location: CLLocation { CLLocation(latitude: lat, longitude: lon) }
+}
+
+// Was Home gerade fragen möchte
+enum PlaceAsk: Equatable {
+    case permission          // Standort nie erlaubt: einmalige Bitte an einem Trainingstag
+    case studio(String?)     // Name aus Apple Karten; nil = unbekannt (Training läuft gerade)
+    case always(String)      // gemerktes Studio, zweiter Besuch: Mitteilung beim Ankommen anbieten
+}
+
+@MainActor
+final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
+    static let shared = NowStudio()
+
+    @Published private(set) var studios: [SavedStudio]
+    @Published private(set) var inside: Bool
+    @Published private(set) var insideName: String?
+    @Published private(set) var auth: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var busy = false          // Ort wird gerade bestimmt
+    @Published private(set) var ask: PlaceAsk?
+    @Published private(set) var hasHome: Bool
+    @Published var askOn: Bool { didSet { d.set(askOn, forKey: K.askOn); if !askOn { ask = nil } } }
+
+    var saved: Bool { !studios.isEmpty }
+    var canAddStudio: Bool { studios.count < Self.maxStudios }
+
+    private enum Purpose { case none, check, saveStudio, saveHome }
+    private enum K {
+        static let studios = "glowrep.places.studios"
+        static let legacy = "glowrep.now.studio"           // früher: ein Ort [Breite, Länge]
+        static let inside = "glowrep.now.inStudio"         // Zeitpunkt des Betretens
+        static let insideName = "glowrep.places.insideName"
+        static let home = "glowrep.places.home"            // [Breite, Länge]
+        static let votes = "glowrep.places.votes"          // Raster-Zelle -> Tage (nur bis Zuhause erkannt ist)
+        static let no = "glowrep.places.no"                // Orte mit „Nein“: [[Breite, Länge]]
+        static let answered = "glowrep.places.answered"    // Tag der letzten Antwort
+        static let open = "glowrep.places.open"            // Tag, an dem die Frage offen blieb
+        static let skips = "glowrep.places.skips"
+        static let quiet = "glowrep.places.quiet"          // Ruhe bis (Zeitstempel)
+        static let askOn = "glowrep.places.askOn"
+        static let permDays = "glowrep.places.permDays"    // Tage, an denen die Standort-Bitte kam
+        static let permDone = "glowrep.places.permDone"
+        static let always = "glowrep.places.alwaysAsked"
+    }
+    private static let legacyRegion = "celado.studio"
+    private static let regionPrefix = "celado.studio."
+    private static let maxStudios = 3
+    private static let studioRadius: Double = 150     // iOS meldet kleinere Kreise oft gar nicht
+    private static let homeRadius: Double = 300
+    private static let noRadius: Double = 200
+    private static let gymReach: Double = 80
+
+    private let d = UserDefaults.standard
+    private let manager = CLLocationManager()
+    private var purpose: Purpose = .none
+    private var pendingName: String?
+    private var pendingCoord: CLLocationCoordinate2D?
+    private var lastLoc: CLLocation?
+    private var lastCheck: Date?
+    private var running = false
+    private var candidate: CLLocationCoordinate2D?    // Studio aus Apple Karten, nach dem Home gerade fragt
+
+    private override init() {
+        let d = UserDefaults.standard
+        studios = (d.data(forKey: K.studios)).flatMap { try? JSONDecoder().decode([SavedStudio].self, from: $0) } ?? []
+        let ts = d.double(forKey: K.inside)
+        inside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600
+        insideName = inside ? d.string(forKey: K.insideName) : nil
+        hasHome = d.array(forKey: K.home) != nil
+        askOn = d.object(forKey: K.askOn) as? Bool ?? true
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        auth = manager.authorizationStatus
+        // Früher gab es genau einen Ort ohne Namen
+        if studios.isEmpty, let a = d.array(forKey: K.legacy) as? [Double], a.count == 2 {
+            studios = [SavedStudio(id: UUID().uuidString, lat: a[0], lon: a[1], name: "Dein Studio",
+                                   since: Date().timeIntervalSince1970, visits: 1, lastVisit: "")]
+            store()
+            d.removeObject(forKey: K.legacy)
+        }
+    }
+
+    // MARK: Start und Prüfen
+
+    // Früh beim App-Start (AppDelegate): iOS weckt die App beim Betreten eines Studios im Hintergrund
+    func start() {
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        syncRegions()
+        for r in manager.monitoredRegions where r.identifier.hasPrefix(Self.regionPrefix) { manager.requestState(for: r) }
+    }
+
+    // Beim Öffnen von Home: einmal den Ort bestimmen (höchstens alle 10 Minuten)
+    func check(planned: Bool, running: Bool) {
+        self.running = running
+        auth = manager.authorizationStatus
+        switch auth {
+        case .notDetermined:
+            ask = permissionAsk(planned: planned) ? .permission : nil
+        case .authorizedWhenInUse, .authorizedAlways:
+            if case .permission? = ask { ask = nil }
+            guard purpose == .none else { return }
+            if let t = lastCheck, Date().timeIntervalSince(t) < 600, !running { return }
+            lastCheck = Date()
+            purpose = .check
+            manager.requestLocation()
+        default:
+            ask = nil
+        }
+    }
+
+    // Die Standort-Bitte kommt nur an Trainingstagen tagsüber, höchstens an zwei Tagen, und nie wieder nach einer Antwort
+    private func permissionAsk(planned: Bool) -> Bool {
+        guard askOn, studios.isEmpty, planned, !d.bool(forKey: K.permDone) else { return false }
+        let h = Calendar.current.component(.hour, from: Date())
+        guard (6..<21).contains(h) else { return false }
+        let today = GlowrepShared.day(Date())
+        var days = d.stringArray(forKey: K.permDays) ?? []
+        if !days.contains(today) {
+            if days.count >= 2 { d.set(true, forKey: K.permDone); return false }
+            days.append(today)
+            d.set(days, forKey: K.permDays)
+        }
+        return true
+    }
+
+    private func evaluate(_ loc: CLLocation) async {
+        lastLoc = loc
+        guard manager.accuracyAuthorization == .fullAccuracy, loc.horizontalAccuracy >= 0, loc.horizontalAccuracy < 200 else {
+            ask = nil; return
+        }
+        let h = Calendar.current.component(.hour, from: Date())
+        // Im gemerkten Studio? (klappt auch ohne „Immer“, sobald die App offen ist)
+        if let i = studios.firstIndex(where: { $0.location.distance(from: loc) <= Self.studioRadius }) {
+            let today = GlowrepShared.day(Date())
+            if studios[i].lastVisit != today {
+                studios[i].visits += 1
+                studios[i].lastVisit = today
+                store()
+            }
+            if !inside { setInside(true, name: studios[i].name) }
+            if studios[i].visits >= 2, auth != .authorizedAlways, !d.bool(forKey: K.always), askOn {
+                ask = .always(studios[i].name)
+            } else if case .always? = ask { } else { ask = nil }
+            return
+        }
+        if inside, studios.allSatisfy({ $0.location.distance(from: loc) > Self.homeRadius }) { setInside(false) }
+        if h >= 22 || h < 7 { learnHome(loc) }
+        guard canAsk(at: loc, hour: h) else {
+            if case .always? = ask { } else { ask = nil }
+            return
+        }
+        if let gym = await Self.nearbyGym(loc) {
+            candidate = gym.1
+            show(.studio(gym.0))
+        } else if running {
+            candidate = nil
+            show(.studio(nil))
+        } else {
+            ask = nil
+        }
+    }
+
+    private func canAsk(at loc: CLLocation, hour: Int) -> Bool {
+        guard askOn, canAddStudio, (6..<22).contains(hour) else { return false }
+        let today = GlowrepShared.day(Date())
+        if d.string(forKey: K.answered) == today { return false }
+        if d.double(forKey: K.quiet) > Date().timeIntervalSince1970 { return false }
+        if let home = homeLocation, home.distance(from: loc) <= Self.homeRadius { return false }
+        if noPlaces.contains(where: { $0.distance(from: loc) <= Self.noRadius }) { return false }
+        return true
+    }
+
+    // Zeigen zählt mit: bleibt die Frage an zwei Tagen hintereinander offen, ist 14 Tage Ruhe
+    private func show(_ a: PlaceAsk) {
+        let today = GlowrepShared.day(Date())
+        if let open = d.string(forKey: K.open), open != today {
+            let skips = d.integer(forKey: K.skips) + 1
+            if skips >= 2 {
+                d.set(Date().addingTimeInterval(14 * 86400).timeIntervalSince1970, forKey: K.quiet)
+                d.set(0, forKey: K.skips)
+                d.removeObject(forKey: K.open)
+                ask = nil
+                return
+            }
+            d.set(skips, forKey: K.skips)
+        }
+        d.set(today, forKey: K.open)
+        ask = a
+    }
+
+    private func answered() {
+        d.set(GlowrepShared.day(Date()), forKey: K.answered)
+        d.removeObject(forKey: K.open)
+        d.set(0, forKey: K.skips)
+        withAnimation(.smooth) { ask = nil }
+    }
+
+    // MARK: Antworten auf Home
+
+    // „Ja, Studio merken“ / „Ja, Standort erlauben“ / „Ja, beim Ankommen melden“
+    func answerYes() {
+        switch ask {
+        case .permission?:
+            d.set(true, forKey: K.permDone)
+            withAnimation(.smooth) { ask = nil }
+            manager.requestWhenInUseAuthorization()
+        case .studio(let name)?:
+            answered()
+            if let c = candidate {
+                save(c, name: name ?? "Dein Studio")
+            } else if let l = lastLoc, Date().timeIntervalSince(l.timestamp) < 300 {
+                save(l.coordinate, name: name)
+            } else {
+                remember()
+            }
+        case .always?:
+            d.set(true, forKey: K.always)
+            withAnimation(.smooth) { ask = nil }
+            enableArrival()
+        case nil:
+            remember()
+        }
+    }
+
+    // „Nein“ / „Ich trainiere zu Hause“ / „Nur wenn ich die App öffne“
+    func answerNo() {
+        switch ask {
+        case .permission?:
+            d.set(true, forKey: K.permDone)
+            askOn = false
+        case .studio?:
+            if let l = lastLoc {
+                var list = d.array(forKey: K.no) as? [[Double]] ?? []
+                list.append([l.coordinate.latitude, l.coordinate.longitude])
+                d.set(Array(list.suffix(20)), forKey: K.no)
+            }
+            answered()
+        case .always?:
+            d.set(true, forKey: K.always)
+        case nil:
+            break
+        }
+        withAnimation(.smooth) { ask = nil }
+    }
+
+    // „Hier wohne ich“
+    func answerHome() {
+        if let l = lastLoc { setHome(l.coordinate) }
+        answered()
+    }
+
+    // „Nicht im Studio“ auf dem Studio-Moment
+    func leave() { setInside(false) }
+
+    // MARK: Einstellungen
+
+    // „Ich bin im Studio: Ort merken“ (Einstellungen oder laufendes Training)
+    func remember() {
+        locate(.saveStudio)
+    }
+
+    func rememberHome() {
+        locate(.saveHome)
+    }
+
+    func forget(_ s: SavedStudio) {
+        for r in manager.monitoredRegions where r.identifier == Self.regionPrefix + s.id { manager.stopMonitoring(for: r) }
+        studios.removeAll { $0.id == s.id }
+        store()
+        if insideName == s.name { setInside(false) }
+    }
+
+    func forgetHome() {
+        d.removeObject(forKey: K.home)
+        d.removeObject(forKey: K.votes)
+        hasHome = false
+    }
+
+    // „Alle Orte löschen“: Studios, Zuhause, abgelehnte Orte, Zähler
+    func forgetAll() {
+        for r in manager.monitoredRegions where r.identifier.hasPrefix(Self.regionPrefix) || r.identifier == Self.legacyRegion {
+            manager.stopMonitoring(for: r)
+        }
+        studios = []
+        store()
+        forgetHome()
+        for k in [K.no, K.answered, K.open, K.skips, K.quiet, K.insideName, K.legacy] { d.removeObject(forKey: k) }
+        setInside(false)
+        ask = nil
+    }
+
+    // Mitteilung beim Ankommen: braucht „Immer“. Wurde schon einmal gefragt, entscheidet nur noch die Einstellungen-App.
+    func enableArrival() {
+        d.set(true, forKey: K.always)
+        if manager.authorizationStatus == .authorizedWhenInUse && !d.bool(forKey: "glowrep.places.alwaysRequested") {
+            d.set(true, forKey: "glowrep.places.alwaysRequested")
+            manager.requestAlwaysAuthorization()
+        } else if manager.authorizationStatus != .authorizedAlways {
+            openSettings()
+        }
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+    }
+
+    func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+
+    var homeLocation: CLLocation? {
+        guard let a = d.array(forKey: K.home) as? [Double], a.count == 2 else { return nil }
+        return CLLocation(latitude: a[0], longitude: a[1])
+    }
+
+    // MARK: Intern
+
+    private func locate(_ p: Purpose) {
+        purpose = p; busy = true
+        switch manager.authorizationStatus {
+        case .notDetermined: manager.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
+        default:
+            purpose = .none; busy = false
+            openSettings()
+        }
+    }
+
+    private var noPlaces: [CLLocation] {
+        (d.array(forKey: K.no) as? [[Double]] ?? []).compactMap { $0.count == 2 ? CLLocation(latitude: $0[0], longitude: $0[1]) : nil }
+    }
+
+    // Zuhause lernen: Raster von etwa 200 m, gezählt werden nur Tage. Ist Zuhause erkannt, wird die Zählung gelöscht.
+    private func learnHome(_ loc: CLLocation) {
+        guard !hasHome else { return }
+        let step = 0.002
+        let la = (loc.coordinate.latitude / step).rounded(), lo = (loc.coordinate.longitude / step).rounded()
+        let cell = "\(Int(la)),\(Int(lo))"
+        var votes = d.dictionary(forKey: K.votes) as? [String: [String]] ?? [:]
+        let today = GlowrepShared.day(Date())
+        var days = votes[cell] ?? []
+        if !days.contains(today) { days = Array((days + [today]).suffix(14)) }
+        votes[cell] = days
+        if days.count >= 3 {
+            setHome(CLLocationCoordinate2D(latitude: la * step, longitude: lo * step))
+            return
+        }
+        if votes.count > 30, let drop = votes.min(by: { $0.value.count < $1.value.count })?.key { votes[drop] = nil }
+        d.set(votes, forKey: K.votes)
+    }
+
+    private func setHome(_ c: CLLocationCoordinate2D) {
+        d.set([c.latitude, c.longitude], forKey: K.home)
+        d.removeObject(forKey: K.votes)
+        hasHome = true
+    }
+
+    private func setInside(_ on: Bool, name: String? = nil) {
+        inside = on
+        insideName = on ? name : nil
+        if on {
+            d.set(Date().timeIntervalSince1970, forKey: K.inside)
+            if let name { d.set(name, forKey: K.insideName) }
+        } else {
+            d.removeObject(forKey: K.inside)
+            d.removeObject(forKey: K.insideName)
+        }
+    }
+
+    private func store() {
+        if let data = try? JSONEncoder().encode(studios) { d.set(data, forKey: K.studios) }
+    }
+
+    private func save(_ c: CLLocationCoordinate2D, name: String?) {
+        purpose = .none; busy = false
+        let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
+        let today = GlowrepShared.day(Date())
+        var s: SavedStudio
+        if let i = studios.firstIndex(where: { $0.location.distance(from: here) <= Self.studioRadius }) {
+            studios[i].lat = c.latitude; studios[i].lon = c.longitude
+            if let name { studios[i].name = name }
+            s = studios[i]
+        } else {
+            guard canAddStudio else { return }
+            s = SavedStudio(id: UUID().uuidString, lat: c.latitude, lon: c.longitude, name: name ?? "Dein Studio",
+                            since: Date().timeIntervalSince1970, visits: 1, lastVisit: today)
+            studios.append(s)
+        }
+        store()
+        syncRegions()
+        setInside(true, name: s.name)
+        // Ohne Namen: Apple Karten nach dem Studio an dieser Stelle fragen
+        if name == nil {
+            let id = s.id
+            Task {
+                guard let gym = await Self.nearbyGym(here) else { return }
+                if let i = self.studios.firstIndex(where: { $0.id == id }) {
+                    self.studios[i].name = gym.0
+                    self.store()
+                    if self.inside { self.insideName = gym.0; self.d.set(gym.0, forKey: K.insideName) }
+                }
+            }
+        }
+    }
+
+    private func syncRegions() {
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        let want = Set(studios.map { Self.regionPrefix + $0.id })
+        for r in manager.monitoredRegions where (r.identifier.hasPrefix(Self.regionPrefix) && !want.contains(r.identifier)) || r.identifier == Self.legacyRegion {
+            manager.stopMonitoring(for: r)
+        }
+        let have = Set(manager.monitoredRegions.map(\.identifier))
+        for s in studios where !have.contains(Self.regionPrefix + s.id) {
+            let r = CLCircularRegion(center: CLLocationCoordinate2D(latitude: s.lat, longitude: s.lon),
+                                     radius: Self.studioRadius, identifier: Self.regionPrefix + s.id)
+            r.notifyOnEntry = true
+            r.notifyOnExit = true
+            manager.startMonitoring(for: r)
+        }
+    }
+
+    // Apple Karten: nächstes Fitnessstudio in Reichweite (Name, Mitte des Gebäudes)
+    private static func nearbyGym(_ loc: CLLocation) async -> (String, CLLocationCoordinate2D)? {
+        let req = MKLocalPointsOfInterestRequest(center: loc.coordinate, radius: 200)
+        req.pointOfInterestFilter = MKPointOfInterestFilter(including: [.fitnessCenter])
+        guard let res = try? await MKLocalSearch(request: req).start() else { return nil }
+        let reach = gymReach + min(max(loc.horizontalAccuracy, 0), 60)
+        var best: (String, CLLocationCoordinate2D, Double)?
+        for item in res.mapItems {
+            let p = item.placemark.coordinate
+            let dist = loc.distance(from: CLLocation(latitude: p.latitude, longitude: p.longitude))
+            guard dist <= reach, let n = item.name, !n.isEmpty else { continue }
+            if best == nil || dist < best!.2 { best = (n, p, dist) }
+        }
+        return best.map { ($0.0, $0.1) }
+    }
+
+    private func studio(for region: CLRegion) -> SavedStudio? {
+        studios.first { Self.regionPrefix + $0.id == region.identifier }
+    }
+
+    private func entered(_ s: SavedStudio) {
+        let was = inside
+        setInside(true, name: s.name)
+        guard !was, UIApplication.shared.applicationState != .active,
+              let p = d.dictionary(forKey: NowState.planKey),
+              p["day"] as? String == GlowrepShared.day(Date()), let title = p["title"] as? String,
+              (p["started"] as? Bool) != true else { return }
+        let c = UNMutableNotificationContent()
+        c.title = "Du bist im Studio"
+        c.body = "\(title) ist bereit. Tippe, um zu starten."
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "glowrep.studio", content: c, trigger: nil))
+    }
+
+    // MARK: CLLocationManagerDelegate
+
+    nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        let st = m.authorizationStatus
+        Task { @MainActor in
+            let first = self.auth == .notDetermined
+            self.auth = st
+            let ok = st == .authorizedWhenInUse || st == .authorizedAlways
+            if ok, self.purpose != .none { self.manager.requestLocation() }
+            else if st == .denied || st == .restricted { self.purpose = .none; self.busy = false; self.ask = nil }
+            else if ok, first {
+                // Gerade erlaubt: gleich einmal schauen (vielleicht ist man schon im Studio)
+                if case .permission? = self.ask { self.ask = nil }
+                self.purpose = .check
+                self.lastCheck = Date()
+                self.manager.requestLocation()
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let loc = locations.last else { return }
+        Task { @MainActor in
+            switch self.purpose {
+            case .saveStudio: self.lastLoc = loc; self.save(loc.coordinate, name: nil)
+            case .saveHome: self.lastLoc = loc; self.setHome(loc.coordinate); self.purpose = .none; self.busy = false
+            case .check: self.purpose = .none; await self.evaluate(loc)
+            case .none: break
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in self.purpose = .none; self.busy = false }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didEnterRegion region: CLRegion) {
+        Task { @MainActor in if let s = self.studio(for: region) { self.entered(s) } }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didExitRegion region: CLRegion) {
+        Task { @MainActor in if self.studio(for: region) != nil { self.setInside(false) } }
+    }
+
+    nonisolated func locationManager(_ m: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
+        Task { @MainActor in
+            guard let s = self.studio(for: region) else { return }
+            if state == .inside { if !self.inside { self.setInside(true, name: s.name) } }
+            else if state == .outside, self.insideName == s.name { self.setInside(false) }
+        }
+    }
+}
+
+// MARK: - Einstellungen > Training: Zeile „Deine Orte“ (ersetzt die versteckte Studio-Zeile)
+
+struct StudioSettingsRow: View {
+    @ObservedObject private var studio = NowStudio.shared
+
+    private var value: String {
+        switch studio.studios.count {
+        case 0: return "Kein Studio"
+        case 1: return "1 Studio"
+        default: return "\(studio.studios.count) Studios"
+        }
+    }
+
+    var body: some View {
+        NavigationLink { PlacesSettings() } label: {
+            HStack(spacing: 10) {
+                Text("Deine Orte").foregroundStyle(.primary).fixedSize()
+                Spacer(minLength: 8)
+                Text(value).foregroundStyle(.secondary).fixedSize()
+                Image(systemName: "chevron.right").symbolA11y("chevron.right")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Seite „Deine Orte“
+
+struct PlacesSettings: View {
+    @ObservedObject private var studio = NowStudio.shared
+    @State private var confirmAll = false
+
+    private static let since: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.setLocalizedDateFormatFromTemplate("d. MMM")
+        return f
+    }()
+
+    private var locationOff: Bool { studio.auth == .denied || studio.auth == .restricted }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(studio.studios) { s in
+                    HStack(spacing: 12) {
+                        Image(systemName: "dumbbell.fill").symbolA11y("dumbbell.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Glow.ink)
+                            .frame(width: 34, height: 34)
+                            .background(Glow.ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(s.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                            Text(sub(s)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) { studio.forget(s) } label: { Label("Vergessen", systemImage: "trash") }
+                    }
+                }
+                if studio.canAddStudio {
+                    Button { studio.remember() } label: {
+                        Label(studio.busy ? "Ort wird bestimmt …" : "Ich bin im Studio: Ort merken", systemImage: "mappin.circle.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .font(.body.weight(.semibold))
+                    }
+                    .disabled(studio.busy)
+                }
+            } header: { Text("Studios") } footer: {
+                Text(locationOff ? "Der Standort ist für celado aus. Erlaube ihn in den Einstellungen, sonst kann celado dein Studio nicht erkennen."
+                                 : "Bist du in einem Studio, fragt Home einmal, ob es deins ist. Bis zu drei Studios, zum Beispiel für den Urlaub. Zum Vergessen nach links wischen.")
+            }
+
+            Section {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(studio.hasHome ? "Erkannt" : "Wird noch gelernt").font(.body.weight(.semibold))
+                        Text("Hier fragt celado nie nach dem Studio").font(.footnote).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Button(studio.hasHome ? "Ich bin zu Hause: Ort neu merken" : "Ich bin zu Hause: Ort merken") { studio.rememberHome() }
+                    .disabled(studio.busy)
+                if studio.hasHome {
+                    Button("Zuhause vergessen", role: .destructive) { studio.forgetHome() }
+                }
+            } header: { Text("Zuhause") } footer: {
+                Text("celado erkennt Zuhause selbst: der Ort, an dem du die App spät abends und früh morgens öffnest.")
+            }
+
+            Section {
+                Toggle("Nach Studio fragen", isOn: $studio.askOn).tint(Glow.toggle)
+                HStack(spacing: 10) {
+                    Text("Beim Ankommen melden").fixedSize()
+                    Spacer(minLength: 8)
+                    if studio.auth == .authorizedAlways {
+                        Text("An").foregroundStyle(.secondary).fixedSize()
+                    } else {
+                        Button("Einschalten") { studio.enableArrival() }
+                            .font(.body.weight(.semibold)).fixedSize()
+                            .disabled(studio.studios.isEmpty)
+                    }
+                }
+            } header: { Text("Erkennen") } footer: {
+                Text("Für die Mitteilung bei geschlossener App braucht celado den Standort „Immer“. Ohne sie zeigt Home „Training starten“, sobald du die App im Studio öffnest.")
+            }
+
+            Section {
+                Button("Alle Orte löschen", role: .destructive) { confirmAll = true }
+            } footer: {
+                Text("Orte bleiben nur auf diesem iPhone und werden nicht hochgeladen. Für den Namen des Studios fragt dein iPhone Apple Karten nach Orten in der Nähe. Zu Hause sucht celado nie.")
+            }
+        }
+        .navigationTitle("Deine Orte")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Alle Orte löschen?", isPresented: $confirmAll, titleVisibility: .visible) {
+            Button("Alle Orte löschen", role: .destructive) { studio.forgetAll() }
+        } message: {
+            Text("Studios und Zuhause werden von diesem iPhone entfernt.")
+        }
+    }
+
+    private func sub(_ s: SavedStudio) -> String {
+        let d = Self.since.string(from: Date(timeIntervalSince1970: s.since))
+        return "Seit \(d), \(s.visits) \(s.visits == 1 ? "Besuch" : "Besuche")"
+    }
+}

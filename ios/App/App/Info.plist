@@ -73,9 +73,9 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>celado wandelt deine Sprache auf dem iPhone in Text um, um Sätze einzutragen.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>celado merkt sich den Ort deines Studios, damit dein Training bereitsteht, sobald du dort bist. Dein Standort verlässt das iPhone nicht.</string>
+	<string>celado erkennt dein Studio, damit dein Training bereitsteht, sobald du dort bist, und merkt sich, wo du zu Hause bist, damit es dort nicht fragt. Die Orte bleiben auf dem iPhone. Für den Namen des Studios fragt dein iPhone Apple Karten nach Orten in der Nähe.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Damit celado dich auch bei geschlossener App begrüßt, wenn du ins Studio kommst. Es wird nur dieser eine Ort geprüft, nichts wird gespeichert oder gesendet.</string>
+	<string>Damit celado dich auch bei geschlossener App begrüßt, wenn du ins Studio kommst. Geprüft werden nur deine gemerkten Studios, nichts wird gesendet.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>celado liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte sowie Alter und Geschlecht aus Apple Health. Daraus berechnet celado direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
 	<key>NSHealthUpdateUsageDescription</key>
