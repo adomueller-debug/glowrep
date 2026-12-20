@@ -3073,12 +3073,16 @@ struct TrainItem: Identifiable, Equatable {
 struct TrainingSheet: View {
     let key: String
     @State private var wd: Int
-    @State private var editing: Bool
+    // echter EditMode statt .constant: so erscheinen Löschen-/Ziehen-Griffe in derselben Animation wie der Rest
+    // (Jonas 2026-12-20: Bearbeiten erschien erst nachträglich und die Ansicht sprang)
+    @State private var mode: EditMode
+    private var editing: Bool { mode == .active }
     init(key: String, wd: Int, editing: Bool = false) {
         self.key = key
         _wd = State(initialValue: wd)
-        _editing = State(initialValue: editing)
+        _mode = State(initialValue: editing ? .active : .inactive)
     }
+    private static let ease = Animation.smooth(duration: 0.3)
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @State private var card: TrainCard?
@@ -3096,6 +3100,7 @@ struct TrainingSheet: View {
 
     var body: some View {
         NavigationStack {
+          ScrollViewReader { proxy in
             List {
                 if let c = card {
                     Section {
@@ -3125,7 +3130,8 @@ struct TrainingSheet: View {
                                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         ForEach($items) { $it in
-                            exRow($it)
+                            exRow($it, proxy)
+                                .id(it.id)
                                 .deleteDisabled(!editing)
                                 .moveDisabled(!editing)
                         }
@@ -3139,7 +3145,7 @@ struct TrainingSheet: View {
                         }
                     } header: {
                         HStack {
-                            Text(editing ? "Übungen" : "Übungen · Start → Ziel").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            Text("Übungen").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             Spacer()
                             if editing {
                                 Text("ziehen zum Sortieren").font(.footnote).foregroundStyle(.secondary)
@@ -3169,7 +3175,7 @@ struct TrainingSheet: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Glow.bg.ignoresSafeArea())
-            .environment(\.editMode, .constant(editing ? .active : .inactive))
+            .environment(\.editMode, $mode)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if editing {
@@ -3177,7 +3183,7 @@ struct TrainingSheet: View {
                 } else {
                     ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
                     if card != nil {
-                        ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { withAnimation(.snappy) { editing = true } } }
+                        ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { withAnimation(Self.ease) { mode = .active } } }
                     }
                 }
             }
@@ -3197,6 +3203,7 @@ struct TrainingSheet: View {
             .sheet(isPresented: $picking, onDismiss: { Task { await load() } }) {
                 PlanExercisePickSheet(key: key, have: Set(items.map(\.ex)))
             }
+          }
         }
         .task { await load() }
         .onChange(of: time) { _, t in
@@ -3226,20 +3233,21 @@ struct TrainingSheet: View {
         return s % 60 == 0 ? "\(s / 60) min" : String(format: "%d:%02d min", s / 60, s % 60)
     }
 
-    @ViewBuilder private func exRow(_ it: Binding<TrainItem>) -> some View {
+    @ViewBuilder private func exRow(_ it: Binding<TrainItem>, _ proxy: ScrollViewProxy) -> some View {
         let v = it.wrappedValue
         let isOpen = editing && open == v.id
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(v.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text("\(v.sets) × \(v.reps)\(v.unit.isEmpty ? "" : " " + v.unit)" + (editing ? " · Pause \(Self.restText(v.rest))" : ""))
+                    Text("\(v.sets) × \(v.reps)\(v.unit.isEmpty ? "" : " " + v.unit)")
                         .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if editing {
                     Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .transition(.opacity)
                 } else if let st = v.start {
                     Text(v.goal.map { "\(st) → \($0)" } ?? st).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
@@ -3248,7 +3256,7 @@ struct TrainingSheet: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { if editing { withAnimation(.snappy) { open = isOpen ? nil : v.id } } }
+            .onTapGesture { if editing { toggle(v.id, isOpen, proxy) } }
             .accessibilityAddTraits(editing ? .isButton : [])
             .accessibilityHint(editing ? (isOpen ? "Felder schließen" : "Sätze, Wiederholungen und Pause ändern") : "")
             if isOpen {
@@ -3276,9 +3284,21 @@ struct TrainingSheet: View {
                 }
                 .padding(12)
                 .background(Glow.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)), removal: .opacity))
             }
         }
         .padding(.vertical, 2)
+    }
+
+    // Felder einer Übung auf-/zuklappen: eine weiche Animation, danach die Zeile ganz ins Bild holen (nicht springen)
+    private func toggle(_ id: String, _ isOpen: Bool, _ proxy: ScrollViewProxy) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(Self.ease) { open = isOpen ? nil : id }
+        guard !isOpen else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 320_000_000)
+            withAnimation(Self.ease) { proxy.scrollTo(id) }
+        }
     }
 
     private func index(_ id: String) -> Int? { items.firstIndex { $0.id == id } }
@@ -3311,7 +3331,7 @@ struct TrainingSheet: View {
 
     private func finishEdit() {
         if let o = open { saveReps(o) }
-        withAnimation(.snappy) { open = nil; editing = false }
+        withAnimation(Self.ease) { open = nil; mode = .inactive }
         Task { try? await Task.sleep(nanoseconds: 300_000_000); await load() }
     }
 
@@ -3322,13 +3342,17 @@ struct TrainingSheet: View {
         used = Set((o["used"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
         solo = o["solo"] as? Bool ?? false
         var seen: [String: Int] = [:]
-        items = (o["items"] as? [[String: Any]] ?? []).map { it in
+        let fresh = (o["items"] as? [[String: Any]] ?? []).map { it in
             let ex = it["ex"] as? String ?? ""
             let n = seen[ex, default: 0]; seen[ex] = n + 1
             return TrainItem(id: "\(ex)#\(n)", ex: ex, name: it["name"] as? String ?? ex,
                              sets: (it["sets"] as? NSNumber)?.intValue ?? 3, reps: it["reps"] as? String ?? "",
                              rest: (it["rest"] as? NSNumber)?.intValue ?? 90, unit: it["unit"] as? String ?? "",
                              start: it["start"] as? String, goal: it["goal"] as? String)
+        }
+        // nur ändern, was sich wirklich geändert hat: sonst baut die Liste nach „Fertig“ alles neu und springt
+        if fresh != items {
+            if items.isEmpty { items = fresh } else { withAnimation(Self.ease) { items = fresh } }
         }
         loaded = false
         time = CalendarSettings.date(c.time.isEmpty ? "16:30" : c.time)
