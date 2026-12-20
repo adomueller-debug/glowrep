@@ -1684,6 +1684,7 @@ struct PlanBoard: View {
     @State private var editGoal = false      // Zielgewicht ändern
     @State private var showGoal = false      // Ziel ändern (Bildkacheln)
     @State private var showTpl = false       // Vorlage wechseln
+    @State private var showChat = false      // Plan mit celado (Jonas 2026-12-20)
     @State private var openTrain: TrainCard? // ein Training im Detail
     @State private var openNew: TrainCard?   // neues Training, startet im Bearbeiten
     @State private var trainings: [TrainCard] = []
@@ -1746,6 +1747,9 @@ struct PlanBoard: View {
         }
         .sheet(isPresented: $showTpl, onDismiss: { Task { await reload() } }) {
             TemplateSheet()
+        }
+        .sheet(isPresented: $showChat, onDismiss: { Task { await reload() } }) {
+            PlanChatSheet()
         }
         .sheet(item: $openTrain, onDismiss: { Task { await reload() } }) { t in
             TrainingSheet(key: t.key, wd: t.wd)
@@ -1935,19 +1939,32 @@ struct PlanBoard: View {
                 .padding(.horizontal, -16)
                 .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
             }
-            Button { showTpl = true } label: {
-                HStack {
-                    Text(trainings.isEmpty ? "Vorlage wählen" : "Vorlage wechseln").font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            // zwei Wege zum Plan: mit celado im Gespräch (Jonas 2026-12-20) oder eine Vorlage direkt wählen
+            VStack(spacing: 0) {
+                Button { showChat = true } label: {
+                    planRow("Plan mit celado erstellen", "bubble.left.and.text.bubble.right")
                 }
-                .padding(.horizontal, 16).padding(.vertical, 13)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 52)
+                Button { showTpl = true } label: {
+                    planRow(trainings.isEmpty ? "Vorlage wählen" : "Vorlage wechseln", "square.grid.2x2")
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .padding(.top, 6)
+    }
+
+    private func planRow(_ title: String, _ sf: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(Glow.ink).frame(width: 24)
+            Text(title).font(.body.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .contentShape(Rectangle())
     }
 
     private func saveGoal() {
@@ -3906,6 +3923,8 @@ struct GoalSheet: View {
         ("muscle", "Muskeln aufbauen", "Mehr Masse", [CGPoint(x: 0, y: 0.9), CGPoint(x: 0.5, y: 0.7), CGPoint(x: 1, y: 0.1)]),
         ("fat", "Fett verlieren", "Gewicht runter", [CGPoint(x: 0, y: 0.1), CGPoint(x: 0.5, y: 0.35), CGPoint(x: 1, y: 0.9)]),
         ("strength", "Stärker werden", "Mehr Kilo bewegen", [CGPoint(x: 0, y: 0.9), CGPoint(x: 0.25, y: 0.9), CGPoint(x: 0.25, y: 0.65), CGPoint(x: 0.5, y: 0.65), CGPoint(x: 0.5, y: 0.4), CGPoint(x: 0.75, y: 0.4), CGPoint(x: 0.75, y: 0.1), CGPoint(x: 1, y: 0.1)]),
+        ("fit", "Fitter werden", "Länger durchhalten", [CGPoint(x: 0, y: 0.6), CGPoint(x: 0.2, y: 0.3), CGPoint(x: 0.4, y: 0.65), CGPoint(x: 0.6, y: 0.3), CGPoint(x: 0.8, y: 0.6), CGPoint(x: 1, y: 0.25)]),
+        ("health", "Gesund bleiben", "Beweglich im Alltag", [CGPoint(x: 0, y: 0.55), CGPoint(x: 0.35, y: 0.45), CGPoint(x: 0.65, y: 0.5), CGPoint(x: 1, y: 0.4)]),
     ]
 
     private var spanEnd: String {
