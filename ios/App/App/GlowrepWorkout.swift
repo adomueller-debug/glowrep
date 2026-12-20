@@ -149,6 +149,7 @@ struct LiveWorkout: View {
     @State private var allSets: Set<String> = []   // aktuelle Übung: alle Sätze als Tabelle zeigen
     @ObservedObject private var voice = VoiceLog.shared
     @State private var painOpen = false
+    @Environment(\.wideLayout) private var wide
 
     var body: some View {
         NavigationStack {
@@ -234,8 +235,11 @@ struct LiveWorkout: View {
                     .accessibilityElement(children: .combine)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { engine.liveOpen = false } label: { Image(systemName: "chevron.down").symbolA11y("chevron.down").fontWeight(.semibold) }
-                        .accessibilityLabel("Dialog schließen, Training läuft weiter")
+                    // Aufgeklappt steht der Dialog fest rechts neben Fitness: nichts zu schließen
+                    if !wide {
+                        Button { engine.liveOpen = false } label: { Image(systemName: "chevron.down").symbolA11y("chevron.down").fontWeight(.semibold) }
+                            .accessibilityLabel("Dialog schließen, Training läuft weiter")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

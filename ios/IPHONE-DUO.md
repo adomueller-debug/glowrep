@@ -29,3 +29,15 @@ Stand: 20.12.2026. Quellen: developer.apple.com/iphone-duo/prepare und Apple-New
    Einstellungen). Fehler mit Screenshot melden.
 4. Screenshots im Duo-Simulator machen (innen und außen), Build-Nummer erhöhen, Archive, hochladen.
 5. In App Store Connect bei der Version unter „iPhone Duo“ die Screenshots hochladen und einreichen.
+
+## Zwei Spalten aufgeklappt (Entwurf A „Liste und Detail“, Jonas 2026-12-20)
+
+Ab 800 pt Fensterbreite (Duo innen quer) teilt `WideSplit` (GlowrepNativeViews.swift) die Seite: links ca. 46 % die
+gewohnte Seite, rechts das Detail in einem eigenen Navigationsstapel (`WidePane`). Schmaler ändert sich nichts.
+
+- Home: rechts Schlaf/Erholung/Belastung (anfangs Erholung). Pillen, Kacheln und „Dein Tag“ nutzen `CoachLink`,
+  das aufgeklappt rechts öffnet statt eine neue Seite zu schieben. Kalender-Tag ebenso.
+- Trends: Kachel antippen öffnet die Detailseite rechts (anfangs Training).
+- Fitness: läuft ein Training, steht der Trainings-Dialog rechts statt als Blatt; die Live-Leiste entfällt dort.
+  Live-Leiste in einem anderen Tab antippen wechselt zu Fitness.
+- Plan: noch eine Spalte (die Unterseiten kommen aus der Web-Engine).
