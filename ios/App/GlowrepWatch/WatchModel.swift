@@ -146,8 +146,10 @@ final class WatchModel: NSObject {
     struct PendingSet: Equatable {
         let ref: String         // wird zur id des Satzes, wenn er eingetragen wird (iPhone ordnet so zu)
         var set: DetectedSet
-        let ex: String
-        let name: String
+        var ex: String
+        var name: String
+        /// Übung in der Meldung von Hand gewählt (dann darf die Uhr daraus lernen, auch wenn der Timer einträgt)
+        var exChosen = false
         var reps: Int
         /// Läuft ab = wird eingetragen. nil: Timer angehalten (man hat etwas geändert oder Auto-Eintragen ist aus)
         var until: Date?
@@ -294,6 +296,9 @@ final class WatchModel: NSObject {
             motion.label(["kind": "recognized", "ex": it.ex, "final": final, "ts": Date().timeIntervalSince1970])
             WKInterfaceDevice.current().play(.directionUp)
         case .add(let ex, let name, let type):
+            // Mit Plan vom iPhone nichts Neues hinzufügen: an Maschinen lag die Uhr dabei meist falsch
+            // (Jonas 2026-12-20: Flys/Latzug als „KH-Schulterdrücken“). Ohne Plan (freies Training) weiter wie bisher.
+            guard plan?.items.isEmpty ?? true else { return }
             addExercise(ex: ex, name: name, type: type, final: final)
         }
     }
@@ -430,13 +435,34 @@ final class WatchModel: NSObject {
         tellPhone(p)
     }
 
+    /// Andere Übung für den erkannten Satz wählen (Meldung: auf den Namen tippen)
+    func changePendingExercise(_ item: WatchItem) {
+        guard var p = pending else { return }
+        p.ex = item.ex
+        p.name = item.n
+        p.exChosen = true
+        p.until = nil
+        pending = p
+        pickedID = item.id
+        pickedAt = Date()
+        // Werte der neuen Übung übernehmen, erkannte Wiederholungen behalten
+        var v: [String: Double] = [:]
+        for f in item.fields { if let x = item.value(f.key) { v[f.key] = x } }
+        if item.t == "w" || item.t == "bw" { v["reps"] = Double(p.reps) }
+        values = v
+        valuesFor = "\(item.id)#\(done(item))"
+        schedulePending(p)
+        tellPhone(p)
+        motion.label(["kind": "exchosen", "ex": item.ex, "ts": Date().timeIntervalSince1970])
+    }
+
     /// „Stimmt“ (Uhr oder iPhone) oder Timer abgelaufen: Satz eintragen, Pause startet
     func confirmPending(auto: Bool = false) {
         guard let p = pending else { return }
         pending = nil
         // Übung inzwischen gewechselt? Der Satz gehört zur Übung, bei der er erkannt wurde
         if current?.ex != p.ex, let it = items.first(where: { $0.ex == p.ex && done($0) < $0.sets }) { pickedID = it.id }
-        logSet(source: "auto", id: p.ref)
+        logSet(source: "auto", id: p.ref, learn: !auto || p.exChosen)
         sendNow(["action": "detx", "ref": p.ref, "how": auto ? "auto" : "ok"])
     }
 
@@ -621,7 +647,9 @@ final class WatchModel: NSObject {
     // MARK: Satz abhaken
 
     @discardableResult
-    func logSet(source: String = "manual", id given: String? = nil) -> String? {
+    /// learn: Satz als Beispiel für die Übungserkennung merken. Nur wenn ein Mensch ihn bestätigt hat
+    /// (von Hand abgehakt, „Stimmt“, Übung in der Meldung gewählt), nicht wenn der Timer ihn eingetragen hat.
+    func logSet(source: String = "manual", id given: String? = nil, learn: Bool = true) -> String? {
         guard let cur = current else { return nil }
         let sid = plan?.sid ?? ""
         let id = given ?? UUID().uuidString
@@ -652,7 +680,7 @@ final class WatchModel: NSObject {
         if let d = lastDetected, now - d.end < 180 {
             label["det"] = ["start": d.start, "end": d.end, "reps": d.reps, "period": d.period, "rhythm": d.rhythm]
             // Übung lernen: dieser Satz gehört zu dieser Übung
-            if let f = d.features, cur.t == "w" || cur.t == "bw" || cur.t == "carry" {
+            if learn, let f = d.features, cur.t == "w" || cur.t == "bw" || cur.t == "carry" {
                 ExerciseClassifier.learn(f, ex: cur.ex, name: cur.n, type: cur.t)
                 lastLearned = true
             }
