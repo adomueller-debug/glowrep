@@ -1916,6 +1916,8 @@ enum CompactHead {
 final class MorphHead: ObservableObject {
     @Published var frame: CGRect = .zero    // Lage des Originals (global); .zero = gerade keins da
     var rest: CGFloat?                       // Lage vor dem Scrollen (Titel ganz oben)
+    // In Ruhe zeigt die Seite das echte Original (z. B. Tage-Leiste, die man wischen kann); erst beim Scrollen übernimmt die Ebene
+    @Published var restVisible = false
     static let home = MorphHead()
 
     private var owner: UUID?
@@ -1945,12 +1947,12 @@ extension View {
 }
 
 struct MorphSource: ViewModifier {
-    let head: MorphHead
+    @ObservedObject var head: MorphHead
     let inList: Bool
     @State private var id = UUID()
     func body(content: Content) -> some View {
-        content.opacity(0.011)
-            .accessibilityHidden(true)
+        content.opacity(head.restVisible ? 1 : 0.011)
+            .accessibilityHidden(!head.restVisible)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { head.update($0, from: id) }
             .onDisappear { if inList { head.gone(from: id) } else { head.clear(from: id) } }
     }
@@ -1961,6 +1963,8 @@ struct MorphLayer<Content: View>: View {
     let mode: MorphMode
     var pin: CGFloat = 4
     var divider = true
+    var extendTop: CGFloat = 400   // Glasfläche reicht so weit nach oben (unter einem anderen Kopf: 0)
+    var liveAtRest = false         // in Ruhe das Original zeigen, die Ebene erst beim Scrollen
     var onBottom: (CGFloat) -> Void = { _ in }
     @ViewBuilder let content: (CGFloat) -> Content
     @State private var origin: CGPoint = .zero
@@ -1981,14 +1985,14 @@ struct MorphLayer<Content: View>: View {
         // Glasfläche: bei Home erst kurz vor dem Ankommen, beim Titel sofort, sobald Inhalt darunter rutscht
         let glass: CGFloat = { if case .approach = mode { return Self.ease((p - 0.35) / 0.65) }; return Self.ease(p * 4) }()
         ZStack(alignment: .topLeading) {
-            if f != .zero {
+            if f != .zero && !(liveAtRest && p <= 0.001) {
                 content(p)
                     .frame(width: f.width, alignment: .topLeading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                     .background(alignment: .bottom) {
                         Rectangle().fill(.bar)
                             .overlay(alignment: .bottom) { Divider().opacity(divider && p > 0.97 ? 1 : 0) }
-                            .padding(.horizontal, -400).padding(.top, -400).padding(.bottom, -8)
+                            .padding(.horizontal, -400).padding(.top, -extendTop).padding(.bottom, -8)
                             .opacity(glass)
                             .allowsHitTesting(false)
                     }
@@ -2000,6 +2004,7 @@ struct MorphLayer<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
         .onChange(of: (top + height + 8).rounded()) { _, v in onBottom(v) }
+        .onChange(of: liveAtRest && p <= 0.001, initial: true) { _, v in if head.restVisible != v { head.restVisible = v } }
     }
 }
 
