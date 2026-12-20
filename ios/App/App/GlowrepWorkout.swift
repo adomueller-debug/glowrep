@@ -59,7 +59,8 @@ struct LWModel {
 
     var all: [LWItem] { blocks.flatMap(\.items) }
     var current: LWItem? { all.first { $0.id == cur } }
-    var upcoming: [LWItem] { all.filter { !$0.done && $0.id != cur } }
+    // Aufwärmen, das nach dem ersten Satz nicht mehr dran ist (Block beendet), steht nicht mehr unter „Als Nächstes“
+    var upcoming: [LWItem] { blocks.flatMap { b in b.ended && b.id == "w" ? [] : b.items }.filter { !$0.done && $0.id != cur } }
     var finished: [LWItem] { all.filter(\.done).sorted { ($0.end ?? .distantPast) < ($1.end ?? .distantPast) } }
     var empty: Bool { all.isEmpty }
 }
@@ -243,7 +244,12 @@ struct LiveWorkout: View {
                         Button { act("GW.addPrep('r')") } label: { Label("Reha hinzufügen", systemImage: "cross.case") }
                         Button { painOpen = true } label: { Label("Etwas tut weh", systemImage: "bandage") }
                         Divider()
-                        Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
+                        // gleiche Worte wie unten: mit Sätzen „abschließen“, ohne Sätze „beenden“
+                        if data.model?.any ?? false {
+                            Button { engine.closeLive(then: "openFinish()") } label: { Label("Training abschließen", systemImage: "flag.checkered") }
+                        } else {
+                            Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
+                        }
                     } label: {
                         Image(systemName: "ellipsis").symbolA11y("ellipsis").fontWeight(.semibold)
                     }
@@ -283,7 +289,9 @@ struct LiveWorkout: View {
             RestRing(node: t, side: 44, plain: true)
             VStack(alignment: .leading, spacing: 0) {
                 RestLeft(node: t).scaledFont(size: 28, weight: .semibold, design: .rounded)
-                Text(t.str("label") ?? "Pause").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                // Was nach der Pause kommt: so merkt man den Wechsel zur nächsten Übung (Jonas 2026-12-20)
+                Text(data.model?.current.map { "Danach: \($0.name)" } ?? (t.str("label") ?? "Pause"))
+                    .font(.footnote).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
@@ -374,28 +382,24 @@ struct LiveWorkout: View {
     @ViewBuilder private func stage(_ it: LWItem, _ m: LWModel) -> some View {
         let j = it.rows.firstIndex(where: { !$0.done })
         VStack(alignment: .leading, spacing: 14) {
-            Button { open(it) } label: {
-                ZStack(alignment: .bottomTrailing) {
-                    Group {
-                        if let img = data.thumbs[it.ex] {
-                            Image(uiImage: img).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional")
-                                .font(.system(size: 54)).foregroundStyle(.secondary)
-                        }
-                    }
+            // Die Figur bewegt sich direkt hier (Jonas 2026-12-20: vorher ein stehendes Bild mit Play-Knopf, das in eine
+            // zweite Übungsseite mit eigener Satz-Eingabe führte). „Anleitung“ zeigt nur Erklärung und Muskeln.
+            ZStack(alignment: .bottomTrailing) {
+                ExerciseStage(exercise: it.ex)
                     .frame(maxWidth: .infinity)
                     .frame(height: 190)
-                    .clipped()
-                    Image(systemName: "play.fill").symbolA11y("play.fill").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                        .frame(width: 32, height: 32).background(.black.opacity(0.35), in: Circle()).padding(10)
+                Button { open(it) } label: {
+                    Label("Anleitung", systemImage: "list.bullet.rectangle").font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.black.opacity(0.4), in: Capsule())
+                        .fixedSize()
                 }
-                .background(Color(red: 0.11, green: 0.13, blue: 0.19))
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .zoomSource("\(it.kind)-\(it.index)", in: zoom)
+                .buttonStyle(.plain)
+                .padding(10)
+                .accessibilityLabel("Anleitung für \(it.name)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Anleitung für \(it.name) ansehen")
+            .background(Color(red: 0.11, green: 0.13, blue: 0.19))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {

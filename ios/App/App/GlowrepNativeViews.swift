@@ -763,8 +763,11 @@ struct SheetScreen: View {
         let nat = (sheet?.list("nodes") ?? []).first { $0.t == "nat" }
         let allBottom = nat?.str("kind") == "pain" ? [] : (sheet?.list("bottom") ?? [])
         // Nur ein Haupt-Button (z. B. „Eintragen“): wie bei Apple oben rechts, verdeckt dann nichts
-        let confirm = allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
-        let bottom = confirm == nil ? allBottom : []
+        // Anleitung aus dem Trainings-Dialog: nur ansehen. Keine eigenen Knöpfe zum Abhaken/Weiterblättern, keine zweite
+        // Pause-Anzeige: das Training läuft nur im Dialog darunter (Jonas 2026-12-20)
+        let guide = sheet?.bool("guide") == true
+        let confirm = !guide && allBottom.count == 1 && !allBottom[0].bool("icon") ? allBottom.first : nil
+        let bottom = guide || confirm != nil ? [] : allBottom
         // Plan-Assistent: „Neue Vorlage“ / „Willkommen“ stand lose über der Frage; jetzt klein im Kopf neben „Schritt x von 6“
         let raw = sheet?.list("nodes") ?? []
         let step = sheet?.str("sub")?.hasPrefix("Schritt") == true
@@ -773,7 +776,7 @@ struct SheetScreen: View {
         let bodyNodes = ebIdx.map { i in raw.enumerated().filter { $0.offset != i }.map(\.element) } ?? raw
         let subtitle = [eyebrow, sheet?.str("sub")].compactMap { $0 }.joined(separator: " · ")
         NavigationStack {
-            sheetBody(bodyNodes)
+            sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide)
                 .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -809,7 +812,7 @@ struct SheetScreen: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     // Pause läuft unten direkt über den Buttons (Jonas 2026-12-03)
                     VStack(spacing: 8) {
-                        if let timer = engine.timer {
+                        if !guide, let timer = engine.timer {
                             TimerBar(node: timer)
                         }
                         if !bottom.isEmpty {
@@ -821,7 +824,7 @@ struct SheetScreen: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, engine.timer != nil || !bottom.isEmpty ? 8 : 0)
+                    .padding(.top, (!guide && engine.timer != nil) || !bottom.isEmpty ? 8 : 0)
                     .padding(.bottom, 4)
                 }
         }
@@ -832,14 +835,14 @@ struct SheetScreen: View {
     }
 
     // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt
-    @ViewBuilder private func sheetBody(_ nodes: [UINode]) -> some View {
+    @ViewBuilder private func sheetBody(_ nodes: [UINode], guide: Bool = false) -> some View {
         if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "pain" }) {
             ScrollView { PainCheck(node: n).padding(16) }
                 .background(Glow.bg.ignoresSafeArea())
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
             NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
         } else if ExerciseLog.isExercise(nodes) {
-            ExerciseLog(nodes: nodes)
+            ExerciseLog(nodes: nodes, guide: guide)
         } else if let run = nodes.first(where: { $0.t == "pgRun" }) {
             PlanGenRun(node: run)
         } else {
@@ -4314,6 +4317,7 @@ struct GoalCard: View {
 
 struct ExerciseLog: View {
     let nodes: [UINode]
+    var guide = false          // aus dem Trainings-Dialog: Figur, Ziel, Anleitung, Verlauf — ohne Satz-Eingabe
     @EnvironmentObject var engine: GlowrepEngine
     @State private var picked: Int?
     @State private var checked = 0
@@ -4478,8 +4482,10 @@ struct ExerciseLog: View {
                 }
             }
             .padding(.horizontal, 4)
-            focusCard
-            setList
+            if !guide {
+                focusCard
+                setList
+            }
         }
         .padding(.top, 4)
     }
