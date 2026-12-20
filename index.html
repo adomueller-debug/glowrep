@@ -135,6 +135,7 @@ h2{font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:-.018em;m
 .opts{display:flex;flex-direction:column;gap:10px}
 .opt{min-height:60px;border-radius:18px;background:var(--card);box-shadow:var(--shadow);text-align:left;padding:14px 18px;font-size:17px;font-weight:600;border:2px solid transparent}
 .opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.opt.ic{display:flex;gap:12px;align-items:center}.opt.ic .row-ic{width:38px;height:38px;border-radius:11px;background:var(--fill);display:grid;place-items:center;flex:none}
 .tgl{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;cursor:pointer}
 .tgl input{position:absolute;opacity:0;width:1px;height:1px}
 .tgl i{width:51px;height:31px;border-radius:16px;background:var(--fill);position:relative;transition:.25s}
@@ -2114,6 +2115,16 @@ const LIB_MORE = [
   ['stiffdl', 'Kreuzheben mit gestreckten Beinen', 'rdl', 'Po & Beinbeuger', 'w', 0, 'Langhantel', ['ham', 'glute'], ['erector', 'fore'], ['Knie fast gestreckt', 'Stange nah an den Beinen', 'Rücken bleibt gerade'], 1],
   ['kbdl', 'Kettlebell-Kreuzheben', 'trapdl', 'Po & Beinbeuger', 'w', 0, 'Kettlebell', ['glute', 'ham'], ['quad', 'erector', 'fore'], ['Kettlebell zwischen den Füßen', 'Hüfte nach hinten, Rücken gerade', 'Aus den Beinen aufrichten'], 1],
   ['kbswing', 'Kettlebell Swing', 'rdl', 'Po & Beinbeuger', 'w', 0, 'Kettlebell', ['glute', 'ham'], ['erector', 'abs', 'fore'], ['Hüfte nach hinten schieben', 'Explosiv mit dem Po nach vorne', 'Arme nur führen, nicht heben'], 1],
+  // Kettlebell-Ausbau (Jonas 2026-12-20): beliebte Grundübungen, damit „am liebsten Kettlebell“ im Plan-Baukasten greift
+  ['kbgoblet', 'Goblet Squat Kettlebell', 'gobletsq', 'Beine', 'w', 0, 'Kettlebell', ['quad', 'glute'], ['adduct', 'abs', 'upback'], ['Kettlebell an den Griffhörnern vor der Brust', 'Fersen am Boden, Knie Richtung Zehen', 'Aufrecht bleiben, aus den Beinen hochdrücken'], 1],
+  ['kbsumo', 'Sumo-Kniebeuge Kettlebell', 'sumosq', 'Beine', 'w', 0, 'Kettlebell', ['quad', 'glute', 'adduct'], ['ham', 'abs'], ['Breiter Stand, Fußspitzen leicht nach außen', 'Kettlebell hängt an gestreckten Armen', 'Knie nach außen drücken'], 1],
+  ['kblunge', 'Ausfallschritt Kettlebell', 'lunge', 'Beine', 'w', 1, 'Kettlebell', ['quad', 'glute'], ['ham', 'adduct'], ['Je eine Kettlebell seitlich am Körper', 'Großer Schritt nach hinten, Knie Richtung Boden', 'Aus dem vorderen Bein hochdrücken'], 1],
+  ['kbthruster', 'Thruster Kettlebell', 'thruster', 'Beine', 'w', 0, 'Kettlebell', ['quad', 'glute', 'delt'], ['tri', 'abs'], ['Kettlebells vorne auf Schulterhöhe', 'Tief in die Kniebeuge', 'Mit Schwung aus den Beinen über den Kopf drücken'], 1],
+  ['kbrow', 'Einarmiges Kettlebell-Rudern', 'dbrow', 'Rücken', 'w', 1, 'Kettlebell', ['lat', 'upback'], ['rdelt', 'bi'], ['Knie und Hand auf der Bank', 'Rücken flach wie ein Tisch', 'Ellbogen zur Hüfte ziehen'], 1],
+  ['kbpress', 'Kettlebell-Schulterdrücken', 'dbohp', 'Schultern', 'w', 0, 'Kettlebell', ['delt'], ['tri', 'upback'], ['Kettlebells vorne auf Schulterhöhe, Glocke am Unterarm', 'Rumpf fest, kein Hohlkreuz', 'Gerade über den Kopf drücken'], 1],
+  ['kbfloor', 'Floor Press Kettlebell', 'floorpress', 'Brust', 'w', 0, 'Kettlebell', ['chest', 'tri'], ['delt'], ['Auf dem Boden liegen, Knie gebeugt', 'Glocke liegt am Unterarm, Handgelenk gerade', 'Ellbogen kurz am Boden ablegen'], 1],
+  ['kbcurl', 'Bizeps-Curl Kettlebell', 'curl', 'Arme', 'w', 0, 'Kettlebell', ['bi'], ['fore'], ['Ellbogen bleiben am Körper', 'Glocke hängt unter der Hand', 'Langsam ablassen'], 1],
+  ['kbrussian', 'Russian Twist Kettlebell', 'russian', 'Rumpf', 'w', 0, 'Kettlebell', ['oblique', 'abs'], [], ['Oberkörper leicht zurückgelehnt, Rücken gerade', 'Kettlebell an beiden Griffhörnern', 'Von Seite zu Seite drehen, Becken bleibt ruhig'], 1],
   ['smiththrust', 'Hip Thrust Multipresse', 'hipthrust', 'Po & Beinbeuger', 'w', 0, 'Multipresse', ['glute'], ['ham'], ['Oberer Rücken auf der Bank', 'Stange auf der Hüfte (mit Polster)', 'Oben Po fest anspannen'], 0],
   ['hipthrust1', 'Hip Thrust einbeinig', 'hipthrust', 'Po & Beinbeuger', 'bw', 1, 'Körpergewicht', ['glute'], ['ham'], ['Oberer Rücken auf der Bank', 'Ein Fuß am Boden', 'Becken bleibt gerade'], 1],
   ['bbbridge', 'Glute Bridge Langhantel', 'bridge', 'Po & Beinbeuger', 'w', 0, 'Langhantel', ['glute'], ['ham'], ['Rücken am Boden, Stange auf der Hüfte', 'Po anspannen und hochdrücken', 'Oben 1 s halten'], 0],
@@ -2610,32 +2621,32 @@ const FAMS = [
   ['Latzug', 'Griff', [['latpull', 'Breite Stange'], ['latpullmid', 'Mittelbreite Stange'], ['latclose', 'Enger V-Griff'], ['latpullug', 'Untergriff'], ['singlelatpull', 'Einarmig'], ['latpullmach', 'Maschine']]],
   ['Klimmzüge', 'Griff', [['pullup', 'Obergriff'], ['chinup', 'Untergriff'], ['neutralpull', 'Neutralgriff'], ['assistpull', 'Assistiert (Maschine)']]],
   ['Rudern am Kabel', 'Aufsatz', [['seatedrow', 'Sitzend, V-Griff'], ['wideseatedrow', 'Sitzend, breite Stange'], ['cablerow1', 'Halbkniend, einarmig'], ['rowmach', 'Maschine']]],
-  ['Rudern vorgebeugt', 'Gerät', [['bbrow', 'Langhantel, Obergriff'], ['ugbbrow', 'Langhantel, Untergriff'], ['pendlay', 'Langhantel vom Boden (Pendlay)'], ['tbarrow', 'T-Bar'], ['meadows', 'Landmine einarmig (Meadows)'], ['dbrow', 'Kurzhantel einarmig'], ['csrow', 'Kurzhantel brustgestützt'], ['sealrow', 'Kurzhantel auf hoher Bank (Seal Row)']]],
+  ['Rudern vorgebeugt', 'Gerät', [['bbrow', 'Langhantel, Obergriff'], ['ugbbrow', 'Langhantel, Untergriff'], ['pendlay', 'Langhantel vom Boden (Pendlay)'], ['tbarrow', 'T-Bar'], ['meadows', 'Landmine einarmig (Meadows)'], ['dbrow', 'Kurzhantel einarmig'], ['csrow', 'Kurzhantel brustgestützt'], ['kbrow', 'Kettlebell einarmig'], ['sealrow', 'Kurzhantel auf hoher Bank (Seal Row)']]],
   ['Kreuzheben', 'Art', [['deadlift', 'Klassisch, Langhantel'], ['rdl', 'Rumänisch, Langhantel'], ['dbrdl', 'Rumänisch, Kurzhantel'], ['slrdl', 'Rumänisch, einbeinig'], ['stiffdl', 'Gestreckte Beine'], ['sumodl', 'Sumo'], ['trapdl', 'Trap Bar'], ['kbdl', 'Kettlebell'], ['rackpull', 'Rack Pull (ab Knie)']]],
   ['Shrugs', 'Gerät', [['dbshrug', 'Kurzhantel'], ['bbshrug', 'Langhantel']]],
   ['Rückenstrecken', 'Gerät', [['hyperext', 'Hyperextension-Bank'], ['backextmach', 'Maschine']]],
-  ['Bankdrücken', 'Gerät', [['bbbench', 'Langhantel'], ['dbbench', 'Kurzhantel'], ['smithbench', 'Multipresse'], ['chestpress', 'Maschine'], ['cablepress', 'Kabel stehend'], ['floorpress', 'Kurzhantel am Boden'], ['squeezepress', 'Kurzhantel zusammengedrückt'], ['closebench', 'Langhantel, enger Griff']]],
+  ['Bankdrücken', 'Gerät', [['bbbench', 'Langhantel'], ['dbbench', 'Kurzhantel'], ['smithbench', 'Multipresse'], ['chestpress', 'Maschine'], ['cablepress', 'Kabel stehend'], ['floorpress', 'Kurzhantel am Boden'], ['kbfloor', 'Kettlebell am Boden'], ['squeezepress', 'Kurzhantel zusammengedrückt'], ['closebench', 'Langhantel, enger Griff']]],
   ['Schrägbankdrücken', 'Gerät', [['bbincline', 'Langhantel'], ['incline', 'Kurzhantel'], ['smithincline', 'Multipresse'], ['inclinemach', 'Maschine']]],
   ['Negativ-Bankdrücken', 'Gerät', [['declinebench', 'Langhantel'], ['dbdecline', 'Kurzhantel']]],
   ['Flys', 'Gerät', [['pecdeck', 'Butterfly-Maschine'], ['dbfly', 'Kurzhantel flach'], ['inclinefly', 'Kurzhantel schräg'], ['cablefly', 'Kabel mittig'], ['highcablefly', 'Kabel von oben'], ['lowcablefly', 'Kabel von unten']]],
   ['Liegestütze', 'Art', [['pushup', 'Normal'], ['kneepush', 'Auf den Knien'], ['inclinepush', 'Hände erhöht'], ['declinepush', 'Füße erhöht'], ['diamondpush', 'Enger Griff (Diamant)']]],
   ['Dips', 'Gerät', [['dips', 'Barren'], ['assistdip', 'Assistiert (Maschine)'], ['dipmach', 'Dip-Maschine'], ['benchdip', 'An der Bank']]],
-  ['Schulterdrücken', 'Gerät', [['dbohp', 'Kurzhantel stehend'], ['seatdbohp', 'Kurzhantel sitzend'], ['arnold', 'Arnold Press'], ['bbohp', 'Langhantel'], ['smithohp', 'Multipresse'], ['shouldermach', 'Maschine'], ['landmine', 'Landmine halbkniend']]],
+  ['Schulterdrücken', 'Gerät', [['dbohp', 'Kurzhantel stehend'], ['seatdbohp', 'Kurzhantel sitzend'], ['arnold', 'Arnold Press'], ['bbohp', 'Langhantel'], ['smithohp', 'Multipresse'], ['shouldermach', 'Maschine'], ['landmine', 'Landmine halbkniend'], ['kbpress', 'Kettlebell']]],
   ['Seitheben', 'Gerät', [['latraise', 'Kurzhantel stehend'], ['seatlatraise', 'Kurzhantel sitzend'], ['cablelat', 'Kabel'], ['latraisemach', 'Maschine']]],
   ['Frontheben', 'Gerät', [['frontraise', 'Kurzhantel'], ['cablefront', 'Kabel'], ['platefront', 'Hantelscheibe']]],
   ['Aufrechtes Rudern', 'Gerät', [['uprightrow', 'SZ-Stange'], ['cableupright', 'Kabel']]],
   ['Hintere Schulter', 'Gerät', [['reversefly', 'Reverse-Butterfly-Maschine'], ['cablerear', 'Kabel über Kreuz'], ['reardelt', 'Kurzhantel vorgebeugt']]],
-  ['Bizeps-Curls', 'Gerät', [['curl', 'Kurzhantel'], ['bbcurl', 'Langhantel'], ['ezcurl', 'SZ-Stange'], ['cablecurl', 'Kabel'], ['bayesian', 'Kabel, Arm hinter dem Körper'], ['inclinecurl', 'Kurzhantel auf der Schrägbank'], ['conccurl', 'Kurzhantel sitzend (Konzentration)']]],
+  ['Bizeps-Curls', 'Gerät', [['curl', 'Kurzhantel'], ['kbcurl', 'Kettlebell'], ['bbcurl', 'Langhantel'], ['ezcurl', 'SZ-Stange'], ['cablecurl', 'Kabel'], ['bayesian', 'Kabel, Arm hinter dem Körper'], ['inclinecurl', 'Kurzhantel auf der Schrägbank'], ['conccurl', 'Kurzhantel sitzend (Konzentration)']]],
   ['Scottcurls', 'Gerät', [['preacher', 'SZ-Stange'], ['dbpreacher', 'Kurzhantel einarmig'], ['curlmach', 'Maschine'], ['spidercurl', 'Bauchlage auf der Schrägbank (Spider)']]],
   ['Hammer- und Reverse-Curls', 'Griff', [['hammer', 'Hammergriff, Kurzhantel'], ['ropehammer', 'Hammergriff, Seil'], ['revcurl', 'Obergriff (Reverse)'], ['zottman', 'Wechselgriff (Zottman)']]],
   ['Trizepsdrücken am Kabel', 'Aufsatz', [['pushdown', 'Stange'], ['ropepush', 'Seil'], ['onearmpush', 'Einarmig']]],
   ['Trizeps über Kopf', 'Gerät', [['ohext', 'Kabel'], ['dbohext', 'Kurzhantel'], ['trimach', 'Maschine']]],
   ['French Press', 'Gerät', [['skull', 'SZ-Stange'], ['dbskull', 'Kurzhantel']]],
   ['Trizeps-Kickbacks', 'Gerät', [['trikick', 'Kurzhantel'], ['cablekick', 'Kabel']]],
-  ['Kniebeuge', 'Art', [['lbsquat', 'Langhantel'], ['frontsquat', 'Langhantel vorne (Front)'], ['gobletsq', 'Kurzhantel (Goblet)'], ['gobletslow', 'Goblet, 3 s ablassen'], ['sumosq', 'Sumo, Kurzhantel'], ['boxsquat', 'Auf Box'], ['smithsquat', 'Multipresse'], ['hacksquat', 'Hackenschmidt-Maschine'], ['pendulumsq', 'Pendel-Maschine'], ['beltsquat', 'Belt Squat'], ['hackslide', 'Multipresse, Füße weit vorne'], ['airsquat', 'Ohne Gewicht']]],
+  ['Kniebeuge', 'Art', [['lbsquat', 'Langhantel'], ['frontsquat', 'Langhantel vorne (Front)'], ['gobletsq', 'Kurzhantel (Goblet)'], ['gobletslow', 'Goblet, 3 s ablassen'], ['kbgoblet', 'Kettlebell (Goblet)'], ['kbsumo', 'Sumo, Kettlebell'], ['sumosq', 'Sumo, Kurzhantel'], ['boxsquat', 'Auf Box'], ['smithsquat', 'Multipresse'], ['hacksquat', 'Hackenschmidt-Maschine'], ['pendulumsq', 'Pendel-Maschine'], ['beltsquat', 'Belt Squat'], ['hackslide', 'Multipresse, Füße weit vorne'], ['airsquat', 'Ohne Gewicht']]],
   ['Beinpresse', 'Art', [['legpress', 'Beidbeinig'], ['legpress1', 'Einbeinig']]],
   ['Beinstrecker', 'Art', [['legext', 'Beidbeinig'], ['legext1', 'Einbeinig']]],
-  ['Ausfallschritte', 'Art', [['lunge', 'Rückwärts'], ['fwdlunge', 'Vorwärts'], ['walklunge', 'Gehend'], ['bblunge', 'Langhantel'], ['latlunge', 'Seitlich'], ['curtsy', 'Über Kreuz (Curtsy)']]],
+  ['Ausfallschritte', 'Art', [['lunge', 'Rückwärts'], ['fwdlunge', 'Vorwärts'], ['walklunge', 'Gehend'], ['bblunge', 'Langhantel'], ['latlunge', 'Seitlich'], ['curtsy', 'Über Kreuz (Curtsy)'], ['kblunge', 'Kettlebell']]],
   ['Split Squat', 'Art', [['splitsquat', 'Hinterer Fuß am Boden'], ['bss', 'Hinterer Fuß auf der Bank (Bulgarian)']]],
   ['Hip Thrust', 'Gerät', [['hipthrust', 'Langhantel'], ['glutemach', 'Maschine'], ['smiththrust', 'Multipresse'], ['hipthrust1', 'Einbeinig']]],
   ['Glute Bridge', 'Art', [['bridge', 'Körpergewicht'], ['glutebridge1', 'Einbeinig'], ['bbbridge', 'Langhantel']]],
@@ -3878,7 +3889,7 @@ function renderSetup() {
   hcClear();
   let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><div class="eyebrow">Trainingsplan, Ziele und Einstellungen</div><h1>Plan</h1></div></div>`;
   const pl = S.profile.plan;
-  h += pl ? `<div class="card pad ga-card on"><div class="ga-top"><span class="row-name" style="font-size:18px">Ziel-Assistent</span><span class="ga-badge">Aktiv</span></div><div class="ga-goal">${{ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' }[pl.goal]}</div><div class="cap" style="font-size:14px;margin:2px 0 12px">${pl.span === '7' ? (legacy() ? 'Bis Mitte Januar' : '7 Wochen') : pl.span === '13' ? '3 Monate' : '6 Monate'} · Leere Zielfelder unten füllt der Assistent automatisch.</div><button class="btn pri" id="gaOpen">Fragen neu beantworten</button></div>` : `<div class="card pad ga-card"><div class="row-name" style="font-size:18px">Ziel-Assistent</div><div class="cap" style="font-size:14px;margin:4px 0 12px">${(rehaOn() ? '6 kurze Fragen zu Ziel, Zeitraum und Beschwerden.' : '5 kurze Fragen zu Ziel und Zeitraum.') + ' Danach schlägt dir die App für jede Übung ein Zielgewicht vor.'}</div><button class="btn pri" id="gaOpen">${pl ? 'Fragen neu beantworten' : 'Ziele vorschlagen lassen'}</button></div>`;
+  h += pl ? `<div class="card pad ga-card on"><div class="ga-top"><span class="row-name" style="font-size:18px">Ziel-Assistent</span><span class="ga-badge">Aktiv</span></div><div class="ga-goal">${{ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' }[pl.goal]}</div><div class="cap" style="font-size:14px;margin:2px 0 12px">${pl.span === '7' ? (legacy() ? 'Bis Mitte Januar' : '7 Wochen') : pl.span === '13' ? '3 Monate' : '6 Monate'} · Leere Zielfelder unten füllt der Assistent automatisch.</div><button class="btn pri" id="gaOpen">Fragen neu beantworten</button></div>` : `<div class="card pad ga-card"><div class="row-name" style="font-size:18px">Ziel-Assistent</div><div class="cap" style="font-size:14px;margin:4px 0 12px">${(rehaOn() ? '6 kurze Fragen zu Ziel, Zeitraum und Beschwerden.' : '5 kurze Fragen zu Ziel und Zeitraum.') + ' Danach schlägt dir die App für jede Übung ein Zielgewicht vor.'}</div><button class="btn pri" id="gaOpen">${pl ? 'Fragen neu beantworten' : 'Ziele vorschlagen lassen'}</button></div>`;
   h += `<h2>Abwechslung</h2><div class="card pad"><label class="tgl"><span><span class="row-name">Übungen wöchentlich variieren</span><span class="cap" style="display:block;margin-top:2px">Die erste Übung jedes Tages bleibt gleich, damit du deinen Fortschritt messen kannst. Alle anderen wechseln jede Woche zu einer ähnlichen Übung. Einzelne Übungen tauschst du jederzeit im Training.</span></span><input type="checkbox" id="rotate" ${S.profile.rotate ? 'checked' : ''}><i></i></label></div>`;
   h += `<h2>Körpergewicht</h2><div class="card pad"><div class="setup-grid two" style="margin-top:0"><div class="field"><label for="bwStart">Start (kg)</label><input class="inp" id="bwStart" data-p="bwStart" inputmode="decimal" value="${S.profile.bwStart != null ? esc(fmt(num(S.profile.bwStart))) : ''}" placeholder="z. B. 82"></div><div class="field"><label for="bwGoal">Ziel (kg)</label><input class="inp" id="bwGoal" data-p="bwGoal" inputmode="decimal" value="${S.profile.bwGoal != null ? esc(fmt(num(S.profile.bwGoal))) : ''}" placeholder="${bwGoalVal() != null ? esc(fmt(bwGoalVal())) : 'z. B. 79,5'}"></div></div><div class="cap" style="margin-top:8px">${legacy() ? 'Realistisch bis Mitte Januar: 2–3 kg weniger bei gleichen oder steigenden Gewichten.' : 'Realistisch: etwa 0,5 % des Körpergewichts pro Woche, bei gleichen oder steigenden Gewichten.'}</div></div>`;
   h += planEditorHTML();
@@ -3988,11 +3999,11 @@ setInterval(suppTick, 20000);
 
 /* ---------- goals: assistant + auto goals ---------- */
 const GA_Q = [
-  { k: 'goal', q: 'Was ist dein Hauptziel?', o: [['recomp', 'Fett verlieren und Muskeln aufbauen'], ['muscle', 'Vor allem Muskeln aufbauen'], ['fat', 'Vor allem Fett verlieren'], ['strength', 'Vor allem stärker werden']] },
+  { k: 'goal', q: 'Was ist dein Hauptziel?', o: [['recomp', 'Fett verlieren und Muskeln aufbauen'], ['muscle', 'Vor allem Muskeln aufbauen'], ['fat', 'Vor allem Fett verlieren'], ['strength', 'Vor allem stärker werden'], ['fit', 'Fitter und ausdauernder werden'], ['health', 'Gesund und beweglich bleiben']], when: () => !(PG.on && S.profile.bk) },
   { k: 'span', q: 'Bis wann?', o: [['7', '7 Wochen'], ['13', '3 Monate'], ['26', '6 Monate']] },
   { k: 'exp', q: 'Wie lange trainierst du schon regelmäßig?', o: [['1', 'Unter 1 Jahr'], ['2', '1–3 Jahre'], ['3', 'Über 3 Jahre']], when: () => !S.profile.exp || !!S.profile.plan },
   { k: 'pain', get q() { return `Wie fühlt sich ${rehaLegacy() ? 'die Leiste' : rehaPlace()} beim Training gerade an?`; }, o: [['0', 'Meist 0–2 von 10'], ['3', 'Oft 3–4 von 10'], ['5', '5 oder mehr']], when: () => rehaOn() },
-  { k: 'rate', q: 'Wie schnell willst du abnehmen?', o: [['0.25', 'Entspannt, ca. 0,25 % pro Woche'], ['0.5', 'Normal, ca. 0,5 % pro Woche'], ['0.75', 'Zügig, ca. 0,75 % pro Woche']], when: a => a.goal !== 'muscle' && a.goal !== 'strength' },
+  { k: 'rate', q: 'Wie schnell willst du abnehmen?', o: [['0.25', 'Entspannt, ca. 0,25 % pro Woche'], ['0.5', 'Normal, ca. 0,5 % pro Woche'], ['0.75', 'Zügig, ca. 0,75 % pro Woche']], when: a => a.goal === 'fat' || a.goal === 'recomp' },
   { k: 'bw', q: 'Was wiegst du aktuell?', input: 'kg' },
   { k: 'name', q: 'Wie dürfen wir dich nennen?', text: 1 },
   { k: 'times', q: 'Wann trainierst du meistens?', times: 1 },
@@ -4016,7 +4027,7 @@ function goalGain(ex, plan) {
   const m = MUS[ex] || {}, legs = (m.Beine || 0) + (m['Po & Beinbeuger'] || 0) >= 1, x = String(plan.exp || '2');
   let rate = (legs ? { 1: .0225, 2: .0075, 3: .003 } : { 1: .015, 2: .005, 3: .002 })[x] || .005;
   if (ISO_EX.includes(ex)) rate *= .75;
-  rate *= { muscle: 1, strength: 1.15, fat: .5, recomp: .75 }[plan.goal] || .75;
+  rate *= { muscle: 1, strength: 1.15, fat: .5, recomp: .75, fit: .6, health: .5 }[plan.goal] || .75;
   if (legs) { const p = { 0: 1, 3: .5, 5: 0 }[plan.pain]; if (p != null) rate *= p; }
   return Math.min({ 1: .3, 2: .15, 3: .07 }[x] || .15, rate * (+plan.span || 13));
 }
@@ -4035,9 +4046,9 @@ function goalInfo(ex, plan) {
 }
 function autoGoal(ex, plan) { const i = goalInfo(ex, plan); return i ? i.g : null; }
 function goalOf(ex) { const g = num((S.profile.goals || {})[ex]); if (g != null) return g; return autoGoal(ex); }
-function bwGoalFrom(a) { const bw = num(a.bw); if (bw == null) return null; const r = a.goal === 'muscle' || a.goal === 'strength' ? 0 : +(a.rate || .5) / 100; return r ? roundTo(bw * (1 - r * (+a.span || 7)), .5) : null; }
+function bwGoalFrom(a) { const bw = num(a.bw); if (bw == null) return null; const r = a.goal === 'fat' || a.goal === 'recomp' ? +(a.rate || .5) / 100 : 0; return r ? roundTo(bw * (1 - r * (+a.span || 7)), .5) : null; }
 const GA = { step: 0, a: {} };
-function openGoalAssistant() { const T = calTimes(); GA.step = 0; GA.a = Object.assign({ exp: S.profile.exp }, S.profile.plan || {}, { bw: bwNow() || S.profile.bwStart || '', name: userName() || '', wk: T.wk, we: T.we, supps: suppList().map(x => x.id), sT: (suppList()[0] || {}).times ? suppList()[0].times[0] : '20:00' }); renderGA(); showSheet(); }
+function openGoalAssistant() { const T = calTimes(); GA.step = 0; GA.a = Object.assign({ exp: S.profile.exp }, S.profile.bk && BK2GA[S.profile.bk.goal] ? { goal: BK2GA[S.profile.bk.goal] } : {}, S.profile.plan || {}, { bw: bwNow() || S.profile.bwStart || '', name: userName() || '', wk: T.wk, we: T.we, supps: suppList().map(x => x.id), sT: (suppList()[0] || {}).times ? suppList()[0].times[0] : '20:00' }); renderGA(); showSheet(); }
 const suppChoices = () => { const m = new Map(); suppList().concat(SUPP_DEF).forEach(x => { if (!m.has(x.id)) m.set(x.id, x); }); return [...m.values()]; };
 function gaReadExtra(q) {
   if (q.text) GA.a.name = ($('#gaName').value || '').trim().slice(0, 30);
@@ -4069,7 +4080,7 @@ function renderGA() {
     bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal ? '' : (GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
   } else {
     const a = GA.a, bwg = bwGoalFrom(a);
-    const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' };
+    const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' };
     h += `<h1 class="ex-name">Deine Ziele für ${a.span === '7' ? 'die nächsten 7 Wochen' : a.span === '13' ? '3 Monate' : '6 Monate'}</h1>`;
     h += `<div class="hint"><div><b>${names[a.goal]}.</b> ${a.pain === '5' ? `Bei Schmerz 5+ bleiben die Beinziele auf dem Startwert, bis ${rehaLegacy() ? 'die Leiste' : rehaPlace()} ruhiger ist.` : a.pain === '3' ? 'Bei Schmerz 3–4 steigen die Beinziele nur halb so schnell.' : 'Kaum Beschwerden, also normale Steigerung.'} Grundlage: ca. ${a.goal === 'strength' ? '1–2' : '0,5–1,5'} % mehr Gewicht pro Woche, je nach Übung.</div></div>`;
     h += `<div class="card">`;
@@ -4699,6 +4710,7 @@ async function woShare(sid) {
 }
 $('#sheet').addEventListener('click', e => { const b = e.target.closest('#woShare'); if (!b || !SH.wo) return; woShare(SH.wo); });
 $('#sheet').addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('wo-ex') && SH.woOpen) { if (d.open) SH.woOpen.add(d.dataset.wox); else SH.woOpen.delete(d.dataset.wox); } }, true);
+$('#sheet').addEventListener('toggle', e => { if (e.target && e.target.id === 'wzFine') WZ.fineOpen = e.target.open; }, true);
 $('#sheet').addEventListener('click', e => {
   const b = e.target.closest('[data-wsw]'); if (!b) return;
   const [sid, ex, i] = b.dataset.wsw.split('|'), s = S.sessions[sid], x = s && s.ex && s.ex[ex] && s.ex[ex][+i]; if (!x) return;
@@ -5959,63 +5971,274 @@ const EASY = { bss: 'splitsquat', trapdl: 'legpress', rdl: 'hyperext', latpull: 
 const FOCUS = [['full', 'Ganzkörper', 'Jedes Training der ganze Körper. 2–4 Tage, ideal für Einsteiger und wenig Zeit.'], ['ul', 'Oberkörper / Unterkörper', 'Abwechselnd oben und unten. Ideal bei 4 Tagen, mehr Volumen pro Muskel.'], ['ppl', 'Push / Pull / Beine', 'Drücken, Ziehen, Beine. 3 oder 6 Tage, für Erfahrene.'], ['bal', 'Ausgewogen', 'Bis 3 Tage Ganzkörper, ab 4 Tagen Ober- und Unterkörper im Wechsel.'], ['lower', 'Beine, Po und Bauch', 'Vor allem Beine, Po und Bauch, dazu allgemeine Übungen für den Oberkörper.'], ['upper', 'Oberkörper und Rücken', 'Mehr für Rücken, Brust, Schultern und Arme, dazu Beine.'], ['empty', 'Leer', 'Du stellst deine Übungen selbst zusammen.']];
 const LVL = [['1', 'Einsteiger', 'Unter 1 Jahr. Mehr geführte Geräte, etwas weniger Sätze.'], ['2', 'Etwas Erfahrung', '1 bis 3 Jahre regelmäßiges Training.'], ['3', 'Erfahren', 'Über 3 Jahre. Mehr freie Gewichte.']];
 const COPEN_IT = () => T('copen', 2, '15–20', { rir: '–', type: 'iso', side: 1, rest: 45, note: 'Stufe siehe Plan-Tab. Schmerz höchstens 2/10.' });
-const WZ = { step: 0, days: [1, 3, 5], focus: 'bal', exp: '2', warm: 'erg', mob: true, reha: false, areas: [], lvl: 2, sw: false };
+const WZ = { step: 0, days: [1, 3, 5], focus: 'bal', exp: '2', warm: 'erg', mob: true, reha: false, areas: [], lvl: 2, sw: false,
+  goal: 'muscle', xp: 2, min: 60, place: 'gym', eq: [], bf: 'bal', split: 'auto', load: 'std', ss: true, fineOpen: false };
+/* BK-START ---------- Plan-Baukasten (Jonas 2026-12-20): 7 einfache Fragen -> eigener Plan ----------
+   Grundlage ACSM Position Stand 2026 + Meta-Analysen (Analyse-Doc „Trainingsarten und Plan-Fragen“):
+   jeder Muskel ≥ 2× pro Woche, Stil steuert Wiederholungen/Pause/Sätze, Gerät frei wählbar, Zeit = harte Grenze.
+   a = { goal: muscle|strength|fat|fit|health, exp: 1–4, days: [wd], min: 30|45|60|75, place: gym|homedb|homebw|out,
+         eq: [free|machine|cable|kb|bw] (leer = egal), focus: bal|lower|upper|arms|core, split: auto|full|ul|ppl,
+         load: std|heavy|light, ss: true|false } */
+const BK_STYLE = {
+  muscle:   { name: 'Muskelaufbau', main: ['8–12', 120], acc: ['10–15', 75], rir: '1–2', sets: [2, 3, 3, 4] },
+  strength: { name: 'Kraft', main: ['4–6', 180], acc: ['8–10', 90], rir: '2', sets: [2, 3, 3, 4] },
+  fat:      { name: 'Muskelaufbau, dichter', main: ['8–12', 90], acc: ['10–15', 60], rir: '1–2', sets: [2, 3, 3, 3] },
+  fit:      { name: 'Kraftausdauer', main: ['15–20', 45], acc: ['15–20', 30], rir: '1–3', sets: [2, 2, 3, 3] },
+  health:   { name: 'Gesund und fit', main: ['10–15', 90], acc: ['10–15', 60], rir: '2–3', sets: [2, 2, 3, 3] },
+};
+// Plätze nach Bewegungsart; Kandidaten in sinnvoller Reihenfolge, die Auswahl nimmt Ort, Vorliebe und Erfahrung dazu
+const BK_SLOT = {
+  squat: ['gobletsq', 'kbgoblet', 'legpress', 'hacksquat', 'lbsquat', 'smithsquat', 'frontsquat', 'beltsquat', 'pendulumsq', 'sumosq', 'kbsumo', 'airsquat'],
+  hinge: ['rdl', 'dbrdl', 'trapdl', 'kbswing', 'kbdl', 'hyperext', 'deadlift', 'backextmach', 'pullthrough', 'superman'],
+  glute: ['hipthrust', 'glutemach', 'smiththrust', 'kbswing', 'glutebridge1', 'hipthrust1'],
+  lunge: ['bss', 'splitsquat', 'stepup', 'lunge', 'walklunge', 'fwdlunge', 'legpress1', 'kblunge', 'bblunge', 'curtsy', 'cossack'],
+  hpush: ['dbbench', 'chestpress', 'bbbench', 'smithbench', 'cablepress', 'floorpress', 'kbfloor', 'pushup', 'kneepush'],
+  ipush: ['incline', 'inclinemach', 'bbincline', 'cablepress', 'floorpress', 'inclinepush', 'pushup'],
+  vpush: ['dbohp', 'shouldermach', 'kbpress', 'bbohp', 'seatdbohp', 'landmine', 'arnold', 'smithohp', 'pikepush'],
+  hpull: ['cablerow', 'dbrow', 'rowmach', 'kbrow', 'seatedrow', 'csrow', 'bbrow', 'highrow', 'tbarrow', 'invrow', 'ringrow'],
+  vpull: ['latpull', 'latpullmach', 'assistpull', 'pullup', 'latclose', 'chinup', 'neutralpull', 'straightarm', 'dbpullover'],
+  delt: ['latraise', 'cablelat', 'latraisemach', 'seatlatraise', 'pikepush'],
+  rdelt: ['facepull', 'reversefly', 'reardelt', 'cablerear', 'ytw'],
+  bi: ['curl', 'cablecurl', 'hammer', 'curlmach', 'kbcurl', 'ezcurl', 'bbcurl', 'chinup'],
+  tri: ['pushdown', 'ropepush', 'dbohext', 'trimach', 'ohext', 'dips', 'benchdip', 'diamondpush'],
+  hcurl: ['legcurl', 'seatedcurl', 'slrdl', 'ballcurl', 'glutebridge1'],
+  quadx: ['legext', 'splitsquat', 'stepup', 'cossack'],
+  calf: ['calf', 'seatedcalf', 'calf1'],
+  core: ['plank', 'pallof', 'cablecrunch', 'deadbug', 'abmach', 'woodchop', 'hanglegraise', 'revcrunch', 'kbrussian', 'hollow', 'crunch'],
+  abd: ['abductor', 'cableabd', 'firehydrant'],
+  kick: ['kickback', 'kickbackmach', 'donkeykick'],
+};
+// Ersatz, wenn am Ort nichts für den Platz da ist (z. B. Latzug zuhause -> Rudern)
+const BK_ALT = { vpull: 'hpull', hcurl: 'hinge', quadx: 'lunge', delt: 'vpush', rdelt: 'hpull', abd: 'glute', kick: 'glute' };
+// Tage: Titel = Trainingsart; die App ergänzt bei gleichen Namen den Schwerpunkt („Ganzkörper · Beine“)
+const BK_DAYS = {
+  full: [['Ganzkörper', ['squat', 'hpush', 'vpull', 'hinge', 'delt', 'core', 'calf']],
+    ['Ganzkörper', ['hinge', 'hpull', 'vpush', 'lunge', 'bi', 'tri', 'rdelt']],
+    ['Ganzkörper', ['ipush', 'squat', 'hpull', 'glute', 'delt', 'tri', 'core']],
+    ['Ganzkörper', ['glute', 'vpull', 'lunge', 'hpush', 'hcurl', 'bi', 'abd']]],
+  ul: [['Oberkörper', ['hpush', 'hpull', 'vpush', 'vpull', 'delt', 'bi', 'tri']],
+    ['Unterkörper', ['squat', 'hinge', 'lunge', 'hcurl', 'calf', 'core']],
+    ['Oberkörper', ['vpull', 'ipush', 'hpull', 'vpush', 'rdelt', 'tri', 'bi']],
+    ['Unterkörper', ['hinge', 'squat', 'glute', 'quadx', 'calf', 'core']]],
+  ppl: [['Push', ['hpush', 'vpush', 'ipush', 'delt', 'tri']],
+    ['Pull', ['vpull', 'hpull', 'rdelt', 'bi', 'hinge']],
+    ['Beine', ['squat', 'hinge', 'lunge', 'hcurl', 'calf', 'core']]],
+};
+// Fokus: zusätzliche Plätze vorne im Training, eigene Sätze +1
+const BK_FOCUS = { lower: ['glute', 'abd'], upper: ['hpull', 'delt'], arms: ['bi', 'tri'], core: ['core'], bal: [] };
+const BK_FOCUS_SLOTS = { lower: ['squat', 'hinge', 'glute', 'lunge', 'hcurl', 'quadx', 'abd', 'kick', 'calf'], upper: ['hpush', 'ipush', 'vpush', 'hpull', 'vpull', 'delt', 'rdelt'], arms: ['bi', 'tri'], core: ['core'] };
+const BK_GRP = { Kurzhantel: 'free', Langhantel: 'free', 'SZ-Stange': 'free', 'Trap Bar': 'free', Landmine: 'free', Hantelscheibe: 'free', Maschine: 'machine', Multipresse: 'machine', Kabel: 'cable', Kettlebell: 'kb', 'Körpergewicht': 'bw', Schlingentrainer: 'bw' };
+// mit einer Kettlebell genauso machbar (Kurzhantel-Übungen); der Katalog hat erst zwei echte Kettlebell-Übungen
+const BK_KB = ['gobletsq', 'sumosq', 'csrow', 'dbrow', 'lunge', 'fwdlunge', 'stepup', 'dbohp', 'dbrdl', 'farmer', 'splitsquat'];
+// für Neue zu schwer zu lernen (Langhantel-Grundübungen, schwere Körpergewichts-Übungen)
+const BK_HARD = ['lbsquat', 'frontsquat', 'deadlift', 'bbbench', 'bbohp', 'bbrow', 'bbincline', 'bblunge', 'trapdl', 'pullup', 'chinup', 'neutralpull', 'dips', 'pikepush', 'hanglegraise', 'abwheel', 'pistol', 'tbarrow', 'cossack', 'hollow', 'diamondpush', 'kbswing'];
+// brauchen eine Stange oder einen Barren: nicht für „Zuhause ohne Geräte“
+const BK_BAR = ['pullup', 'chinup', 'neutralpull', 'hanglegraise', 'dips', 'toestobar', 'deadhang'];
+const BK_PLACE = { gym: () => true, homedb: (g, e) => g === 'bw' || g === 'kb' || e === 'Kurzhantel' || e === 'Hantelscheibe', homebw: (g, e) => e === 'Körpergewicht', out: (g, e) => e === 'Körpergewicht' };
+function bkGrp(id) { return BK_GRP[eqOf(id)] || 'other'; }
+function bkOk(id, a) { if (!EX[id]) return false; const e = eqOf(id), g = BK_GRP[e]; if (!g) return false; if (a.place === 'homedb' && BK_KB.includes(id) && (a.eq || []).includes('kb')) return true; if (a.place === 'homebw' && BK_BAR.includes(id)) return false; return (BK_PLACE[a.place] || BK_PLACE.gym)(g, e); }
+// 0 = Lieblingsgerät, 1 = mit Kettlebell genauso machbar, 10 = anderes Gerät
+function bkLike(id, a) { const eq = a.eq || []; if (!eq.length || eq.includes(bkGrp(id))) return 0; return eq.includes('kb') && BK_KB.includes(id) ? 1 : 10; }
+function bkPick(slot, a, used, day, depth) {
+  const L = (BK_SLOT[slot] || []).filter(id => bkOk(id, a) && !day.includes(id));
+  if (!L.length) return depth < 2 && BK_ALT[slot] ? bkPick(BK_ALT[slot], a, used, day, depth + 1) : null;
+  const beg = (+a.exp || 2) <= 2;
+  const kbAny = !(a.eq || []).length || a.goal === 'strength' && !(a.eq || []).includes('kb');
+  const score = id => bkLike(id, a) + (kbAny && bkGrp(id) === 'kb' ? 2 : 0) + (beg && BK_HARD.includes(id) ? 6 : 0) + (beg && bkGrp(id) === 'machine' && !(a.eq || []).length ? -0.5 : 0) + (used[id] || 0) * 3 + L.indexOf(id) * 0.1;
+  return L.slice().sort((x, y) => score(x) - score(y))[0];
+}
+function bkSplit(a) {
+  const n = (a.days || []).length, s = a.split && a.split !== 'auto' ? a.split : null;
+  if (s) return s;
+  if (n <= 3 || (+a.exp || 2) <= 2 && n <= 4) return 'full';
+  return n === 4 ? 'ul' : 'mix';
+}
+function bkTemplates(a, n) {
+  const sp = bkSplit(a);
+  if (sp === 'mix') return n === 5 ? [BK_DAYS.ppl[0], BK_DAYS.ppl[1], BK_DAYS.ppl[2], BK_DAYS.ul[0], BK_DAYS.ul[1]] : BK_DAYS.ppl.concat(BK_DAYS.ppl);
+  const L = BK_DAYS[sp] || BK_DAYS.full; return Array.from({ length: n }, (_, i) => L[i % L.length]);
+}
+// Minuten eines Trainings: Satz ca. 40 s + Pause, je Übung 1 Min Einrichten; Supersatz: erste Pause entfällt
+function bkMinutes(items) { return items.reduce((t, it) => t + 1 + it.sets * (40 + (it.rest || 0)) / 60, 0); }
+function bkStyle(a) {
+  const st = Object.assign({}, BK_STYLE[a.goal] || BK_STYLE.muscle), exp = Math.min(4, Math.max(1, +a.exp || 2));
+  st.main = st.main.slice(); st.acc = st.acc.slice();
+  if (a.goal === 'strength' && exp <= 2) { st.main = ['6–10', 150]; st.name = 'Kraft, Einstieg'; } // erst Technik und Grundkraft
+  if (a.load === 'heavy') { st.main = a.goal === 'strength' ? ['3–5', 210] : ['6–8', 150]; st.acc = ['8–10', 90]; }
+  if (a.load === 'light') { st.main = ['12–15', 75]; st.acc = ['15–20', 45]; }
+  st.n = st.sets[exp - 1]; st.exp = exp; return st;
+}
+function bkItem(id, main, st, extra) {
+  const t = (TRACK[id] || {}).type || 'w', o = { ex: id, sets: Math.max(2, st.n - (main ? 0 : 1) + (extra || 0)), rir: st.rir };
+  const [reps, rest] = main ? st.main : st.acc;
+  if (t === 'iso') { o.type = 'iso'; o.reps = st.key === 'fit' ? '45–60' : '30–45'; o.rest = 60; o.rir = '–'; }
+  else if (t === 'bw') { o.type = 'bw'; o.reps = /^[3-6]–/.test(reps) ? '6–10' : reps; o.rest = rest; }
+  else { o.reps = reps; o.rest = rest; }
+  if ((TRACK[id] || {}).side) o.side = 1;
+  if (main && o.sets > 4) o.sets = 4;
+  return o;
+}
+function bkBuild(a) {
+  a = Object.assign({ goal: 'muscle', exp: 2, days: [1, 3, 5], min: 60, place: 'gym', eq: [], focus: 'bal', split: 'auto', load: 'std', ss: true }, a || {});
+  const st = bkStyle(a); st.key = a.goal;
+  const ds = WD_ORDER.filter(w => a.days.includes(w)), tpl = bkTemplates(a, ds.length), used = {};
+  const fx = BK_FOCUS[a.focus] || [], fset = BK_FOCUS_SLOTS[a.focus] || [];
+  const out = ds.map((wd, i) => {
+    const [title, base] = tpl[i];
+    // Fokus-Plätze kommen nach den zwei Grundübungen dazu, damit sie auch bei wenig Zeit bleiben
+    let slots = base.slice(0, 2).concat(fx.filter(s => !base.includes(s) || s === 'core' ? !base.includes(s) : false), base.slice(2));
+    const legDay = title === 'Unterkörper' || title === 'Beine', upDay = title === 'Oberkörper' || title === 'Push' || title === 'Pull';
+    if (a.focus === 'lower' && upDay || (a.focus === 'upper' || a.focus === 'arms') && legDay) slots = base.slice();
+    slots = slots.slice(0, (+a.exp || 2) <= 2 || a.goal === 'fit' ? 6 : 7); // Neue und Zirkel: höchstens 6 Übungen
+    const day = [], items = [];
+    slots.forEach((s, j) => { const id = bkPick(s, a, used, day, 0); if (!id) return; day.push(id); used[id] = (used[id] || 0) + 1; items.push(bkItem(id, j < 2, st, fset.includes(s) && a.focus !== 'bal' ? 1 : 0)); });
+    return { wd, title, items };
+  });
+  // Zeitprobe: erst Supersätze (Ergänzungen paarweise), dann hinten kürzen, dann Sätze runter; bei viel Zeit mehr Sätze
+  const budget = Math.max(20, (+a.min || 60) - 8), circuit = a.goal === 'fit';
+  out.forEach(d => {
+    const pair = () => { for (let j = 2; j + 1 < d.items.length; j += 2) { if (d.items[j].ss || d.items[j + 1].ss) continue; const l = String.fromCharCode(83 + (j >> 1) % 7); d.items[j].ss = l; d.items[j + 1].ss = l; d.items[j].rest = 0; } };
+    if (circuit) pair();
+    if (bkMinutes(d.items) > budget && a.ss !== false && !circuit) pair();
+    while (bkMinutes(d.items) > budget && d.items.length > 4) { const x = d.items.pop(); if (x.ss) d.items.forEach(it => { if (it.ss === x.ss) { delete it.ss; it.rest = (BK_STYLE[a.goal] || BK_STYLE.muscle).acc[1]; } }); }
+    for (let k = d.items.length - 1; bkMinutes(d.items) > budget && k >= 0; k--) if (d.items[k].sets > 2) d.items[k].sets--;
+    for (let k = 0; bkMinutes(d.items) < budget - 10 && k < d.items.length; k++) if (d.items[k].sets < (k < 2 ? 4 : 3) && st.exp >= 2) d.items[k].sets++;
+  });
+  const sp = bkSplit(a), split = { full: 'Ganzkörper', ul: 'Ober- und Unterkörper', ppl: 'Push, Pull, Beine', mix: 'Push, Pull, Beine + Ober/Unter' }[sp];
+  return { days: out, style: { key: a.goal, name: st.name, reps: st.main[0], rest: st.main[1], rir: st.rir, perWeek: bkPerWeek(out) }, split: sp, splitName: split, a };
+}
+// Sätze pro Muskelgruppe und Woche (Hauptmuskel voll, Hilfsmuskel halb wie in MUS), Mittelwert der großen Gruppen
+function bkPerWeek(days) {
+  if (typeof MUS === 'undefined') return null; const m = {};
+  days.forEach(d => d.items.forEach(it => { const E = MUS[it.ex] || {}; Object.keys(E).forEach(g => { m[g] = (m[g] || 0) + it.sets * E[g]; }); }));
+  const G = ['Brust', 'Rücken', 'Schultern', 'Beine', 'Po & Beinbeuger'].map(g => m[g] || 0).filter(x => x > 0);
+  return G.length ? Math.round(G.reduce((x, y) => x + y, 0) / G.length) : null;
+}
+/* BK-END */
+// Plan-Baukasten: Fragen in Alltagssprache (Analyse-Doc 2026-12-20). Antworten liegen in S.profile.bk.
+const BK_GOALS = [['muscle', 'Muskeln aufbauen', 'Sichtbar mehr Muskeln'], ['strength', 'Stärker werden', 'Schwerere Gewichte heben'], ['fat', 'Abnehmen und straffen', 'Fett weg, Muskeln behalten'], ['fit', 'Fit und ausdauernd', 'Länger durchhalten'], ['health', 'Gesund und beweglich', 'Rücken, Gelenke, Alltag']];
+const BK_XP = [['1', 'Ganz neu', 'Noch nie mit Gewichten trainiert'], ['2', 'Ein paar Monate', 'Die wichtigsten Übungen kenne ich'], ['3', '1 bis 3 Jahre', 'Ich trainiere regelmäßig'], ['4', 'Länger als 3 Jahre', 'Ich trainiere schon lange']];
+const BK_PLACES = [['gym', 'Fitnessstudio', 'Geräte, Kabelzug, Hanteln'], ['homedb', 'Zuhause mit Hanteln', 'Kurzhanteln oder Kettlebell'], ['homebw', 'Zuhause ohne Geräte', 'Nur dein Körpergewicht'], ['out', 'Draußen', 'Park, Klimmzugstange, Bank']];
+const BK_EQS = [['free', 'Freie Gewichte', 'Kurz- und Langhantel'], ['machine', 'Maschinen', 'Geführt, leicht zu lernen'], ['cable', 'Kabelzug', 'Gleichmäßiger Zug'], ['kb', 'Kettlebell', 'Schwungvoll, ganzer Körper'], ['bw', 'Eigengewicht', 'Liegestütze, Klimmzüge'], ['any', 'Egal, misch es', 'celado wählt passend aus']];
+const BK_FOCI = [['bal', 'Alles gleich', 'Ausgewogen für den ganzen Körper'], ['lower', 'Beine und Po', 'Mehr Sätze für Beine und Po'], ['upper', 'Oberkörper', 'Brust, Rücken, Schultern'], ['arms', 'Arme und Schultern', 'Mehr Sätze für Arme'], ['core', 'Bauch und Rücken', 'Stabiler Rumpf']];
+const BK_MINS = [[30, '30 Min'], [45, '45 Min'], [60, '60 Min'], [75, '75+ Min']];
+const BK2GA = { muscle: 'muscle', strength: 'strength', fat: 'recomp', fit: 'fit', health: 'health' };
+const BK_IC = (d) => `<span class="row-ic"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#5B7AA0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`;
+const BK_ICONS = {
+  muscle: '<path d="M5 17c2-1 4-1 6 0 3 1 6 0 8-3 1-2 0-5-2-6-2 0-3 1-3 3"/><path d="M5 17c0-4 1-8 3-10 1-1 3-1 3 1l-1 3"/>',
+  strength: '<path d="M3 12h18"/><rect x="5" y="7" width="3" height="10" rx="1"/><rect x="16" y="7" width="3" height="10" rx="1"/>',
+  fat: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 3-6 1 2 1 3 3 4 0-3-1-6 0-9z"/>',
+  fit: '<path d="M3 12h4l2-5 4 10 2-5h6"/>', health: '<path d="M6 18c0-7 5-12 13-12 0 8-5 13-12 13"/><path d="M6 18l7-7"/>',
+  free: '<path d="M7 12h10"/><rect x="3" y="8" width="4" height="8" rx="1.5"/><rect x="17" y="8" width="4" height="8" rx="1.5"/>',
+  machine: '<path d="M6 3v18M18 3v18M6 6h12"/><rect x="9" y="12" width="6" height="7" rx="1"/><path d="M12 6v6"/>',
+  cable: '<circle cx="12" cy="5" r="2.5"/><path d="M12 7.5v8M8 19h8M12 15.5l-3 3.5M12 15.5l3 3.5"/>',
+  kb: '<path d="M8.5 9a3.5 3.5 0 1 1 7 0"/><path d="M7 10h10l1.5 4a6 6 0 0 1-13 0z"/>',
+  bw: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7v7M7 10l5-2 5 2M9 21l3-7 3 7"/>', any: '<path d="M4 7h4l8 10h4M4 17h4l8-10h4"/>',
+  gym: '<path d="M3 21h18M5 21V9l7-5 7 5v12"/><path d="M9 14h6"/>', homedb: '<path d="M3 11l9-7 9 7v10H3z"/><path d="M9 16h6"/>', homebw: '<path d="M3 11l9-7 9 7v10H3z"/><circle cx="12" cy="14" r="2"/>', out: '<path d="M12 3l4 7h-3l4 7H7l4-7H8z"/><path d="M12 17v4"/>',
+};
+function wzAnswers() { return { goal: WZ.goal, exp: WZ.xp, days: WZ.days.slice(), min: WZ.min, place: WZ.place, eq: WZ.eq.slice(), focus: WZ.bf, split: WZ.split, load: WZ.load, ss: WZ.ss }; }
+function wzSet(a) {
+  a = a || {};
+  if (BK_STYLE[a.goal]) WZ.goal = a.goal; if (+a.exp >= 1 && +a.exp <= 4) WZ.xp = +a.exp; if (Array.isArray(a.days) && a.days.length) WZ.days = a.days.map(Number).filter(w => w >= 0 && w <= 6);
+  if (+a.min) WZ.min = +a.min; if (BK_PLACE[a.place]) WZ.place = a.place; if (Array.isArray(a.eq)) WZ.eq = a.eq.filter(e => ['free', 'machine', 'cable', 'kb', 'bw'].includes(e));
+  if (BK_FOCUS[a.focus]) WZ.bf = a.focus; if (['auto', 'full', 'ul', 'ppl'].includes(a.split)) WZ.split = a.split; if (['std', 'heavy', 'light'].includes(a.load)) WZ.load = a.load; if (a.ss != null) WZ.ss = a.ss !== false;
+}
+// Antworten aus früheren Einstellungen (vor dem Baukasten): Ziel aus dem Ziel-Assistenten, Erfahrung 1–3 -> 1–4
+function wzFromProfile() {
+  const p = S.profile, ga = (p.plan || {}).goal;
+  if (!p.bk) { WZ.goal = { recomp: 'fat', fat: 'fat', muscle: 'muscle', strength: 'strength', fit: 'fit', health: 'health' }[ga] || WZ.goal; WZ.xp = { 1: 1, 2: 3, 3: 4 }[p.exp || (p.plan || {}).exp] || WZ.xp; WZ.bf = p.focus === 'lower' || p.focus === 'upper' ? p.focus : WZ.bf; WZ.split = ['full', 'ul', 'ppl'].includes(p.focus) ? p.focus : WZ.split; }
+  else wzSet(p.bk);
+}
 function openWizard(sw) {
-  WZ.step = 0; WZ.sw = !!sw;
+  WZ.step = 0; WZ.sw = !!sw; WZ.fineOpen = false;
   if (sw) { const ds = Object.values(DAYS).map(d => d.wd); if (ds.length >= 2) WZ.days = ds; WZ.reha = rehaOn(); }
   WZ.focus = S.profile.focus || WZ.focus; WZ.exp = S.profile.exp || (S.profile.plan || {}).exp || WZ.exp;
-  WZ.warm = S.profile.warm || 'erg'; WZ.mob = S.profile.mob !== false;
+  if (WZ.focus === 'empty') WZ.focus = 'bal';
+  WZ.warm = S.profile.warm || 'erg'; WZ.mob = S.profile.mob !== false; wzFromProfile();
+  if (sw) { const ds = Object.values(DAYS).map(d => d.wd); if (ds.length >= 2) WZ.days = ds; }
   if (sw) { WZ.areas = rehaOn() ? (rehaLegacy() ? ['groin'] : rehaAreas()) : []; WZ.lvl = rehaLvl(); }
   renderWizard(); showSheet();
 }
+const wzNoEq = () => WZ.place === 'homebw' || WZ.place === 'out';
+function bkWhy(B) {
+  const a = B.a, n = B.days.length, st = B.style, out = [];
+  if (a.goal === 'strength') out.push(st.reps === '6–10' ? 'Zum Start 6–10 Wiederholungen, damit die Technik sitzt. Danach werden die Grundübungen schwerer.' : `Schwere Grundübungen mit ${st.reps} Wiederholungen und langen Pausen machen dich am schnellsten stärker.`);
+  else if (a.goal === 'fat') out.push('Muskelaufbau-Training hält beim Abnehmen die Muskeln. Kürzere Pausen machen das Training dichter.');
+  else if (a.goal === 'fit') out.push('Kraftausdauer im Zirkel: viele Wiederholungen, kurze Pausen, je zwei Übungen im Wechsel.');
+  else if (a.goal === 'health') out.push('Alle großen Muskeln mit 10–15 Wiederholungen, ohne bis an die Grenze zu gehen.');
+  else out.push(`${st.reps} Wiederholungen mit 1–2 Wiederholungen Reserve bringen den meisten Muskelzuwachs.`);
+  out.push(B.split === 'full' ? `Ganzkörper: jeder Muskel kommt ${n}-mal pro Woche dran.` : 'Jeder Muskel kommt 2-mal pro Woche dran, jedes Training bleibt kürzer.');
+  if (a.goal !== 'fit' && B.days.some(d => d.items.some(it => it.ss))) out.push(`Damit alles in ${a.min} Minuten passt, laufen einige Übungen als Supersatz.`);
+  return out.join(' ');
+}
 function renderWizard() {
-  const N = 6; let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Schritt ${Math.min(WZ.step + 1, N)} von ${N}</span><span style="width:44px"></span></div><div class="prog" style="width:100%;margin:0"><i style="width:${(WZ.step + 1) / N * 100}%;background:var(--accent)"></i></div>`;
+  const N = 8; let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap num">Schritt ${Math.min(WZ.step + 1, N)} von ${N}</span><span style="width:44px"></span></div><div class="prog" style="width:100%;margin:0"><i style="width:${(WZ.step + 1) / N * 100}%;background:var(--accent)"></i></div>`;
   let bot = `<button class="icon-btn" id="wzBack" aria-label="Zurück" ${WZ.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="wzNext">Weiter</button>`;
-  const opt = (attr, cur) => ([v, t, d]) => `<button class="opt" data-${attr}="${v}" aria-pressed="${cur === v}"><b>${t}</b>${d ? `<span class="cap" style="display:block;margin-top:2px;font-weight:400">${d}</span>` : ''}</button>`;
+  const opt = (attr, cur, ic) => ([v, t, d]) => `<button class="opt${ic ? ' ic' : ''}" data-${attr}="${v}" aria-pressed="${Array.isArray(cur) ? cur.includes(v) : String(cur) === String(v)}">${ic && BK_ICONS[v] ? BK_IC(BK_ICONS[v]) : ''}<span class="opt-t"><b>${t}</b>${d ? `<span class="cap" style="display:block;margin-top:2px;font-weight:400">${d}</span>` : ''}</span></button>`;
+  const off = () => { bot = bot.replace('id="wzNext"', 'id="wzNext" disabled style="opacity:.4"'); };
   if (WZ.step === 0) {
-    h += `<div class="eyebrow">${WZ.sw ? 'Neue Vorlage' : 'Willkommen'}</div><h1 class="ex-name">An welchen Tagen trainierst du?</h1><p class="cap" style="font-size:15px;margin:0">Wähle 2 bis 6 Tage. Du kannst sie später jederzeit ändern.</p><div class="opts wz-days">${WD_ORDER.map(w => `<button class="opt" data-wzd="${w}" aria-pressed="${WZ.days.includes(w)}">${WD[w]}</button>`).join('')}</div>`;
-    if (WZ.days.length < 2 || WZ.days.length > 6) bot = bot.replace('id="wzNext"', 'id="wzNext" disabled style="opacity:.4"');
+    h += `<div class="eyebrow">${WZ.sw ? 'Neue Vorlage' : 'Willkommen'}</div><h1 class="ex-name">Was willst du vor allem erreichen?</h1><p class="cap" style="font-size:15px;margin:0">Du kannst das später jederzeit ändern.</p><div class="opts">${BK_GOALS.map(opt('wzg', WZ.goal, 1)).join('')}</div>`;
   } else if (WZ.step === 1) {
-    h += `<h1 class="ex-name">Worauf willst du den Schwerpunkt legen?</h1><div class="opts">${FOCUS.map(opt('wzf', WZ.focus)).join('')}</div>`;
+    h += `<h1 class="ex-name">Wie viel Erfahrung hast du mit Gewichten?</h1><div class="opts">${BK_XP.map(opt('wzx', WZ.xp)).join('')}</div>`;
   } else if (WZ.step === 2) {
-    h += `<h1 class="ex-name">Wie lange trainierst du schon?</h1><div class="opts">${LVL.map(opt('wzx', WZ.exp)).join('')}</div>`;
+    const B = bkBuild(wzAnswers()), avg = B.days.length ? Math.round(B.days.reduce((x, d) => x + d.items.length, 0) / B.days.length) : 0;
+    h += `<h1 class="ex-name">Wann trainierst du?</h1><p class="cap" style="font-size:15px;margin:0">Wähle 2 bis 6 Tage. Du kannst sie später jederzeit ändern.</p><div class="opts wz-days">${WD_ORDER.map(w => `<button class="opt" data-wzd="${w}" aria-pressed="${WZ.days.includes(w)}">${WD[w]}</button>`).join('')}</div>`;
+    h += `<div class="row-name" style="margin-top:6px">Wie lange pro Training?</div><div class="seg" style="grid-template-columns:repeat(4,1fr)">${BK_MINS.map(([v, t]) => `<button data-wzm="${v}" aria-pressed="${WZ.min === v}"><b>${t}</b></button>`).join('')}</div>`;
+    if (WZ.days.length >= 2 && WZ.days.length <= 6 && avg) h += `<div class="hint"><div>Bei ${WZ.min} Minuten passen etwa ${avg} Übungen samt Aufwärmen. Jeder Muskel kommt mindestens 2-mal pro Woche dran.</div></div>`;
+    if (WZ.days.length < 2 || WZ.days.length > 6) off();
   } else if (WZ.step === 3) {
-    h += `<h1 class="ex-name">Wie wärmst du dich auf?</h1><div class="opts">${WARM_OPT.map(opt('wzw', WZ.warm)).join('')}</div><label class="tgl card pad" style="margin-top:2px"><span><span class="row-name">Mobilisation dazu</span><span class="cap" style="display:block;margin-top:2px">4 kurze Dehn- und Mobilitätsübungen, ca. 5 Minuten.</span></span><input type="checkbox" id="wzMob" ${WZ.mob ? 'checked' : ''}><i></i></label>`;
+    h += `<h1 class="ex-name">Wo trainierst du?</h1><div class="opts">${BK_PLACES.map(opt('wzp', WZ.place, 1)).join('')}</div>`;
   } else if (WZ.step === 4) {
+    const L = BK_EQS.filter(e => WZ.place === 'gym' || ['free', 'kb', 'bw', 'any'].includes(e[0])).map(e => WZ.place === 'homedb' && e[0] === 'free' ? ['free', 'Kurzhanteln', 'Freie Gewichte zuhause'] : e);
+    h += `<h1 class="ex-name">Womit trainierst du am liebsten?</h1><p class="cap" style="font-size:15px;margin:0">Mehrere möglich. Für den Muskelaufbau ist das Gerät egal, es zählt, was dir Spaß macht.</p><div class="opts">${L.map(opt('wzq', WZ.eq.length ? WZ.eq : ['any'], 1)).join('')}</div>`;
+  } else if (WZ.step === 5) {
+    h += `<h1 class="ex-name">Soll ein Bereich mehr bekommen?</h1><div class="opts">${BK_FOCI.map(opt('wzo', WZ.bf)).join('')}</div>`;
+  } else if (WZ.step === 6) {
     h += `<h1 class="ex-name">Hast du gerade Beschwerden?</h1><p class="cap" style="font-size:15px;margin:0">Dann bekommst du nach dem Aufwärmen passende Reha-Übungen und eine Schmerz-Ampel nach jedem Training.</p><div class="opts">${[[false, 'Nein, nur normales Training'], [true, 'Ja, Reha-Übungen dazu']].map(([v, t]) => `<button class="opt" data-wzr="${v}" aria-pressed="${WZ.reha === v}">${t}</button>`).join('')}</div>`;
-    if (WZ.reha) { h += `<div class="row-name" style="margin-top:4px">Wo? Mehrere möglich.</div>` + rehaPickHTML(WZ.areas, WZ.lvl, 'wza', 'wzl'); if (!WZ.areas.length) bot = bot.replace('id="wzNext"', 'id="wzNext" disabled style="opacity:.4"'); }
+    if (WZ.reha) { h += `<div class="row-name" style="margin-top:4px">Wo? Mehrere möglich.</div>` + rehaPickHTML(WZ.areas, WZ.lvl, 'wza', 'wzl'); if (!WZ.areas.length) off(); }
   } else {
-    const P = wizPlan();
-    h += `<h1 class="ex-name">${WZ.sw ? 'Dein neuer Plan' : 'Dein Plan'}</h1><div class="card">${Object.entries(P.days).map(([k, d]) => `<div class="prow" style="grid-template-columns:44px 1fr"><span class="thumb" style="display:grid;place-items:center;font-weight:750">${WD[d.wd].slice(0, 2)}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(String(d.title || '').replace(/\s+[A-H1-9]$/, '') || 'Training')}</div><div class="cap">${d.items.length ? d.items.map(it => esc(EX[it.ex].n)).join(', ') : 'Noch keine Übungen'}</div></div></div>`).join('')}</div>${planWhy(P) ? `<div class="note why">${esc(planWhy(P))}</div>` : ''}<div class="cap" style="font-size:14px">${WZ.sw ? 'Ersetzt deinen aktuellen Plan. Deine bisherigen Trainings, Gewichte und Ziele bleiben gespeichert. ' : ''}Übungen, Sätze und Wiederholungen änderst du jederzeit im Tab „Plan“ unter „Mein Trainingsplan“.${WZ.sw ? '' : ' Deine Daten siehst nur du.'}</div>`;
+    const B = bkBuild(wzAnswers()), P = wizPlan(), n = B.days.length, st = B.style, g = (BK_GOALS.find(x => x[0] === WZ.goal) || [])[1] || '';
+    const rest = st.rest >= 120 ? `${fmt(st.rest / 60)} Min Pause` : `${st.rest} s Pause`;
+    h += `<h1 class="ex-name">${WZ.sw ? 'Dein neues Training' : 'Dein Training'}</h1>`;
+    h += `<div class="card pad"><div class="eyebrow">${esc(WZ.goal === 'muscle' || WZ.goal === 'strength' ? g : g + ' · ' + st.name)}</div><div class="row-name" style="font-size:20px;margin-top:2px">${esc(B.splitName)}, ${n}-mal pro Woche</div><div class="chips" style="margin-top:10px"><span class="chip">${esc(st.reps)} Wiederholungen</span><span class="chip">${rest}</span>${st.perWeek ? `<span class="chip">${st.perWeek} Sätze pro Muskel und Woche</span>` : ''}</div><div class="cap" style="font-size:14px;margin-top:10px">${esc(bkWhy(B))}</div></div>`;
+    h += `<div class="card">${Object.entries(P.days).map(([k, d]) => `<div class="prow" style="grid-template-columns:44px 1fr"><span class="thumb">${d.items[0] && EX[d.items[0].ex] ? figSVG(d.items[0].ex) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(String(d.title || 'Training'))}</div><div class="cap">${d.items.length ? d.items.map(it => esc(EX[it.ex].n)).join(', ') : 'Noch keine Übungen'}</div></div></div>`).join('')}</div>`;
+    const seg = (attr, cur, L) => `<div class="seg" style="grid-template-columns:repeat(${L.length},1fr)">${L.map(([v, t]) => `<button data-${attr}="${v}" aria-pressed="${cur === v}"><b>${t}</b></button>`).join('')}</div>`;
+    h += `<details class="fold" id="wzFine"${WZ.fineOpen ? ' open' : ''}><summary><span class="fold-t">Feinjustieren</span>${CHEV_R}</summary><div class="fold-b"><div class="cap" style="font-size:14px">Für Einsteiger muss hier nichts geändert werden.</div>`
+      + `<div class="row-name" style="margin-top:6px">Aufteilung der Woche</div>${seg('wzs', WZ.split, [['auto', 'Automatisch'], ['full', 'Ganzkörper'], ['ul', 'Ober/Unter'], ['ppl', 'Push/Pull']])}`
+      + `<div class="row-name" style="margin-top:6px">Gewicht und Wiederholungen</div>${seg('wzk', WZ.load, [['heavy', 'Schwerer'], ['std', 'Normal'], ['light', 'Leichter']])}`
+      + `<label class="tgl card pad" style="margin-top:6px"><span><span class="row-name">Supersätze, wenn die Zeit knapp ist</span><span class="cap" style="display:block;margin-top:2px">Zwei Übungen im Wechsel, die Pause dazwischen entfällt.</span></span><input type="checkbox" id="wzSS" ${WZ.ss ? 'checked' : ''}></label></div></details>`;
+    h += `<div class="cap" style="font-size:14px">${WZ.sw ? 'Ersetzt deinen aktuellen Plan. Deine bisherigen Trainings, Gewichte und Ziele bleiben gespeichert. ' : ''}Übungen, Sätze und Wiederholungen änderst du jederzeit im Tab „Plan“.${WZ.sw ? '' : ' Deine Daten siehst nur du.'}</div>`;
     bot = `<button class="icon-btn" id="wzBack" aria-label="Zurück">${CHEV_L}</button><button class="btn pri" id="wzSave">Plan übernehmen</button>`;
   }
   $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = bot;
 }
 function wizPlan() {
-  const ds = WD_ORDER.filter(w => WZ.days.includes(w)), F = TPL[WZ.focus], tpl = F ? (ds.length <= 3 ? F.fb : F.sp) : null;
+  const ds = WD_ORDER.filter(w => WZ.days.includes(w)), B = WZ.focus === 'empty' ? null : bkBuild(wzAnswers());
   const P = { start: today(), extra: {}, days: {} };
   if (WZ.sw && S.profile.myPlan) { const o = S.profile.myPlan; if (o.legacy) { P.legacy = true; P.start = o.start || PLAN_START; } P.extra = Object.assign({}, o.extra || {}); }
   else if (WZ.sw && legacy()) { P.legacy = true; P.start = PLAN_START; P.extra = { 4: 'Y' }; }
   for (const wd of ds) delete P.extra[wd];
   ds.forEach((wd, i) => {
-    const t = tpl ? tpl[i % tpl.length] : ['Training ' + (i + 1), []];
-    let items = t[1].map(it => { const o = Object.assign({}, it); if (WZ.exp === '1') { const e = EASY[o.ex]; if (e && EX[e]) { o.ex = e; o.side = (TRACK[e] || {}).side ? 1 : 0; } o.sets = Math.min(o.sets, 3); } return o; }).filter(it => EX[it.ex]);
-    items = items.filter((it, j) => items.findIndex(x => x.ex === it.ex) === j);
-    if (WZ.reha && WZ.areas.includes('groin') && WZ.lvl >= 2 && tpl) items.push(COPEN_IT());
-    P.days[WZ.sw ? newDayKey(P) : String.fromCharCode(65 + i)] = { wd, title: t[0], items };
+    const t = B ? B.days[i] : { title: 'Training ' + (i + 1), items: [] };
+    const items = t.items.filter(it => EX[it.ex]).map(it => Object.assign({}, it));
+    if (WZ.reha && WZ.areas.includes('groin') && WZ.lvl >= 2 && B) items.push(COPEN_IT());
+    P.days[WZ.sw ? newDayKey(P) : String.fromCharCode(65 + i)] = { wd, title: t.title, items };
   });
   return P;
 }
 function saveWizard() {
   const keepLegacy = WZ.sw && rehaLegacy() && WZ.reha && WZ.areas.length === 1 && WZ.areas[0] === 'groin';
-  S.profile.myPlan = wizPlan(); S.profile.reha = WZ.reha && WZ.areas.length > 0; S.profile.setup = 1; S.profile.focus = WZ.focus; S.profile.exp = WZ.exp;
+  S.profile.myPlan = wizPlan(); S.profile.reha = WZ.reha && WZ.areas.length > 0; S.profile.setup = 1;
+  if (WZ.focus === 'empty') S.profile.focus = 'empty';
+  else { const sp = bkSplit(wzAnswers()); S.profile.focus = sp === 'mix' ? 'ppl' : sp; S.profile.bk = wzAnswers(); }
+  WZ.exp = { 1: '1', 2: '1', 3: '2', 4: '3' }[WZ.xp] || '2'; S.profile.exp = WZ.exp;
+  if (S.profile.plan && BK2GA[WZ.goal] && S.profile.plan.goal !== BK2GA[WZ.goal] && WZ.focus !== 'empty') { S.profile.plan = Object.assign({}, S.profile.plan, { goal: BK2GA[WZ.goal], exp: WZ.exp }); if (S.profile.bwStart != null || bwNow() != null) S.profile.bwGoal = bwGoalFrom({ bw: bwNow() || S.profile.bwStart, goal: S.profile.plan.goal, rate: S.profile.plan.rate || '0.5', span: S.profile.plan.span || '13' }); }
   S.profile.warm = WZ.warm; S.profile.mob = WZ.mob;
   if (!keepLegacy) { S.profile.rehaAreas = WZ.reha ? WZ.areas.slice() : []; S.profile.rehaLvl = WZ.lvl; if (WZ.reha && WZ.areas.includes('groin')) S.profile.copen = WZ.lvl >= 3 ? 2 : 1; }
   applyPlan(); persist('profile'); hideSheet(); dataChanged();
-  if (WZ.sw) { rerender(); toast('Neue Vorlage übernommen'); return; }
+  if (WZ.sw) { rerender(); toast('Neuer Plan übernommen'); return; }
   toast('Dein Plan ist eingerichtet'); if (!S.profile.plan) setTimeout(openGoalAssistant, 450);
 }
-
 // warm-up and reha settings (Ziele tab)
 function warmSetupHTML() {
   const w = S.profile.warm || 'erg';
@@ -6156,7 +6379,7 @@ function renderSG() {
     const lo = inf.lo, hi = Math.max(inf.hi, own || 0, inf.g), span = Math.max(1e-6, hi - lo), pos = x => Math.max(0, Math.min(100, (x - lo) / span * 100));
     h += `<div class="sg-top"><b>In ${plan.span === '26' ? '6 Monaten' : plan.span === '7' ? '7 Wochen' : '3 Monaten'}</b><b class="num sg-v">${esc(fmt(own != null ? own : inf.g, d))}${unit}</b></div>`;
     h += `<div class="sg-bar"><i style="left:0;right:${100 - pos(inf.hi)}%"></i><u style="left:${pos(own != null ? own : inf.g)}%"></u></div><div class="sg-lh cap"><span>vorsichtig ${esc(fmt(inf.lo, d))}</span><span>ehrgeizig ${esc(fmt(inf.hi, d))}</span></div>`;
-    h += `<div class="cap" style="font-size:13px;margin-top:10px">${own != null ? 'Eigenes Ziel. Vorschlag der App: ' + esc(fmt(inf.g, d)) + unit + '. ' : ''}Berechnet aus: ${esc({ 1: 'unter 1 Jahr', 2: '1–3 Jahre', 3: 'über 3 Jahre' }[String(plan.exp)] || '1–3 Jahre')} Training · ${esc({ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft' }[plan.goal] || '')}${S.profile.plan ? '' : ' (Standard, solange der Ziel-Assistent nicht ausgefüllt ist)'}. Ändern sich deine Ziele, rechnet die App neu.</div>`;
+    h += `<div class="cap" style="font-size:13px;margin-top:10px">${own != null ? 'Eigenes Ziel. Vorschlag der App: ' + esc(fmt(inf.g, d)) + unit + '. ' : ''}Berechnet aus: ${esc({ 1: 'unter 1 Jahr', 2: '1–3 Jahre', 3: 'über 3 Jahre' }[String(plan.exp)] || '1–3 Jahre')} Training · ${esc({ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' }[plan.goal] || '')}${S.profile.plan ? '' : ' (Standard, solange der Ziel-Assistent nicht ausgefüllt ist)'}. Ändern sich deine Ziele, rechnet die App neu.</div>`;
   } else h += `<div class="cap" style="font-size:14px">Sobald ein Startwert da ist, schlägt die App ein realistisches Ziel vor.</div>`;
   h += `<div class="field" style="margin-top:12px"><label>Eigenes Ziel (${u})</label><input class="inp" data-g="${ex}" inputmode="${u === 'kg' ? 'decimal' : 'numeric'}" value="${own != null ? esc(fmt(own, u === 'kg' ? 1 : 0)) : ''}" placeholder="${inf ? esc(fmt(inf.g, u === 'kg' ? 1 : 0)) : '–'}"></div></div>`;
   $('#sheetIn').innerHTML = h;
@@ -6211,10 +6434,15 @@ $('#app').addEventListener('change', e => {
 $('#sheet').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.wzd) { const w = +t.dataset.wzd; WZ.days = WZ.days.includes(w) ? WZ.days.filter(x => x !== w) : WZ.days.concat(w); renderWizard(); return; }
-  if (t.dataset.wzf) { WZ.focus = t.dataset.wzf; WZ.step = 2; renderWizard(); return; }
-  if (t.dataset.wzx) { WZ.exp = t.dataset.wzx; WZ.step = 3; renderWizard(); return; }
-  if (t.dataset.wzw) { WZ.warm = t.dataset.wzw; WZ.step = 4; renderWizard(); return; }
-  if (t.dataset.wzr) { WZ.reha = t.dataset.wzr === 'true'; if (!WZ.reha) WZ.step = 5; renderWizard(); return; }
+  if (t.dataset.wzg) { WZ.goal = t.dataset.wzg; WZ.step = 1; renderWizard(); return; }
+  if (t.dataset.wzx) { WZ.xp = +t.dataset.wzx; WZ.step = 2; renderWizard(); return; }
+  if (t.dataset.wzm) { WZ.min = +t.dataset.wzm; renderWizard(); return; }
+  if (t.dataset.wzp) { WZ.place = t.dataset.wzp; if (wzNoEq()) WZ.eq = ['bw']; else WZ.eq = WZ.eq.filter(e => WZ.place === 'gym' || ['free', 'kb', 'bw'].includes(e)); WZ.step = wzNoEq() ? 5 : 4; renderWizard(); return; }
+  if (t.dataset.wzq) { const q = t.dataset.wzq; WZ.eq = q === 'any' ? [] : WZ.eq.includes(q) ? WZ.eq.filter(x => x !== q) : WZ.eq.concat(q); renderWizard(); return; }
+  if (t.dataset.wzo) { WZ.bf = t.dataset.wzo; WZ.step = 6; renderWizard(); return; }
+  if (t.dataset.wzs) { WZ.split = t.dataset.wzs; WZ.fineOpen = true; renderWizard(); return; }
+  if (t.dataset.wzk) { WZ.load = t.dataset.wzk; WZ.fineOpen = true; renderWizard(); return; }
+  if (t.dataset.wzr) { WZ.reha = t.dataset.wzr === 'true'; if (!WZ.reha) WZ.step = 7; renderWizard(); return; }
   if (t.dataset.rall) { openRehaSheet(t.dataset.rall); return; }
   if (t.dataset.wza) { const a = t.dataset.wza; WZ.areas = WZ.areas.includes(a) ? WZ.areas.filter(x => x !== a) : WZ.areas.concat(a); renderWizard(); return; }
   if (t.dataset.wzl) { WZ.lvl = +t.dataset.wzl; renderWizard(); return; }
@@ -6222,8 +6450,8 @@ $('#sheet').addEventListener('click', e => {
 });
 $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.id === 'wzBack') { if (WZ.step > 0) { WZ.step--; renderWizard(); } return; }
-  if (t.id === 'wzNext') { if (WZ.step === 0 && (WZ.days.length < 2 || WZ.days.length > 6)) return; if (WZ.step === 4 && WZ.reha && !WZ.areas.length) return; WZ.step++; renderWizard(); $('#sheet').scrollTop = 0; return; }
+  if (t.id === 'wzBack') { if (WZ.step > 0) { WZ.step = WZ.step === 5 && wzNoEq() ? 3 : WZ.step - 1; renderWizard(); } return; }
+  if (t.id === 'wzNext') { if (WZ.step === 2 && (WZ.days.length < 2 || WZ.days.length > 6)) return; if (WZ.step === 6 && WZ.reha && !WZ.areas.length) return; WZ.step = WZ.step === 3 && wzNoEq() ? 5 : WZ.step + 1; renderWizard(); $('#sheet').scrollTop = 0; return; }
   if (t.id === 'wzSave') { saveWizard(); return; }
 });
 $('#sheet').addEventListener('input', e => { if (e.target.id === 'ppQ') $('#ppList').innerHTML = planPickList(e.target.value); });
@@ -6248,6 +6476,7 @@ function exExtrasHTML(it) {
 }
 $('#sheet').addEventListener('change', e => {
   if (e.target.id === 'wzMob') { WZ.mob = e.target.checked; return; }
+  if (e.target.id === 'wzSS') { WZ.ss = e.target.checked; WZ.fineOpen = true; renderWizard(); return; }
   const el = e.target; if (!el.dataset || el.dataset.note == null) return;
   const v = el.value.trim().slice(0, 200), n = S.profile.notes = Object.assign({}, S.profile.notes);
   if (v) n[el.dataset.note] = v; else delete n[el.dataset.note];
@@ -6693,9 +6922,27 @@ window.GW_TPL = {
     WZ.sw = !!S.profile.setup || Object.keys(DAYS).length > 0; WZ.days = days.slice(); WZ.focus = focus;
     WZ.exp = S.profile.exp || (S.profile.plan || {}).exp || WZ.exp; WZ.warm = S.profile.warm || 'erg'; WZ.mob = S.profile.mob !== false;
     WZ.reha = rehaOn(); WZ.areas = rehaOn() ? (rehaLegacy() ? ['groin'] : rehaAreas()) : []; WZ.lvl = rehaLvl();
+    wzFromProfile(); WZ.days = days.slice(); WZ.focus = focus === 'empty' ? 'empty' : 'bal';
+    if (['full', 'ul', 'ppl'].includes(focus)) { WZ.split = focus; WZ.bf = 'bal'; } else if (focus === 'lower' || focus === 'upper') { WZ.bf = focus; WZ.split = 'auto'; }
   },
   preview(focus, days) { this.setup(focus, days); const P = wizPlan(); return Object.values(P.days).map(d => ({ wd: d.wd, title: String(d.title || '').replace(/\s+[A-H1-9]$/, ''), n: d.items.length })); },
   apply(focus, days) { if (!days || days.length < 1 || days.length > 6) return false; this.setup(focus, days); saveWizard(); return true; }
+};
+// Plan-Gespräch mit celado (Swift PlanChatSheet): dieselbe Baukasten-Logik wie der Assistent
+window.GW_BK = {
+  get() { WZ.sw = true; wzFromProfile(); const ds = Object.values(DAYS).filter(d => d.items && d.items.length).map(d => d.wd); return Object.assign(wzAnswers(), { days: ds.length >= 1 ? ds : WZ.days.slice(), has: !!S.profile.bk }); },
+  setup(a) {
+    WZ.sw = !!S.profile.setup || Object.keys(DAYS).length > 0; wzFromProfile(); wzSet(a); WZ.focus = 'bal';
+    if (WZ.place === 'homebw' || WZ.place === 'out') WZ.eq = ['bw'];
+    WZ.warm = S.profile.warm || 'erg'; WZ.mob = S.profile.mob !== false;
+    WZ.reha = rehaOn(); WZ.areas = rehaOn() ? (rehaLegacy() ? ['groin'] : rehaAreas()) : []; WZ.lvl = rehaLvl();
+  },
+  preview(a) {
+    this.setup(a); const B = bkBuild(wzAnswers()), P = wizPlan(), g = (BK_GOALS.find(x => x[0] === WZ.goal) || [])[1] || '';
+    return { title: B.splitName + ', ' + B.days.length + '-mal pro Woche', goal: g, style: B.style.name, reps: B.style.reps, rest: B.style.rest, perWeek: B.style.perWeek || 0, why: bkWhy(B),
+      days: Object.values(P.days).map(d => ({ wd: d.wd, day: WD[d.wd], title: String(d.title || 'Training'), n: d.items.length, min: Math.round(bkMinutes(d.items.map(it => Object.assign({ sets: 2 }, it)))), ex: d.items.map(it => EX[it.ex] ? EX[it.ex].n : it.ex) })) };
+  },
+  apply(a) { if (!a || !Array.isArray(a.days) || a.days.length < 1 || a.days.length > 6) return false; this.setup(a); saveWizard(); return true; }
 };
 window.GW_GOAL = {
   get() { const P = S.profile.plan || {}; return { goal: P.goal || '', span: String(P.span || '13'), bw: num(bwNow()), goalW: num(bwGoalVal()), has: !!S.profile.plan }; },
@@ -6972,7 +7219,7 @@ const PG = { on: 0, done: 0, skipGA: 0, raf: 0 };
 (function () { const s = document.createElement('style'); s.textContent = PG_CSS; document.head.appendChild(s); })();
 const pgFirstRun = () => !WZ.sw && !S.profile.plan;
 const PG_STAGES = [[0, 'Ziele analysieren'], [.2, 'Übungen auswählen'], [.46, 'Trainingstage verteilen'], [.7, 'Startwerte berechnen'], [.9, 'Plan fertigstellen']];
-const PG_GOAL = { recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskeln aufbauen', fat: 'Fett verlieren', strength: 'Stärker werden' };
+const PG_GOAL = { recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskeln aufbauen', fat: 'Fett verlieren', strength: 'Stärker werden', fit: 'Fitter werden', health: 'Gesund bleiben' };
 const pgSpan = a => a.span === '7' ? '7 Wochen' : a.span === '13' ? '3 Monate' : a.span === '26' ? '6 Monate' : '';
 const pgSpanIn = a => a.span === '7' ? 'in 7 Wochen' : a.span === '13' ? 'in 3 Monaten' : a.span === '26' ? 'in 6 Monaten' : '';
 function pgFacts() { // the user's answers, shown as chips around the orb; stage = which step lights them up
@@ -7047,7 +7294,7 @@ function pgRun() {
 
 function pgGraph(a) { // expected progress: body weight when losing fat, otherwise strength in %
   const weeks = +a.span || 7, bw = num(a.bw), bwg = bwGoalFrom(a);
-  const exp = { 1: 1.5, 2: 1, 3: .6 }[a.exp || S.profile.exp] || 1, gf = { muscle: 1, strength: 1.15, fat: .6, recomp: .8 }[a.goal] || 1;
+  const exp = { 1: 1.5, 2: 1, 3: .6 }[a.exp || S.profile.exp] || 1, gf = { muscle: 1, strength: 1.15, fat: .6, recomp: .8, fit: .6, health: .5 }[a.goal] || 1;
   const str = Math.round(Math.min(.3, .012 * exp * gf * weeks) * 100);
   const W = 320, H = 168, L = 8, R = 312, T = 26, B = 136;
   const down = bwg != null && bw != null && bwg < bw;
@@ -7102,29 +7349,28 @@ function pgResult() {
 // hooks into the wizard and the goal assistant (app.js stays unchanged)
 const _pgRenderWizard = renderWizard, _pgSaveWizard = saveWizard, _pgOpenGA = openGoalAssistant, _pgRenderGA = renderGA;
 renderWizard = function () {
-  if (pgFirstRun() && WZ.step >= 5) { // first setup: no plan list here, the result page after the goal questions shows it
+  if (pgFirstRun() && WZ.step >= 7) { // first setup: no plan list here, the result page after the goal questions shows it
     PG.skipGA = 1; const hs = hideSheet, ts = toast; hideSheet = () => {}; toast = () => {};
     try { _pgSaveWizard(); } finally { hideSheet = hs; toast = ts; }
     PG.on = 1; PG.done = 0; _pgOpenGA(); GA.a.span = GA.a.span || '13'; GA.a.rate = GA.a.rate || '0.5'; $('#sheet').scrollTop = 0; return;
   }
-  if (pgFirstRun() && WZ.step === 3) WZ.step = PG.wzLast > 3 ? 2 : 4; // first run: warm-up keeps its default (Ergometer + Mobilisation), changeable under Plan
   PG.wzLast = WZ.step;
   _pgRenderWizard();
-  if (pgFirstRun()) pgProg(WZ.step < 3 ? WZ.step : WZ.step - 1);
+  if (pgFirstRun()) pgProg(WZ.step);
 };
 // first run: one progress bar over wizard and goal questions, fewer questions (rest gets sensible defaults)
 const PG_SKIP = ['span', 'rate', 'times', 'supps', 'cal'];
 const _pgGaSteps = gaSteps;
 gaSteps = function () { const L = _pgGaSteps(); return PG.on ? L.filter(q => !PG_SKIP.includes(q.k)) : L; };
 function pgProg(i) {
-  const n = 4 + (PG.on ? gaSteps().length : (WZ.reha ? 4 : 3)), c = $('#sheetIn .sh-top .cap'), b = $('#sheetIn .prog i');
+  const n = 7 + (PG.on ? gaSteps().length : (WZ.reha ? 3 : 2)), c = $('#sheetIn .sh-top .cap'), b = $('#sheetIn .prog i');
   if (c) c.textContent = `Schritt ${Math.min(i + 1, n)} von ${n}`; if (b) b.style.width = Math.min(1, (i + 1) / n) * 100 + '%';
 }
 openGoalAssistant = function () { if (PG.skipGA) { PG.skipGA = 0; return; } PG.on = 0; return _pgOpenGA(); };
 renderGA = function () {
   if (PG.on && GA.step >= gaSteps().length) { if (PG.done) pgResult(); else pgRun(); return; }
   _pgRenderGA();
-  if (PG.on) pgProg(4 + GA.step);
+  if (PG.on) pgProg(7 + GA.step);
 };
 document.addEventListener('click', e => { if (e.target.closest('#gaSave')) PG.on = 0; }, true);
 
@@ -9058,6 +9304,7 @@ const DYN = {
     return R => { gripPoint(R, 1, _g1); gripPoint(R, -1, _g2); m.position.copy(_g1).add(_g2).multiplyScalar(.5); const d = _g3.copy(_g1).sub(_g2); d.y = 0; R.chest.localToWorld(_g2.set(0, 0, -1)).sub(R.chest.getWorldPosition(_g1)); if (o.flat) _g2.set(0, 1, 0); m.quaternion.setFromUnitVectors(_up, _g2.normalize()); }; },
   kb(G, o) { // kettlebell: handle between the hands, bell hangs below the handle (gravity)
     const g = grp(G); cylAt(g, MAT.dark, [0, 0, 0], .012, .14, [0, 0, PI / 2]); mesh(SPH, MAT.plate, g, [0, -.13, 0], null, [o.r || .1, (o.r || .1) * .95, o.r || .1]); for (const sx of [-1, 1]) cylAt(g, MAT.dark, [sx * .065, -.04, 0], .012, .09);
+    if (o.s) return R => { gripPoint(R, o.s, g.position); R.arm[o.s].hand.getWorldPosition(_g3); R.arm[o.s].hand.localToWorld(_g1.set(1, 0, 0)).sub(_g3); _g1.y = 0; if (_g1.lengthSq() < 1e-4) _g1.set(1, 0, 0); g.quaternion.setFromUnitVectors(V3(1, 0, 0), _g1.normalize()); }; // one hand: handle along the hand, bell hangs below
     return R => { gripPoint(R, 1, _g1); gripPoint(R, -1, _g2); g.position.copy(_g1).add(_g2).multiplyScalar(.5); const d = _g3.copy(_g1).sub(_g2); d.y = 0; if (d.lengthSq() < 1e-4) d.set(1, 0, 0); g.quaternion.setFromUnitVectors(V3(1, 0, 0), d.normalize()); }; },
   ballUnder(G, o) { // gym ball under the heels
     const r = o.r || .3, b = mesh(SPH, MAT.ball, G, null, null, [r, r, r]);
@@ -9762,6 +10009,12 @@ Object.assign(MOT, {
     pr: [MOT.calf.pr[0], ['db', { s: 1 }], ['frame', { z: -.47, w: .8, h: 1.2 }]] }),
   legpress1: O(MOT.legpress, { A: O(MOT.legpress.A, { fL: [-.32, .06, -.08], kL: [-.3, 1, -.4], foL: 'g', fpL: 0 }), B: { fR: [.15, .72, -.05] }, pr: [['legpress', {}], ['footplate', { one: 1 }]] }),
   legext1: O(MOT.legext, { KP: MOT.legext.KP.map(([t, d]) => [t, O(d, { fL: MOT.legext.A.fL })]) }),
+});
+// Kettlebell-Varianten (2026-12-20): gleiche Bewegung, Kurzhantel/Scheibe durch Kettlebell ersetzt (eine Hand: Glocke hängt unter der Hand)
+const KBV = (m, x) => O(m, { pr: (m.pr || []).flatMap(p => p[0] === 'db' ? (p[1] && p[1].s ? [['kb', { s: p[1].s, r: .085 }]] : [['kb', { s: 1, r: .085 }], ['kb', { s: -1, r: .085 }]]) : p[0] === 'goblet' || p[0] === 'plate' ? [['kb', {}]] : [p]) }, x || {});
+Object.assign(MOT, {
+  kbgoblet: KBV(MOT.gobletsq), kbsumo: KBV(MOT.sumosq), kblunge: KBV(MOT.lunge), kbthruster: KBV(MOT.thruster), kbrow: KBV(MOT.dbrow),
+  kbpress: KBV(MOT.dbohp), kbfloor: KBV(MOT.floorpress), kbcurl: KBV(MOT.curl), kbrussian: KBV(MOT.russian),
 });
 /* REHA2-BEGIN */
 /* ---------- reha v2: more complaint areas (neck, arms, hand, hip flexor, thigh front, patellar tendon, shin, foot) ----------
