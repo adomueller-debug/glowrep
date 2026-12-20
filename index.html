@@ -3256,7 +3256,11 @@ function renderToday() {
   if (parseISO(d).getDay() === 0 && d <= today()) h += checkCard(d);
   h += reviewCard(d) + deloadCard(d);
   h += suppCard(d);
-  if (key in DAYS) {
+  if (key in DAYS && window.GLOWREP_SWIFTUI && liveSid() === sidFor(d, key)) {
+    // Training läuft (iPhone): Übungen, Sätze und Pausen gibt es nur noch im Trainings-Dialog. Der Fitness-Tab zeigt
+    // keine zweite Übersicht mehr, nur den Weg zurück ins Training (Jonas 2026-12-20).
+    h += `<button class="btn pri" id="liveResume">Training öffnen</button><p class="cap" style="text-align:center;margin-top:8px">Übungen, Sätze und Pausen findest du im Training.</p>`;
+  } else if (key in DAYS) {
     const sid = sidFor(d, key), s = S.sessions[sid];
     const items = dayItems(key, d);
     h += painBanner(d, key);
@@ -3308,12 +3312,12 @@ function nextTraining() {
 
 /* ---------- exercise sheet ---------- */
 const SH = { day: null, idx: null, warm: null, draft: {} };
-function openEx(day, idx) { SH.pick = false; SH.addMode = false; SH.prepAdd = null; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
+function openEx(day, idx) { SH.guide = false; SH.pick = false; SH.addMode = false; SH.prepAdd = null; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
 // nächste Übung im selben Teil (Training oder Reha/Copenhagen), übersprungene ausgelassen
 function nextExIdx(key, i, s) { const L = dayItems(key), co = L[i] && L[i].ex === 'copen', O = dayOrder(key, curDate(), s); let p = O.indexOf(i) + 1; while (p < O.length && (isSkipped(s, O[p]) || (L[O[p]].ex === 'copen') !== co)) p++; return p < O.length ? O[p] : null; }
-function openWarm(i) { SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
+function openWarm(i) { SH.guide = false; SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
 function showSheet() { setTimeout(() => { try { liveTick(); } catch (e) { } }); $('#sheet').classList.add('show'); $('#shBot').classList.add('show'); $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden'; wake(true); }
-function hideSheet() { SH.sg = null; SH.lib = false; SH.stat = null; SH.statFrom = null; SH.wo = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); try { liveTick(); } catch (e) { } }
+function hideSheet() { SH.guide = false; SH.sg = null; SH.lib = false; SH.stat = null; SH.statFrom = null; SH.wo = null; $('#shBotIn').style.gridTemplateColumns = ''; if (SH.saveT) { clearTimeout(SH.saveT); SH.saveT = null; persist('session', SH.saveSid); } $('#sheet').classList.remove('show'); $('#shBot').classList.remove('show'); document.body.style.overflow = ''; stopAnim(); wake(false); rerender(); try { liveTick(); } catch (e) { } }
 let wl = null;
 async function wake(on) { try { if (on && navigator.wakeLock && !wl) wl = await navigator.wakeLock.request('screen'); if (!on && wl) { wl.release(); wl = null; } } catch (e) { wl = null; } }
 function prefill(it, sid, i) {
@@ -3517,10 +3521,18 @@ function rirAsk(i, it) {
   el.innerHTML = `<div class="cap">Satz ${esc(lab)}: Wie viele Wiederholungen wären noch gegangen?</div><div class="chips rir-c">${[0, 1, 2, 3, 4].map(v => `<button class="chip" data-rir="${v}" aria-pressed="${x.rir === v}">${v === 4 ? '4+' : v}</button>`).join('')}</div>`;
   const sets = document.querySelector('#sheet .sets'); if (sets) sets.after(el);
 }
+// Ein Training läuft und das Blatt gehört dazu (iPhone): nach Auswahl/Abbrechen zurück in den Trainings-Dialog,
+// nie in die alte Übungsseite mit eigener Satz-Eingabe (Jonas 2026-12-20: nur eine Trainingssicht)
+function inLiveDialog() { return !!window.GLOWREP_SWIFTUI && !!SH.day && liveSid() === sidFor(curDate(), SH.day); }
+function backToLive() { SH.pick = false; SH.wpick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); liveSig = ''; try { liveTick(); } catch (e) { } }
 function addExToday(id) {
   const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday();
   // Im Trainings-Dialog (iPhone) erscheint die neue Übung direkt dort, sonst öffnet sie sich wie bisher
-  if (window.GLOWREP_SWIFTUI && liveSid() === sid) { SH.pick = false; SH.addMode = false; hideSheet(); liveSig = ''; liveTick(); } else openEx(key, dayItems(key, d).length - 1);
+  if (window.GLOWREP_SWIFTUI && liveSid() === sid) {
+    const st = liveStep(s, key, d);
+    if (isFree(key) && (!st || st.warm != null)) { s.focus = 'x:' + (dayItems(key, d).length - 1); persist('session', sid); }
+    backToLive();
+  } else openEx(key, dayItems(key, d).length - 1);
   toast(`${EX[id].n} hinzugefügt`);
 }
 $('#sheet').addEventListener('click', e => {
@@ -4952,6 +4964,7 @@ const GW = window.GW = {
   quick(i) {
     const L = GW.live() || GW.sel(); if (!L) return; const it = itemFor(L.key, i, L.d); if (!it) return;
     const n = GW.item(L, i); const j = n ? n.rows.findIndex(r => !r.d) : -1;
+    if (window.GLOWREP_SWIFTUI && GW.live()) { if (j >= 0 && !GW.tick(i, j)) { const k = 'x:' + i; if (L.s.focus !== k) { L.s.focus = k; GW.touch(L); } toast('Trag zuerst Gewicht und Wiederholungen ein'); } return; }
     if (j < 0) { openEx(L.key, i); return; }
     if (!GW.tick(i, j)) openEx(L.key, i);
   },
@@ -4964,7 +4977,7 @@ const GW = window.GW = {
     s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n - 1 }); SH.draft = {}; GW.touch(L);
   },
   kind(i, j) { const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return; s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || []; for (let k = arr.length; k <= j; k++) arr[k] = arr[k] || null; if (!arr[j]) { const p = Object.assign({}, prefill(it, sid, j), { d: 0 }); delete p.pre; arr[j] = p; } cycleKind(arr[j], j === 0); GW.touch(L); },
-  open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); },
+  open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); if (GW.live() && window.GLOWREP_SWIFTUI) { SH.guide = true; renderSheet(); } },
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
   // Vorschaubilder kommen aus dem 3D-Modul (type=module, eigener Gültigkeitsbereich): nur über window erreichbar
   thumbs(ids) { const o = {}, T = window.glowThumb; if (!T) return o; (ids || []).forEach(id => { try { const u = T(id); if (u) o[id] = u; } catch (e) { } }); return o; },
@@ -5049,7 +5062,7 @@ function liveOpen(detail) {
   // iPhone-App: der Dialog zeigt alle Übungen; über die Live-Leiste unten geht direkt die aktuelle Übung darüber auf
   // iPhone-App: nur der Trainings-Dialog. Früher ging über die Live-Leiste zusätzlich das Übungsblatt darüber auf,
   // das wirkte wie eine zweite Trainingssicht (Jonas 2026-12-19).
-  if (window.GLOWREP_SWIFTUI) { GW.post('overview'); return; }
+  if (window.GLOWREP_SWIFTUI) { hideSheetIfOpen(); GW.post('overview'); return; }
   if (!openStep(L)) { const f = $('#finish'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 }
 // Freies Training: heute ohne Plan-Tag starten (Ruhetag, anderer Sport, Training entfernt)
@@ -5064,7 +5077,7 @@ function liveStart() {
   if (!s.started) s.started = Date.now();
   s.updated = Date.now(); persist('session', sid);
   renderToday(); liveSig = ''; liveTick();
-  const L = liveInfo(); if (window.GLOWREP_SWIFTUI) GW.post('overview'); else openStep(L);
+  const L = liveInfo(); if (window.GLOWREP_SWIFTUI) { hideSheetIfOpen(); GW.post('overview'); } else openStep(L);
   if (L && L.phase === 'w') toast('Los geht’s mit dem Aufwärmen.');
   if (navigator.vibrate) navigator.vibrate(12);
 }
@@ -5425,6 +5438,8 @@ function nativeUIStart(post) {
     if (!open) return null;
     const sh = screen(D.getElementById('sheetIn'), 'sheet');
     sh.bottom = [...D.querySelectorAll('#shBotIn > button')].map(button);
+    // Anleitung aus dem Trainings-Dialog: nur ansehen, keine Sätze, kein „Nächste Übung“
+    if (SH.guide && !SH.pick && !SH.wpick) sh.guide = true;
     const web = D.querySelector('#sheetIn .pg:not([data-pg]) .pg-stage,#sheetIn canvas:not(.stage canvas)');
     if (web) sh.web = true;
     return sh;
@@ -5779,7 +5794,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.ok != null) { toggleSet(+t.dataset.ok); return; }
   if (t.dataset.pcat) { SH.pickCat = t.dataset.pcat; $('#pickCats').innerHTML = pickChips(); $('#pickList').innerHTML = pickList(SH.pickQ || ''); const c = $('#pickCats [aria-pressed=true]'); if (c && c.scrollIntoView) c.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); if (t.classList.contains('pick-all')) $('#pickCats').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   if (t.id === 'pickOpen') { SH.pick = true; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); $('#sheet').scrollTop = 0; return; }
-  if (t.id === 'pickClose') { if (SH.addMode) { SH.pick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); return; } SH.pick = false; renderSheet(); return; }
+  if (t.id === 'pickClose') { if (SH.addMode || inLiveDialog()) { backToLive(); return; } SH.pick = false; renderSheet(); return; }
   if (t.dataset.addex) { addExToday(t.dataset.addex); return; }
   if (t.id === 'pickPhoto' || t.id === 'pickPhotoRow') { photoAdd(); return; }
   if (t.dataset.addprep) {
@@ -5792,10 +5807,10 @@ $('#sheet').addEventListener('click', e => {
     s.updated = Date.now(); persist('session', sid); hcClear(); S.open[g] = true;
     SH.pick = false; SH.addMode = false; SH.prepAdd = null; hideSheet(); renderToday(); liveSig = ''; liveTick();
     toast(`${EX[ex].n} hinzugefügt`); return; }
-  if (t.id === 'wpickClose') { SH.wpick = false; renderSheet(); return; }
-  if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = PW(ss)[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; renderSheet(); renderToday(); return; }
-  if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim(); if (!n) return; const fb = (SH.pickCat && SH.pickCat !== 'all' && SH.pickCat !== 'sim' && Object.keys(EX).find(x => TRACK[x] && !PREP_IDS.has(x) && catsOf(x).includes(SH.pickCat))) || 'gobletsq'; const base = SH.addMode ? fb : dayItems(SH.day)[SH.idx].ex, bt = TRACK[base] || {}; const id = 'c_' + normQ(n).replace(/[^a-z0-9]+/g, '').slice(0, 24) + '_' + Date.now().toString(36).slice(-3); S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, like: base, g: groupOf(base), type: bt.type === 'cardio' ? 'cardio' : bt.type === 'iso' ? 'iso' : 'w', side: bt.side ? 1 : 0 } }); persist('profile'); regCustoms(); const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (SH.addMode) { s.add = (s.add || []).concat(id); persist('session', sid); hcClear(); renderToday(); openEx(key, dayItems(key, d).length - 1); toast('Eigene Übung angelegt und hinzugefügt'); return; } s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: id }); persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0; renderSheet(); toast('Eigene Übung angelegt'); return; }
-  if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; renderSheet(); return; }
+  if (t.id === 'wpickClose') { if (inLiveDialog()) { backToLive(); return; } SH.wpick = false; renderSheet(); return; }
+  if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = PW(ss)[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; if (inLiveDialog()) { renderToday(); backToLive(); return; } renderSheet(); renderToday(); return; }
+  if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim(); if (!n) return; const fb = (SH.pickCat && SH.pickCat !== 'all' && SH.pickCat !== 'sim' && Object.keys(EX).find(x => TRACK[x] && !PREP_IDS.has(x) && catsOf(x).includes(SH.pickCat))) || 'gobletsq'; const base = SH.addMode ? fb : dayItems(SH.day)[SH.idx].ex, bt = TRACK[base] || {}; const id = 'c_' + normQ(n).replace(/[^a-z0-9]+/g, '').slice(0, 24) + '_' + Date.now().toString(36).slice(-3); S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, like: base, g: groupOf(base), type: bt.type === 'cardio' ? 'cardio' : bt.type === 'iso' ? 'iso' : 'w', side: bt.side ? 1 : 0 } }); persist('profile'); regCustoms(); const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (SH.addMode) { addExToday(id); toast('Eigene Übung angelegt und hinzugefügt'); return; } s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: id }); persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0; renderSheet(); toast('Eigene Übung angelegt'); return; }
+  if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; if (inLiveDialog()) { backToLive(); return; } renderSheet(); return; }
   if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()), key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); const n = Math.max(it.sets, ((s.ex && s.ex[it.ex]) || []).filter(x => !(x && x.w)).length) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, SH.idx)]: n }); persist('session', sid); renderSheet(); return; }
   if (t.dataset.sdel != null) { delSet(+t.dataset.sdel); return; }
 });

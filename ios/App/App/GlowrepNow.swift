@@ -669,6 +669,9 @@ struct NowHome: View {
             studio.answerYes()
         case .pause:
             Task { await week.setPause(nil, engine) }
+        case .live:
+            // „Weiter trainieren“ öffnet direkt das Training, nicht die Fitness-Übersicht (Jonas 2026-12-20)
+            engine.js("(function(){try{liveOpen();}catch(e){}})()")
         case .reward, .done:
             if let s = state.session {
                 state.ack("r|" + s.sid)
