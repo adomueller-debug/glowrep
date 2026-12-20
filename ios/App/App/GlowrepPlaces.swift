@@ -91,8 +91,9 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let d = UserDefaults.standard
         studios = (d.data(forKey: K.studios)).flatMap { try? JSONDecoder().decode([SavedStudio].self, from: $0) } ?? []
         let ts = d.double(forKey: K.inside)
-        inside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600
-        insideName = inside ? d.string(forKey: K.insideName) : nil
+        let isInside = ts > 0 && Date().timeIntervalSince1970 - ts < 3 * 3600   // vor super.init nicht self lesen
+        inside = isInside
+        insideName = isInside ? d.string(forKey: K.insideName) : nil
         hasHome = d.array(forKey: K.home) != nil
         askOn = d.object(forKey: K.askOn) as? Bool ?? true
         super.init()
