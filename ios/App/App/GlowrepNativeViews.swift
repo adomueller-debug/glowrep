@@ -4446,7 +4446,10 @@ struct ExerciseLog: View {
             return true
         }.map { $0.element }
     }
+    // Training noch nicht begonnen: nur ansehen (Ziel-Sätze), keine große „Satz fertig“-Karte (Jonas 2026-12-20)
+    private var pre: Bool { sets?.bool("pre") == true }
     private var focus: Int? {
+        if pre && picked == nil { return nil }
         if let p = picked, p < rows.count { return p }
         return rows.firstIndex { !$0.bool("done") }
     }
@@ -4647,7 +4650,7 @@ struct ExerciseLog: View {
             .padding(14)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .animation(.snappy, value: i)
-        } else if !rows.isEmpty {
+        } else if !rows.isEmpty && !pre {
             HStack(spacing: 12) {
                 Image(systemName: "checkmark.seal.fill").symbolA11y("checkmark.seal.fill").font(.title2).foregroundStyle(.green)
                     .symbolEffect(.bounce, value: rows.count)
