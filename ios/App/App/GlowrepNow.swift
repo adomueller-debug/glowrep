@@ -536,13 +536,6 @@ struct NowHome: View {
             // nach oben und bleibt dort als Kopf stehen (Jonas 2026-12-19). Hier steht nur der Platzhalter, der die Lage misst.
             HomeHeadRow(label: m.label, color: color)
                 .morphSource(MorphHead.home)
-            // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
-            // Die Begründung steckt hinter „Warum?“, keine eigene Karte.
-            // Auch nachts (Jonas 2026-12-20: fehlte um 0:23); Farbe immer die Tagesfarbe, nicht das Nacht-Indigo
-            if let st = TagesStufe.from(coach.today) {
-                TagesformBar(stufe: st, color: theme.day) { why = true }
-                    .padding(.top, 18)
-            }
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
             Button { why = true } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
@@ -588,6 +581,13 @@ struct NowHome: View {
             .buttonStyle(.plain)
             .frame(minHeight: 44)
             .padding(.top, 10)
+            // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
+            // Unter dem Satz, über dem Knopf (Jonas 2026-12-20). Die Begründung steckt hinter „Warum?“, keine eigene Karte.
+            // Auch nachts; Farbe immer die Tagesfarbe, nicht das Nacht-Indigo
+            if let st = TagesStufe.from(coach.today) {
+                TagesformBar(stufe: st, color: theme.day) { why = true }
+                    .padding(.top, 16)
+            }
             Spacer(minLength: 24)
             if let a = m.action {
                 Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
