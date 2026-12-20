@@ -4,8 +4,9 @@ const C = {
   rate: 50, ds: 5,              // 50 Hz rein, 10 Hz für die Auswertung
   win: 10, hop: 1,              // alle 1 s die letzten 10 s prüfen
   startRun: 2, endMiss: 4,      // 2 rhythmische Fenster = Satz beginnt, 4 s ohne Rhythmus = Satz vorbei
-  pTol: 0.35, mergeGap: 8,      // gleiches Tempo (±35 %) nach < 8 s Unterbrechung = derselbe Satz
-  minDur: 6, minReps: 4, maxDur: 150,
+  pTol: 0.35, mergeGap: 10,     // gleiches Tempo (±35 %) nach < 10 s Unterbrechung = derselbe Satz
+  minDur: 6, minReps: 4, maxDur: 90,  // länger als 90 s am Stück ist kein Kraftsatz (Cardio)
+  cardioMin: 60, cardioFrac: 0.8, cardioQuiet: 20, // Jonas' Aufnahmen 12/2026: Aufwärmen am Gerät lief als „Latzug 79 Wdh“
   eMin: 0.04, wMin: 0.2,        // Mindestbewegung (g, rad/s)
   rMin: 0.55, walkMax: 0.65, fastMax: 0.5, pMin: 1.2, pMax: 7.0,
   pWalk: 1.6, gWalk: 0.25,      // Gehen: Armschwung schneller als 1,6 s und kaum Drehung des Unterarms
@@ -56,7 +57,9 @@ function rhythmic(a, slack = 0.35) {
 
 class SetDetector {
   constructor() { this.reset(); }
-  reset() { this.buf = []; this.state = 'idle'; this.run = 0; this.runP = 0; this.runStart = 0; this.k = 0; this.miss = 0; this.start = 0; this.lastGood = 0; this.prev = null; }
+  reset() { this.buf = []; this.state = 'idle'; this.run = 0; this.runP = 0; this.runStart = 0; this.k = 0; this.miss = 0; this.start = 0; this.lastGood = 0; this.prev = null; this.hist = []; this.cardio = false; this.quiet = 0; }
+  // Cardio (Rudergerät, Crosstrainer, Rad): gleichmäßig über lange Zeit. Kein Satz, bis 20 s ohne Rhythmus vergangen sind.
+  toCardio() { this.state = 'idle'; this.run = 0; this.miss = 0; this.prev = null; this.cardio = true; this.quiet = 0; return { rejected: true, cardio: true }; }
   get isMoving() { return this.state === 'set'; }
   // Ganzer Abschnitt ein Satz? Sonst vorne/hinten in 2-s-Schritten abschneiden
   bestSet(seg) {
@@ -91,6 +94,8 @@ class SetDetector {
     const w = this.buf.slice(-C.rate * C.win), a = analyse(w);
     const em = mean(w.map(x => Math.hypot(x.ax, x.ay, x.az))), wm = mean(w.map(x => Math.hypot(x.rx, x.ry, x.rz)));
     const good = em > C.eMin && wm > C.wMin && rhythmic(a, 0.4);
+    this.hist.push(good); if (this.hist.length > 60) this.hist.shift();
+    if (this.cardio) { this.quiet = good ? 0 : this.quiet + 1; if (this.quiet < C.cardioQuiet) return null; this.cardio = false; this.run = 0; }
     if (this.state === 'idle') {
       if (!good) { this.run = 0; return null; }
       if (this.run > 0 && Math.abs(a.period - this.runP) <= C.pTol * this.runP) this.run++;
@@ -100,7 +105,9 @@ class SetDetector {
       return null;
     }
     if (good) { this.lastGood = s.t; this.miss = 0; } else this.miss++;
-    if (this.miss >= C.endMiss || s.t - this.start > C.maxDur) return this.finish();
+    if (s.t - this.start > C.maxDur) return this.toCardio();
+    if (s.t - this.start >= C.cardioMin && this.hist.length >= 60 && this.hist.filter(Boolean).length >= C.cardioFrac * 60) return this.toCardio();
+    if (this.miss >= C.endMiss) return this.finish();
     return null;
   }
 }
