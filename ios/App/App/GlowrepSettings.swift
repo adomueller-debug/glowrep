@@ -1841,6 +1841,7 @@ struct PlanBoard: View {
                         }
                     }
                 }
+                .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
             }
         }
     }
@@ -1932,6 +1933,7 @@ struct PlanBoard: View {
                     .padding(.horizontal, 16)
                 }
                 .padding(.horizontal, -16)
+                .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
             }
             Button { showTpl = true } label: {
                 HStack {
@@ -3408,6 +3410,7 @@ struct PlanExercisePickSheet: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
+        .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
         .scrollClipDisabled()
     }
 

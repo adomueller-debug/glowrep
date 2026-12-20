@@ -304,6 +304,30 @@ final class NativeRootController: UIViewController {
     }
 
     override var childForStatusBarStyle: UIViewController? { engine.showWeb ? bridgeVC : host }
+
+    // Drehen: normale iPhones bleiben im Hochformat. Auf großen Displays (aufgeklapptes iPhone Duo) darf die App
+    // jede Lage annehmen, damit sie nie quer gedreht oder mit Rändern erscheint. Beim Auf- und Zuklappen neu fragen.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        WideScreen.orientations(for: view.window)
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            self?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+    }
+}
+
+// Großes Display = kürzere Fensterseite mindestens 560 pt. Größtes normales iPhone: 440 pt,
+// iPhone Duo außen ca. 466 pt, innen ca. 669 pt. Nach Fenstergröße statt Gerätetyp, wie Apple es für das Duo verlangt.
+@MainActor
+enum WideScreen {
+    static let minSide: CGFloat = 560
+    static func orientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
+        guard let size = window?.bounds.size, min(size.width, size.height) >= minSide else { return .portrait }
+        return .allButUpsideDown
+    }
 }
 
 // MARK: - 3D-Figur einer Übung (eigene kleine Web-Ansicht, nur die Figur)
