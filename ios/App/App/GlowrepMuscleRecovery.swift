@@ -233,6 +233,7 @@ struct MuscleRecoveryCard: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 2)
         }
+        .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
         .padding(.horizontal, -16)
         .scrollClipDisabled()
     }

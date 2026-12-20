@@ -17,6 +17,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    // Hochformat auf normalen iPhones, jede Lage auf dem aufgeklappten iPhone Duo (WideScreen in GlowrepNative.swift)
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        WideScreen.orientations(for: window)
+    }
+
     // Apple Watch: fragt die Watch-App nach der Apple-Health-Freigabe und zeigt watchOS die Abfrage
     // auf dem iPhone, muss die iPhone-App sie hier annehmen, sonst wartet die Uhr ewig („Training starten“ tut nichts)
     func applicationShouldRequestHealthAuthorization(_ application: UIApplication) {

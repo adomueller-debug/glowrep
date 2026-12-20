@@ -74,6 +74,7 @@ struct VitalsTrendPage: View {
             }
             .padding(16)
         }
+        .readableWidth()
         .sheet(item: $open) { m in MetricDetail(metric: m, day: today) }
         .trendPage("Körperwerte")
     }
@@ -343,6 +344,7 @@ struct HealthTrendDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .navigationDestination(for: HealthRoute.self) { r in
             ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
         }
@@ -598,6 +600,7 @@ struct TrainingTrendDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .task(id: "\(period)-\(engine.ready)") {
             sel = nil
             if engine.ready { await data.load(engine, period: period) }
@@ -837,6 +840,7 @@ struct ProgressOverview: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .navigationDestination(for: ExerciseRoute.self) { r in
             ExerciseProgressDetail(ex: r.id, name: r.name, thumb: data.thumbs[r.id]).environmentObject(engine)
         }
@@ -1100,6 +1104,7 @@ struct ExerciseProgressDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { engine.js("openStat(\(jsString(ex)))") } label: { Image(systemName: "slider.horizontal.3").symbolA11y("slider.horizontal.3") }
@@ -1253,6 +1258,7 @@ struct MuscleRecoveryDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
         .trendPage("Muskel-Erholung")
     }
@@ -1348,6 +1354,7 @@ struct MuscleBalanceDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .task(id: "\(period)-\(engine.ready)") { if engine.ready { await data.load(engine, period: period) } }
         .trendPage("Muskelbalance")
     }
@@ -1503,6 +1510,7 @@ struct GoalWeightDetail: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .readableWidth()
         .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
         .trendPage("Ziel & Gewicht")
     }

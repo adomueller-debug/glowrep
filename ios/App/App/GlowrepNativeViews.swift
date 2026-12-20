@@ -190,6 +190,7 @@ struct MainTabs: View {
                 ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
+                            .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar }
                     }
                 }
                 if CeladoAI.available {
@@ -213,6 +214,7 @@ struct MainTabs: View {
             ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                 TabScreen(tabID: tab.id)
                     .tint(Glow.ink)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar }
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab.id)
             }
@@ -238,6 +240,18 @@ struct MainTabs: View {
         engine.sheet == nil && ((engine.live == nil && engine.timer != nil) || (!usesAccessory && engine.live != nil))
     }
 
+    // Pausen-/Live-Leiste als Einschub unten im Tab-Inhalt (statt Overlay mit festen 92 pt über der Tab-Leiste):
+    // so steht sie immer direkt über der Tab-Leiste, und auf dem aufgeklappten iPhone Duo, wo die Tab-Leiste
+    // senkrecht am Rand steht, unten im Inhalt. Listen bekommen den Platz automatisch, nichts wird verdeckt.
+    // Läuft ein Training, steckt die Satzpause in der Live-Leiste (kein extra schwebender Bereich).
+    @ViewBuilder private var floatingBar: some View {
+        if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
+            TimerBar(node: timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
+        } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
+            LiveBar(node: live, timer: engine.timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
+        }
+    }
+
     // Vor iOS 26 (ohne Such-Tab): kleiner Kreis rechts über der Tab-Leiste, nur wenn nichts anderes unten schwebt
     private var askShown: Bool { !customBar && CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
 
@@ -260,7 +274,6 @@ struct MainTabs: View {
 
     var body: some View {
         tabs
-        .contentMargins(.bottom, barShown ? 80 : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
             if askShown {
                 AskFab { askOpen = true }
@@ -296,14 +309,6 @@ struct MainTabs: View {
         .onChange(of: route.pending) { _, t in follow(t) }
         // Katalog für Siri und die iPhone-Suche aktuell halten
         .task { await CeladoCatalog.refresh(engine) }
-        .overlay(alignment: .bottom) {
-            // Läuft ein Training, steckt die Satzpause in der Live-Leiste unten (kein extra schwebender Bereich)
-            if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
-                TimerBar(node: timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 92)
-            } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
-                LiveBar(node: live, timer: engine.timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 92)
-            }
-        }
         .sheet(isPresented: Binding(get: { !engine.settingsOpen && !engine.liveOpen && engine.sheetShown.wrappedValue },
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
             SheetScreen().environmentObject(engine).environment(\.glowZoom, zoom)
