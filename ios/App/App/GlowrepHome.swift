@@ -192,6 +192,10 @@ struct HomeScreen: View {
     @ObservedObject private var theme = GlowTheme.shared
     @State private var calendar = false
     @State private var route: HealthRoute?
+    // Aufgeklappt (iPhone Duo quer): Detailseite rechts neben Home, anfangs Erholung
+    @Environment(\.wideLayout) private var wide
+    @State private var wideKind: CoachKind = .recovery
+    @State private var wideDay: String?
     @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
     @Namespace private var zoom
 
@@ -223,6 +227,17 @@ struct HomeScreen: View {
     }
 
     var body: some View {
+        WideSplit(wide: wide) { homeStack } right: {
+            WidePane { ScoreDetail(kind: wideKind, day: wideDay ?? coach.today?.carryDay) }
+                .id("\(wideKind.rawValue)-\(wideDay ?? "")")
+        }
+        .onChange(of: route) { _, r in
+            // Kalender: aufgeklappt rechts zeigen statt als neue Seite
+            if wide, let r { wideKind = r.kind; wideDay = r.day; route = nil }
+        }
+    }
+
+    private var homeStack: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -274,9 +289,10 @@ struct HomeScreen: View {
                 ScoreDetail(kind: kind, day: coach.today?.carryDay).environmentObject(engine)
                     .zoomTarget("ring-\(kind)", in: zoom)
             }
-            .navigationDestination(item: $route) { r in
+            .navigationDestination(item: wide ? Binding<HealthRoute?>.constant(nil) : $route) { r in
                 ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
             }
+            .environment(\.openCoach, wide ? { (k: CoachKind) in wideKind = k; wideDay = nil } : nil)
             .sheet(isPresented: $calendar) {
                 HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
                     route = HealthRoute(kind: k, day: d)
@@ -345,7 +361,7 @@ struct HomeScreen: View {
         let layout = Glow.largeText ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         return layout {
             ForEach(CoachKind.allCases, id: \.self) { kind in
-                NavigationLink(value: kind) {
+                CoachLink(kind: kind) {
                     ScoreTile(kind: kind, score: score(t, kind), band: kind == .strain ? t?.strainTarget : nil,
                               empty: coach.loading ? "" : "Noch keine Daten")
                         .zoomSource("ring-\(kind)", in: zoom)
@@ -1803,7 +1819,7 @@ struct ScorePills: View {
         HStack(spacing: spacing) {
                 ForEach(CoachKind.allCases, id: \.self) { kind in
                     let s = CompactHead.score(t, kind)
-                    NavigationLink(value: kind) {
+                    CoachLink(kind: kind) {
                         // Symbol + Zahl, alle drei Pillen gleich breit
                         HStack(spacing: 5) {
                             Image(systemName: kind.symbol).font(.caption2.weight(.bold))
@@ -2805,7 +2821,7 @@ struct PulseThread: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let n = t.night, n.asleep > 0 {
-                NavigationLink(value: CoachKind.sleep) {
+                CoachLink(kind: CoachKind.sleep) {
                     row(rail: .bar(night, 8), caption: "\(clock(n.bed)) bis \(clock(n.wake))", tint: night,
                         title: "\(duration(n.asleep)) geschlafen",
                         sub: t.sleep.value.map { "Schlaf \($0) %" + (t.sleep.word.isEmpty ? "" : ", \(t.sleep.word)") })
@@ -2814,18 +2830,18 @@ struct PulseThread: View {
                 gap
             }
             ForEach(done) { w in
-                NavigationLink(value: CoachKind.strain) {
+                CoachLink(kind: CoachKind.strain) {
                     row(rail: .bar(glut, 5), caption: "\(clock(w.start)) bis \(clock(w.end))", tint: glut,
                         title: w.label, sub: "Erledigt")
                 }
                 .buttonStyle(.plain)
                 gap
             }
-            NavigationLink(value: CoachKind.recovery) { now }
+            CoachLink(kind: CoachKind.recovery) { now }
                 .buttonStyle(.plain)
             ForEach(plan.planned) { w in
                 gap
-                NavigationLink(value: CoachKind.strain) {
+                CoachLink(kind: CoachKind.strain) {
                     row(rail: .bar(glut.opacity(0.9), 5), caption: "\(clock(w.start)), \(until(w.start))", tint: glut,
                         title: w.symbol == "dumbbell.fill" ? (train.title ?? w.label) : w.label,
                         sub: level(at: w.end).map { "Energie danach etwa \($0) %" })

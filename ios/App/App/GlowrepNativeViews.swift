@@ -171,6 +171,7 @@ struct MainTabs: View {
     @State private var askPreset: String?          // Frage von Siri („Frag celado“)
     @State private var painOpen = false            // Siri „Etwas tut weh“
     @State private var exOpen: RouteExercise?      // Siri/Spotlight: Verlauf einer Übung
+    @State private var wide = false                // aufgeklapptes iPhone Duo quer: Liste links, Detail rechts
     @ObservedObject private var route = CeladoRoute.shared
 
     // Frag celado (Jonas 2026-12-15): ab iOS 26 ein eigener runder Knopf rechts neben der Tab-Leiste
@@ -190,7 +191,7 @@ struct MainTabs: View {
                 ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
-                            .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar }
+                            .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
                     }
                 }
                 if CeladoAI.available {
@@ -214,7 +215,7 @@ struct MainTabs: View {
             ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                 TabScreen(tabID: tab.id)
                     .tint(Glow.ink)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab.id)
             }
@@ -244,8 +245,11 @@ struct MainTabs: View {
     // so steht sie immer direkt über der Tab-Leiste, und auf dem aufgeklappten iPhone Duo, wo die Tab-Leiste
     // senkrecht am Rand steht, unten im Inhalt. Listen bekommen den Platz automatisch, nichts wird verdeckt.
     // Läuft ein Training, steckt die Satzpause in der Live-Leiste (kein extra schwebender Bereich).
-    @ViewBuilder private var floatingBar: some View {
-        if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
+    // Aufgeklappt steht das laufende Training rechts neben Fitness: dort braucht es keine Live-Leiste.
+    @ViewBuilder private func floatingBar(_ tabID: String) -> some View {
+        if wide, tabID == "today", engine.live != nil {
+            EmptyView()
+        } else if engine.sheet == nil, engine.live == nil, let timer = engine.timer {
             TimerBar(node: timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
         } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
             LiveBar(node: live, timer: engine.timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
@@ -272,8 +276,26 @@ struct MainTabs: View {
         }
     }
 
+    // Aufgeklappt: Trainings-Dialog als rechte Spalte im Fitness-Tab statt als Blatt. Offen genau dann,
+    // wenn Fitness gezeigt wird und ein Training läuft (liveOpen steuert auch die Blätter im Dialog).
+    private func syncWideLive() {
+        guard wide else { return }
+        let want = engine.shown == "today" && engine.live != nil
+        if engine.liveOpen != want { engine.liveOpen = want }
+    }
+
     var body: some View {
         tabs
+        .environment(\.wideLayout, wide)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= WideLayout.minWidth } action: { wide = $0 }
+        .onChange(of: wide) { _, _ in syncWideLive() }
+        .onChange(of: engine.shown) { _, _ in syncWideLive() }
+        .onChange(of: engine.live != nil) { _, _ in syncWideLive() }
+        .onChange(of: engine.liveOpen) { _, open in
+            // Live-Leiste in einem anderen Tab angetippt: aufgeklappt zu Fitness wechseln, dort steht das Training rechts
+            if wide, open, engine.live != nil, engine.shown != "today" { engine.show("today") }
+            else { syncWideLive() }
+        }
         .overlay(alignment: .bottomTrailing) {
             if askShown {
                 AskFab { askOpen = true }
@@ -315,7 +337,7 @@ struct MainTabs: View {
         }
         .background {
             // Trainings-Dialog (Jonas 2026-12-08): öffnet beim Start und über die Live-Leiste, lässt sich wegwischen
-            Color.clear.sheet(isPresented: Binding(get: { engine.liveOpen && engine.live != nil && !engine.settingsOpen },
+            Color.clear.sheet(isPresented: Binding(get: { engine.liveOpen && engine.live != nil && !engine.settingsOpen && !wide },
                                                    set: { if !$0 { engine.liveOpen = false } })) {
                 LiveWorkout().environmentObject(engine).environment(\.glowZoom, zoom)
             }
@@ -353,14 +375,33 @@ struct TabScreen: View {
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
     @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
+    @Environment(\.wideLayout) private var wide
+    @State private var coachDetail: CoachKind?       // Trends aufgeklappt: Gesundheitswert rechts
 
     var body: some View {
         if tabID == "home" {
             HomeScreen()
+        } else if tabID == "progress" {
+            // Aufgeklappt (Entwurf A, Jonas 2026-12-20): Kacheln links, die getippte Detailseite rechts
+            WideSplit(wide: wide) { webTab } right: {
+                WidePane {
+                    if let k = coachDetail {
+                        ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay)
+                    } else {
+                        TrendRouteView(route: trendRoute ?? .training)
+                    }
+                }
+                .id(coachDetail.map { "c-\($0.rawValue)" } ?? trendRoute?.id ?? "start")
+            }
+        } else if tabID == "today" {
+            // Aufgeklappt mit laufendem Training: Fitness links, Trainings-Dialog rechts
+            WideSplit(wide: wide && engine.live != nil) { webTab } right: { LiveWorkout() }
         } else {
             webTab
         }
     }
+
+    private var wideTrends: Bool { wide && tabID == "progress" }
 
     // Inhalt aus der Web-App. Was jetzt woanders wohnt, fällt hier weg:
     // Erholungs-Karte (jetzt auf Home) und allgemeine Einstellungen (jetzt hinter dem Initialen-Button).
@@ -676,8 +717,9 @@ struct TabScreen: View {
                         ScoreDetail(kind: kind, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
                     }
                     // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
-                    .environment(\.openTrend) { r in trendRoute = r }
-                    .navigationDestination(item: $trendRoute) { r in
+                    .environment(\.openTrend) { r in coachDetail = nil; trendRoute = r }
+                    .environment(\.openCoach, wideTrends ? { (k: CoachKind) in trendRoute = nil; coachDetail = k } : nil)
+                    .navigationDestination(item: wideTrends ? Binding<TrendRoute?>.constant(nil) : $trendRoute) { r in
                         TrendRouteView(route: r).environmentObject(engine)
                     }
             } else {
@@ -1509,6 +1551,94 @@ private struct DragGhostLabel: View {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .frame(maxWidth: 280)
         .position(x: pointer.point.x - origin.x, y: pointer.point.y - origin.y - 36)
+    }
+}
+
+// MARK: - Aufgeklappt (iPhone Duo quer): Liste links, Detail rechts (Entwurf A, Jonas 2026-12-20)
+
+enum WideLayout {
+    // Fensterbreite ab der zwei Spalten stehen: Duo innen quer ca. 951 pt, hochkant ca. 669 pt, größtes iPhone 440 pt
+    static let minWidth: CGFloat = 800
+}
+
+private struct WideLayoutKey: EnvironmentKey { static let defaultValue = false }
+private struct OpenCoachKey: EnvironmentKey { static let defaultValue: ((CoachKind) -> Void)? = nil }
+
+extension EnvironmentValues {
+    var wideLayout: Bool {
+        get { self[WideLayoutKey.self] }
+        set { self[WideLayoutKey.self] = newValue }
+    }
+    // Gesetzt nur aufgeklappt: Schlaf/Erholung/Belastung öffnen sich dann rechts statt als neue Seite
+    var openCoach: ((CoachKind) -> Void)? {
+        get { self[OpenCoachKey.self] }
+        set { self[OpenCoachKey.self] = newValue }
+    }
+}
+
+// Verweis auf eine Gesundheits-Detailseite: normal ein NavigationLink, aufgeklappt ein Knopf für die rechte Spalte
+struct CoachLink<L: View>: View {
+    let kind: CoachKind
+    @ViewBuilder let label: () -> L
+    @Environment(\.openCoach) private var openCoach
+
+    init(kind: CoachKind, @ViewBuilder label: @escaping () -> L) {
+        self.kind = kind
+        self.label = label
+    }
+
+    var body: some View {
+        if let open = openCoach {
+            Button { open(kind) } label: { label() }
+        } else {
+            NavigationLink(value: kind) { label() }
+        }
+    }
+}
+
+// Zwei Spalten: links ca. 46 % (die gewohnte Seite), rechts das Detail. Schmal bleibt nur die linke Seite, unverändert.
+struct WideSplit<Left: View, Right: View>: View {
+    let wide: Bool
+    @ViewBuilder let left: () -> Left
+    @ViewBuilder let right: () -> Right
+    @State private var width: CGFloat = 0
+
+    init(wide: Bool, @ViewBuilder left: @escaping () -> Left, @ViewBuilder right: @escaping () -> Right) {
+        self.wide = wide
+        self.left = left
+        self.right = right
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            left()
+                .frame(width: wide && width > 0 ? (width * 0.46).rounded() : nil)
+            if wide {
+                Divider().ignoresSafeArea()
+                right()
+                    .frame(maxWidth: .infinity)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .animation(.smooth(duration: 0.3), value: wide)
+    }
+}
+
+// Rechte Spalte: eigener Navigationsstapel, damit Detailseiten darin weiter verlinken können
+struct WidePane<C: View>: View {
+    @ViewBuilder let content: () -> C
+
+    init(@ViewBuilder content: @escaping () -> C) { self.content = content }
+
+    var body: some View {
+        NavigationStack {
+            content()
+                .navigationDestination(for: CoachKind.self) { k in
+                    ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay)
+                }
+        }
+        .background(Glow.bg.ignoresSafeArea())
     }
 }
 
