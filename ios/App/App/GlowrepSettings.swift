@@ -3176,7 +3176,7 @@ struct TrainingSheet: View {
                 Text("Das Training verschwindet aus dem Plan. Bisherige Trainings bleiben in Trends erhalten.")
             }
             .sheet(isPresented: $picking, onDismiss: { Task { await load() } }) {
-                PlanExercisePickSheet(key: key)
+                PlanExercisePickSheet(key: key, have: Set(items.map(\.ex)))
             }
         }
         .task { await load() }
@@ -3324,22 +3324,34 @@ struct TrainingSheet: View {
     }
 }
 
-// Übung zum Training hinzufügen: Suche im Katalog, jedes Antippen fügt hinzu, das Blatt bleibt offen
+// Übung zum Training hinzufügen (Jonas 2026-12-20): Kategorien als Kapseln, Liste nach Kategorie mit Bild links.
+// Ein Tipp fügt die Übung hinzu und schließt das Blatt, damit man sofort die Trainingsseite mit der neuen Übung sieht
+// (vorher blieb das Blatt offen, man tippte mehrmals und hatte die Übung doppelt). Übungen, die schon im Training sind, sind gesperrt.
 struct PlanExercisePickSheet: View {
-    struct Hit: Identifiable { let id: String; let name: String; let group: String }
+    struct Hit: Identifiable { let id: String; let name: String; let cap: String }
+    struct CatGroup: Identifiable { let id: String; let rows: [Hit] }
     let key: String
+    var have: Set<String> = []
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @State private var q = ""
-    @State private var hits: [Hit] = []
-    @State private var added: Set<String> = []
+    @State private var cat = ""
+    @State private var groups: [CatGroup] = []
+    @State private var busy = false
+    @StateObject private var thumbs = PickThumbs()
     // Übung per Foto (Jonas 2026-12-17: auch hier, nicht nur in „Übung hinzufügen“ im Training)
     @ObservedObject private var photo = PhotoExerciseFlow.shared
+    private static let cats = ["Brust", "Rücken", "Schultern", "Bizeps", "Trizeps", "Beine", "Po", "Bauch", "Waden", "Cardio"]
 
     var body: some View {
         NavigationStack {
             List {
-                if q.isEmpty {
+                Section {
+                    catBar
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                if q.isEmpty && cat.isEmpty {
                     Section {
                         Button { byPhoto() } label: {
                             Label {
@@ -3352,41 +3364,101 @@ struct PlanExercisePickSheet: View {
                         .tint(Glow.ink)
                     }
                 }
-                ForEach(hits) { h in
-                Button { add(h) } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(h.name).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                            if !h.group.isEmpty { Text(h.group).font(.footnote).foregroundStyle(.secondary) }
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: added.contains(h.id) ? "checkmark.circle.fill" : "plus.circle")
-                            .symbolA11y(added.contains(h.id) ? "checkmark.circle.fill" : "plus.circle")
-                            .font(.title3).foregroundStyle(Glow.ink)
+                ForEach(groups) { g in
+                    Section {
+                        ForEach(g.rows) { h in row(h) }
+                    } header: {
+                        Text(g.id).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(added.contains(h.id) ? "hinzugefügt" : "")
+                if groups.isEmpty && !q.isEmpty {
+                    Text("Keine Übung gefunden. Versuch es mit einem Muskel oder Gerät, z. B. „Rücken“ oder „Kabel“.")
+                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Glow.bg.ignoresSafeArea())
             .sheet(item: $photo.req) { r in PhotoExerciseSheet(req: r).environmentObject(engine) }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Brust, Maschine, Curl")
             .navigationTitle("Übung hinzufügen").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } }
-            .task(id: q) {
-                try? await Task.sleep(nanoseconds: 150_000_000)
-                let a = await engine.json("GW_EDIT.search(\(jsString(q)))") as? [[String: Any]] ?? []
-                hits = a.map { Hit(id: $0["id"] as? String ?? "", name: $0["n"] as? String ?? "", group: $0["g"] as? String ?? "") }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .task(id: "\(q)|\(cat)") {
+                if !q.isEmpty { try? await Task.sleep(nanoseconds: 150_000_000) }
+                guard !Task.isCancelled else { return }
+                let a = await engine.json("GW_EDIT.pick(\(jsString(q)),\(jsString(cat)))") as? [[String: Any]] ?? []
+                guard !Task.isCancelled else { return }
+                groups = a.map { g in
+                    CatGroup(id: g["g"] as? String ?? "", rows: (g["rows"] as? [[String: Any]] ?? []).map {
+                        Hit(id: $0["id"] as? String ?? "", name: $0["n"] as? String ?? "", cap: $0["c"] as? String ?? "")
+                    })
+                }
             }
-            .sensoryFeedback(.success, trigger: added.count)
         }
     }
 
-    private func add(_ h: Hit) {
+    // Kategorien: Alle + Muskelgruppen, wie beim Tauschen im Training
+    private var catBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("", "Alle")
+                ForEach(Self.cats, id: \.self) { c in chip(c, c) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func chip(_ v: String, _ t: String) -> some View {
+        let on = cat == v
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.snappy) { cat = v }
+        } label: {
+            Text(t).font(.subheadline.weight(.semibold)).fixedSize()
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .foregroundStyle(on ? Glow.onInk : Color.primary)
+                .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    @ViewBuilder private func row(_ h: Hit) -> some View {
+        let inside = have.contains(h.id)
+        Button { add(h.id) } label: {
+            HStack(spacing: 12) {
+                ExerciseThumb(image: thumbs.img[h.id], size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(h.name).font(.body).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                    Text(inside ? "Schon im Training" : h.cap).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: inside ? "checkmark.circle.fill" : "plus.circle.fill")
+                    .symbolA11y(inside ? "checkmark.circle.fill" : "plus.circle.fill")
+                    .font(.title2).foregroundStyle(inside ? AnyShapeStyle(HierarchicalShapeStyle.tertiary) : AnyShapeStyle(Glow.ink))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(inside || busy)
+        .opacity(inside ? 0.6 : 1)
+        .onAppear { thumbs.want(h.id, engine) }
+        .accessibilityLabel(h.name)
+        .accessibilityValue(inside ? "schon im Training" : h.cap)
+        .accessibilityHint(inside ? "" : "Fügt die Übung hinzu und schließt die Auswahl")
+    }
+
+    // ein Tipp: hinzufügen, kurz bestätigen, Blatt schließen (die Trainingsseite lädt danach neu)
+    private func add(_ id: String) {
+        guard !busy, !have.contains(id) else { return }
+        busy = true
         Task {
-            if (await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(h.id)))") as? Bool) == true { added.insert(h.id) }
+            _ = await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(id)))")
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
         }
     }
 
@@ -3395,13 +3467,39 @@ struct PlanExercisePickSheet: View {
             let cats = await engine.json("PICK_CATS") as? [String] ?? []
             let eq = await engine.json("[...new Set(Object.values(EQ).concat('Körpergewicht'))]") as? [String] ?? []
             guard let id = await PhotoExerciseFlow.shared.start(cats: cats, eq: eq) else { return }
-            if (await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(id)))") as? Bool) == true {
-                added.insert(id)
-                if !hits.contains(where: { $0.id == id }), let n = await engine.json("EX[\(jsString(id))]&&EX[\(jsString(id))].n") as? String {
-                    hits.insert(Hit(id: id, name: n, group: ""), at: 0)
-                }
+            add(id)
+        }
+    }
+}
+
+// Bilder der Übungen erst laden, wenn ihre Zeile erscheint, und gesammelt (sie werden in der Web-Ansicht gezeichnet)
+@MainActor
+final class PickThumbs: ObservableObject {
+    @Published var img: [String: UIImage] = [:]
+    private var queue: [String] = []
+    private var asked: Set<String> = []
+    private var running = false
+
+    func want(_ id: String, _ engine: GlowrepEngine) {
+        guard !id.isEmpty, !asked.contains(id) else { return }
+        asked.insert(id); queue.append(id)
+        guard !running else { return }
+        running = true
+        Task { await drain(engine) }
+    }
+
+    private func drain(_ engine: GlowrepEngine) async {
+        while !queue.isEmpty {
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            let batch = Array(queue.prefix(10)); queue.removeFirst(batch.count)
+            let list = batch.map { jsString($0) }.joined(separator: ",")
+            if let o = await engine.json("GW.thumbs([\(list)])") as? [String: Any] {
+                var m = img
+                for (k, v) in o { if let s = v as? String, let i = GlowrepEngine.image(fromDataURL: s) { m[k] = i } }
+                img = m
             }
         }
+        running = false
     }
 }
 
