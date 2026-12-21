@@ -38,6 +38,8 @@ const cases = [
   ['Satz kurz unterbrochen (3 s), gleiches Tempo', [{ kind: 'rest', dur: 15 }, { kind: 'curl', period: 2.5, dur: 20 }, { kind: 'rest', dur: 3 }, { kind: 'curl', period: 2.5, dur: 15 }, { kind: 'rest', dur: 15 }], 1, 14],
   ['Rudergerät 3 min (Cardio, kein Satz)', [{ kind: 'rest', dur: 15 }, { kind: 'curl', period: 2.2, dur: 180 }, { kind: 'rest', dur: 25 }], 0, 0],
   ['Langer Satz 15x à 3 s (45 s)', [{ kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 45 }, { kind: 'rest', dur: 20 }], 1, 15],
+  ['Langsamer langer Satz 20x à 3 s (60 s)', [{ kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 60 }, { kind: 'rest', dur: 20 }], 1, 20],
+  ['Langsamer langer Satz 23x à 3 s (70 s)', [{ kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 70 }, { kind: 'rest', dur: 20 }], 1, 23],
   ['2 Sätze mit Pause + Gehen', [{ kind: 'rest', dur: 10 }, { kind: 'curl', period: 2.5, dur: 25 }, { kind: 'rest', dur: 30 }, { kind: 'walk', dur: 20 }, { kind: 'rest', dur: 20 }, { kind: 'press', period: 3, dur: 30 }, { kind: 'rest', dur: 10 }], 2, null],
 ];
 let ok = 0;

@@ -645,7 +645,7 @@ struct PlacesSettings: View {
                 HomePlaceCard(studio: studio)
                     .listRowInsets(EdgeInsets())
             } header: { Text("Zuhause") } footer: {
-                Text("Ohne Antippen lernt celado dein Zuhause selbst: der Ort, an dem du die App spät abends und früh morgens öffnest.")
+                Text("Ohne Antippen lernt celado dein Zuhause selbst: den Ort, an dem du die App spät abends und früh morgens öffnest.")
             }
 
             Section {

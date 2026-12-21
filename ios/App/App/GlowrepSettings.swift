@@ -3470,10 +3470,17 @@ struct PlanExercisePickSheet: View {
 
     // ein Tipp: hinzufügen, kurz bestätigen, Blatt schließen (die Trainingsseite lädt danach neu)
     private func add(_ id: String) {
-        guard !busy, !have.contains(id) else { return }
+        guard !busy else { return }
+        // schon im Training (z. B. per Foto erkannt): kurz warnen statt stumm nichts tun
+        guard !have.contains(id) else { UINotificationFeedbackGenerator().notificationOccurred(.warning); return }
         busy = true
         Task {
-            _ = await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(id)))")
+            let ok = await engine.json("GW_EDIT.add(\(jsString(key)),\(jsString(id)))") as? Bool ?? false
+            guard ok else {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                busy = false
+                return
+            }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
         }

@@ -50,6 +50,9 @@ struct SetDetector {
     static let cardioMin = 60.0
     static let cardioFrac = 0.8
     static let cardioQuiet = 20
+    // Nur ein schneller Takt (unter 2,6 s, Rudergerät/Rad/Crosstrainer) zählt nach 60 s als Cardio.
+    // Lange langsame Sätze (z. B. 20 Wdh Beinpresse à 3 s) bleiben Sätze; über 90 s am Stück greift maxDuration.
+    static let cardioPeriod = 2.6
     static let minAccel = 0.04      // g, Mindestbewegung
     static let minRotation = 0.2    // rad/s
     static let minRhythm = 0.55
@@ -142,7 +145,7 @@ struct SetDetector {
         }
         if good { lastGood = s.t; miss = 0 } else { miss += 1 }
         if s.t - start > Self.maxDuration { return toCardio() }
-        if s.t - start >= Self.cardioMin, history.count >= 60,
+        if s.t - start >= Self.cardioMin, let p = a?.period, p < Self.cardioPeriod, history.count >= 60,
            Double(history.filter { $0 }.count) >= Self.cardioFrac * 60 { return toCardio() }
         if miss >= Self.endMiss { return finish() }
         if good { updateLive() }

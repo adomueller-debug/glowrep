@@ -6,7 +6,7 @@ const C = {
   startRun: 2, endMiss: 4,      // 2 rhythmische Fenster = Satz beginnt, 4 s ohne Rhythmus = Satz vorbei
   pTol: 0.35, mergeGap: 10,     // gleiches Tempo (±35 %) nach < 10 s Unterbrechung = derselbe Satz
   minDur: 6, minReps: 4, maxDur: 90,  // länger als 90 s am Stück ist kein Kraftsatz (Cardio)
-  cardioMin: 60, cardioFrac: 0.8, cardioQuiet: 20, // Jonas' Aufnahmen 12/2026: Aufwärmen am Gerät lief als „Latzug 79 Wdh“
+  cardioMin: 60, cardioFrac: 0.8, cardioQuiet: 20, cardioPeriod: 2.6, // nur Takt < 2,6 s ist Cardio. Jonas' Aufnahmen 12/2026: Aufwärmen am Gerät lief als „Latzug 79 Wdh“
   eMin: 0.04, wMin: 0.2,        // Mindestbewegung (g, rad/s)
   rMin: 0.55, walkMax: 0.65, fastMax: 0.5, pMin: 1.2, pMax: 7.0,
   pWalk: 1.6, gWalk: 0.25,      // Gehen: Armschwung schneller als 1,6 s und kaum Drehung des Unterarms
@@ -106,7 +106,7 @@ class SetDetector {
     }
     if (good) { this.lastGood = s.t; this.miss = 0; } else this.miss++;
     if (s.t - this.start > C.maxDur) return this.toCardio();
-    if (s.t - this.start >= C.cardioMin && this.hist.length >= 60 && this.hist.filter(Boolean).length >= C.cardioFrac * 60) return this.toCardio();
+    if (s.t - this.start >= C.cardioMin && a && a.period < C.cardioPeriod && this.hist.length >= 60 && this.hist.filter(Boolean).length >= C.cardioFrac * 60) return this.toCardio();
     if (this.miss >= C.endMiss) return this.finish();
     return null;
   }

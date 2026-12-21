@@ -248,7 +248,7 @@ enum NowEngine {
 
     // Während des Trainings: leise Frage, ob hier das Studio ist (mit Namen aus Apple Karten, wenn bekannt)
     static func liveSecondary(_ ask: PlaceAsk?, studioSaved: Bool, inStudio: Bool) -> String? {
-        if case .studio(let name)? = ask { return name.map { "Im \($0)? Hier merken" } ?? "Studio hier merken" }
+        if case .studio(let name)? = ask { return name.map { "Bei \($0)? Hier merken" } ?? "Studio hier merken" }
         if inStudio || studioSaved { return nil }
         return NowStudio.shared.canAddStudio ? "Studio hier merken" : nil
     }
@@ -279,7 +279,7 @@ enum NowEngine {
         }
         if inStudio && planned {
             let first = train.exercises.first.map { " Los geht es mit \($0.name)." } ?? ""
-            return NowMoment(kind: .gym, label: "Im Studio", lead: studioName.map { "Du bist im \($0)." } ?? "Du bist im Studio.",
+            return NowMoment(kind: .gym, label: "Im Studio", lead: studioName.map { "Willkommen bei \($0)." } ?? "Du bist im Studio.",
                              rest: "\(title) ist bereit." + first,
                              meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
         }
@@ -289,13 +289,13 @@ enum NowEngine {
         switch rewardPending ? nil : ask {
         case .studio(let name)?:
             return NowMoment(kind: .place, label: "Neuer Ort",
-                             lead: name.map { "Bist du gerade im \($0)?" } ?? "Bist du gerade im Studio?",
+                             lead: name.map { "Bist du gerade bei \($0)?" } ?? "Bist du gerade im Studio?",
                              rest: "Dann merkt sich celado den Ort für nächstes Mal.",
                              meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Studio merken",
                              links: ["Nein", "Hier wohne ich"])
         case .always(let name)?:
             return NowMoment(kind: .place, label: "Gemerkt", lead: "Das ist jetzt dein Studio.",
-                             rest: "Soll celado dich im \(name) begrüßen, auch wenn die App zu ist?",
+                             rest: "Soll celado dich bei \(name) begrüßen, auch wenn die App zu ist?",
                              meta: "Dafür braucht celado den Standort „Immer“.", action: "Ja, beim Ankommen melden",
                              links: ["Nur wenn ich die App öffne"])
         default:
@@ -336,7 +336,7 @@ enum NowEngine {
         // Uhr nachts nicht getragen (Jonas 2026-12-20): morgens einmal nach der Nacht fragen, daraus schätzt celado
         // Schlaf und Erholung (GlowrepSleepManual.swift). Kommt vor dem Training, damit die Empfehlung passt.
         if t?.askNight == true, h >= 5, h < 12 {
-            return NowMoment(kind: .sleepAsk, label: "Letzte Nacht", lead: "Deine Uhr war heute Nacht nicht dabei.",
+            return NowMoment(kind: .sleepAsk, label: "Letzte Nacht", lead: "Von heute Nacht fehlen Schlafdaten.",
                              rest: "Sag kurz, wie es war, dann schätzt celado Schlaf und Erholung.",
                              meta: "3 kurze Fragen, etwa 15 Sekunden", action: "Nacht schätzen",
                              links: ["Heute ohne Werte"])
@@ -876,7 +876,7 @@ struct NowWhySheet: View {
         }
         if let v = t?.recovery.value {
             var s = "\(v) %" + (t?.recovery.word.isEmpty == false ? ", \(t!.recovery.word)" : "") + "."
-            if t?.recovery.estimated == true { s += " Geschätzt aus deinen Antworten, die Uhr war nachts nicht dabei." }
+            if t?.recovery.estimated == true { s += " Geschätzt aus deinen Antworten, von der Nacht fehlten Messdaten." }
             else if t?.recovery.provisional == true { s += " Vorläufig, die HRV der Nacht fehlt noch." }
             r.append(Row(id: "rec", symbol: "heart", title: "Erholung", text: s))
         }
