@@ -212,19 +212,22 @@ struct HomeScreen: View {
         return n.isEmpty ? base : "\(base), \(n)"
     }
 
-    private var dateLine: String {
+    private static let longDate: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "EEEE, d. MMMM"
-        return f.string(from: Date())
-    }
-
-    private var dateShort: String {
+        return f
+    }()
+    private static let shortDate: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d. MMM"
-        return f.string(from: Date())
-    }
+        return f
+    }()
+
+    private var dateLine: String { Self.longDate.string(from: Date()) }
+
+    private var dateShort: String { Self.shortDate.string(from: Date()) }
 
     var body: some View {
         WideSplit(wide: wide) { homeStack } right: {
@@ -245,7 +248,12 @@ struct HomeScreen: View {
                     header
                         .opacity(1 - collapse)
                         .blur(radius: 6 * collapse)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { scrolled = -$0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { y in
+                            // Nur 0…60 pt zählen (darüber ist der Kopf ganz verwischt), auf halbe Punkte gerundet:
+                            // sonst rechnet ganz Home bei jedem Scroll-Bild neu
+                            let v = min(60, max(0, (-y * 2).rounded() / 2))
+                            if v != scrolled { scrolled = v }
+                        }
                     // „Jetzt dran“ (Jonas 2026-12-15): oben die eine Sache, die jetzt dran ist, als Satz mit Knopf,
                     // darunter „Dein Tag“ und der Weg zum Ziel. Neuer Besuch = neue id, damit die Animationen wieder laufen.
                     // Hinweis nur, wenn ein Training heute oder morgen mit einem Kalendertermin kollidiert (Jonas 2026-12-16)
@@ -754,7 +762,7 @@ enum NodePrune {
 
     // Kommt einer der Texte irgendwo in diesem Baustein vor?
     static func mentions(_ n: UINode, _ texts: [String]) -> Bool {
-        guard let d = try? JSONSerialization.data(withJSONObject: n.raw), let s = String(data: d, encoding: .utf8) else { return false }
+        guard let d = safeJSONData(n.raw), let s = String(data: d, encoding: .utf8) else { return false }
         return texts.contains { s.contains($0) }
     }
 

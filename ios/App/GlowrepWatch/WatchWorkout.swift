@@ -96,7 +96,36 @@ final class WatchWorkout: NSObject {
         } catch {
             problem = "Workout konnte nicht starten: \(error.localizedDescription)"
             print("celado Watch Workout:", error)
+            // Halb gestartete Session sauber beenden, sonst läuft sie im Hintergrund weiter
+            // und der nächste Start legt eine zweite an
+            session?.end()
+            builder?.discardWorkout()
+            reset()
         }
+    }
+
+    /// Nach einem Absturz oder Beenden der App mitten im Training: laufende Session wieder übernehmen
+    /// (WKApplicationDelegate.handleActiveWorkoutRecovery), damit Sensoren, Puls und Speichern weiterlaufen.
+    func recover() async {
+        guard session == nil else { return }
+        let store = self.store
+        let recovered: HKWorkoutSession? = await withCheckedContinuation { cont in
+            store.recoverActiveWorkoutSession { s, error in
+                if let error { print("celado Watch Workout wiederherstellen:", error) }
+                cont.resume(returning: s)
+            }
+        }
+        guard let s = recovered, session == nil else { return }
+        let b = s.associatedWorkoutBuilder()
+        b.dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: s.workoutConfiguration)
+        s.delegate = self
+        b.delegate = self
+        session = s
+        builder = b
+        startDate = b.startDate ?? s.startDate ?? Date()
+        paused = s.state == .paused
+        summary = nil
+        setRunning(true)
     }
 
     func togglePause() {
@@ -163,13 +192,28 @@ final class WatchWorkout: NSObject {
     fileprivate func stateChanged(_ state: HKWorkoutSessionState) {
         paused = state == .paused
         // Vom System beendet (z. B. anderes Workout gestartet): nicht weiter „läuft“ anzeigen
-        if state == .ended, running, session != nil, !finishing { builder?.discardWorkout(); reset() }
+        // Das bisher Aufgezeichnete trotzdem in Apple Health sichern (vorher verworfen)
+        if state == .ended, running, let b = builder, !finishing {
+            reset()
+            Task {
+                do {
+                    try await b.endCollection(at: Date())
+                    _ = try await b.finishWorkout()
+                } catch {
+                    print("celado Watch Workout vom System beendet:", error)
+                    b.discardWorkout()
+                }
+            }
+        }
     }
 
     /// Workout konnte nicht laufen: Grund auf der Uhr zeigen statt still ohne Puls weiterzumachen
     fileprivate func failed(_ text: String) {
         problem = "Workout-Fehler: \(text)"
-        if session?.state != .running && session?.state != .paused { reset() }
+        if session?.state != .running && session?.state != .paused {
+            builder?.discardWorkout()
+            reset()
+        }
     }
 
     private func reset() {

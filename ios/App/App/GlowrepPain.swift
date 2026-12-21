@@ -156,7 +156,7 @@ struct PainSheet: View {
         defer { busy = false }
         let areas = await engine.json("painAreas()") as? [[String]] ?? []
         let ai = await CeladoAI.pain(t, areas: areas)
-        let aiJS = ai.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        let aiJS = ai.flatMap { safeJSONData($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         guard let o = await engine.json("painResolve(\(jsString(t)),\(aiJS))") as? [String: Any] else { return }
         var r = PainResult(red: o["red"] as? Bool ?? false, note: o["note"] as? String ?? "")
         r.areas = (o["areas"] as? [[String: Any]] ?? []).map { a in

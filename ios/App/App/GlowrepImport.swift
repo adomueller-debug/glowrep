@@ -313,7 +313,7 @@ struct PlanImportSheet: View {
         let payload: [[String: Any]] = days.map { d in
             ["title": d.title, "wd": d.wd, "items": d.items.filter { $0.ex != nil }.map { ["ex": $0.ex ?? "", "sets": $0.sets, "reps": $0.reps] }]
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        guard let data = safeJSONData(payload), let json = String(data: data, encoding: .utf8) else { return }
         Task {
             _ = await engine.json("GW_IMPORT.apply(\(json),\(jsString(mode)))")
             dismiss()

@@ -39,6 +39,11 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         }
     }
 
+    // App mitten im Training abgestürzt oder vom System beendet: laufendes Workout übernehmen
+    func handleActiveWorkoutRecovery() {
+        Task { @MainActor in await WatchModel.shared.workout.recover() }
+    }
+
     // "Training starten" auf dem iPhone öffnet die Watch-App mit einem Krafttraining
     func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
         Task { @MainActor in await WatchModel.shared.workout.start(configuration: workoutConfiguration) }

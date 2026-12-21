@@ -8,7 +8,7 @@ import EventKit
 
 // Text sicher als JavaScript-String einsetzen
 func jsString(_ s: String) -> String {
-    guard let d = try? JSONSerialization.data(withJSONObject: [s]), let t = String(data: d, encoding: .utf8) else { return "''" }
+    guard let d = safeJSONData([s]), let t = String(data: d, encoding: .utf8) else { return "''" }
     return String(t.dropFirst().dropLast())
 }
 
@@ -1471,7 +1471,7 @@ final class SuppStore: ObservableObject {
 
     func save(_ engine: GlowrepEngine) {
         let arr = items.map { ["id": $0.id, "n": $0.name.trimmingCharacters(in: .whitespaces), "dose": $0.dose.trimmingCharacters(in: .whitespaces), "times": $0.times.sorted()] as [String: Any] }
-        guard let d = try? JSONSerialization.data(withJSONObject: arr), let j = String(data: d, encoding: .utf8) else { return }
+        guard let d = safeJSONData(arr), let j = String(data: d, encoding: .utf8) else { return }
         engine.saveProfile("S.profile.supps=\(j)")
     }
 
@@ -1480,10 +1480,22 @@ final class SuppStore: ObservableObject {
         engine.saveProfile("try{localStorage.setItem('glowrep.suppNotify',\(on ? "'on'" : "'off'"));}catch(e){}")
     }
 
+    /// Neuer Entwurf – kommt erst beim Speichern in die Liste (sonst blieb beim Wegwischen ein
+    /// „Ohne Namen“-Eintrag mit 08:00-Erinnerung stehen).
     func add() -> SuppItem {
-        let s = SuppItem(id: "s" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36), name: "", dose: "", times: ["08:00"])
-        items.append(s)
-        return s
+        SuppItem(id: "s" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36), name: "", dose: "", times: ["08:00"])
+    }
+
+    /// Übernimmt einen bearbeiteten oder neuen Eintrag. Ein neuer Eintrag ohne Namen wird verworfen.
+    func upsert(_ updated: SuppItem) -> Bool {
+        if let i = items.firstIndex(where: { $0.id == updated.id }) {
+            guard items[i] != updated else { return false }
+            items[i] = updated
+            return true
+        }
+        guard !updated.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        items.append(updated)
+        return true
     }
 }
 
@@ -1538,8 +1550,7 @@ struct SuppEditor: View {
         .sheet(item: $editing) { s in
             NavigationStack {
                 SuppDetail(item: s) { updated in
-                    if let i = store.items.firstIndex(where: { $0.id == updated.id }) { store.items[i] = updated }
-                    store.save(engine)
+                    if store.upsert(updated) { store.save(engine) }
                 } onDelete: {
                     store.items.removeAll { $0.id == s.id }
                     store.save(engine)
@@ -1555,6 +1566,7 @@ struct SuppDetail: View {
     let onSave: (SuppItem) -> Void
     let onDelete: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var deleted = false
 
     private static func date(_ hm: String) -> Date {
         let p = hm.split(separator: ":").compactMap { Int($0) }
@@ -1582,7 +1594,7 @@ struct SuppDetail: View {
                 } label: { Label("Uhrzeit hinzufügen", systemImage: "plus.circle.fill") }
             }
             Section {
-                Button("Supplement löschen", role: .destructive) { onDelete(); dismiss() }
+                Button("Supplement löschen", role: .destructive) { deleted = true; onDelete(); dismiss() }
             }
         }
         .readableWidth()
@@ -1590,9 +1602,11 @@ struct SuppDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Fertig") { onSave(item); dismiss() }.fontWeight(.semibold)
+                Button("Fertig") { dismiss() }.fontWeight(.semibold)
             }
         }
+        // Auch beim Wegwischen speichern (vorher gingen Änderungen dann verloren)
+        .onDisappear { if !deleted { onSave(item) } }
     }
 }
 
@@ -3218,6 +3232,8 @@ struct TrainingSheet: View {
             Task { _ = await engine.json("GW_PLAN.baseTime(\(jsString(c.key)),\(jsString(hm)))") }
         }
         .onChange(of: open) { old, _ in if let old { saveReps(old) } }
+        // Blatt weggewischt, während eine Übung offen war: Wiederholungen trotzdem sichern
+        .onDisappear { if let o = open { saveReps(o) } }
     }
 
     private func dayCapsule(_ w: Int, on: Bool) -> some View {

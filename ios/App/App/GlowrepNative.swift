@@ -260,7 +260,7 @@ final class GlowrepEngine: ObservableObject {
 
 // Wert sicher als JavaScript schreiben (Text mit Anführungszeichen usw.)
 func jsArg(_ value: Any) -> String {
-    guard let data = try? JSONSerialization.data(withJSONObject: [value]), let s = String(data: data, encoding: .utf8) else { return "null" }
+    guard let data = safeJSONData([value]), let s = String(data: data, encoding: .utf8) else { return "null" }
     return String(s.dropFirst().dropLast())
 }
 

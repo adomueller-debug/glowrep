@@ -128,7 +128,7 @@ extension GlowrepHealth {
     @MainActor @discardableResult
     func syncWeights(_ engine: GlowrepEngine) async -> Int {
         guard available, let got = try? await readWeights(days: 120), !got.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: got), let list = String(data: data, encoding: .utf8) else { return 0 }
+              let data = safeJSONData(got), let list = String(data: data, encoding: .utf8) else { return 0 }
         let js = """
         (function(){if(!S.syncSettled||!S.profile)return 0;var got=\(list),bw=(S.profile.bw||[]).slice(),ch=0,t=today();
           got.forEach(function(x){if(!x||!x.d||!(x.kg>0)||x.d>t)return;var kg=Math.round(x.kg*10)/10,i=-1;

@@ -55,7 +55,7 @@ enum GlowrepShared {
             list.removeAll { ($0["date"] as? String) == date && ($0["key"] as? String) == key }
             list.append(["date": date, "key": key, "v": taken ? 1 : 0])
         }
-        write(pendingKey, try? JSONSerialization.data(withJSONObject: list))
+        write(pendingKey, safeJSONData(list))
         // Widget-Daten gleich mitziehen, damit das Häkchen sofort sichtbar ist
         if var snap = loadSnapshot(), date >= snap.suppDay {
             if date != snap.suppDay { // neuer Tag: alles wieder offen
@@ -159,4 +159,11 @@ struct WidgetSnapshot: Codable {
     func suppsFor(_ d: String) -> [Supp] {
         supps.map { var s = $0; if suppDay != d { s.taken = false }; return s }
     }
+}
+
+/// JSON-Daten ohne Absturz: JSONSerialization wirft bei NaN/Unendlich oder fremden Typen eine
+/// Objective-C-Ausnahme, die `try?` nicht abfängt. Darum vorher prüfen.
+func safeJSONData(_ object: Any) -> Data? {
+    guard JSONSerialization.isValidJSONObject(object) else { return nil }
+    return try? JSONSerialization.data(withJSONObject: object)
 }

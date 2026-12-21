@@ -391,8 +391,15 @@ struct TrendsPage: View {
         let color: Color
     }
 
+    /// Ganzer Verlauf eines Werts (nicht nur die 30 Tage aus coach.today.long), damit 3 Monate und Jahr stimmen
+    private func history(_ kind: CoachKind) -> [CoachPoint] {
+        guard coach.today != nil else { return [] }
+        return CoachHistory.shared.scores(kind).map { CoachPoint(day: $0.key, value: $0.value) }.sorted { $0.day < $1.day }
+    }
+
     private func healthAvg(_ kind: CoachKind, first: Bool) -> Double? {
-        guard let all = CompactHead.score(coach.today, kind)?.long, !all.isEmpty else { return nil }
+        let all = history(kind)
+        guard !all.isEmpty else { return nil }
         let today = GlowrepShared.day(Date())
         let start = CoachMath.addDays(today, -(days - 1))
         let pts = all.filter { $0.day >= start }
@@ -578,10 +585,10 @@ struct TrendsPage: View {
     }
 
     private var healthAverages: [(CoachKind, Int)] {
-        guard let t = coach.today else { return [] }
+        guard coach.today != nil else { return [] }
         let start = CoachMath.addDays(GlowrepShared.day(Date()), -(days - 1))
         return CoachKind.allCases.compactMap { k in
-            let pts = (CompactHead.score(t, k)?.long ?? []).filter { $0.day >= start }
+            let pts = history(k).filter { $0.day >= start }
             guard !pts.isEmpty else { return nil }
             return (k, Int((Double(pts.map(\.value).reduce(0, +)) / Double(pts.count)).rounded()))
         }

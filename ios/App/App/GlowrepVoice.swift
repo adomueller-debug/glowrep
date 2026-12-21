@@ -359,7 +359,7 @@ struct VoiceLogSheet: View {
         busy = true
         defer { busy = false }
         let ai = await CeladoAI.voice(text)
-        let aiJS = ai.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        let aiJS = ai.flatMap { safeJSONData($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         let out = await engine.json("voiceResolve(\(jsString(text)),\(aiJS))") as? [[String: Any]] ?? []
         items = out.map { o in
             VoiceItem(said: o["said"] as? String ?? "", ex: o["ex"] as? String, name: o["n"] as? String ?? "",
@@ -371,7 +371,7 @@ struct VoiceLogSheet: View {
     private func save(_ ok: [VoiceItem]) async {
         busy = true
         let list = ok.map { $0.raw }
-        guard let d = try? JSONSerialization.data(withJSONObject: list), let js = String(data: d, encoding: .utf8) else { busy = false; return }
+        guard let d = safeJSONData(list), let js = String(data: d, encoding: .utf8) else { busy = false; return }
         let n = await engine.json("glowrepNative.voiceLog(\(js))") as? Int ?? 0
         busy = false
         UINotificationFeedbackGenerator().notificationOccurred(n > 0 ? .success : .error)

@@ -169,7 +169,7 @@ struct PhotoExerciseSheet: View {
             "cats": seen?["cats"] as? [String] ?? [],
             "eq": seen?["eq"] as? [String] ?? [],
         ]
-        let arg = (try? JSONSerialization.data(withJSONObject: q)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let arg = (safeJSONData(q)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let r = await engine.json("photoMatch(\(arg))") as? [String: Any]
         let list = (r?["list"] as? [[String: Any]] ?? []).map {
             PhotoHit(id: $0["id"] as? String ?? "", n: $0["n"] as? String ?? "", g: $0["g"] as? String ?? "")

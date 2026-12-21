@@ -45,14 +45,16 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
     private func withCoach(_ json: String) -> String {
         var extra = defaults.dictionary(forKey: Self.coachKey) ?? [:]
         // Tagesform als Wort + nächstes Training (GlowrepNow, App-Group), für die Uhr-Ansicht (Jonas 2026-12-19)
-        if let g = UserDefaults(suiteName: GlowrepShared.groupID) {
+        do {
+            let g = GlowrepShared.groupDefaults ?? UserDefaults.standard
             if let tf = g.string(forKey: "celado.tagesform"), !tf.isEmpty { extra["tf"] = tf }
             if let next = g.string(forKey: "celado.tagesform.next"), !next.isEmpty { extra["tfNext"] = next }
         }
         guard !extra.isEmpty, let data = json.data(using: .utf8),
               var o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return json }
         for (k, v) in extra { o[k] = v }
-        guard let out = try? JSONSerialization.data(withJSONObject: o), let str = String(data: out, encoding: .utf8) else { return json }
+        // NaN/Unendlich (z. B. berechnetes hrHi) würde JSONSerialization abstürzen lassen
+        guard let out = safeJSONData(o), let str = String(data: out, encoding: .utf8) else { return json }
         return str
     }
 
@@ -86,9 +88,11 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
 
     func pending() -> [[String: Any]] {
         let list = defaults.array(forKey: Self.pendingKey) as? [[String: Any]] ?? []
-        // Älter als 2 Tage: verwerfen
-        let cutoff = Date().addingTimeInterval(-2 * 86400).timeIntervalSince1970 * 1000
-        return list.filter { (($0["ts"] as? NSNumber)?.doubleValue ?? 0) > cutoff }
+        // Älter als 30 Tage: verwerfen (vorher 2 Tage – dann gingen Uhr-Sätze verloren, wenn die
+        // iPhone-App länger nicht offen war). Zusätzlich höchstens die neuesten 2000 Einträge.
+        let cutoff = Date().addingTimeInterval(-30 * 86400).timeIntervalSince1970 * 1000
+        let kept = list.filter { (($0["ts"] as? NSNumber)?.doubleValue ?? cutoff + 1) > cutoff }
+        return kept.count > 2000 ? Array(kept.suffix(2000)) : kept
     }
 
     func remove(ids: [String]) -> Bool {
@@ -170,8 +174,13 @@ final class GlowrepWatchLink: NSObject, WCSessionDelegate {
         // Muss hier sofort verschoben werden, danach löscht iOS die Datei
         let name = (file.metadata?["name"] as? String) ?? file.fileURL.lastPathComponent
         let dest = Self.motionFolder.appendingPathComponent((name as NSString).lastPathComponent)
-        try? FileManager.default.removeItem(at: dest)
-        do { try FileManager.default.moveItem(at: file.fileURL, to: dest) } catch { print("celado Bewegungsdaten:", error) }
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) {
+                _ = try FileManager.default.replaceItemAt(dest, withItemAt: file.fileURL)
+            } else {
+                try FileManager.default.moveItem(at: file.fileURL, to: dest)
+            }
+        } catch { print("celado Bewegungsdaten:", error) }
     }
 }
 

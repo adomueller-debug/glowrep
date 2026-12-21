@@ -87,7 +87,7 @@ struct PlanAnswers {
     var js: String {
         let o: [String: Any] = ["goal": goal, "exp": exp, "days": days, "min": min, "place": place, "eq": noEq ? ["bw"] : eq,
                                 "focus": focus, "split": split, "load": load, "ss": ss]
-        guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return "{}" }
+        guard let d = safeJSONData(o), let s = String(data: d, encoding: .utf8) else { return "{}" }
         return s
     }
 }
