@@ -63,6 +63,26 @@ struct UINode {
     func with(_ extra: [String: Any]) -> UINode { UINode(raw.merging(extra) { _, new in new }) }
 }
 
+/// Knoten mit einer ID aus dem Inhalt (mv, act, id) statt der Position: Nach Löschen/Einfügen/Umsortieren
+/// bleibt der Zustand einer Zeile (Eingabetext, Auswahl) bei ihrem Inhalt und rutscht nicht auf die Nachbarzeile.
+struct KeyedNode: Identifiable {
+    let id: String
+    let node: UINode
+}
+
+extension Array where Element == UINode {
+    func keyed() -> [KeyedNode] {
+        var seen: [String: Int] = [:]
+        return map { n in
+            let base = n.str("mv") ?? n.str("act") ?? n.str("id")
+                ?? (n.t + "|" + (n.str("title") ?? n.str("text") ?? n.str("label") ?? ""))
+            let c = seen[base, default: 0]
+            seen[base] = c + 1
+            return KeyedNode(id: c == 0 ? base : "\(base)#\(c)", node: n)
+        }
+    }
+}
+
 // MARK: - Verbindung zur Web-App
 
 @MainActor

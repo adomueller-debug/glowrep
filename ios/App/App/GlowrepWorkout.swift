@@ -600,8 +600,10 @@ struct LiveWorkout: View {
                     Text("ca. \(Self.minutes(list.reduce(0) { $0 + $1.sec }))").font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 4)
-                ForEach(Array(Self.runs(list).enumerated()), id: \.element.first!.id) { n, part in
-                    let prev = n > 0 ? Self.runs(list)[n - 1].first?.phase : m.current?.phase
+                // einmal rechnen statt in jeder Zeile neu
+                let parts = Self.runs(list)
+                ForEach(Array(parts.enumerated()), id: \.element.first!.id) { n, part in
+                    let prev = n > 0 ? parts[n - 1].first?.phase : m.current?.phase
                     if part[0].phase != prev {
                         Text(Self.phaseName(part[0].phase)).font(.caption.weight(.bold)).foregroundStyle(.secondary)
                             .padding(.horizontal, 4).padding(.top, 6)
@@ -654,7 +656,7 @@ struct LiveWorkout: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        Text(subLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subLine(it)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if it.kind == "ex" { SetDashes(done: it.doneSets, total: it.sets).padding(.top, 3) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -767,12 +769,14 @@ struct LiveWorkout: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        Text(doneLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(doneLine(it)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Nur Übungen klappen auf; Aufwärmen/Reha sind für VoiceOver kein Knopf
+                .accessibilityRemoveTraits(it.kind == "ex" ? [] : .isButton)
                 if it.kind == "warm" {
                     Button { act("GW.warm(\(it.index))") } label: {
                         Image(systemName: "arrow.uturn.backward").symbolA11y("arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 36, height: 36)

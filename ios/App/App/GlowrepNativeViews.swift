@@ -1214,7 +1214,8 @@ struct NodeList: View {
                     if open {
                         let custom = Reorder.usesSupersetDrag(block.nodes)
                         let keys = block.nodes.compactMap { $0.str("mv") }
-                        ForEach(Array(block.nodes.enumerated()), id: \.offset) { _, n in
+                        ForEach(block.nodes.keyed()) { item in
+                            let n = item.node
                             NodeRow(node: n, bare: block.bare)
                                 .modifier(BareRow(bare: block.bare))
                                 .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, keys: keys, label: n.str("title") ?? "Übung", drag: drag))
@@ -2595,12 +2596,16 @@ struct WeekView: View {
     // ohne den gewählten Tag: Auswählen allein lädt nichts neu
     private var signature: String { days.map { ($0.str("date") ?? "") + ($0.str("tag") ?? "") + ($0.bool("logged") ? "+" : "") }.joined(separator: ",") }
 
-    static func iso(_ d: Date) -> String {
+    // Ein Formatter für alle Tage (vorher pro Tag-Pille und Bild ein neuer)
+    private static let isoF: DateFormatter = {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
+        return f
+    }()
+    static func iso(_ d: Date) -> String {
+        isoF.string(from: d)
     }
     private static func shift(_ s: String, _ n: Int) -> String {
-        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let f = isoF
         guard let d = f.date(from: s), let x = Calendar(identifier: .gregorian).date(byAdding: .day, value: n, to: d) else { return s }
         return f.string(from: x)
     }
@@ -3006,6 +3011,14 @@ struct TrendCard: View {
             }
             .chartYScale(domain: 0...top)
             .chartXScale(domain: -0.5...(Double(max(vals.count, 1)) - 0.5))
+            // Leerer Zeitraum: Hinweis statt eines leeren Diagramms
+            .opacity(vals.contains { $0 > 0 } ? 1 : 0.25)
+            .overlay {
+                if !vals.contains(where: { $0 > 0 }) {
+                    Text("Noch keine Werte in diesem Zeitraum").font(.footnote).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             .chartXAxis {
                 AxisMarks(values: shown) { v in
                     AxisValueLabel {
@@ -5064,7 +5077,8 @@ struct PlanGenRun: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { tl in
+        // Nach dem Ende anhalten: sonst rechnet die Ansicht weiter jedes Bild neu
+        TimelineView(.animation(paused: finished)) { tl in
             let t = min(1, tl.date.timeIntervalSince(start) / duration)
             let p = Self.ease(t)
             let s = stages.lastIndex { p >= $0.0 } ?? 0

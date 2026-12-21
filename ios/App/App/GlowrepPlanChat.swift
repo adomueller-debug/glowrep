@@ -441,6 +441,7 @@ struct PlanChatSheet: View {
     }
 
     private func apply() async {
+        guard !busy else { return } // doppeltes Tippen: nur einmal übernehmen
         me("Plan übernehmen")
         busy = true
         let ok = await engine.json("GW_BK.apply(\(a.js))") as? Bool ?? false

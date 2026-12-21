@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# Neuer Push auf denselben PR: alten Lauf abbrechen
+concurrency:
+  group: watch-test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   watch:
     runs-on: macos-26

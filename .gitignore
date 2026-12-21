@@ -13,3 +13,7 @@ www/
 /test_login.md
 /build-watch/
 /watch-test/
+
+# Python-Zwischendateien
+__pycache__/
+*.pyc

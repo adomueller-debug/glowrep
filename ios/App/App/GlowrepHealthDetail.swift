@@ -471,6 +471,14 @@ struct Sparkline: View {
         .chartLegend(.hidden)
         .chartXScale(domain: x0...x1)
         .chartYScale(domain: (lo - pad)...(hi + pad))
+        // Unter 2 Werten gibt es keine Kurve: Hinweis statt leerem Band
+        .opacity(pts.count >= 2 ? 1 : 0)
+        .overlay {
+            if pts.count < 2 {
+                Text("Noch zu wenig Werte").font(.caption2).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
         .accessibilityHidden(true)
     }
 }

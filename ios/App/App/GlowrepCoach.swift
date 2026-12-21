@@ -60,7 +60,8 @@ struct CoachRaw {
 // MARK: - Ergebnis für die Anzeige
 
 struct CoachFactor: Identifiable {
-    let id = UUID()
+    // Feste Identität aus dem Namen (UUID hieß: bei jeder Neuberechnung neue Zeilen)
+    var id: String { name }
     let name: String
     let detail: String
     let effect: Int   // +1 hilft, 0 neutral, -1 drückt

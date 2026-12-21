@@ -90,7 +90,7 @@ private struct RestCountdown: View {
             .monospacedDigit()
             .foregroundStyle(.red)
         } else {
-            Text(timerInterval: Date()...state.end, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
+            Text(timerInterval: Date()...max(Date(), state.end), countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
         }
     }
 }
@@ -100,7 +100,7 @@ private struct RestBar: View {
     let tone: GlowTone
     var body: some View {
         if state.end > Date() {
-            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+            ProgressView(timerInterval: min(state.start, state.end)...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .tint(tone.color)
         } else {
             ProgressView(value: 1).tint(.red)
@@ -114,7 +114,7 @@ private struct RestMiniRing: View {
     let tone: GlowTone
     var body: some View {
         if state.end > Date() {
-            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+            ProgressView(timerInterval: min(state.start, state.end)...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .progressViewStyle(.circular)
                 .tint(tone.color)
                 .frame(width: 20, height: 20)

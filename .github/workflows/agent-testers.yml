@@ -115,7 +115,7 @@ jobs:
           echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/axe/axe" --version
           python3 -m pip install -q --break-system-packages pillow
-          npm install -g --silent @anthropic-ai/claude-code
+          npm install -g --silent @anthropic-ai/claude-code@2.1.353
 
       # Der Simulator nutzt das Netz des Macs: /etc/hosts + pf sperren die Hosts.
       - name: Analytics- und Werbe-Hosts sperren
@@ -189,7 +189,9 @@ jobs:
         run: git checkout -- scripts results_public.pem
       - name: Ergebnisse verschlüsseln
         if: always()
-        run: bash scripts/encrypt_results.sh "${{ matrix.persona }}"
+        env:
+          PERSONA_NAME: ${{ matrix.persona }}
+        run: bash scripts/encrypt_results.sh "$PERSONA_NAME"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "results-${{ matrix.persona }}", path: results.enc/, retention-days: 14 }
