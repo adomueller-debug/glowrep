@@ -29,11 +29,12 @@ begin
   end if;
 end $$;
 
--- 4) Ergebnis anzeigen: RLS an? Welche Regeln gelten? (Bitte Screenshot davon an Claude schicken.)
-select c.relname as tabelle, c.relrowsecurity as rls_an
-from pg_class c join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = 'public' and c.relname in ('gymbuch_docs', 'glowrep_members');
-
-select tablename as tabelle, policyname as regel, cmd as aktion, roles as rollen, qual as bedingung, with_check as pruefung
-from pg_policies where schemaname = 'public' and tablename in ('gymbuch_docs', 'glowrep_members')
-order by tablename, policyname;
+-- 4) Ergebnis anzeigen (eine Tabelle, weil der SQL Editor nur das letzte Ergebnis zeigt):
+--    je Tabelle: RLS an? und jede Regel mit Bedingung. Bitte Screenshot davon an Claude schicken.
+select c.relname as tabelle, c.relrowsecurity as rls_an,
+       p.policyname as regel, p.cmd as aktion, p.qual as bedingung, p.with_check as pruefung
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+left join pg_policies p on p.schemaname = n.nspname and p.tablename = c.relname
+where n.nspname = 'public' and c.relname in ('gymbuch_docs', 'glowrep_members')
+order by c.relname, p.policyname;
