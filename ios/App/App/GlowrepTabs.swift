@@ -1,5 +1,7 @@
 import UIKit
 import WebKit
+import UserNotifications
+import WidgetKit
 import Capacitor
 
 // Native Tab-Leiste für die iPhone-App.
@@ -204,6 +206,13 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             GlowrepRest.shared.handle(body)
         case "live": // laufendes Training -> Live Activity (GlowrepRest.swift)
             GlowrepRest.shared.handleLive(body)
+        case "wipe": // Konto gelöscht oder abgemeldet: Gerätedaten von celado entfernen
+            GlowrepRest.shared.stop()
+            GlowrepShared.wipeLocal()
+            try? FileManager.default.removeItem(at: GlowrepWatchLink.motionFolder)
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            WidgetCenter.shared.reloadAllTimelines()
         case "buttons":
             let items = (body["items"] as? [Any] ?? []).compactMap(WebButton.init)
             tabsController?.buttonBar.update(items)

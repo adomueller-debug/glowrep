@@ -79,19 +79,30 @@ final class VoiceRecorder: ObservableObject {
         request = req
         let input = audio.inputNode
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buf, _ in req.append(buf) }
+        Self.installTap(input, req)
         audio.prepare()
         do { try audio.start() } catch { problem = "Das Mikrofon ließ sich nicht starten."; return }
         text = ""
         listening = true
-        task = rec.recognitionTask(with: req) { [weak self] res, err in
+        task = Self.recognize(rec, req) { [weak self] t, done in
+            guard let self else { return }
+            if let t, !t.isEmpty { self.text = t }
+            if done { self.stop() }
+        }
+    }
+
+    // Audio- und Erkennungs-Callbacks laufen auf fremden Threads. Als nonisolated static gebaut, damit sie
+    // nicht den Main Actor erben (im Swift-6-Modus würde das zur Laufzeit abstürzen), wie bei ModernSpeech.
+    nonisolated private static func installTap(_ input: AVAudioInputNode, _ req: SFSpeechAudioBufferRecognitionRequest) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buf, _ in req.append(buf) }
+    }
+
+    nonisolated private static func recognize(_ rec: SFSpeechRecognizer, _ req: SFSpeechAudioBufferRecognitionRequest,
+                                              _ update: @escaping @MainActor (String?, Bool) -> Void) -> SFSpeechRecognitionTask {
+        rec.recognitionTask(with: req) { res, err in
             let t = res?.bestTranscription.formattedString
             let done = err != nil || (res?.isFinal ?? false)
-            Task { @MainActor in
-                guard let self else { return }
-                if let t, !t.isEmpty { self.text = t }
-                if done { self.stop() }
-            }
+            Task { @MainActor in update(t, done) }
         }
     }
 

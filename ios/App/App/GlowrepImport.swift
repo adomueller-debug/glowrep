@@ -84,6 +84,9 @@ enum ImportReader {
             }
             return out.joined(separator: "\n")
         }
+        // Sehr große Dateien nicht ganz in den Speicher laden (ein Trainingsplan ist nie 25 MB groß)
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= 25_000_000 else { return "" }
         if type?.conforms(to: .image) == true, let d = try? Data(contentsOf: url) { return await text(from: d) }
         if let d = try? Data(contentsOf: url) {
             return String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) ?? ""

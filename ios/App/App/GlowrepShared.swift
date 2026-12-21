@@ -69,8 +69,26 @@ enum GlowrepShared {
 
     static func takePending() -> [[String: Any]] {
         let list = pendingList()
-        if !list.isEmpty { write(pendingKey, nil) }
+        guard !list.isEmpty else { return list }
+        // Nur die gelesenen Einträge entfernen: hakt das Widget genau jetzt etwas ab, bleibt das stehen
+        func same(_ a: [String: Any], _ b: [String: Any]) -> Bool {
+            (a["date"] as? String) == (b["date"] as? String) && (a["key"] as? String) == (b["key"] as? String)
+                && (a["v"] as? Int) == (b["v"] as? Int)
+        }
+        let rest = pendingList().filter { e in !list.contains { same($0, e) } }
+        write(pendingKey, rest.isEmpty ? nil : safeJSONData(rest))
         return list
+    }
+
+    /// Konto gelöscht oder abgemeldet: alles, was die App und das Widget auf dem Gerät gemerkt haben, entfernen
+    static func wipeLocal() {
+        let prefixes = ["glowrep.", "celado.", "glow."]
+        for d in [UserDefaults.standard, groupDefaults].compactMap({ $0 }) {
+            for k in d.dictionaryRepresentation().keys where prefixes.contains(where: { k.hasPrefix($0) }) {
+                d.removeObject(forKey: k)
+            }
+        }
+        Keychain.wipe()
     }
 
     static func day(_ date: Date) -> String {
@@ -115,6 +133,13 @@ enum Keychain {
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    /// Alle Einträge von celado im Schlüsselbund löschen (Konto löschen/abmelden)
+    static func wipe() {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        if let g = group { q[kSecAttrAccessGroup as String] = g }
+        SecItemDelete(q as CFDictionary)
     }
 
     @discardableResult

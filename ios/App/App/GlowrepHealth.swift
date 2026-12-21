@@ -52,10 +52,11 @@ final class GlowrepHealth {
         let id = "glowrep-bw-\(day)"
         let old = try await samples(bodyMass, externalID: id)
         if let q = old.first as? HKQuantitySample, old.count == 1, abs(q.quantity.doubleValue(for: kg) - kilograms) < 0.01 { return false }
-        if !old.isEmpty { try await store.delete(old) }
         let sample = HKQuantitySample(type: bodyMass, quantity: HKQuantity(unit: kg, doubleValue: kilograms),
                                       start: date, end: date, metadata: [HKMetadataKeyExternalUUID: id])
+        // Erst den neuen Wert speichern, dann den alten löschen: schlägt das Speichern fehl, bleibt der alte erhalten
         try await store.save(sample)
+        if !old.isEmpty { try? await store.delete(old) }
         return true
     }
 
