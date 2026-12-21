@@ -52,10 +52,11 @@ final class GlowrepHealth {
         let id = "glowrep-bw-\(day)"
         let old = try await samples(bodyMass, externalID: id)
         if let q = old.first as? HKQuantitySample, old.count == 1, abs(q.quantity.doubleValue(for: kg) - kilograms) < 0.01 { return false }
-        if !old.isEmpty { try await store.delete(old) }
         let sample = HKQuantitySample(type: bodyMass, quantity: HKQuantity(unit: kg, doubleValue: kilograms),
                                       start: date, end: date, metadata: [HKMetadataKeyExternalUUID: id])
+        // Erst den neuen Wert speichern, dann den alten löschen: schlägt das Speichern fehl, bleibt der alte erhalten
         try await store.save(sample)
+        if !old.isEmpty { try? await store.delete(old) }
         return true
     }
 
@@ -128,7 +129,7 @@ extension GlowrepHealth {
     @MainActor @discardableResult
     func syncWeights(_ engine: GlowrepEngine) async -> Int {
         guard available, let got = try? await readWeights(days: 120), !got.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: got), let list = String(data: data, encoding: .utf8) else { return 0 }
+              let data = safeJSONData(got), let list = String(data: data, encoding: .utf8) else { return 0 }
         let js = """
         (function(){if(!S.syncSettled||!S.profile)return 0;var got=\(list),bw=(S.profile.bw||[]).slice(),ch=0,t=today();
           got.forEach(function(x){if(!x||!x.d||!(x.kg>0)||x.d>t)return;var kg=Math.round(x.kg*10)/10,i=-1;

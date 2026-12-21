@@ -60,7 +60,8 @@ struct CoachRaw {
 // MARK: - Ergebnis für die Anzeige
 
 struct CoachFactor: Identifiable {
-    let id = UUID()
+    // Feste Identität aus dem Namen (UUID hieß: bei jeder Neuberechnung neue Zeilen)
+    var id: String { name }
     let name: String
     let detail: String
     let effect: Int   // +1 hilft, 0 neutral, -1 drückt
@@ -753,11 +754,23 @@ enum CoachMath {
     }
 
     // Tageslast (TRIMP) für alle Tage mit Daten
+    // Ergebnis gemerkt, solange dieselben Health-Daten da sind: home/today/CoachHistory riefen das
+    // sonst mehrmals pro Neuberechnung auf (jeweils alle Tage × Minutenpuls)
+    private static let loadsLock = NSLock()
+    nonisolated(unsafe) private static var loadsCache: (key: String, loads: [String: Double])?
+
     static func dailyLoads(raw: CoachRaw) -> [String: Double] {
+        let key = "\(raw.loadedAt.timeIntervalSince1970)|\(raw.hrMinutes.count)|\(raw.stepBins.count)|\(raw.workouts.count)|\(raw.rhr.count)|\(raw.hrMax)|\(raw.female)"
+        loadsLock.lock()
+        if let c = loadsCache, c.key == key { loadsLock.unlock(); return c.loads }
+        loadsLock.unlock()
         var out: [String: Double] = [:]
         for d in Set(raw.hrMinutes.keys).union(raw.stepBins.keys) {
             if let s = strain(raw: raw, day: d) { out[d] = s.trimp }
         }
+        loadsLock.lock()
+        loadsCache = (key, out)
+        loadsLock.unlock()
         return out
     }
 

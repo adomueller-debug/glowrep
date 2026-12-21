@@ -1237,6 +1237,10 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
     try { if (session) await authCall('logout', null, 'POST', session.access_token); } catch (e) { }
     saveSession(null); location.replace(location.pathname);
   }
+  // iPhone-App: beim Konto löschen auch die Gerätedaten (Orte, Uhr-Warteschlange, Widget, Bewegungsdaten) entfernen
+  function nativeWipe() {
+    try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type: 'wipe' }); } catch (e) { }
+  }
 
   /* ---------- Konto löschen (Pflicht für den App Store): Konto und alle Daten auf dem Server endgültig entfernen ---------- */
   // Datenbank-Funktion glowrep_delete_account (supabase/konto-loeschen.sql). sure = schon bestätigt (z. B. nativ in den iPhone-Einstellungen)
@@ -1260,6 +1264,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       return;
     }
     session = null;
+    nativeWipe();
     try { localStorage.clear(); } catch (e) { }
     try { sessionStorage.setItem('glowrep.deleted', '1'); } catch (e) { }
     location.replace(location.pathname);

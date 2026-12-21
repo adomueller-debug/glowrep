@@ -55,7 +55,7 @@ enum GlowrepShared {
             list.removeAll { ($0["date"] as? String) == date && ($0["key"] as? String) == key }
             list.append(["date": date, "key": key, "v": taken ? 1 : 0])
         }
-        write(pendingKey, try? JSONSerialization.data(withJSONObject: list))
+        write(pendingKey, safeJSONData(list))
         // Widget-Daten gleich mitziehen, damit das Häkchen sofort sichtbar ist
         if var snap = loadSnapshot(), date >= snap.suppDay {
             if date != snap.suppDay { // neuer Tag: alles wieder offen
@@ -69,8 +69,26 @@ enum GlowrepShared {
 
     static func takePending() -> [[String: Any]] {
         let list = pendingList()
-        if !list.isEmpty { write(pendingKey, nil) }
+        guard !list.isEmpty else { return list }
+        // Nur die gelesenen Einträge entfernen: hakt das Widget genau jetzt etwas ab, bleibt das stehen
+        func same(_ a: [String: Any], _ b: [String: Any]) -> Bool {
+            (a["date"] as? String) == (b["date"] as? String) && (a["key"] as? String) == (b["key"] as? String)
+                && (a["v"] as? Int) == (b["v"] as? Int)
+        }
+        let rest = pendingList().filter { e in !list.contains { same($0, e) } }
+        write(pendingKey, rest.isEmpty ? nil : safeJSONData(rest))
         return list
+    }
+
+    /// Konto gelöscht oder abgemeldet: alles, was die App und das Widget auf dem Gerät gemerkt haben, entfernen
+    static func wipeLocal() {
+        let prefixes = ["glowrep.", "celado.", "glow."]
+        for d in [UserDefaults.standard, groupDefaults].compactMap({ $0 }) {
+            for k in d.dictionaryRepresentation().keys where prefixes.contains(where: { k.hasPrefix($0) }) {
+                d.removeObject(forKey: k)
+            }
+        }
+        Keychain.wipe()
     }
 
     static func day(_ date: Date) -> String {
@@ -117,6 +135,13 @@ enum Keychain {
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
+    /// Alle Einträge von celado im Schlüsselbund löschen (Konto löschen/abmelden)
+    static func wipe() {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        if let g = group { q[kSecAttrAccessGroup as String] = g }
+        SecItemDelete(q as CFDictionary)
+    }
+
     @discardableResult
     static func write(_ key: String, _ data: Data?) -> Bool {
         let q = query(key)
@@ -159,4 +184,11 @@ struct WidgetSnapshot: Codable {
     func suppsFor(_ d: String) -> [Supp] {
         supps.map { var s = $0; if suppDay != d { s.taken = false }; return s }
     }
+}
+
+/// JSON-Daten ohne Absturz: JSONSerialization wirft bei NaN/Unendlich oder fremden Typen eine
+/// Objective-C-Ausnahme, die `try?` nicht abfängt. Darum vorher prüfen.
+func safeJSONData(_ object: Any) -> Data? {
+    guard JSONSerialization.isValidJSONObject(object) else { return nil }
+    return try? JSONSerialization.data(withJSONObject: object)
 }

@@ -84,6 +84,9 @@ enum ImportReader {
             }
             return out.joined(separator: "\n")
         }
+        // Sehr große Dateien nicht ganz in den Speicher laden (ein Trainingsplan ist nie 25 MB groß)
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= 25_000_000 else { return "" }
         if type?.conforms(to: .image) == true, let d = try? Data(contentsOf: url) { return await text(from: d) }
         if let d = try? Data(contentsOf: url) {
             return String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) ?? ""
@@ -313,7 +316,7 @@ struct PlanImportSheet: View {
         let payload: [[String: Any]] = days.map { d in
             ["title": d.title, "wd": d.wd, "items": d.items.filter { $0.ex != nil }.map { ["ex": $0.ex ?? "", "sets": $0.sets, "reps": $0.reps] }]
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        guard let data = safeJSONData(payload), let json = String(data: data, encoding: .utf8) else { return }
         Task {
             _ = await engine.json("GW_IMPORT.apply(\(json),\(jsString(mode)))")
             dismiss()

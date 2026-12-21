@@ -79,19 +79,30 @@ final class VoiceRecorder: ObservableObject {
         request = req
         let input = audio.inputNode
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buf, _ in req.append(buf) }
+        Self.installTap(input, req)
         audio.prepare()
         do { try audio.start() } catch { problem = "Das Mikrofon ließ sich nicht starten."; return }
         text = ""
         listening = true
-        task = rec.recognitionTask(with: req) { [weak self] res, err in
+        task = Self.recognize(rec, req) { [weak self] t, done in
+            guard let self else { return }
+            if let t, !t.isEmpty { self.text = t }
+            if done { self.stop() }
+        }
+    }
+
+    // Audio- und Erkennungs-Callbacks laufen auf fremden Threads. Als nonisolated static gebaut, damit sie
+    // nicht den Main Actor erben (im Swift-6-Modus würde das zur Laufzeit abstürzen), wie bei ModernSpeech.
+    nonisolated private static func installTap(_ input: AVAudioInputNode, _ req: SFSpeechAudioBufferRecognitionRequest) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buf, _ in req.append(buf) }
+    }
+
+    nonisolated private static func recognize(_ rec: SFSpeechRecognizer, _ req: SFSpeechAudioBufferRecognitionRequest,
+                                              _ update: @escaping @MainActor (String?, Bool) -> Void) -> SFSpeechRecognitionTask {
+        rec.recognitionTask(with: req) { res, err in
             let t = res?.bestTranscription.formattedString
             let done = err != nil || (res?.isFinal ?? false)
-            Task { @MainActor in
-                guard let self else { return }
-                if let t, !t.isEmpty { self.text = t }
-                if done { self.stop() }
-            }
+            Task { @MainActor in update(t, done) }
         }
     }
 
@@ -359,7 +370,7 @@ struct VoiceLogSheet: View {
         busy = true
         defer { busy = false }
         let ai = await CeladoAI.voice(text)
-        let aiJS = ai.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        let aiJS = ai.flatMap { safeJSONData($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         let out = await engine.json("voiceResolve(\(jsString(text)),\(aiJS))") as? [[String: Any]] ?? []
         items = out.map { o in
             VoiceItem(said: o["said"] as? String ?? "", ex: o["ex"] as? String, name: o["n"] as? String ?? "",
@@ -371,7 +382,7 @@ struct VoiceLogSheet: View {
     private func save(_ ok: [VoiceItem]) async {
         busy = true
         let list = ok.map { $0.raw }
-        guard let d = try? JSONSerialization.data(withJSONObject: list), let js = String(data: d, encoding: .utf8) else { busy = false; return }
+        guard let d = safeJSONData(list), let js = String(data: d, encoding: .utf8) else { busy = false; return }
         let n = await engine.json("glowrepNative.voiceLog(\(js))") as? Int ?? 0
         busy = false
         UINotificationFeedbackGenerator().notificationOccurred(n > 0 ? .success : .error)

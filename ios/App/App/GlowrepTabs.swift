@@ -1,5 +1,7 @@
 import UIKit
 import WebKit
+import UserNotifications
+import WidgetKit
 import Capacitor
 
 // Native Tab-Leiste für die iPhone-App.
@@ -154,7 +156,7 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
         NotificationCenter.default.addObserver(self, selector: #selector(flushLockTicksOnReturn), name: UIApplication.willEnterForegroundNotification, object: nil)
         // Probleme mit der Live Activity als Hinweis in der App zeigen
         GlowrepRest.shared.report = { [weak self] text in
-            guard let data = try? JSONSerialization.data(withJSONObject: [text]),
+            guard let data = safeJSONData([text]),
                   let arr = String(data: data, encoding: .utf8) else { return }
             self?.webView?.evaluateJavaScript("window.toast && toast(\(arr)[0])")
         }
@@ -204,6 +206,15 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             GlowrepRest.shared.handle(body)
         case "live": // laufendes Training -> Live Activity (GlowrepRest.swift)
             GlowrepRest.shared.handleLive(body)
+        case "wipe": // Konto gelöscht oder abgemeldet: Gerätedaten von celado entfernen
+            GlowrepRest.shared.stop()
+            GlowrepRest.shared.handleLive(["start": 0])
+            GlowrepShared.wipeLocal()
+            GlowrepCalendarCheck.shared.on = false
+            try? FileManager.default.removeItem(at: GlowrepWatchLink.motionFolder)
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            WidgetCenter.shared.reloadAllTimelines()
         case "buttons":
             let items = (body["items"] as? [Any] ?? []).compactMap(WebButton.init)
             tabsController?.buttonBar.update(items)

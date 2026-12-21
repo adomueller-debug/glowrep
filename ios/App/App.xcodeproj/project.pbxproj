@@ -64,6 +64,9 @@
 		C0DE7E1D0000000000000002 /* GlowrepTrendsDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE7E1D0000000000000001 /* GlowrepTrendsDetail.swift */; };
 		C0B1E7000000000000000022 /* GlowrepTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B1E7000000000000000021 /* GlowrepTheme.swift */; };
 		C0AC50000000000000000004 /* GlowrepSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AC50000000000000000002 /* GlowrepSettings.swift */; };
+		D1A0C0DE0000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D1A0C0DE0000000000000001 /* PrivacyInfo.xcprivacy */; };
+		D1A0C0DE0000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D1A0C0DE0000000000000003 /* PrivacyInfo.xcprivacy */; };
+		D1A0C0DE0000000000000006 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D1A0C0DE0000000000000005 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -176,6 +179,9 @@
 		C0DE7E1D0000000000000001 /* GlowrepTrendsDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepTrendsDetail.swift; sourceTree = "<group>"; };
 		C0B1E7000000000000000021 /* GlowrepTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepTheme.swift; sourceTree = "<group>"; };
 		C0AC50000000000000000002 /* GlowrepSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepSettings.swift; sourceTree = "<group>"; };
+		D1A0C0DE0000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D1A0C0DE0000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D1A0C0DE0000000000000005 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -272,6 +278,7 @@
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
+				D1A0C0DE0000000000000001 /* PrivacyInfo.xcprivacy */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
@@ -284,6 +291,7 @@
 				A7E1C0DE0000000000000004 /* GlowrepWidget.swift */,
 				B5E5700000000000000000A6 /* GlowrepRestActivity.swift */,
 				A7E1C0DE0000000000000005 /* Info.plist */,
+				D1A0C0DE0000000000000003 /* PrivacyInfo.xcprivacy */,
 				A7E1C0DE0000000000000006 /* GlowrepWidget.entitlements */,
 				A7E1C0DE0000000000000032 /* GlowrepWidget-Keychain.entitlements */,
 			);
@@ -304,6 +312,7 @@
 				C0A7C4000000000000000030 /* SetDetector.swift */,
 				C0A7C4000000000000000007 /* Assets.xcassets */,
 				C0A7C4000000000000000005 /* Info.plist */,
+				D1A0C0DE0000000000000005 /* PrivacyInfo.xcprivacy */,
 				C0A7C4000000000000000006 /* GlowrepWatch.entitlements */,
 			);
 			path = GlowrepWatch;
@@ -424,6 +433,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D1A0C0DE0000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
@@ -438,6 +448,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D1A0C0DE0000000000000004 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -445,6 +456,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D1A0C0DE0000000000000006 /* PrivacyInfo.xcprivacy in Resources */,
 				C0A7C4000000000000000028 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

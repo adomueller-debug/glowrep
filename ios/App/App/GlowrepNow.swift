@@ -598,7 +598,9 @@ struct NowHome: View {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Zeigt, worauf der Satz beruht")
+            // Bei Ort- und Schlaf-Frage tut der Satz nichts: dann auch kein Knopf für VoiceOver
+            .accessibilityRemoveTraits(m.kind == .place || m.kind == .sleepAsk ? .isButton : [])
+            .accessibilityHint(m.kind == .place || m.kind == .sleepAsk ? "" : "Zeigt, worauf der Satz beruht")
             // KI-Satz (Funken): lange drücken zum Neu-Formulieren oder für eine Rückmeldung (Apple-Richtlinie: Retry + Feedback)
             .contextMenu {
                 if line.2 {
@@ -1224,7 +1226,7 @@ struct NowWegView: View {
                     }
                     if let k = weg.kursText { Text(k).fontWeight(.semibold) } else if let n = weg.note { Text(n).foregroundStyle(.secondary) }
                 }
-                .font(.subheadline).lineLimit(1)
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
             GeometryReader { g in
                 let s = g.size

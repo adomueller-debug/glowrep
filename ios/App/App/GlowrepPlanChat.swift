@@ -87,7 +87,7 @@ struct PlanAnswers {
     var js: String {
         let o: [String: Any] = ["goal": goal, "exp": exp, "days": days, "min": min, "place": place, "eq": noEq ? ["bw"] : eq,
                                 "focus": focus, "split": split, "load": load, "ss": ss]
-        guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return "{}" }
+        guard let d = safeJSONData(o), let s = String(data: d, encoding: .utf8) else { return "{}" }
         return s
     }
 }
@@ -441,6 +441,7 @@ struct PlanChatSheet: View {
     }
 
     private func apply() async {
+        guard !busy else { return } // doppeltes Tippen: nur einmal übernehmen
         me("Plan übernehmen")
         busy = true
         let ok = await engine.json("GW_BK.apply(\(a.js))") as? Bool ?? false

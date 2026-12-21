@@ -115,11 +115,12 @@ final class GlassButtonBar: UIView {
         if item.kind == "danger" { config.baseForegroundColor = .systemRed }
         if item.kind == "icon" || !item.icon.isEmpty {
             config.image = UIImage(systemName: item.icon.isEmpty ? "chevron.left" : item.icon,
-                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+                                   withConfiguration: UIImage.SymbolConfiguration(textStyle: .body).applying(UIImage.SymbolConfiguration(weight: .semibold)))
         }
         if !item.label.isEmpty {
             var title = AttributedString(item.label)
-            title.font = .systemFont(ofSize: 17, weight: .semibold)
+            // Dynamic Type: wächst mit der eingestellten Schriftgröße (Basis 17 pt)
+            title.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 28)
             config.attributedTitle = title
         }
         return config

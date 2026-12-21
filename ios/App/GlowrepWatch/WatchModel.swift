@@ -162,6 +162,9 @@ final class WatchModel: NSObject {
         let id: String; let sid: String; let ex: String; let name: String; let type: String
         var reps: Double?; var kg: Double?; var sec: Double?; var min: Double?
         let number: Int; let auto: Bool; let at: Date; var learned = false
+        /// Beginn des erkannten Satzes (nur bei automatisch erkannten Sätzen), damit ein „verlängerter“
+        /// Satz nur genau diesen Eintrag ändert
+        var detStart: Double? = nil
     }
     private(set) var lastSet: LoggedSet?
     /// Pause abgelaufen: Zeit läuft rot ins Minus, bis der nächste Satz beginnt
@@ -351,8 +354,9 @@ final class WatchModel: NSObject {
             motion.start(record: recordMotion, xSign: xSign)
             waitingRecordings = 0
         } else {
-            motion.stop()
+            // Erst ablehnen (Beschriftung landet noch in der Aufnahme), dann Sensoren aus
             if pending != nil { rejectPending(silent: true) }
+            motion.stop()
             moving = false
             liveReps = 0
             Task { @MainActor in
@@ -374,7 +378,7 @@ final class WatchModel: NSObject {
                       "period": set.period, "rhythm": set.rhythm, "merged": set.merged, "ex": current?.ex ?? ""])
         liveReps = 0
         if !set.merged, let f = set.features { recognize(f, final: true) }
-        guard autoDetect, workout.running, detectable else { return }
+        guard autoDetect, workout.running, !workout.paused, detectable else { return }
         // Satz war nur kurz unterbrochen und ging weiter
         if set.merged {
             // Wartet noch auf Bestätigung: Wiederholungen nachziehen, Timer neu starten (der Satz lief ja weiter)
@@ -391,7 +395,8 @@ final class WatchModel: NSObject {
                 return
             }
             // Schon eingetragen: Wiederholungen nachziehen
-            if var a = lastSet, a.auto, Date().timeIntervalSince(a.at) < 180, Double(set.reps) > (a.reps ?? 0) {
+            // Nur wenn der verlängerte Satz genau dieser Eintrag ist (nicht z. B. nach „Kein Satz“ ein anderer)
+            if var a = lastSet, a.auto, a.detStart == set.start, Date().timeIntervalSince(a.at) < 180, Double(set.reps) > (a.reps ?? 0) {
                 a.reps = Double(set.reps)
                 lastSet = a
                 send(["id": UUID().uuidString, "action": "upd", "sid": a.sid, "ex": a.ex, "ref": a.id, "reps": set.reps,
@@ -400,7 +405,7 @@ final class WatchModel: NSObject {
             return
         }
         // Schon von Hand abgehakt (während oder kurz nach dem Satz)? Dann nichts melden.
-        if lastLogAt > set.start - 5 { return }
+        if lastLogAt > set.start - 5 { lastDetected = nil; return }
         if pending != nil { confirmPending() } // Vorheriger Satz noch offen: der zählt, jetzt kommt der neue
         guard let cur = current else { return }
         if usesReps, set.reps > 0 { values["reps"] = Double(set.reps) }
@@ -462,7 +467,7 @@ final class WatchModel: NSObject {
         pending = nil
         // Übung inzwischen gewechselt? Der Satz gehört zur Übung, bei der er erkannt wurde
         if current?.ex != p.ex, let it = items.first(where: { $0.ex == p.ex && done($0) < $0.sets }) { pickedID = it.id }
-        logSet(source: "auto", id: p.ref, learn: !auto || p.exChosen)
+        logSet(source: "auto", id: p.ref, learn: !auto || p.exChosen, det: p.set)
         sendNow(["action": "detx", "ref": p.ref, "how": auto ? "auto" : "ok"])
     }
 
@@ -470,6 +475,8 @@ final class WatchModel: NSObject {
     func rejectPending(silent: Bool = false) {
         guard let p = pending else { return }
         pending = nil
+        // Abgelehnte Bewegung nie als Beispiel für eine Übung lernen
+        if lastDetected?.start == p.set.start { lastDetected = nil }
         motion.label(["kind": silent ? "ignored" : "rejected", "start": p.set.start, "end": p.set.end, "ex": p.ex])
         sendNow(["action": "detx", "ref": p.ref, "how": "no"])
         valuesFor = ""
@@ -649,7 +656,8 @@ final class WatchModel: NSObject {
     @discardableResult
     /// learn: Satz als Beispiel für die Übungserkennung merken. Nur wenn ein Mensch ihn bestätigt hat
     /// (von Hand abgehakt, „Stimmt“, Übung in der Meldung gewählt), nicht wenn der Timer ihn eingetragen hat.
-    func logSet(source: String = "manual", id given: String? = nil, learn: Bool = true) -> String? {
+    func logSet(source: String = "manual", id given: String? = nil, learn: Bool = true, det: DetectedSet? = nil) -> String? {
+        let detStart = det?.start
         guard let cur = current else { return nil }
         let sid = plan?.sid ?? ""
         let id = given ?? UUID().uuidString
@@ -677,14 +685,17 @@ final class WatchModel: NSObject {
                                     "set": n, "ts": now]
         for f in cur.fields { if let x = values[f.key] { label[f.key] = x } }
         lastLearned = false
-        if let d = lastDetected, now - d.end < 180 {
+        // Automatisch: genau die Erkennung dieses Satzes (nicht die neuere, die ihn gerade bestätigt hat).
+        // Von Hand: nur eine Erkennung, die kurz vorher zu Ende ging (nicht z. B. die der Vorübung im Supersatz).
+        let match = det ?? (source == "manual" ? lastDetected.flatMap { now - $0.end < 45 ? $0 : nil } : nil)
+        if let d = match {
             label["det"] = ["start": d.start, "end": d.end, "reps": d.reps, "period": d.period, "rhythm": d.rhythm]
             // Übung lernen: dieser Satz gehört zu dieser Übung
             if learn, let f = d.features, cur.t == "w" || cur.t == "bw" || cur.t == "carry" {
                 ExerciseClassifier.learn(f, ex: cur.ex, name: cur.n, type: cur.t)
                 lastLearned = true
             }
-            lastDetected = nil
+            if lastDetected?.start == d.start { lastDetected = nil }
         }
         // Auf der Uhr hinzugefügte Übung bleibt offen, bis eine andere erkannt oder gewählt wird
         if let k = extra.firstIndex(where: { $0.id == cur.id }), n >= extra[k].sets {
@@ -693,7 +704,8 @@ final class WatchModel: NSObject {
         }
         motion.label(label)
         lastSet = LoggedSet(id: id, sid: sid, ex: cur.ex, name: cur.n, type: cur.t, reps: values["reps"], kg: values["kg"],
-                            sec: values["sec"], min: values["min"], number: n, auto: source == "auto", at: Date(), learned: lastLearned)
+                            sec: values["sec"], min: values["min"], number: n, auto: source == "auto", at: Date(), learned: lastLearned,
+                            detStart: detStart)
         WKInterfaceDevice.current().play(.success)
         if !workout.running { Task { await startWorkout(tellPhone: true) } }
         if cur.rest > 0 && (n < cur.sets || next != nil) && !roundOpen(after: cur, sets: n) {

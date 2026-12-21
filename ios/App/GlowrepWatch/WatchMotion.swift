@@ -96,6 +96,7 @@ final class WatchMotion {
     func label(_ info: [String: Any]) {
         queue.addOperation { [weak self] in
             guard let self = self, let base = self.fileBase,
+                  JSONSerialization.isValidJSONObject(info),
                   let data = try? JSONSerialization.data(withJSONObject: info),
                   let line = String(data: data, encoding: .utf8) else { return }
             Self.append(line + "\n", to: Self.folder.appendingPathComponent(base + ".labels.jsonl"))

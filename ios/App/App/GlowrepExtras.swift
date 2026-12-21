@@ -11,6 +11,8 @@ enum GlowrepExtras {
     @MainActor static func handle(_ body: [String: Any]) async throws -> Any {
         let num = { (k: String) in (body[k] as? NSNumber)?.doubleValue ?? 0 }
         let ms = { (k: String) in Date(timeIntervalSince1970: num(k) / 1000) }
+        // Tage aus JS begrenzen: Int(riesige Zahl/NaN) würde abstürzen
+        let days = { (v: Double) -> Int in v.isFinite ? Int(min(3650, max(0, v))) : 0 }
         switch body["action"] as? String ?? "" {
         // Mitteilungen
         case "notifyStatus": return await GlowrepReminders.shared.status()
@@ -30,8 +32,8 @@ enum GlowrepExtras {
         case "hkRequest": return try await GlowrepHeart.shared.request()
         case "hr": return try await GlowrepHeart.shared.heartRate(from: ms("start"), to: ms("end"))
         case "kcal": return try await GlowrepHeart.shared.activeEnergy(from: ms("start"), to: ms("end"))
-        case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: Int(num("days")))
-        case "daily": return try await GlowrepHeart.shared.daily(days: Int(num("days")))
+        case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: days(num("days")))
+        case "daily": return try await GlowrepHeart.shared.daily(days: days(num("days")))
         // Teilen-Bild der Abschluss-Seite: normales iOS-Teilen-Menü
         case "shareImage":
             guard let src = body["src"] as? String, let comma = src.firstIndex(of: ","),
