@@ -1,0 +1,67 @@
+# Fehler, Ursachen, Lösungen
+
+Vor jeder Aufgabe lesen. Pro Fehlertyp ein Eintrag: was war, warum, was gilt jetzt. Zahlen in Klammern sind PRs.
+Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusammenfassen.
+
+## Swift-Build
+
+- **Main Actor** (45, 65, 66, 147): Helfer außerhalb von Views lesen `@MainActor`-Objekte. Den Typ mit `@MainActor` markieren; in Gesten-Rückrufen (`DragGesture`, `onMove`, `accessibilityAdjustableAction`) `MainActor.assumeIsolated { … }`.
+- **„unable to type-check“** (88, 102, 103, 104): lange Rechnungen, verschachtelte `??` und Ternäre, CGFloat/Double gemischt. In Schritte mit festen Typen teilen oder eigene View machen. Der Tester-Build meldet Ausdrücke über 300 ms.
+- **Doppelte Typnamen** (175): `ExercisePickSheet` gab es zweimal. Vor dem Anlegen suchen.
+- **Falsche Stelle nach dem Merge** (135): Ein Block landete in `ProfileEditor` statt `PlanBoard`. Nach Konflikten prüfen, in welchem Typ der Code steht.
+- **`self` vor `super.init`** (206), **private Extension von außen benutzt** (191), **Modifier am falschen Typ** (98, 214: `annotationTitles` gehört an die `Annotation`).
+- **`case -1?`** liest Swift als `-(1?)` (135): `case .some(-1)` schreiben.
+- **Lokale Variable heißt wie eine schon gelesene Eigenschaft** (216): umbenennen.
+- **Doppelte ID in `project.pbxproj`** (36): Xcode lässt eine Datei still weg („Cannot find … in scope“). Jede ID nur einmal.
+- **Simulator-Build mit Watch-App** (101): kein `-sdk iphonesimulator`, nur `-destination`.
+
+## Gesten, Scrollen, Navigation
+
+- **Scrollen hängt ab iOS 18** (128): SwiftUI-`DragGesture`/`LongPressGesture` an Zeilen blockiert die `ScrollView`. `HSwipe` und `HoldDrag` (UIKit-Erkenner) nutzen.
+- **Ziehen in `List`** (78): `onDrop` kommt auf Zeilen nicht an. Eigene Geste mit Zeilenpositionen.
+- **Ein Tipp öffnet alles** (82): mehrere `NavigationLink` in einer Listenzeile. Knöpfe mit `navigationDestination(item:)`.
+- **Falsches Ziel** (138): Schlaf, Erholung und Belastung öffneten alle Erholung. Jedes Feld einzeln prüfen.
+- **Tage-Leiste springt** (148): Band wurde bei jeder Auswahl neu gebaut. Festes Band mit festen IDs, nur Zeichen aktualisieren.
+- **Knopf ohne Wirkung in der Mini-Leiste** (145): Rückfragen aus der Tab-Leiste an der Wurzel-Ansicht zeigen.
+
+## Darstellung
+
+- **Text mit „…“ oder zerrissen** (38, 116, 136, 138, 142, 143): „Schla/f“, „13. D…“, „erho…“. Breite rechnen, umbrechen lassen, `ViewThatFits`, Listenzeilen nicht stauchen.
+- **Letzter Knopf unter der Leiste** (125, 143, 185, 192, 198): Mit der System-`TabView` stimmt der sichere Bereich. Feste Abstände nur für schwebende Zusätze.
+- **Seite verschwommen und nicht bedienbar** (118): waagrechte `ScrollView` ohne feste Höhe. `.fixedSize(horizontal: false, vertical: true)`.
+- **Weiße Balken oben und unten** (184): `.clipped()` auf Listen schnitt den Hintergrund ab.
+- **Inhalt springt** (146): Pausenkarte schob die Sätze nach unten. Vorübergehendes schwebt, statt Platz im Fluss zu nehmen.
+- **Leeres Balkendiagramm** (82): Zahl auf der x-Achse mit `.ratio`-Breite ergibt 0 px. Kategorie-Achse nutzen.
+- **Sehr große Schrift** (110, 116, 117): Schrift ist auf AX3 begrenzt (`accessibility3`); Kacheln dann untereinander.
+- **Nur Farbe als Unterschied** (110, 124, 143): Symbol oder Form dazu.
+- **Alte Teile blieben stehen** (157, 181, 201): zwei Trainingssichten, doppelte Karten. Beim Umbau alle Einstiege suchen und das Alte löschen.
+
+## Inhalt und Zahlen
+
+- **Fremde Daten im neuen Konto** (1, 110, 118): fester Name, Startplan und Supplements als Rückfall. Nie persönliche Standardwerte, auch nicht vor dem ersten Sync.
+- **Ansicht zeigt alten Stand** (110, 124): nach Änderungen `dataChanged` melden und bei `engine.dataRev` neu laden.
+- **Satz und Zahl widersprechen sich** (120, 138, 159): „1 von 3“ bei 4 Trainingstagen. Beides aus derselben Quelle ableiten.
+- **„Keine Daten“ trotz Verlauf** (138): letzten vorhandenen Wert zeigen.
+- **Einzahl/Mehrzahl und Fälle** (110, 122, 127): „1 Training“, „noch etwa 2 Tage“.
+- **Eingaben** (110, 145): „82,5,5“ abfangen, höchstens 500 kg und 100 Wdh., Anzeige mit Komma.
+- **Laufendes Training zählt erst nach dem Beenden** (118).
+
+## Datenverlust
+
+- **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.
+- **Blatt weggewischt, Eingabe weg** (217): beim Schließen speichern; neue Einträge erst beim Speichern in die Liste.
+- **Uhr-Sätze verfallen** (217): Warteschlange auf dem iPhone hält 30 Tage.
+- **Erst schreiben, dann löschen** (217): gilt für Werte in Apple Health.
+- **Workout nach Absturz** (217): auf der Uhr wiederherstellen, nicht verwerfen.
+
+## Apple Watch
+
+- **Kein Puls, keine Satz-Erkennung** (119): Das Workout startet nicht ohne Health-Freigabe. Beim Öffnen fragen und den Grund anzeigen.
+- **Cardio als Satz erkannt** (204, 216): Rhythmus-Regel; ruhige lange Sätze dürfen nicht herausfallen. Nach jeder Änderung `node run.js` und Swift und JS gleich halten.
+
+## KI-Tester und GitHub
+
+- **„Watch test“ rot** (Stand 2026-12-21): Der `iphone-build` auf GitHub kennt neue APIs wie `TabRole.prominent` nicht, vermutlich wegen eines älteren Xcode. Fehlermeldung lesen, bevor man den eigenen Code verdächtigt.
+- **Start-Absturz im Simulator** (106): ad-hoc signieren, sonst fehlen Health und Schlüsselbund.
+- **Kein Tippen im Simulator** (108): AXe auf v2.2.0 festgelegt.
+- **Befunde können falsch oder schon behoben sein:** erst Screenshot und aktuellen Code ansehen.
