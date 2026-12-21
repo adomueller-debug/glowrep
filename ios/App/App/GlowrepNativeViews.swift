@@ -428,7 +428,15 @@ struct TabScreen: View {
             // statt alter Karte mit Symbol und großen Knöpfen (Jonas 2026-12-15, Bild 7). Die Knöpfe wandern als Textzeilen in den Kopf.
             let restDay = NodePrune.find(all) { Self.restCard($0) != nil } != nil
             var heroActs: [[String: Any]] = []
+            // Heute spontan anderes Training (Jonas 2026-12-21): leise Zeilen im Tageskopf statt Knöpfen
+            var altActs: [[String: Any]] = []
             let pruned = NodePrune.prune(all) { n in
+                if n.t == "button", let l = n.str("label"), l == "Heute was anderes trainieren" {
+                    altActs.append(["label": l, "act": n.str("act") ?? "", "sheet": "todayAlt", "sf": "shuffle"]); return true
+                }
+                if n.t == "button", let l = n.str("label"), l == "Doch das geplante Training machen" {
+                    altActs.append(["label": l, "act": n.str("act") ?? "", "sf": "arrow.uturn.backward"]); return true
+                }
                 if restDay, n.t == "button", let l = n.str("label"), Self.heroButtons.contains(l) {
                     heroActs.append(["label": l, "act": n.str("act") ?? ""]); return true
                 }
@@ -472,13 +480,20 @@ struct TabScreen: View {
                     return UINode(["t": "dayhero", "title": r.title, "meta": r.meta, "acts": acts])
                 }
                 guard n.t == "greet" else { return n }
+                // Ersatz-Training nur für heute: Tageskopf wie am Trainingstag, darunter „Nur heute, statt …“
+                if let tag = n.str("tag"), tag.hasPrefix("Nur heute: ") {
+                    let first = (n.str("text") ?? "").components(separatedBy: ". ").first ?? ""
+                    var h = Self.dayHero(title: String(tag.dropFirst("Nur heute: ".count)), meta: n.str("meta"), all: all, acts: altActs)
+                    if h.raw["sub"] == nil, first.hasPrefix("Nur heute") { h = h.with(["sub": first]) }
+                    return h
+                }
                 if n.str("tag") == "Freies Training" {
                     let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
                     return UINode(["t": "row", "title": "Freies Training", "sub": sub, "ic": "figure.mixed.cardio", "icTint": "green", "info": true])
                 }
                 // Trainingstag: großer Tageskopf mit Satz-Faden statt Zeile mit Symbol und Erklärtext
                 if let tag = n.str("tag"), tag.hasPrefix("Tag ") {
-                    return Self.dayHero(title: planFocus.title(String(tag.dropFirst(4))), meta: n.str("meta"), all: all)
+                    return Self.dayHero(title: planFocus.title(String(tag.dropFirst(4))), meta: n.str("meta"), all: all, acts: altActs)
                 }
                 guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
                 let key = String(tag.dropFirst(4))
@@ -554,10 +569,11 @@ struct TabScreen: View {
     }
 
     // Tageskopf im Fitness-Tab: Trainingsart groß, darunter Übungen + Dauer (oder „Läuft seit …“) und der Satz-Faden
-    static func dayHero(title: String, meta: String?, all: [UINode]) -> UINode {
+    static func dayHero(title: String, meta: String?, all: [UINode], acts: [[String: Any]] = []) -> UINode {
         let rings = NodePrune.collect(all) { $0.node("ring") != nil }.compactMap { $0.node("ring") }
         let thread: [[String: Any]] = rings.map { ["d": Int($0.num("d") ?? 0), "n": max(1, Int($0.num("n") ?? 1))] }
         var o: [String: Any] = ["t": "dayhero", "title": title, "thread": thread]
+        if !acts.isEmpty { o["acts"] = acts }
         let dur = (meta ?? "").components(separatedBy: " · ").first?.replacingOccurrences(of: "ca. ", with: "etwa ") ?? ""
         let count = rings.count == 1 ? "1 Übung" : "\(rings.count) Übungen"
         if let live = NodePrune.find(all, { $0.t == "liveCard" }) {
@@ -2767,14 +2783,18 @@ struct WeekView: View {
 struct DayHero: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @State private var showAlt = false
     var body: some View {
-        if let a = node.str("act") {
-            Button { engine.tap(a) } label: { content }
-                .buttonStyle(.plain)
-                .accessibilityHint("Training öffnen")
-        } else {
-            content
+        Group {
+            if let a = node.str("act") {
+                Button { engine.tap(a) } label: { content }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Training öffnen")
+            } else {
+                content
+            }
         }
+        .sheet(isPresented: $showAlt) { TodayAltSheet().presentationDetents([.large]) }
     }
 
     private var content: some View {
@@ -2798,10 +2818,16 @@ struct DayHero: View {
             if !acts.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(acts.enumerated()), id: \.offset) { _, a in
-                        Button { engine.tap(a.str("act")) } label: {
-                            Text(a.str("label") ?? "").font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
-                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                                .tapArea()
+                        Button {
+                            if a.str("sheet") == "todayAlt" { showAlt = true } else { engine.tap(a.str("act")) }
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                if let sf = a.str("sf") { Image(systemName: sf).font(.subheadline.weight(.semibold)).accessibilityHidden(true) }
+                                Text(a.str("label") ?? "").font(.body.weight(.semibold))
+                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .foregroundStyle(Glow.ink)
+                            .tapArea()
                         }
                         .buttonStyle(.plain)
                     }
