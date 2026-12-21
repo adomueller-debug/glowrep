@@ -91,6 +91,16 @@ test('Plan-Training schon angefangen: kein Ersatz', async p => {
   assert.strictEqual(r.st.can, false); assert.strictEqual(r.ok, false);
 });
 
+test('Wochenleiste und Widget: Ersatz-Tag mit eigenen Übungen und Titel, auch wenn ein anderer Tag gewählt ist', async p => {
+  const r = await p.evaluate(() => {
+    GW_TODAY.apply(['chest', 'back'], 45); const n = dayItems(FREE, today()).length;
+    S.selDate = addDays(today(), 1);
+    const w = GW_PLAN.week(0).find(x => x.date === today());
+    return { n, wn: w.n, wt: w.title, wmin: w.min, name: dayName(FREE, today()) };
+  });
+  assert.ok(r.n >= 3); assert.strictEqual(r.wn, r.n); assert.strictEqual(r.wt, 'Brust und Rücken'); assert.strictEqual(r.name, 'Brust und Rücken'); assert.ok(r.wmin >= 15);
+});
+
 (async () => {
   const b = await chromium.launch();
   let fail = 0;
