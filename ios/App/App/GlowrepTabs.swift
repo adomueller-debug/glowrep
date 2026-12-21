@@ -208,7 +208,9 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             GlowrepRest.shared.handleLive(body)
         case "wipe": // Konto gelöscht oder abgemeldet: Gerätedaten von celado entfernen
             GlowrepRest.shared.stop()
+            GlowrepRest.shared.handleLive(["start": 0])
             GlowrepShared.wipeLocal()
+            GlowrepCalendarCheck.shared.on = false
             try? FileManager.default.removeItem(at: GlowrepWatchLink.motionFolder)
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()

@@ -107,7 +107,7 @@ final class WatchWorkout: NSObject {
     /// Nach einem Absturz oder Beenden der App mitten im Training: laufende Session wieder übernehmen
     /// (WKApplicationDelegate.handleActiveWorkoutRecovery), damit Sensoren, Puls und Speichern weiterlaufen.
     func recover() async {
-        guard session == nil else { return }
+        guard session == nil, !starting else { return }
         let store = self.store
         let recovered: HKWorkoutSession? = await withCheckedContinuation { cont in
             store.recoverActiveWorkoutSession { s, error in

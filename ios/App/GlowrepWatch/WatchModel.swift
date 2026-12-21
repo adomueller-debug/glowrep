@@ -467,7 +467,7 @@ final class WatchModel: NSObject {
         pending = nil
         // Übung inzwischen gewechselt? Der Satz gehört zur Übung, bei der er erkannt wurde
         if current?.ex != p.ex, let it = items.first(where: { $0.ex == p.ex && done($0) < $0.sets }) { pickedID = it.id }
-        logSet(source: "auto", id: p.ref, learn: !auto || p.exChosen, detStart: p.set.start)
+        logSet(source: "auto", id: p.ref, learn: !auto || p.exChosen, det: p.set)
         sendNow(["action": "detx", "ref": p.ref, "how": auto ? "auto" : "ok"])
     }
 
@@ -656,7 +656,8 @@ final class WatchModel: NSObject {
     @discardableResult
     /// learn: Satz als Beispiel für die Übungserkennung merken. Nur wenn ein Mensch ihn bestätigt hat
     /// (von Hand abgehakt, „Stimmt“, Übung in der Meldung gewählt), nicht wenn der Timer ihn eingetragen hat.
-    func logSet(source: String = "manual", id given: String? = nil, learn: Bool = true, detStart: Double? = nil) -> String? {
+    func logSet(source: String = "manual", id given: String? = nil, learn: Bool = true, det: DetectedSet? = nil) -> String? {
+        let detStart = det?.start
         guard let cur = current else { return nil }
         let sid = plan?.sid ?? ""
         let id = given ?? UUID().uuidString
@@ -684,15 +685,17 @@ final class WatchModel: NSObject {
                                     "set": n, "ts": now]
         for f in cur.fields { if let x = values[f.key] { label[f.key] = x } }
         lastLearned = false
-        // Nur eine Erkennung, die zu diesem Satz gehört (kurz vorher zu Ende), nicht z. B. die der Vorübung im Supersatz
-        if let d = lastDetected, now - d.end < (source == "auto" ? 180 : 45) {
+        // Automatisch: genau die Erkennung dieses Satzes (nicht die neuere, die ihn gerade bestätigt hat).
+        // Von Hand: nur eine Erkennung, die kurz vorher zu Ende ging (nicht z. B. die der Vorübung im Supersatz).
+        let match = det ?? (source == "manual" ? lastDetected.flatMap { now - $0.end < 45 ? $0 : nil } : nil)
+        if let d = match {
             label["det"] = ["start": d.start, "end": d.end, "reps": d.reps, "period": d.period, "rhythm": d.rhythm]
             // Übung lernen: dieser Satz gehört zu dieser Übung
             if learn, let f = d.features, cur.t == "w" || cur.t == "bw" || cur.t == "carry" {
                 ExerciseClassifier.learn(f, ex: cur.ex, name: cur.n, type: cur.t)
                 lastLearned = true
             }
-            lastDetected = nil
+            if lastDetected?.start == d.start { lastDetected = nil }
         }
         // Auf der Uhr hinzugefügte Übung bleibt offen, bis eine andere erkannt oder gewählt wird
         if let k = extra.firstIndex(where: { $0.id == cur.id }), n >= extra[k].sets {

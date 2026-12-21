@@ -760,7 +760,7 @@ enum CoachMath {
     nonisolated(unsafe) private static var loadsCache: (key: String, loads: [String: Double])?
 
     static func dailyLoads(raw: CoachRaw) -> [String: Double] {
-        let key = "\(raw.loadedAt.timeIntervalSince1970)|\(raw.hrMinutes.count)|\(raw.stepBins.count)|\(raw.workouts.count)|\(raw.rhr.count)|\(raw.hrMax)"
+        let key = "\(raw.loadedAt.timeIntervalSince1970)|\(raw.hrMinutes.count)|\(raw.stepBins.count)|\(raw.workouts.count)|\(raw.rhr.count)|\(raw.hrMax)|\(raw.female)"
         loadsLock.lock()
         if let c = loadsCache, c.key == key { loadsLock.unlock(); return c.loads }
         loadsLock.unlock()
