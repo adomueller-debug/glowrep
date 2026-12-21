@@ -2730,7 +2730,8 @@ function addItem(ex) {
 function dayItems(day, date) {
   const D = DAYS[day]; if (!D) return [];
   const s = S.sessions[sidFor(date || curDate(), day)];
-  return s && s.add && s.add.length ? D.items.concat(s.add.filter(ex => EX[ex]).map(addItem)) : D.items;
+  const base = isFree(day) && s && s.today && Array.isArray(s.today.items) ? s.today.items : D.items;   // Ersatz-Training nur für heute
+  return s && s.add && s.add.length ? base.concat(s.add.filter(ex => EX[ex]).map(addItem)) : base;
 }
 const slotKey = (day, idx) => { const P = DAYS[day] && DAYS[day].items; if (P && idx < P.length) return P[idx].ex; const it = dayItems(day)[idx]; return it ? '+' + it.ex : String(idx); };
 const slotVal = (o, day, idx) => { if (!o) return undefined; const k = slotKey(day, idx); return k in o ? o[k] : o[idx]; };
@@ -3105,7 +3106,7 @@ function goalWeek(dISO) {
   return { w: diff + 1, span: +pl.span || 0 };
 }
 const sidFor = (date, day) => `s-${date}-${day}`;
-const dayTag = k => isFree(k) ? 'Freies Training' : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
+const dayTag = k => isFree(k) ? (freeToday(curDate()) ? 'Nur heute: ' + freeToday(curDate()).title : 'Freies Training') : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
 // Tagesname = Art des Trainings, ohne Buchstaben (Jonas 2026-12-14): „Ganzkörper A“ -> „Ganzkörper“, „Tag 1“/leer -> berechnet
 // (Push, Pull, Oberkörper, Beine, Ganzkörper …). Gleiche Namen bekommen den Schwerpunkt dazu: „Ganzkörper · Beine“.
 const DN_G = ['Rücken', 'Brust', 'Schultern', 'Arme', 'Beine'];
@@ -3121,7 +3122,7 @@ function dayType(k) {
 function dayEmph(k) { const m = dayMus(k), tot = Object.values(m).reduce((a, x) => a + x, 0); if (!tot) return ''; const r = DN_G.map(g => [g, (m[g] || 0) / tot]).sort((a, b) => b[1] - a[1]), st = r.filter(x => x[1] >= .22).slice(0, 2); return (st.length ? st : r.slice(0, 1)).map(x => x[0]).join(' & '); }
 function dayBase(k) { const t = String((DAYS[k] || {}).title || '').trim().replace(/^Tag\s*\d+$/i, '').replace(/\s+[A-H1-9]$/, '').trim(); return t || dayType(k); }
 function dayName(k) {
-  if (k === 'Y') return 'Yoga'; if (isFree(k)) return 'Freies Training'; if (!DAYS[k] || !DAYS[k].items) return 'Training';
+  if (k === 'Y') return 'Yoga'; if (isFree(k)) { const t = freeToday(curDate()); return t ? t.title : 'Freies Training'; } if (!DAYS[k] || !DAYS[k].items) return 'Training';
   const b = dayBase(k), dup = Object.keys(DAYS).some(x => x !== k && DAYS[x] && DAYS[x].items && DAYS[x].items.length && dayBase(x) === b);
   const e = dup ? dayEmph(k) : ''; return e && e !== b ? b + ' · ' + e : b;
 }
@@ -3293,7 +3294,10 @@ function renderToday() {
     h += actSection(d);
     h += moveCard(d);
     if (movedWith(d)) h += `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>`;
+    else if (freeToday(d)) { if (isToday && GW_TODAY.state().undo) h += `<button class="btn ghost" id="todayUndo">Doch das geplante Training machen</button>`; }
     else if ((S.profile.ovr || {})[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
+    // Heute spontan was anderes: nur in der iPhone-App (das Auswahl-Blatt ist nativ), Web bleibt wie es ist
+    if (isToday && (window.GLOWREP_SWIFTUI || window.GW_TODAY_BTN) && GW_TODAY.state().can) h += `<button class="btn ghost" id="todayAlt">Heute was anderes trainieren</button>`;
     h += moveBtn(d) + dayDelBtn(key);
   } else if (key === 'Y') {
     const sid = sidFor(d, 'Y'), s = S.sessions[sid];
@@ -4297,7 +4301,7 @@ function headHTML(d, key, ov) {
   const when = isToday ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : d === addDays(today(), -1) ? 'Gestern' : 'Am ' + WD[wd];
   const s = S.sessions[sidFor(d, key)];
   const ac = actsFor(d), acN = ac.map(actName).join(' + ');
-  const line = isFree(key) ? (s && s.finished ? pick(MOT.done) : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
+  const line = isFree(key) ? (s && s.finished ? pick(MOT.done) : s && s.today ? `Nur heute, statt ${s.today.from}. ${pick(MOT.t)}` : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
   const tag = key in DAYS ? dayTag(key) : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
   const meta = (key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : ac.length ? fmtMin(ac.reduce((x, a) => x + (+a.min || 0), 0) * 60) + ' · ' + INT[Math.max(...ac.map(a => +a.int || 1))][0] : '8.000+ Schritte') + ((key in DAYS || key === 'Y') && ac.length ? ' · + ' + acN : '');
   return `<div class="hdr-top"><div class="hdr-txt"><div class="eyebrow">${esc(longDate(d))}</div><h1 class="hdr-date">${esc(when)}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 44, 4.5, 'ring-mini', !ov.pct ? '<span class="num" style="font-size:10px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><div class="hdr2"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS || ac.length ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
@@ -5127,7 +5131,7 @@ function liveEnd() {
   const was = s.started; delete s.started; s.updated = Date.now();
   // Freies Training ohne einen Satz: ganz verwerfen, auch die darin hinzugefügten Übungen. Sonst stand beim nächsten
   // „Freies Training“ am selben Tag die alte Liste schon drin (Jonas 2026-12-19). Rückgängig holt alles zurück.
-  const FREE_KEYS = ['add', 'wadd', 'sw', 'ord', 'ss', 'skip', 'wskip', 'focus', 'at', 'nset', 'ph', 'pend', 'ex', 'warm'];
+  const FREE_KEYS = ['add', 'wadd', 'sw', 'ord', 'ss', 'skip', 'wskip', 'focus', 'at', 'nset', 'ph', 'pend', 'ex', 'warm', 'today'];
   const kept = {}; if (isFree(s.day)) FREE_KEYS.forEach(k => { if (k in s) { kept[k] = s[k]; delete s[k]; } });
   persist('session', L.sid);
   const ovr = S.profile.ovr || {}, freeDay = isFree(ovr[s.date]) && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
@@ -5138,8 +5142,8 @@ function liveEnd() {
 function hideSheetIfOpen() { try { if ($('#sheet').classList.contains('show')) hideSheet(); } catch (e) { } }
 setInterval(liveTick, 1000);
 $('#app').addEventListener('click', e => {
-  const b = e.target.closest('#liveStart,#liveResume,#liveEnd,#freeStart,#addWarm,#addReha'); if (!b) return;
-  if (b.id === 'freeStart') freeStart(); else if (b.id === 'addWarm') openAddPrep('w'); else if (b.id === 'addReha') openAddPrep('r'); else if (b.id === 'liveStart') liveStart(); else if (b.id === 'liveEnd') liveEnd(); else liveOpen();
+  const b = e.target.closest('#liveStart,#liveResume,#liveEnd,#freeStart,#addWarm,#addReha,#todayUndo'); if (!b) return;
+  if (b.id === 'todayUndo') GW_TODAY.undo(); else if (b.id === 'freeStart') freeStart(); else if (b.id === 'addWarm') openAddPrep('w'); else if (b.id === 'addReha') openAddPrep('r'); else if (b.id === 'liveStart') liveStart(); else if (b.id === 'liveEnd') liveEnd(); else liveOpen();
 });
 
 /* ---------- events ---------- */
@@ -6110,16 +6114,7 @@ function bkBuild(a) {
     slots.forEach((s, j) => { const id = bkPick(s, a, used, day, 0); if (!id) return; day.push(id); used[id] = (used[id] || 0) + 1; items.push(bkItem(id, j < 2, st, fset.includes(s) && a.focus !== 'bal' ? 1 : 0)); });
     return { wd, title, items };
   });
-  // Zeitprobe: erst Supersätze (Ergänzungen paarweise), dann hinten kürzen, dann Sätze runter; bei viel Zeit mehr Sätze
-  const budget = Math.max(20, (+a.min || 60) - 8), circuit = a.goal === 'fit';
-  out.forEach(d => {
-    const pair = () => { for (let j = 2; j + 1 < d.items.length; j += 2) { if (d.items[j].ss || d.items[j + 1].ss) continue; const l = String.fromCharCode(83 + (j >> 1) % 7); d.items[j].ss = l; d.items[j + 1].ss = l; d.items[j].rest = 0; } };
-    if (circuit) pair();
-    if (bkMinutes(d.items) > budget && a.ss !== false && !circuit) pair();
-    while (bkMinutes(d.items) > budget && d.items.length > 4) { const x = d.items.pop(); if (x.ss) d.items.forEach(it => { if (it.ss === x.ss) { delete it.ss; it.rest = (BK_STYLE[a.goal] || BK_STYLE.muscle).acc[1]; } }); }
-    for (let k = d.items.length - 1; bkMinutes(d.items) > budget && k >= 0; k--) if (d.items[k].sets > 2) d.items[k].sets--;
-    for (let k = 0; bkMinutes(d.items) < budget - 10 && k < d.items.length; k++) if (d.items[k].sets < (k < 2 || (+a.min || 60) >= 75 ? 4 : 3) && st.exp >= 2) d.items[k].sets++;
-  });
+  out.forEach(d => { d.items = bkFit(d.items, a, st); });
   const sp = bkSplit(a), split = { full: 'Ganzkörper', ul: 'Ober- und Unterkörper', ppl: 'Push, Pull, Beine', mix: 'Push, Pull, Beine + Ober/Unter' }[sp];
   return { days: out, style: { key: a.goal, name: st.name, term: st.term || st.name, reps: st.main[0], rest: st.main[1], rir: st.rir, perWeek: bkPerWeek(out) }, split: sp, splitName: split, a };
 }
@@ -6129,6 +6124,40 @@ function bkPerWeek(days) {
   days.forEach(d => d.items.forEach(it => { const E = MUS[it.ex] || {}; Object.keys(E).forEach(g => { m[g] = (m[g] || 0) + it.sets * E[g]; }); }));
   const G = ['Brust', 'Rücken', 'Schultern', 'Beine', 'Po & Beinbeuger'].map(g => m[g] || 0).filter(x => x > 0);
   return G.length ? Math.round(G.reduce((x, y) => x + y, 0) / G.length) : null;
+}
+// Zeitprobe: erst Supersätze (Ergänzungen paarweise), dann hinten kürzen, dann Sätze runter; bei viel Zeit mehr Sätze
+function bkFit(items, a, st) {
+  const budget = Math.max(20, (+a.min || 60) - 8), circuit = a.goal === 'fit', d = { items };
+    const pair = () => { for (let j = 2; j + 1 < d.items.length; j += 2) { if (d.items[j].ss || d.items[j + 1].ss) continue; const l = String.fromCharCode(83 + (j >> 1) % 7); d.items[j].ss = l; d.items[j + 1].ss = l; d.items[j].rest = 0; } };
+    if (circuit) pair();
+    if (bkMinutes(d.items) > budget && a.ss !== false && !circuit) pair();
+    while (bkMinutes(d.items) > budget && d.items.length > 4) { const x = d.items.pop(); if (x.ss) d.items.forEach(it => { if (it.ss === x.ss) { delete it.ss; it.rest = (BK_STYLE[a.goal] || BK_STYLE.muscle).acc[1]; } }); }
+    for (let k = d.items.length - 1; bkMinutes(d.items) > budget && k >= 0; k--) if (d.items[k].sets > 2) d.items[k].sets--;
+    for (let k = 0; bkMinutes(d.items) < budget - 10 && k < d.items.length; k++) if (d.items[k].sets < (k < 2 || (+a.min || 60) >= 75 ? 4 : 3) && st.exp >= 2) d.items[k].sets++;
+  return d.items;
+}
+// Heute spontan anderes Training (Jonas 2026-12-21): Muskelgruppen + Minuten -> ein Tag aus dem Baukasten, nur für heute.
+// Kachel-Reihenfolge = Titel-Reihenfolge. Plätze je Gruppe: erst der große, dann reihum die weiteren.
+const TODAY_G = [['chest', 'Brust', '', ['hpush', 'ipush']], ['back', 'Rücken', '', ['vpull', 'hpull']], ['shoulders', 'Schultern', '', ['vpush', 'delt', 'rdelt']],
+  ['arms', 'Arme', 'Bizeps, Trizeps', ['bi', 'tri']], ['legs', 'Beine', 'Oberschenkel, Waden', ['squat', 'lunge', 'hcurl', 'quadx', 'calf']],
+  ['glutes', 'Po', '', ['glute', 'hinge', 'abd']], ['core', 'Bauch', '', ['core']], ['full', 'Ganzer Körper', '', null]];
+function bkToday(groups, min, a) {
+  a = Object.assign({}, a || GW_BK.get(), { min: [30, 45, 60, 75].includes(+min) ? +min : 60 });
+  const G = TODAY_G.filter(g => (groups || []).includes(g[0])); if (!G.length) return null;
+  const st = bkStyle(a); st.key = a.goal;
+  const exp = +a.exp || 2, cap = (exp <= 2 || a.goal === 'fit' ? 6 : 7) + (a.min >= 75 && exp >= 2 ? 1 : 0);
+  const full = G.some(g => g[0] === 'full'), slots = [];
+  if (full) { const D = BK_DAYS.full, base = D[dayHash(today()) % D.length][1]; base.forEach(x => slots.push([x, 'Ganzer Körper'])); }
+  else for (let r = 0; slots.length < cap * 3; r++) G.forEach(g => slots.push([g[3][r % g[3].length], g[1]]));
+  const day = [], used = {}, items = [];
+  for (const [x, lab] of slots) {
+    if (items.length >= cap) break;
+    const id = bkPick(x, a, used, day, 0); if (!id) continue;
+    day.push(id); used[id] = 1; if (!TRACK[id]) continue;   // ohne Mess-Art (z. B. deadbug) kein Satz-Logging möglich
+    const it = bkItem(id, items.length < 2, st, 0); it.g = lab; items.push(it);
+  }
+  return { title: full ? 'Ganzer Körper' : (L => L.length > 1 ? L.slice(0, -1).join(', ') + ' und ' + L[L.length - 1] : L[0])(G.map(g => g[1])),
+    groups: G.map(g => g[0]), min: a.min, items: bkFit(items, a, st) };
 }
 /* BK-END */
 // Plan-Baukasten: Fragen in Alltagssprache (Analyse-Doc 2026-12-20). Antworten liegen in S.profile.bk.
@@ -7018,6 +7047,37 @@ window.GW_BK = {
       days: Object.values(P.days).map(d => ({ wd: d.wd, day: WD[d.wd], title: String(d.title || 'Training'), n: d.items.length, min: Math.round(bkMinutes(d.items.map(it => Object.assign({ sets: 2 }, it)))), ex: d.items.map(it => EX[it.ex] ? EX[it.ex].n : it.ex) })) };
   },
   apply(a) { if (!a || !Array.isArray(a.days) || a.days.length < 1 || a.days.length > 6) return false; this.setup(a); saveWizard(); return true; }
+};
+// Ersatz-Training von heute (in der Session des freien Tags), null wenn keins
+function freeToday(date) { const s = S.sessions[sidFor(date || curDate(), FREE)]; return s && s.today && Array.isArray(s.today.items) ? s.today : null; }
+window.GW_TODAY = {
+  groups() { return TODAY_G.map(g => [g[0], g[1], g[2]]); },
+  state() {
+    const d = today(), key = dayKeyFor(d), t = freeToday(d), logged = dayLogged(d), plan = key in DAYS && !isFree(key);
+    const m = +((S.profile.bk || {}).min);
+    return { can: !t && plan && !logged && !needsSetup(), active: !!t && isFree(key), undo: !!t && isFree(key) && !logged,
+      title: t ? t.title : '', from: t ? t.from : plan ? dayName(key) : '', min: [30, 45, 60, 75].includes(m) ? m : 60 };
+  },
+  preview(groups, min) {
+    const t = bkToday(groups, min); if (!t) return { ok: false, why: 'Wähle mindestens eine Muskelgruppe.' };
+    return { ok: true, title: t.title, min: t.min, from: this.state().from, groups: t.groups,
+      ex: t.items.map(it => { const h = exHistory(it.ex), b = h.length ? h[h.length - 1].best : null;
+        return { id: it.ex, n: EX[it.ex].n, sets: it.sets, reps: String(it.reps || ''), g: it.g, ss: it.ss || '', last: b && b.kg ? 'zuletzt ' + askKg(b.kg) + ' kg' : '' }; }) };
+  },
+  apply(groups, min) {
+    const st = this.state(); if (!st.can) return false;
+    const t = bkToday(groups, min); if (!t || !t.items.length) return false;
+    const d = today(), sid = sidFor(d, FREE);
+    S.profile.ovr = Object.assign({}, S.profile.ovr, { [d]: FREE }); persist('profile');
+    const s = sess(sid, FREE, d, true); s.today = { title: t.title, from: st.from, groups: t.groups, min: t.min, items: t.items }; s.updated = Date.now(); persist('session', sid);
+    S.selDate = d; hcClear(); renderToday(); return true;
+  },
+  undo() {
+    const d = today(); if (!this.state().undo) return false;
+    S.profile.ovr = Object.assign({}, S.profile.ovr); delete S.profile.ovr[d]; if (!Object.keys(S.profile.ovr).length) delete S.profile.ovr; persist('profile');
+    const sid = sidFor(d, FREE); delete S.sessions[sid]; persist('session', sid);
+    S.selDate = d; hcClear(); renderToday(); return true;
+  }
 };
 window.GW_GOAL = {
   get() { const P = S.profile.plan || {}; return { goal: P.goal || '', span: String(P.span || '13'), bw: num(bwNow()), goalW: num(bwGoalVal()), has: !!S.profile.plan }; },

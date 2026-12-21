@@ -233,6 +233,8 @@ struct AskTurn: Identifiable {
     var seriesName = ""
     var unit = ""
     var direct: String?   // Vorschlag angetippt: Daten holt die App selbst
+    var today: TodayPreview? = nil   // Vorschlag „Training nur für heute“ (Jonas 2026-12-21)
+    var todayDone = false
 }
 
 final class AskChatBox { var raw: AnyObject? }
@@ -248,6 +250,7 @@ struct AskSheet: View {
     @State private var turns: [AskTurn] = []
     @State private var busy = false
     @State private var box = AskChatBox()
+    @State private var todayThumbs: [String: UIImage] = [:]
     @FocusState private var focus: Bool
 
     // Vorschläge aus den eigenen Daten (askIdeas): eine Übung, die du wirklich trainierst, Gewicht nur mit Messungen
@@ -377,6 +380,7 @@ struct AskSheet: View {
                     .contentTransition(.opacity)
                     .animation(.smooth(duration: 0.2), value: t.a)
             }
+            if t.done, let p = t.today { todayCard(t, p) }
             if t.done && t.series.count >= 2 {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(t.seriesName).font(.subheadline.weight(.semibold))
@@ -408,6 +412,76 @@ struct AskSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // Vorschlag „Nur für heute“: erst der Tipp trägt ihn ein
+    private func todayCard(_ t: AskTurn, _ p: TodayPreview) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nur für heute").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                Text(p.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(p.summary).font(.footnote).foregroundStyle(.secondary)
+            }
+            TodayPreviewList(p: p, thumbs: todayThumbs, limit: 3)
+            if t.todayDone {
+                Label("Eingetragen. Du findest es bei Fitness.", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Button { Task { await takeToday(t, p) } } label: {
+                    Text("Für heute übernehmen").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 30)
+                }
+                .glowStyle(prominent: true)
+                .disabled(busy)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func takeToday(_ t: AskTurn, _ p: TodayPreview) async {
+        guard let i = turns.firstIndex(where: { $0.id == t.id }) else { return }
+        busy = true
+        let ok = await TodayAlt.apply(engine, p.groups, p.min)
+        busy = false
+        if ok {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.smooth) { turns[i].todayDone = true }
+        } else {
+            turns[i].today = nil
+            turns[i].a = "Das hat gerade nicht geklappt. Schau auf der Fitness-Seite, ob heute schon ein Training läuft."
+        }
+    }
+
+    // „Heute lieber Brust und Rücken, 45 Minuten“: Training nur für heute statt einer Datenfrage
+    private func todayRequest(_ q: String) async -> TodayWords.Ask? {
+        if let r = TodayWords.parse(q) { return r }
+        return TodayWords.maybe(q) ? await TodayWords.ai(q) : nil
+    }
+
+    private func answerToday(_ q: String, _ r: TodayWords.Ask) async {
+        var t = AskTurn(q: q)
+        withAnimation(.smooth) { turns.append(t) }
+        let i = turns.count - 1
+        let st = await TodayAlt.state(engine)
+        if st.active {
+            t.a = "Heute steht schon dein eigenes Training „\(st.title)“. Wenn du es ändern willst, nimm es auf der Fitness-Seite zurück und wähl neu."
+        } else if !st.can {
+            t.a = st.from.isEmpty
+                ? "Heute steht kein Plan-Training an, das ich ersetzen kann. Bei Fitness kannst du ein freies Training starten."
+                : "Du hast heute schon Sätze gemacht, deshalb lasse ich dein Training so."
+        } else if let p = await TodayAlt.preview(engine, r.groups, r.min ?? st.min) {
+            t.a = "Klar. Ich hab dir ein Training nur für heute gebaut. Dein Plan bleibt gleich, „\(p.from)“ fällt diese Woche weg."
+            t.today = p
+            todayThumbs = await TodayAlt.thumbs(engine, p.ex.map(\.id))
+        } else {
+            t.a = "Das hat gerade nicht geklappt. Versuch es bitte noch einmal."
+        }
+        guard i < turns.count else { return }
+        turns[i].a = t.a
+        turns[i].today = t.today
+        withAnimation(.smooth) { turns[i].done = true }
     }
 
     private func vote(_ t: AskTurn, good: Bool) -> some View {
@@ -455,6 +529,7 @@ struct AskSheet: View {
         busy = true
         defer { busy = false }
         if !again { question = "" }
+        if direct == nil && !again, let r = await todayRequest(q) { await answerToday(q, r); return }
         data.newTurn()
         var t = AskTurn(q: q, direct: direct ?? prev?.direct)
         if let p = prev { t.series = p.series; t.seriesName = p.seriesName; t.unit = p.unit; turns.removeLast() }
