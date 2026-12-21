@@ -578,7 +578,7 @@ struct TabScreen: View {
         let days = week?.list("days") ?? []
         guard let sel = days.first(where: { $0.bool("sel") }), let iso = sel.str("date") else { return training ? "Heutiges Training" : "Heute" }
         if sel.bool("today") { return training ? "Heutiges Training" : "Heute" }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         guard let d = f.date(from: iso) else { return training ? "Training" : "" }
         let o = DateFormatter(); o.locale = Locale(identifier: "de_DE"); o.dateFormat = "EEEE, d. MMMM"
         let when = Calendar.current.isDateInTomorrow(d) ? "morgen" : Calendar.current.isDateInYesterday(d) ? "gestern" : "am " + o.string(from: d)
@@ -764,9 +764,9 @@ struct TodayHeader: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
+                // Umbrechen statt mit „…“ abschneiden (schmale iPhones, große Schrift)
                 Text(title)
                     .font(.largeTitle.bold())
-                    .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .layoutPriority(1)
@@ -2446,8 +2446,11 @@ final class PlanFocus: ObservableObject {
     private var loadedAt = Date.distantPast
     nonisolated init() {}
 
-    func load(_ engine: GlowrepEngine) async {
-        guard Date().timeIntervalSince(loadedAt) > 15 else { return }
+    /// force: nach einer Planänderung sofort neu laden (sonst bis zu 15 s alte Titel)
+    func load(_ engine: GlowrepEngine, force: Bool = false) async {
+        guard force || Date().timeIntervalSince(loadedAt) > 15 else { return }
+        // Erst nach Erfolg merken, sonst blockiert ein Fehlversuch (Web-App noch nicht bereit) 15 s lang
+        let before = loadedAt
         loadedAt = Date()
         let js = """
         (function(){try{var o={};Object.keys(DAYS).forEach(function(k){var m={};
@@ -2456,7 +2459,7 @@ final class PlanFocus: ObservableObject {
           o[k]=m;});return JSON.stringify(o);}catch(e){return '';}})()
         """
         guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
-              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { return }
+              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Double]] else { loadedAt = before; return }
         byKey = o.mapValues { DayFocus.from($0) }
         emph = o.mapValues { DayFocus.emphasis($0) }
         if let t = await engine.evaluate("(function(){try{var o={};Object.keys(DAYS).forEach(function(k){o[k]=dayName(k);});return JSON.stringify(o);}catch(e){return '';}})()"),
@@ -3328,13 +3331,23 @@ struct FieldView: View {
         .onSubmit { engine.blur(node.str("act")) }
     }
 
+    // Fester Kalender und POSIX-Locale: sonst entstehen bei japanischem/buddhistischem Kalender oder
+    // 12-Stunden-Anzeige falsche Werte (z. B. Jahr 2569)
+    private static func posix(_ format: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        return f
+    }
+    private static let timeF = posix("HH:mm")
+    private static let dayF = posix("yyyy-MM-dd")
+
     static func date(_ s: String, _ kind: String) -> Date {
-        let f = DateFormatter(); f.dateFormat = kind == "time" ? "HH:mm" : "yyyy-MM-dd"
-        return f.date(from: s) ?? Date()
+        (kind == "time" ? timeF : dayF).date(from: s) ?? Date()
     }
     static func string(_ d: Date, _ kind: String) -> String {
-        let f = DateFormatter(); f.dateFormat = kind == "time" ? "HH:mm" : "yyyy-MM-dd"
-        return f.string(from: d)
+        (kind == "time" ? timeF : dayF).string(from: d)
     }
 }
 
@@ -3926,7 +3939,8 @@ struct PlanDayHeader: View {
                         .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
-                            Text(planFocus.title(key)).font(.title3.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
+                            Text(planFocus.title(key)).font(.title3.weight(.bold)).foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             if toggle != nil {
                                 Image(systemName: "chevron.down").symbolA11y("chevron.down")
                                     .font(.footnote.weight(.bold)).foregroundStyle(.secondary)

@@ -340,7 +340,7 @@ struct LiveWorkout: View {
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
                         Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
-                            .font(.caption.weight(.semibold)).foregroundStyle(color).lineLimit(1)
+                            .font(.caption.weight(.semibold)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 4)
@@ -477,7 +477,7 @@ struct LiveWorkout: View {
                     Spacer(minLength: 0)
                 }
                 .font(.subheadline)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
             }
         }
@@ -653,7 +653,7 @@ struct LiveWorkout: View {
                     withAnimation(.snappy) { act("GW.focus('\(it.kind)',\(it.index))") }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                         Text(subLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         if it.kind == "ex" { SetDashes(done: it.doneSets, total: it.sets).padding(.top, 3) }
                     }
@@ -766,7 +766,7 @@ struct LiveWorkout: View {
                     withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                         Text(doneLine(it)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

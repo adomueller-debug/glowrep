@@ -185,6 +185,7 @@ struct SettingsScreen: View {
             Image(systemName: symbol).symbolA11y(symbol).font(.caption.weight(.bold)).frame(width: 14, height: 14)
         }
         .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+        .accessibilityLabel(symbol == "plus" ? "Mehr" : "Weniger")
     }
 }
 
@@ -1173,7 +1174,7 @@ struct CalEvent: Identifiable, Equatable {
 struct CalendarSettings: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var calCheck = GlowrepCalendarCheck.shared
-    @AppStorage("glow.calCheck") private var checkOn = false
+    private var checkOn: Bool { GlowrepCalendarCheck.shared.on }
     @State private var wk = Date()
     @State private var we = Date()
     @State private var events: [CalEvent] = []
@@ -1243,7 +1244,7 @@ struct CalendarSettings: View {
             // „Kalender beachten“ zog von der alten Trainingsplan-Seite hierher (Jonas 2026-12-16)
             Section {
                 Toggle("Termine prüfen", isOn: Binding(get: { checkOn && calCheck.allowed }, set: { v in
-                    if v { Task { _ = await calCheck.enable() } } else { checkOn = false }
+                    if v { Task { _ = await calCheck.enable() } } else { calCheck.on = false }
                 }))
                 .tint(Glow.toggle)
             } header: { Text("Überschneidungen") } footer: {
@@ -2317,92 +2318,6 @@ struct WarmPicker: View {
     private func save() { if loaded { engine.saveProfile("S.profile.warm=\(jsString(sel))") } }
 }
 
-// Wochentage mit Bild für den Schwerpunkt (Plan-Kachel und Trainingsplan-Seite)
-struct WeekFocusStrip: View {
-    let days: [Int: String]
-    @ObservedObject private var planFocus = PlanFocus.shared
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(CalendarSettings.order, id: \.self) { w in
-                let k = days[w]
-                let f: DayFocus? = k == "Y" ? .yoga : k.map { planFocus.look($0) }
-                VStack(spacing: 4) {
-                    Text(String(CalendarSettings.days[w].prefix(2))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    ZStack {
-                        Circle().fill(f.map { $0.color.opacity(0.16) } ?? Color(uiColor: .tertiarySystemFill))
-                        if let f = f { Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(f.color) }
-                    }
-                    .frame(width: 34, height: 34)
-                    Text(k == "Y" ? "Yoga" : k ?? " ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-    }
-}
-
-// MARK: - Trainingsplan-Seite: oben die Woche auf einen Blick
-
-struct PlanWeekHeader: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var days: [Int: String] = [:]
-    @State private var count = 0
-    @State private var exercises = 0
-    @State private var minutes = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            WeekFocusStrip(days: days)
-            HStack(spacing: 0) {
-                stat("\(count)", count == 1 ? "Trainingstag" : "Trainingstage")
-                Divider().frame(height: 30)
-                stat("\(exercises)", "Übungen")
-                Divider().frame(height: 30)
-                stat(minutes > 0 ? "~\(minutes)" : "–", "Min. pro Training")
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .task(id: engine.app?.str("title")) { await load() }
-    }
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).scaledFont(size: 22, weight: .bold, design: .rounded).monospacedDigit()
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func load() async {
-        await PlanFocus.shared.load(engine)
-        let expr = """
-        (function(){var days={},n=0,ex=0,sec=0;Object.keys(WD_MAP).forEach(function(w){var k=WD_MAP[w];if(k&&(DAYS[k]||k==='Y'))days[w]=k;});
-          Object.keys(DAYS).forEach(function(k){var it=DAYS[k].items||[];n++;ex+=it.length;it.forEach(function(x){var s=Math.round(num(x.sets)||3);sec+=x.type==='cardio'?(num(x.reps)||15)*60:s*(45+(+x.rest||90));});});
-          return {days:days,n:n,ex:ex,min:n?Math.round((sec/n+600)/300)*5:0};})()
-        """
-        guard let o = await engine.json(expr) as? [String: Any] else { return }
-        var d: [Int: String] = [:]
-        for (k, v) in o["days"] as? [String: Any] ?? [:] { if let w = Int(k), let s = v as? String { d[w] = s } }
-        days = d
-        count = (o["n"] as? NSNumber)?.intValue ?? 0
-        exercises = (o["ex"] as? NSNumber)?.intValue ?? 0
-        minutes = (o["min"] as? NSNumber)?.intValue ?? 0
-    }
-}
-
-// Herkunft der Gewichts-Messung: Herz in Pink für Apple Health, sonst ein Stift
-private struct WeightSourceLabel: LabelStyle {
-    let health: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            configuration.icon.foregroundStyle(health ? Color.pink : Color.secondary).font(.caption2)
-            configuration.title
-        }
-    }
-}
-
 // Blatt „Messung eintragen“: für alle ohne smarte Waage oder wenn man woanders gewogen hat
 struct WeightEntrySheet: View {
     var start: Double?
@@ -2459,7 +2374,6 @@ struct WeightEntrySheet: View {
 // ein Training: kurze Frage (Tauschen / Ersetzen). Uhrzeit antippen zum Ändern. Mit Kalender-Erlaubnis zeigt die
 // Seite Überschneidungen mit Terminen und schlägt freie Zeiten vor (GlowrepCalendarCheck).
 
-
 struct PlanDay: Identifiable, Equatable {
     let id: String          // Datum (Woche) oder Wochentag (fester Plan)
     let wd: Int
@@ -2501,9 +2415,22 @@ struct PlanDay: Identifiable, Equatable {
 @MainActor
 final class GlowrepCalendarCheck: ObservableObject {
     static let shared = GlowrepCalendarCheck()
-    @AppStorage("glow.calCheck") var on = false
+    // @Published statt @AppStorage: @AppStorage in einem ObservableObject meldet keine Änderung an die Ansichten
+    @Published var on = UserDefaults.standard.bool(forKey: "glow.calCheck") {
+        didSet { UserDefaults.standard.set(on, forKey: "glow.calCheck"); cache = [:] }
+    }
     @Published var allowed = EKEventStore.authorizationStatus(for: .event) == .fullAccess
     private let store = EKEventStore()
+    /// Termine je Tag, gemerkt bis sich der Kalender ändert (die Plan-Woche fragt sonst bei jedem Bild,
+    /// beim Ziehen also 7 Kalenderabfragen pro Bild)
+    private var cache: [String: (at: Date, events: [EKEvent])] = [:]
+    private var observer: NSObjectProtocol?
+
+    private init() {
+        observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
+            Task { @MainActor in GlowrepCalendarCheck.shared.cache = [:] }
+        }
+    }
 
     func enable() async -> Bool {
         let ok = (try? await store.requestFullAccessToEvents()) ?? false
@@ -2511,21 +2438,32 @@ final class GlowrepCalendarCheck: ObservableObject {
         return ok
     }
 
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
     func start(_ date: String, _ hm: String) -> Date? {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.date(from: "\(date) \(hm)")
+        Self.stamp.date(from: "\(date) \(hm)")
     }
 
     // Termine des Tages ohne ganztägige und ohne die abonnierten celado-Trainings
     func events(on date: String) -> [EKEvent] {
         guard on, allowed, let d0 = start(date, "00:00") else { return [] }
-        let d1 = d0.addingTimeInterval(86400)
+        if let c = cache[date], Date().timeIntervalSince(c.at) < 60 { return c.events }
+        // Tagesende über den Kalender (an Tagen mit Zeitumstellung hat der Tag 23 oder 25 Stunden)
+        let d1 = Calendar.current.date(byAdding: .day, value: 1, to: d0) ?? d0.addingTimeInterval(86400)
         let pred = store.predicateForEvents(withStart: d0, end: d1, calendars: nil)
-        return store.events(matching: pred).filter { e in
+        let list = store.events(matching: pred).filter { e in
             !e.isAllDay && e.availability != .free
                 && !(e.title ?? "").lowercased().hasPrefix("celado")
                 && !e.calendar.title.lowercased().contains("celado") && !e.calendar.title.lowercased().contains("glowrep")
         }
+        cache[date] = (Date(), list)
+        return list
     }
 
     func conflict(_ day: PlanDay) -> EKEvent? {
@@ -2693,7 +2631,7 @@ struct PlanWeekBoard: View {
     }
 
     private var range: String {
-        let iso = DateFormatter(); iso.locale = Locale(identifier: "en_US_POSIX"); iso.dateFormat = "yyyy-MM-dd"
+        let iso = DateFormatter(); iso.calendar = Calendar(identifier: .gregorian); iso.locale = Locale(identifier: "en_US_POSIX"); iso.dateFormat = "yyyy-MM-dd"
         guard let a = days.first.flatMap({ iso.date(from: $0.id) }), let b = days.last.flatMap({ iso.date(from: $0.id) }) else { return "" }
         let f = DateFormatter(); f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d."; let s = f.string(from: a)
@@ -2930,7 +2868,6 @@ struct PlanWeekBoard: View {
         }
     }
 }
-
 
 // Uhrzeit für ein Training: nur diesen Tag oder (Jede Woche) den Trainingstag
 private struct TimeSheet: View {
@@ -3339,7 +3276,10 @@ struct TrainingSheet: View {
     private func remove(_ set: IndexSet) {
         let list = set.sorted(by: >)
         items.remove(atOffsets: set)
-        Task { for i in list { _ = await engine.json("GW_EDIT.rm(\(jsString(key)),\(i))") } }
+        Task {
+            for i in list { _ = await engine.json("GW_EDIT.rm(\(jsString(key)),\(i))") }
+            await PlanFocus.shared.load(engine, force: true)
+        }
     }
 
     private func move(_ from: IndexSet, _ to: Int) {
@@ -3707,7 +3647,7 @@ struct ClashBanner: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var cal = GlowrepCalendarCheck.shared
     @AppStorage("glowrep.clash.ok") private var okKey = ""
-    @AppStorage("glow.calCheck") private var checkOn = false
+    private var checkOn: Bool { GlowrepCalendarCheck.shared.on }
     @State private var week: [PlanDay] = []
     @State private var hit: PlanDay?
     @State private var text = ""
@@ -3754,7 +3694,7 @@ struct ClashBanner: View {
 
     private func load() async {
         guard checkOn, cal.allowed else { hit = nil; return }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         let today = f.string(from: Date()), tomorrow = f.string(from: Date().addingTimeInterval(86400))
         var all: [PlanDay] = []
         for w in [0, 1] {

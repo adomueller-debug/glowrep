@@ -1224,7 +1224,7 @@ struct NowWegView: View {
                     }
                     if let k = weg.kursText { Text(k).fontWeight(.semibold) } else if let n = weg.note { Text(n).foregroundStyle(.secondary) }
                 }
-                .font(.subheadline).lineLimit(1)
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
             GeometryReader { g in
                 let s = g.size

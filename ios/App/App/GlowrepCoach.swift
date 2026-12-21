@@ -753,11 +753,23 @@ enum CoachMath {
     }
 
     // Tageslast (TRIMP) für alle Tage mit Daten
+    // Ergebnis gemerkt, solange dieselben Health-Daten da sind: home/today/CoachHistory riefen das
+    // sonst mehrmals pro Neuberechnung auf (jeweils alle Tage × Minutenpuls)
+    private static let loadsLock = NSLock()
+    nonisolated(unsafe) private static var loadsCache: (key: String, loads: [String: Double])?
+
     static func dailyLoads(raw: CoachRaw) -> [String: Double] {
+        let key = "\(raw.loadedAt.timeIntervalSince1970)|\(raw.hrMinutes.count)|\(raw.stepBins.count)|\(raw.workouts.count)|\(raw.rhr.count)|\(raw.hrMax)"
+        loadsLock.lock()
+        if let c = loadsCache, c.key == key { loadsLock.unlock(); return c.loads }
+        loadsLock.unlock()
         var out: [String: Double] = [:]
         for d in Set(raw.hrMinutes.keys).union(raw.stepBins.keys) {
             if let s = strain(raw: raw, day: d) { out[d] = s.trimp }
         }
+        loadsLock.lock()
+        loadsCache = (key, out)
+        loadsLock.unlock()
         return out
     }
 
