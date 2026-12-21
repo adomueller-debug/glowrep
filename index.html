@@ -1803,8 +1803,8 @@ function exSec(it) {
 function setSec(it) { return it.sets ? (exSec(it) - 75) / it.sets : 0; }
 const mins = sec => Math.max(1, Math.round(sec / 60));
 const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + ' min' : ''}`.trim() : m + ' min'; };
-function dayDur(key) {
-  const its = dayItems(key), P = PW(S.sessions[sidFor(curDate(), key)]);
+function dayDur(key, date) {
+  const its = dayItems(key, date), P = PW(S.sessions[sidFor(date || curDate(), key)]);
   const warm = P.filter(w => wg(w) === 'w').reduce((a, w) => a + w.sec, 0);
   const reha = rehaOn() ? P.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
   const train = its.filter(it => it.ex !== 'copen').reduce((a, it) => a + exSec(it), 0);
@@ -3121,8 +3121,8 @@ function dayType(k) {
 }
 function dayEmph(k) { const m = dayMus(k), tot = Object.values(m).reduce((a, x) => a + x, 0); if (!tot) return ''; const r = DN_G.map(g => [g, (m[g] || 0) / tot]).sort((a, b) => b[1] - a[1]), st = r.filter(x => x[1] >= .22).slice(0, 2); return (st.length ? st : r.slice(0, 1)).map(x => x[0]).join(' & '); }
 function dayBase(k) { const t = String((DAYS[k] || {}).title || '').trim().replace(/^Tag\s*\d+$/i, '').replace(/\s+[A-H1-9]$/, '').trim(); return t || dayType(k); }
-function dayName(k) {
-  if (k === 'Y') return 'Yoga'; if (isFree(k)) { const t = freeToday(curDate()); return t ? t.title : 'Freies Training'; } if (!DAYS[k] || !DAYS[k].items) return 'Training';
+function dayName(k, date) {
+  if (k === 'Y') return 'Yoga'; if (isFree(k)) { const t = freeToday(date || curDate()); return t ? t.title : 'Freies Training'; } if (!DAYS[k] || !DAYS[k].items) return 'Training';
   const b = dayBase(k), dup = Object.keys(DAYS).some(x => x !== k && DAYS[x] && DAYS[x].items && DAYS[x].items.length && dayBase(x) === b);
   const e = dup ? dayEmph(k) : ''; return e && e !== b ? b + ' · ' + e : b;
 }
@@ -6936,7 +6936,7 @@ function loggedDay(dt) {
     try { const t = dayType('__lg'), e = dayEmph('__lg'); lt = t === 'Ganzkörper' && e ? t + ' · ' + e : t; } finally { delete DAYS.__lg; } }
   return { lt, n: exs.length, min: trSess(s).min || 0 };
 }
-const dayMin = k => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k).total / 60 / 5) * 5);
+const dayMin = (k, date) => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k, date).total / 60 / 5) * 5);
 window.GW_PLAN = {
   // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
   week(off) {
@@ -6946,8 +6946,8 @@ window.GW_PLAN = {
       return this._day(dt, k, td, p); });
   },
   _day(dt, k, td, p) { const tr = isTrainKey(k);
-      return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0,
-        min: tr ? dayMin(k) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) };
+      return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k, dt) : '', n: tr && k !== 'Y' ? dayItems(k, dt).length : 0,
+        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) };
   },
   // fester Wochenplan (jede Woche)
   base() {
@@ -8298,8 +8298,8 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
         const r = itemFor(key, i, d); if (s && doneSets(s, r.ex).length >= r.sets) exDone++;
       });
       const any = !!(s && Object.keys(s.ex || {}).some(q => doneSets(s, q).length));
-      let dur = DAYS[key].dur || ''; if (!dur) { try { dur = 'ca. ' + fmtMin(dayDur(key).total); } catch (e) { } }
-      return { d, kind: 'train', title: dayName(key), sub: dur || '', done: any, exDone, exTotal };
+      let dur = DAYS[key].dur || ''; if (!dur) { try { dur = 'ca. ' + fmtMin(dayDur(key, d).total); } catch (e) { } }
+      return { d, kind: 'train', title: dayName(key, d), sub: dur || '', done: any, exDone, exTotal };
     }
     if (key === 'Y') { const s = S.sessions[sidFor(d, 'Y')]; return { d, kind: 'yoga', title: 'Yoga', sub: 'Kurs, 60 min', done: !!(s && s.yoga), exDone: 0, exTotal: 0 }; }
     return { d, kind: 'rest', title: 'Ruhetag', sub: '', done: false, exDone: 0, exTotal: 0 };
