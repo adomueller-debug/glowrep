@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tester live</title>
+<style>
+:root{--ground:#E9EDF3;--sheet:#FBFCFE;--ink:#1B2430;--soft:#566476;--line:#D3DAE4;--mist:#4A6A8F;--mist-bg:#DCE5F0;--touch:#E0592A;--bad:#B3322C;--body:#1B2430;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--ground:#000;--sheet:#17191D;--ink:#F1F3F6;--soft:#9BA5B3;--line:#2B2F36;--mist:#A9C1DE;--mist-bg:#262D37;--touch:#FF7D4D;--bad:#FF8A80;--body:#34383F;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template:auto minmax(0,1fr)/244px minmax(320px,1fr) minmax(320px,430px);background:var(--ground);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+:focus-visible{outline:2px solid var(--mist);outline-offset:2px}
+header{grid-column:1/-1;padding:22px 28px 18px;display:flex;align-items:baseline;gap:20px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.015em;text-wrap:balance}
+#sub{margin:0;color:var(--soft)}
+#sub.warn{color:var(--bad);font-weight:550}
+nav{padding:0 12px 24px 16px;overflow:auto}
+nav h2{margin:18px 12px 6px;font-size:13px;font-weight:500;color:var(--soft)}
+nav h2:first-child{margin-top:0}
+.who{display:grid;grid-template-columns:1fr auto;width:100%;padding:7px 12px;border-radius:10px;gap:0 10px}
+.who b{font-weight:550}
+.who small{grid-column:1/-1;font-size:13px;color:var(--soft)}
+.who.bad small{color:var(--bad)}
+.who[aria-current=true]{background:var(--mist-bg)}
+button.who:not([aria-current=true]):hover{background:color-mix(in srgb,var(--mist-bg) 50%,transparent)}
+.who.open{color:var(--soft)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--touch);align-self:center}
+main{display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;padding:0 24px 22px;min-height:0;gap:16px}
+#stage{width:100%;height:100%;min-height:0;display:grid;place-items:center;container-type:size}
+#phone{--r:.46;position:relative;aspect-ratio:var(--r);width:min(100cqw,calc(100cqh*var(--r)));background:var(--body);border-radius:clamp(26px,5cqh,46px);padding:clamp(6px,1cqh,10px)}
+#screen{position:relative;width:100%;height:100%;overflow:hidden;border-radius:clamp(20px,4.1cqh,37px);background:var(--sheet)}
+#screen img{width:100%;height:100%;display:block}
+#mark{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#mark circle{fill:color-mix(in srgb,var(--touch) 28%,transparent);stroke:var(--touch);stroke-width:3}
+#mark line{stroke:var(--touch);stroke-width:5;stroke-linecap:round}
+#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;color:var(--soft)}
+@media (prefers-reduced-motion:no-preference){#mark .tap{animation:press .5s ease-out}@keyframes press{from{r:52px;opacity:0}}}
+#caption{width:100%;max-width:520px;text-align:center;min-height:78px}
+#now{margin:0;font-size:19px;line-height:1.3;font-weight:600;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#meta{margin:4px 0 0;color:var(--soft)}
+#golive{margin-top:8px;padding:7px 16px;border-radius:99px;background:var(--mist);color:var(--ground);font-weight:600}
+aside{background:var(--sheet);border-radius:22px 0 0 0;display:grid;grid-template-rows:auto auto minmax(0,1fr);min-height:0}
+#about{padding:20px 24px 12px}
+#about h2{margin:0;font-size:19px;letter-spacing:-.01em}
+#about p{margin:4px 0 0;color:var(--soft);font-size:14px}
+#tabs{display:flex;gap:20px;padding:0 24px;border-bottom:1px solid var(--line)}
+#tabs button{padding:8px 0 10px;color:var(--soft);border-bottom:2px solid transparent;margin-bottom:-1px}
+#tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-color:var(--mist)}
+#list{overflow:auto;padding:8px 12px 24px;overscroll-behavior:contain}
+.act{display:grid;grid-template-columns:62px 1fr;width:100%;padding:6px 12px;border-radius:9px;overflow-wrap:anywhere}
+.act time{color:var(--soft);font-size:13px;line-height:22px}
+.act:hover{background:color-mix(in srgb,var(--mist-bg) 50%,transparent)}
+.act[aria-current=true]{background:var(--mist-bg)}
+.act.look,.act.wait{color:var(--soft)}
+.act.tap,.act.swipe,.act.type,.act.move{font-weight:550}
+.act.alert,.act em{color:var(--bad);font-style:normal;font-weight:600}
+.act.note span{color:var(--soft);font-size:14px;white-space:pre-line}
+.find{padding:12px;border-bottom:1px solid var(--line)}
+.find p{margin:0;overflow-wrap:anywhere}
+.find small{font-size:13px;color:var(--soft)}
+.find.blocker small b,.find.major small b{color:var(--bad)}
+.find small b{font-weight:600}
+.find button{margin:6px 8px 0 0;padding:2px 10px;border-radius:7px;background:var(--mist-bg);color:var(--mist);font-size:13px;font-weight:600}
+.hint{padding:16px 12px;color:var(--soft)}
+@media (max-width:1000px){body{height:auto;grid-template:auto auto auto auto/minmax(0,1fr)}header{padding:18px 20px 12px}nav{display:flex;padding:0 12px 14px;align-items:center}nav h2{white-space:nowrap;margin:0 8px}.who{width:auto;flex:none}.who small{white-space:nowrap}main{grid-template-rows:auto auto}#stage{height:62vh}aside{border-radius:22px 22px 0 0}#list{max-height:70vh}}
+</style>
+</head>
+<body>
+<header><h1 id="title">Tester werden geladen</h1><p id="sub" role="status"></p></header>
+<nav id="roster" aria-label="Testpersonen"></nav>
+<main>
+  <div id="stage"><div id="phone"><div id="screen"><img id="shot" alt="" hidden><svg id="mark" aria-hidden="true"></svg><div id="empty">Noch kein Bild</div></div></div></div>
+  <div id="caption"><p id="now"></p><p id="meta"></p><button id="golive" hidden>Wieder live</button></div>
+</main>
+<aside>
+  <div id="about"></div>
+  <div id="tabs" role="tablist"><button role="tab" data-tab="actions">Aktionen</button><button role="tab" data-tab="issues">Funde</button></div>
+  <div id="list"></div>
+</aside>
+<script>
+const $=id=>document.getElementById(id), BUDGET=150, HANDS=new Set(['tap','swipe','type','move']);
+const SEV={blocker:'Blockiert',major:'Schwer',minor:'Klein',cosmetic:'Optik'};
+let state=null, key=null, follow=true, data=null, pick=null, tab='actions', drawn='', lost=false;
+const name=id=>id[0].toUpperCase()+id.slice(1);
+const clock=(t,s)=>t?new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',...(s&&{second:'2-digit'})}):'';
+const names=l=>l.length<2?l.join(''):l.slice(0,-1).join(', ')+' und '+l.at(-1);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+const testers=()=>state.runs.flatMap(r=>r.testers);
+const get=async url=>{const r=await fetch(url);if(!r.ok)throw new Error(r.status);return r.json()};
+
+function status(t){
+  if(t.status==='live')return 'testet seit '+(clock(t.started)||'eben');
+  if(t.status==='open')return 'kommt noch';
+  if(t.status==='limit')return 'Abgebrochen: Claude-Limit';
+  if(t.status==='aborted')return 'Abgebrochen, ohne Bericht';
+  if(t.status==='notstarted')return 'Startprüfung nicht bestanden';
+  const c=t.counts,n=c.blocker+c.major+c.minor+c.cosmetic,h=c.blocker+c.major;
+  return n+(n===1?' Fund':' Funde')+(h?', '+h+' schwer':'');
+}
+function header(){
+  const cur=testers().find(t=>t.key===state.current), run=state.runs.find(r=>r.running);
+  const open=run?run.testers.filter(t=>t.status==='open').length:0, sub=$('sub');
+  $('title').textContent=cur?name(cur.id)+' testet gerade':{build:'Die App wird gebaut',prepare:'Der nächste Simulator startet',finish:'Der Lauf wird abgeschlossen',test:'Der nächste Simulator startet'}[state.phase]||'Gerade läuft kein Test';
+  const quiet=cur&&cur.last?Math.floor((state.now-cur.last)/60000):0;
+  sub.className=quiet>=5?'warn':'';
+  const next=run&&open?'Danach '+(open===1?'kommt noch 1 Person':'kommen noch '+open)+' in diesem Lauf.':run&&cur?'Das ist die letzte Person in diesem Lauf.':'';
+  sub.textContent=(quiet>=5?'Seit '+quiet+' Minuten keine neue Aktion. ':'')+next+(state.queue.length?(run?' Dann folgen ':'Es warten ')+names(state.queue.map(name))+'.':'');
+}
+function roster(){
+  const box=$('roster'), focus=document.activeElement?.dataset?.key; box.replaceChildren();
+  for(const r of [...state.runs].reverse()){
+    box.append(el('h2','','Lauf von '+clock(r.start)));
+    for(const t of r.testers){
+      const b=el(t.status==='open'?'div':'button','who '+t.status+(['limit','aborted','notstarted'].includes(t.status)?' bad':''));
+      b.append(el('b','',name(t.id)));
+      b.append(t.status==='live'?el('i','dot'):el('span','',t.score!=null?t.score+'/10':''));
+      b.append(el('small','',status(t)));
+      if(t.status!=='open'){b.dataset.key=t.key;b.setAttribute('aria-current',t.key===key);b.onclick=()=>select(t.key)}
+      box.append(b);
+    }
+  }
+  if(state.queue.length){box.append(el('h2','','Warteschlange'));for(const id of state.queue){const d=el('div','who open');d.append(el('b','',name(id)));box.append(d)}}
+  if(!state.runs.length)box.append(el('p','hint','In den letzten 24 Stunden gab es keinen Lauf.'));
+  if(focus)box.querySelector(`[data-key="${focus}"]`)?.focus();
+}
+function select(k){follow=k===state.current;if(k!==key){key=k;data=null;pick=null;tab='actions';drawn=''}roster();load()}
+
+function latest(){
+  // Live: neuestes fertiges Bild, dazu die Geste, die seitdem darauf ausgeführt wurde
+  const a=data.actions;let shot=null,mark=null,text=a.at(-1);
+  for(let i=a.length-1;i>=0;i--){if(a[i].shot){shot=a[i].shot;break}}
+  for(let i=a.length-1;i>=0;i--){if(a[i].kind==='look'&&a[i].shot===shot)break;if(a[i].at&&a[i].shot===shot){mark=a[i];break}}
+  for(let i=a.length-1;i>=0;i--){if(a[i].kind!=='look'){text=a[i];break}}
+  return {shot,mark,text};
+}
+function phone(){
+  const v=pick!=null&&data.actions[pick]?{shot:data.actions[pick].shot,mark:data.actions[pick].at?data.actions[pick]:null,text:data.actions[pick]}:latest();
+  const img=$('shot'), src=v.shot?`/shot?key=${encodeURIComponent(key)}&n=${v.shot}`:'';
+  $('empty').hidden=!!src;
+  if(!src){img.hidden=true;img.removeAttribute('src');$('mark').replaceChildren()}
+  else if(img.getAttribute('src')!==src){
+    const pre=new Image();pre.onload=()=>{img.src=src;img.hidden=false;img.alt='iPhone-Bildschirm '+v.shot;$('phone').style.setProperty('--r',pre.naturalWidth/pre.naturalHeight);marker(v.mark,pre)};
+    pre.onerror=()=>{img.hidden=true;img.removeAttribute('src');$('empty').hidden=false;$('mark').replaceChildren()};pre.src=src;
+  }else if(img.naturalWidth)marker(v.mark,img);
+  const t=testers().find(t=>t.key===key), live=key===state.current&&pick==null, hands=data.actions.filter(a=>HANDS.has(a.kind)).length;
+  $('now').textContent=v.text?v.text.label:t?.status==='live'?'Der Test beginnt gleich':'Keine Aktionen aufgezeichnet';
+  $('meta').textContent=pick!=null?clock(data.actions[pick].t,true)+(v.shot?', Bild '+v.shot:''):live?`Aktion ${hands} von etwa ${BUDGET}`:`${hands} Aktionen, fertig um ${clock(t?.last)}`;
+  const back=$('golive');back.hidden=!(state.current&&!live);
+}
+function marker(a,img){
+  const s=$('mark'), sig=a?a.t+a.at.join():''; s.setAttribute('viewBox',`0 0 ${img.naturalWidth} ${img.naturalHeight}`);
+  if(s.dataset.sig===sig&&(s.firstChild||!a))return; s.dataset.sig=sig; s.replaceChildren(); if(!a)return;
+  const add=(n,o)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in o)e.setAttribute(k,o[k]);s.append(e)};
+  const [x,y,x2,y2]=a.at;
+  if(x2!=null){add('line',{x1:x,y1:y,x2,y2});add('circle',{cx:x2,cy:y2,r:16})}else add('circle',{cx:x,cy:y,r:24,class:'tap'});
+}
+function about(){
+  const box=$('about');box.replaceChildren(el('h2','',name(key.split('/')[1])+(data.device?' am '+data.device:'')));
+  if(data.profile)box.append(el('p','',data.profile));
+}
+function list(){
+  for(const b of document.querySelectorAll('#tabs button')){b.setAttribute('aria-selected',b.dataset.tab===tab);if(b.dataset.tab==='issues')b.textContent=data.issues.length?`Funde (${data.issues.length})`:'Funde'}
+  const box=$('list'), sig=[key,tab,pick,data.actions.length,data.issues.length,JSON.stringify(data.actions.slice(-12))].join('|');
+  if(sig===drawn)return;
+  const keep=box.scrollTop, height=box.scrollHeight, same=drawn.startsWith(key+'|'+tab), focus=document.activeElement?.dataset?.i;drawn=sig;box.replaceChildren();
+  if(tab==='issues'){
+    if(!data.issues.length)box.append(el('p','hint',key===state.current?'Die Funde trägt die Testperson erst am Ende ein.':'Für diese Person gibt es keine Funde.'));
+    const rank=Object.keys(SEV);
+    for(const i of [...data.issues].sort((a,b)=>rank.indexOf(a.severity)-rank.indexOf(b.severity))){
+      const d=el('div','find '+(SEV[i.severity]?i.severity:'')), s=el('small');s.append(el('b','',SEV[i.severity]||'Fund'));if(i.screen)s.append(' in '+i.screen);
+      d.append(s,el('p','',i.title||'Ohne Titel'));
+      for(const n of Array.isArray(i.screens)?i.screens:[]){const at=data.actions.findIndex(a=>a.kind==='look'&&a.shot===String(n));if(at>=0){const b=el('button','','Bild '+n);b.onclick=()=>{pick=at;phone()};d.append(b)}}
+      box.append(d);
+    }
+  }else{
+    if(!data.actions.length)box.append(el('p','hint','Noch keine Aktionen.'));
+    for(let i=data.actions.length-1;i>=0;i--){const a=data.actions[i],b=el('button','act '+a.kind);b.dataset.i=i;b.setAttribute('aria-current',i===pick);
+      const s=el('span','',a.label);if(a.failed)s.append(' ',el('em','','(ging nicht)'));b.append(el('time','',clock(a.t,true)),s);b.onclick=()=>{pick=i;list();phone()};box.append(b)}
+  }
+  // Wer weiter unten liest, soll durch neue Einträge oben nicht verrutschen
+  if(same)box.scrollTop=keep>30?keep+(tab==='actions'?box.scrollHeight-height:0):keep;
+  if(focus!=null)box.querySelector(`[data-i="${focus}"]`)?.focus({preventScroll:true});
+}
+async function load(){
+  if(!key)return;const k=key, d=await get(`/api/tester?key=${encodeURIComponent(k)}&since=${data?data.actions.length:0}`);
+  if(k!==key)return;
+  d.actions=[...(data?data.actions.slice(0,d.from):[]),...d.actions];data=d;about();list();phone();
+}
+async function tick(){
+  try{
+    if(!document.hidden||!state){
+      state=await get('/api/state');lost=false;header();
+      const all=testers().filter(t=>t.status!=='open');
+      if(!key||(follow&&state.current&&key!==state.current&&pick==null)){const k=state.current||all.at(-1)?.key;if(k&&k!==key){key=k;follow=true;data=null;pick=null;drawn=''}}
+      roster();await load();
+    }
+  }catch(e){if(!lost){lost=true;$('sub').className='warn';$('sub').textContent='Keine Verbindung zum Dashboard. Starte es auf dem Mac neu, dann geht es hier von selbst weiter.'}}
+  setTimeout(tick,2000);
+}
+$('golive').onclick=()=>{pick=null;tab='actions';drawn='';select(state.current)};
+for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{tab=b.dataset.tab;if(data)list()};
+document.addEventListener('keydown',e=>{
+  if(!data||tab!=='actions'||!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();
+  const n=data.actions.length-1;pick=Math.max(0,Math.min(n,(pick??n)+(e.key==='ArrowUp'?1:-1)));list();phone();
+  $('list').querySelector(`[data-i="${pick}"]`)?.scrollIntoView({block:'nearest'});
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state)load().catch(()=>{})});
+tick();
+</script>
+</body>
+</html>
