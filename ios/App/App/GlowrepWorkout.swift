@@ -147,6 +147,8 @@ struct LiveWorkout: View {
     @State private var askEnd = false
     @State private var ticks = 0
     @State private var allSets: Set<String> = []   // aktuelle Übung: alle Sätze als Tabelle zeigen
+    // Tastatur offen: „Satz fertig“ schwebte über den Feldern und zählte den getippten Wert noch nicht (KI-Tester 2026-12-23)
+    @State private var keyboard = false
     @ObservedObject private var voice = VoiceLog.shared
     @State private var painOpen = false
     @Environment(\.wideLayout) private var wide
@@ -216,9 +218,12 @@ struct LiveWorkout: View {
             .navigationTitle(data.model?.title ?? "Training")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                if let t = engine.timer { restPanel(t) }
+                if keyboard { EmptyView() }
+                else if let t = engine.timer { restPanel(t) }
                 else if let m = data.model, let cur = m.current { mainButton(cur) }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
             // Training per Sprache (Mikrofon neben „Satz fertig“ oder Siri während des Trainings)
             .sheet(isPresented: Binding(get: { voice.open && engine.liveOpen }, set: { if !$0 { voice.open = false } })) {
                 VoiceLogSheet().environmentObject(engine)
@@ -270,6 +275,8 @@ struct LiveWorkout: View {
             }
         }
         .overlay(alignment: .top) { WatchDetectBanner() }
+        // Hinweise (z. B. „Bitte erst die Wiederholungen eintragen“) auch im Live-Blatt zeigen: die Hauptansicht liegt dahinter (KI-Tester 2026-12-23)
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(drag.active)
         // Übungsseite, Auswahl beim Hinzufügen/Tauschen: als Sheet über dem Dialog

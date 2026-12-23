@@ -19,3 +19,7 @@ Single-context: ein `GLOSSARY.md` und `docs/adr/` im Repo-Root (werden bei Bedar
 ## Build
 
 Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode 26, Jonas mit Xcode 27. Neue APIs aus dem iOS-27-SDK deshalb zusätzlich zu `#available(iOS 27, *)` in `#if compiler(>=6.4)` einschließen, sonst bricht der Tester-Build. Xcode 26 gibt bei langen Modifier-Ketten früher „unable to type-check“ auf: lange `body`-Ketten in eigene `ViewModifier` auslagern.
+
+## UI-Fallen
+
+- Hinweise (`toast()` in index.html) zeigt `ToastView`. Blätter (Sheets) liegen darüber: `SheetScreen` und `LiveWorkout` haben deshalb ein eigenes `ToastView`-Overlay. Neue Blätter mit Eingaben brauchen das auch, sonst sind Fehlerhinweise unsichtbar.

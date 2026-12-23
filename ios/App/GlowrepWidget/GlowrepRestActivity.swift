@@ -99,8 +99,9 @@ private struct RestBar: View {
     let state: GlowrepRestAttributes.ContentState
     let tone: GlowTone
     var body: some View {
-        if state.end > Date() {
-            ProgressView(timerInterval: min(state.start, state.end)...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+        // Spanne mindestens 1 s: eine leere Spanne (Start = Ende) ließ den Live-Aktivitäten-Renderer beim Pausenstart abstürzen (KI-Tester 2026-12-23)
+        if state.end > Date(), state.end.timeIntervalSince(state.start) >= 1 {
+            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .tint(tone.color)
         } else {
             ProgressView(value: 1).tint(.red)
@@ -113,8 +114,9 @@ private struct RestMiniRing: View {
     let state: GlowrepRestAttributes.ContentState
     let tone: GlowTone
     var body: some View {
-        if state.end > Date() {
-            ProgressView(timerInterval: min(state.start, state.end)...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+        // Spanne mindestens 1 s: eine leere Spanne (Start = Ende) ließ den Live-Aktivitäten-Renderer beim Pausenstart abstürzen (KI-Tester 2026-12-23)
+        if state.end > Date(), state.end.timeIntervalSince(state.start) >= 1 {
+            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .progressViewStyle(.circular)
                 .tint(tone.color)
                 .frame(width: 20, height: 20)
