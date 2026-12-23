@@ -9,11 +9,11 @@ import FoundationModels
 // Home zeigt immer nur die eine Sache, die jetzt dran ist: ein Satz wie von einem Coach, ein Knopf,
 // darunter der Weg zum Ziel. Keine Energie-Prozente, keine Kachelwand.
 // Vorrang: Pause > Training läuft > Im Studio > Belohnung > Woche geschafft > Bewegung erkannt
-//          > Abend/Nacht > Supplemente > Training heute > Sportart > Ruhetag.
+//          > Abend/Nacht > Supplemente > müde Muskeln nach einer Tour > Training heute > Sportart > Ruhetag.
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, place, reward, done, week, walk, sleepAsk, bed, night, training, open, act, actDone, rest
+    case pause, live, gym, place, reward, done, week, walk, sleepAsk, bed, night, training, tour, open, act, actDone, rest
 }
 
 struct NowMoment: Equatable {
@@ -25,6 +25,7 @@ struct NowMoment: Equatable {
     var action: String? = nil
     var secondary: String? = nil
     var chips: [String] = []
+    var tour: TourHint? = nil  // Vorschlag nach einer Tour (eigene Knöpfe, GlowrepTour.swift)
     var links: [String] = []   // leise Antworten unter dem Knopf (Studio-Frage: „Nein“, „Hier wohne ich“)
     var night = false
     var key: String { kind.rawValue + "|" + lead + "|" + rest }
@@ -369,6 +370,9 @@ enum NowEngine {
         }
         // Supplemente übernehmen nie den Coach-Satz (Gemini-Abgleich, Jonas 2026-12-15): sie bleiben eine ruhige Zeile in „Dein Tag“
         if planned {
+            if let h = train.tour, (t?.level ?? 0) >= 0 {
+                return NowMoment(kind: .tour, label: greeting(now), lead: h.lead, rest: h.rest, tour: h)
+            }
             if let time = train.time, let at = GlowrepShared.date(GlowrepShared.day(now), time: time), now > at.addingTimeInterval(5400),
                (t?.level ?? 0) >= 0 {
                 let mins = bed(now).wind.timeIntervalSince(now) / 60
@@ -390,7 +394,7 @@ enum NowEngine {
             switch train.adj {
             case .some(3): rest = "Kurze Version: ein Satz weniger, kürzere Pausen."
             case .some(0): rest = "Leichtere Version: ein Satz weniger, etwas weniger Gewicht."
-            default: break
+            default: if train.eased { rest = "Leichtere Version: Deine müden Muskeln bekommen einen Satz weniger und etwas weniger Gewicht." }
             }
             var meta: [String] = []
             if !train.exercises.isEmpty { meta.append("\(train.exercises.count) Übungen") }
@@ -446,7 +450,7 @@ enum NowEngine {
             if train.finished != nil { sub = "Erledigt" } else if train.started != nil { sub = "Läuft gerade" }
             rows.append((train.time ?? "12:00", NowDayRow(id: "t", time: t, title: train.title ?? "Training", sub: sub,
                                                        symbol: "dumbbell", done: train.finished != nil,
-                                                       current: [.live, .gym, .training, .open, .reward, .done].contains(m.kind))))
+                                                       current: [.live, .gym, .training, .tour, .open, .reward, .done].contains(m.kind))))
         }
         for (i, a) in train.acts.enumerated() {
             rows.append(("12:0\(i)", NowDayRow(id: "a\(i)", time: "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
@@ -493,6 +497,7 @@ struct NowHome: View {
     @State private var review = false
     @State private var suppTime: String?   // Supplemente dieser Uhrzeit abhaken (Zeile in „Dein Tag“)
     @State private var why = false         // Begründung des Coach-Satzes
+    @State private var tourPlan: TourHint?   // „Plan anpassen lassen“ nach einer Tour
     @State private var adjust = false      // „Passt heute nicht?“
     @State private var nightAsk = false    // Fragen zur Nacht ohne Uhr laufen gerade (an Stelle des Moments)
     @Environment(\.scenePhase) private var phase
@@ -527,6 +532,7 @@ struct NowHome: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .modifier(TourSheetHost(hint: $tourPlan) { await train.load(engine, force: true); await week.load(engine) })
         .background {
             Color.clear.sheet(isPresented: $adjust) {
                 NowAdjustSheet(train: train, week: week).environmentObject(engine)
@@ -654,6 +660,14 @@ struct NowHome: View {
             Spacer(minLength: 24)
             if let a = m.action {
                 Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
+            } else if let h = m.tour {
+                TourActions(hint: h) { js in
+                    Task {
+                        _ = await engine.json(js)
+                        await train.load(engine, force: true)
+                        await week.load(engine)
+                    }
+                } plan: { tourPlan = h }
             }
             if !m.links.isEmpty {
                 // Nein (erste) und „Hier wohne ich“ (zweite); volle Breite geteilt, damit nichts abgeschnitten wird
@@ -996,8 +1010,8 @@ struct NowAdjustSheet: View {
                 option("calendar.badge.clock", "Auf morgen schieben", "Tauscht mit morgen, der Rest der Woche bleibt.", on: false) {
                     engine.js("moveTomorrow()")
                 }
-                if train.adj != nil {
-                    Button("Doch wie geplant trainieren") { apply { engine.js("setDayAdj(null)") } }
+                if train.adj != nil || train.eased {
+                    Button("Doch wie geplant trainieren") { apply { engine.js(train.adj != nil ? "setDayAdj(null)" : "GW_ENDUR.unease()") } }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -1609,6 +1623,12 @@ final class NowPhrase: ObservableObject {
         let known = numbers(m.lead + " " + m.rest + " " + (m.meta ?? ""))
         let extra = numbers(lead + " " + rest).subtracting(known)
         if !extra.isEmpty { return "neue Zahl " + extra.sorted().joined(separator: ", ") }
+        // Beim Tausch müssen die Tage stimmen: genau dieselben wie in der Vorlage
+        if m.kind == .tour {
+            let words = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag", "gestern", "heute", "morgen"]
+            let src = (m.lead + " " + m.rest).lowercased(), out = (lead + " " + rest).lowercased()
+            if let w = words.first(where: { src.contains($0.lowercased()) != out.contains($0.lowercased()) }) { return "anderer Tag: \(w)" }
+        }
         return nil
     }
 

@@ -314,7 +314,10 @@ struct HomeScreen: View {
         .onAppear { GlowrepUser.learn(from: greet?.str("title")); NowPhrase.shared.newVisit(); visit += 1 }
         // Spätestens nach 2,5 s zeigen, auch wenn Health noch lädt
         .task { try? await Task.sleep(for: .seconds(2.5)); waited = true }
-        .onChange(of: coach.today?.updated) { _, _ in SleepPlan.refresh() }
+        .onChange(of: coach.today?.updated) { _, _ in
+            SleepPlan.refresh()
+            if engine.ready { Task { await train.load(engine, force: true) } }   // neue Tour aus Health: Vorschlag sofort neu
+        }
         .onChange(of: greet?.str("title")) { _, v in GlowrepUser.learn(from: v) }
         // Blatt zu (Einrichtung, Ziel-Assistent, Plan bearbeitet): Plan und Rhythmus sofort neu laden.
         // Sonst zeigte Home nach dem Einrichten bis zum Neustart den alten Plan (KI-Tester 2026-12-13).
@@ -573,11 +576,17 @@ final class HomeTraining: ObservableObject {
     @Published var nextTime: String?
     @Published var nextActs: [String] = []   // eigene Sportarten morgen (Yoga, Padel …)
     @Published var adj: Int?            // übernommene Tages-Anpassung (0 leichter, 2 steigern)
+    @Published var tour: TourHint?      // müde Muskeln nach einer Tour: Vorschlag für heute (GlowrepTour.swift)
+    @Published var eased = false        // deshalb schon leichter gestellt
     private var loadedAt = Date.distantPast
 
     func load(_ engine: GlowrepEngine, force: Bool = false) async {
         guard force || Date().timeIntervalSince(loadedAt) > 20 else { return }
         loadedAt = Date()
+        await TourBridge.push(engine)
+        let hint = TourHint(await engine.json("GW_ENDUR.today()") as? [String: Any])
+        if hint != tour { tour = hint }
+        eased = await engine.json("GW_ENDUR.eased()") as? Bool ?? false
         let js = """
         (function(){try{
           var cd=today(),k=dayKeyFor(cd),d=DAYS[k],c=calTimes(),wd=new Date(cd+'T12:00').getDay(),s=d?S.sessions[sidFor(cd,k)]:null;

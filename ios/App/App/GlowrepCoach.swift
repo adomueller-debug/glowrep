@@ -281,6 +281,7 @@ final class GlowrepCoach: ObservableObject {
             HKQuantityType(.vo2Max),
             HKObjectType.workoutType()
         ]
+        s.formUnion(SportStore.readTypes)
         if let dob = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) { s.insert(dob) }
         if let sex = HKObjectType.characteristicType(forIdentifier: .biologicalSex) { s.insert(sex) }
         return s
@@ -298,8 +299,20 @@ final class GlowrepCoach: ObservableObject {
         // Erst erklären, dann fragen: Das Fenster von Apple kommt erst nach „Weiter“ auf der Erklärkarte in Home
         if !UserDefaults.standard.bool(forKey: Self.askedKey) { return }
         startObserving()
+        askSportOnce()
         if let r = raw, Date().timeIntervalSince(r.loadedAt) < 60 { recompute(); return }
         await load(force: false)
+    }
+
+    // Strecke und Route kamen später dazu: einmal nachfragen, Apple zeigt nur die neuen Zeilen
+    private func askSportOnce() {
+        let key = "celado.sport.asked"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        Task {
+            guard await hasOpenRequests() else { return }
+            await askAgain()
+        }
     }
 
     private var dirty = false
@@ -309,6 +322,7 @@ final class GlowrepCoach: ObservableObject {
         loading = true
         do {
             base = try await fetch()
+            await SportStore.shared.load()   // vor recompute: Home lädt danach den Tour-Vorschlag
             recompute()
         } catch {
             print("celado Coach:", error)
@@ -516,6 +530,13 @@ final class GlowrepCoach: ObservableObject {
         case .highIntensityIntervalTraining: return ("HIIT", "figure.highintensity.intervaltraining")
         case .pickleball, .racquetball, .squash, .badminton, .paddleSports: return ("Schläger", "figure.racquetball")
         case .coreTraining: return ("Core", "figure.core.training")
+        case .downhillSkiing: return ("Ski", "figure.skiing.downhill")
+        case .snowboarding: return ("Snowboard", "figure.snowboarding")
+        case .crossCountrySkiing: return ("Langlauf", "figure.skiing.crosscountry")
+        case .rowing: return ("Rudern", "figure.rower")
+        case .climbing: return ("Klettern", "figure.climbing")
+        case .socialDance, .cardioDance: return ("Tanzen", "figure.dance")
+        case .martialArts, .kickboxing, .boxing: return ("Kampfsport", "figure.kickboxing")
         case .flexibility, .cooldown: return ("Dehnen", "figure.flexibility")
         default: return ("Training", "figure.mixed.cardio")
         }
@@ -1077,7 +1098,7 @@ enum CoachMath {
             r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "\(Int(hrv.rounded())) ms · Normal \(Int(exp(m - s).rounded()))–\(Int(exp(m + s).rounded())) ms · 35 %", effect: tag(zH)))
         } else {
             r.missingHRV = true
-            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: manual ? "Uhr nicht getragen · Wert geschätzt" : "Keine Messung der Apple Watch · Wert ohne HRV der Nacht", effect: 0))
+            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: manual ? "Uhr nicht getragen · Wert geschätzt" : "Keine Messung von Uhr oder Band · Wert ohne HRV der Nacht", effect: 0))
         }
 
         // HRV-Trend (7 Nächte inkl. heute). Fehlt die HRV der Nacht, trägt der Trend mehr (30 %).
@@ -1256,12 +1277,12 @@ enum CoachMath {
                 t.recovery.estimated = true
                 t.recovery.sub = "geschätzt"
                 t.recovery.summary += " Geschätzt: Ohne Uhr fehlen HRV und Ruhepuls der Nacht. Der Wert stützt sich auf dein Befinden, deinen geschätzten Schlaf, den HRV-Trend der Nächte davor und deine Belastung."
-            } else if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung der Apple Watch, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
+            } else if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung deiner Uhr oder deines Bands, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
-            t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich: \(rec.hrvNights) von 7 Nächten mit HRV-Messung der Apple Watch. Danach gibt es hier einen Wert."
-                : t.night != nil ? "Für letzte Nacht fehlen HRV und Ruhepuls der Apple Watch. Sobald sie in Apple Health stehen, erscheint hier der Wert."
-                : "Für die Erholung braucht celado HRV-Messungen der Apple Watch aus der Nacht."
+            t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich: \(rec.hrvNights) von 7 Nächten mit HRV-Messung. Danach gibt es hier einen Wert."
+                : t.night != nil ? "Für letzte Nacht fehlen HRV und Ruhepuls. Sobald sie in Apple Health stehen, erscheint hier der Wert."
+                : "Für die Erholung braucht celado HRV-Messungen deiner Uhr oder deines Bands aus der Nacht."
         }
 
         // Belastung + Ziel je nach Erholung

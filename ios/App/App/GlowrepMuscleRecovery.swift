@@ -65,6 +65,7 @@ final class MuscleRecoveryData: ObservableObject {
     ]
 
     func load(_ engine: GlowrepEngine) async {
+        await TourBridge.push(engine)   // Touren und Läufe zählen mit
         let js = """
         (function(){try{var R=recovery(),o={};Object.keys(R).forEach(function(k){var r=R[k];o[k]=[r.f||0,r.hrs||0,r.last?1:0];});return JSON.stringify(o);}catch(e){return '';}})()
         """
