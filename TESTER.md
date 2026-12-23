@@ -56,3 +56,10 @@ Oder sag Claude Code im Repo-Ordner einfach „Starte die Celado-Tester“ oder 
   „Konto löschen“ oder „Alles zurücksetzen“ (steht so im Auftrag).
 - Kein Apple Health, keine Watch im Simulator. Watch-Funktionen testest du weiter selbst.
 - Agenten lesen Screenshots manchmal falsch: vor jedem Fix den Screenshot zum Befund ansehen.
+
+## Auf dem eigenen Mac (ohne GitHub)
+
+Wenn GitHub keine macOS-Rechner frei hat: `bash scripts/local/run.sh lena,marco` (oder `all`).
+Baut die App mit dem Xcode des Macs, testet eine Persona nach der anderen mit dem angemeldeten
+`claude` und legt die Ergebnisse unverschlüsselt in `runs/local-<Zeit>/` samt `SUMMARY.md`.
+Der Mac bleibt dabei wach (caffeinate). Pro Persona etwa 20 bis 40 Minuten, gleiches Claude-Limit wie auf GitHub.
