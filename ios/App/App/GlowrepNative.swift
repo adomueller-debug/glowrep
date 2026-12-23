@@ -391,21 +391,23 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     }
 
     // Es gibt nur eine Figur (Web-Ansicht), aber mehrere Flächen, die sie zeigen wollen (Live-Training, Blatt darüber,
-    // Vollbild). Die neueste Fläche bekommt sie; verschwindet die, geht die Figur an die darunter zurück (Jonas 2026-12-23).
+    // Vollbild). Die oberste Ebene bekommt sie, darin die neueste Fläche; verschwindet die, geht die Figur an die darunter
+    // zurück (Jonas 2026-12-23). Ebene statt Reihenfolge: die Karte unter einem Blatt wird bei jeder neuen Übung neu gebaut.
     private struct Host { weak var view: StageContainer? }
     private var hosts: [Host] = []
+    private var owner: StageContainer? {
+        hosts.compactMap(\.view).reduce(nil as StageContainer?) { best, v in best.map { v.level >= $0.level ? v : $0 } ?? v }
+    }
 
     func claim(_ host: StageContainer) {
         hosts.removeAll { $0.view == nil }
         if !hosts.contains(where: { $0.view === host }) { hosts.append(Host(view: host)) }
-        // Verdeckte Fläche mit neuer Übung: nimmt der oberen die Figur nicht weg
-        if hosts.last?.view === host { attach(host) }
+        if let o = owner { attach(o) }
     }
 
     func release(_ host: StageContainer) {
-        let top = hosts.last?.view === host
         hosts.removeAll { $0.view == nil || $0.view === host }
-        if top, let next = hosts.last?.view { attach(next) }
+        if let o = owner { attach(o) }
     }
 
     private func attach(_ host: StageContainer) {
@@ -442,10 +444,11 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
 // Die Figur einer Übung mit Ladeanzeige; im Vollbild wandert sie in ein eigenes Fenster
 struct ExerciseStage: View {
     let exercise: String
+    var level = 0          // 0 = Seite oder Live-Training, 1 = Blatt darüber
     @ObservedObject private var stage = GlowrepStage.shared
 
     var body: some View {
-        StageView(exercise: exercise, active: !stage.full)
+        StageView(exercise: exercise, active: !stage.full, level: level)
             .overlay {
                 if !stage.loaded {
                     VStack(spacing: 8) {
@@ -457,7 +460,7 @@ struct ExerciseStage: View {
             .fullScreenCover(isPresented: $stage.full) {
                 ZStack(alignment: .topTrailing) {
                     Color(uiColor: .systemBackground).ignoresSafeArea()
-                    StageView(exercise: exercise, active: true).ignoresSafeArea()
+                    StageView(exercise: exercise, active: true, level: 2).ignoresSafeArea()
                     Button { stage.full = false } label: {
                         Image(systemName: "xmark").symbolA11y("xmark").font(.headline).frame(width: 28, height: 28)
                     }
@@ -473,6 +476,7 @@ struct ExerciseStage: View {
 struct StageView: UIViewRepresentable {
     let exercise: String
     var active = true
+    var level = 0
 
     func makeUIView(context: Context) -> StageContainer {
         let v = StageContainer()
@@ -484,6 +488,7 @@ struct StageView: UIViewRepresentable {
     func updateUIView(_ container: StageContainer, context: Context) {
         container.exercise = exercise
         container.active = active
+        container.level = level
         container.sync()
     }
 
@@ -499,6 +504,7 @@ final class StageContainer: UIView, UIGestureRecognizerDelegate {
     private var paused: [UIGestureRecognizer] = []
     var exercise = ""
     var active = true
+    var level = 0
 
     // Figur holen, solange die Fläche sichtbar ist, sonst abgeben
     func sync() {

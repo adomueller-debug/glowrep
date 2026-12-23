@@ -4898,7 +4898,7 @@ const GW = window.GW = {
   },
   warmItem(L, w, i) {
     const cur = warmEx(L.s, w), dn = L.s.warm && L.s.warm[w.ex];
-    return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (isFree(L.s.day) ? 0 : WARM.length) ? 1 : 0 };
+    return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, swap: w.ex !== 'warmsets', done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (isFree(L.s.day) ? 0 : WARM.length) ? 1 : 0 };
   },
   // Zeiten einer Übung: dran seit (s.at) und fertig um (letzter Satz)
   times(L, x) {
@@ -5084,7 +5084,7 @@ const GW = window.GW = {
   // Verlauf der offenen Übung, „Zurück“ führt wieder zur Übung
   hist() { if (SH.idx == null) return; const it = itemFor(SH.day, SH.idx, curDate()); if (it) openStat(it.ex, 'ex'); },
   // Aufwärm-/Reha-Übung tauschen (Auswahl wie im Web)
-  wswap(i) { const L = GW.live() || GW.sel(); if (!L || !PW(L.s)[i]) return; GW.day(L); SH.day = L.key; openWarm(i); SH.wpick = true; renderSheet(); },
+  wswap(i) { const L = GW.live() || GW.sel(); if (!L || !PW(L.s)[i] || PW(L.s)[i].ex === 'warmsets') return; GW.day(L); SH.day = L.key; openWarm(i); SH.wpick = true; renderSheet(); },
   // Satz-Art direkt setzen: '' normal, 'w' Aufwärmsatz, 'd' Drop-Satz, 'f' bis zum Versagen (offene Übungsseite)
   setKind(j, k, i) {
     const L = i != null ? GW.live() || GW.sel() : null; if (i == null && (SH.idx == null || SH.warm != null)) return;

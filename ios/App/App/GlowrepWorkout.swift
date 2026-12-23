@@ -33,6 +33,7 @@ struct LWItem: Identifiable {
     var sec: Double = 0            // geschätzte Dauer
     var mv: String? = nil          // „t:<Position>“: lässt sich ziehen (umsortieren, Supersatz)
     var phase = "t"                // w, t, r
+    var canSwap = true             // „Aufwärmsätze“ gehören zur ersten Übung und lassen sich nicht tauschen
 }
 
 struct LWBlock: Identifiable {
@@ -110,7 +111,7 @@ final class LiveWorkoutData: ObservableObject {
                               sets: sets, doneSets: doneSets, done: doneSets >= sets,
                               group: x["g"] as? String, groupName: x["gt"] as? String,
                               at: date(x["at"]), end: date(x["end"]), sec: num(x["sec"]),
-                              mv: g == "t" ? x["mv"] as? String : nil, phase: g)
+                              mv: g == "t" ? x["mv"] as? String : nil, phase: g, canSwap: x["swap"] as? Bool ?? true)
             }
             return LWBlock(id: g, title: b["t"] as? String ?? "", items: items,
                            ended: b["ended"] as? Bool ?? false, from: date(b["a"]), to: date(b["b"]))
@@ -376,7 +377,7 @@ struct LiveWorkout: View {
                 Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
             }
         }
-        Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+        if it.canSwap { Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") } }
         Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
     }
 
@@ -661,7 +662,7 @@ struct LiveWorkout: View {
                         }
                     }
                     if it.kind == "ex", let m = data.model { supersetMenu(it, m) }
-                    Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+                    if it.canSwap { Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") } }
                     Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
@@ -675,10 +676,8 @@ struct LiveWorkout: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         // Wischen: Tauschen und Entfernen, bei Aufwärmen, Training und Reha (Jonas 2026-12-08)
-        .swipeReveal([
-            SwipeAction(label: "Tauschen", symbol: "arrow.triangle.2.circlepath", tint: Color(uiColor: .systemGray)) { swap(it) },
-            SwipeAction(label: "Entfernen", symbol: "trash", tint: .red) { remove(it) },
-        ])
+        .swipeReveal((it.canSwap ? [SwipeAction(label: "Tauschen", symbol: "arrow.triangle.2.circlepath", tint: Color(uiColor: .systemGray)) { swap(it) }] : [])
+            + [SwipeAction(label: "Entfernen", symbol: "trash", tint: .red) { remove(it) }])
         .modifier(ExerciseDragRow(mv: it.mv, keys: keys, label: it.name, drag: drag, perform: dropped))
     }
 

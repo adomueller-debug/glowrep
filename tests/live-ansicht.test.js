@@ -24,6 +24,15 @@ test('Anleitung einer anderen Übung zeigt ihre eigene Figur', async p => {
   const r = await p.evaluate(() => { const c = GW.model().cur; const x = GW.model().blocks.flatMap(b => b.items).find(x => `${x.kind}:${x.i}` !== c); GW.open(x.kind, x.i); return [SH.guide, GW.guideNow()]; });
   assert.deepStrictEqual(r, [true, false]);
 });
+test('Aufwärmsätze lassen sich nicht tauschen, kein Blatt geht auf', async p => {
+  await p.evaluate(() => { S.profile.warm = 'sets'; });
+  await start(p);
+  const r = await p.evaluate(() => {
+    const L = GW.live(), i = PW(L.s).findIndex(w => w.ex === 'warmsets'), x = GW.model().blocks[0].items.find(x => x.i === i);
+    GW.wswap(i); return [i >= 0, x.swap, !!SH.wpick, document.querySelector('#sheet').classList.contains('show')];
+  });
+  assert.deepStrictEqual(r, [true, false, false, false]);
+});
 test('ohne Anleitung nie', async p => {
   await start(p);
   assert.strictEqual(await p.evaluate(() => { SH.guide = false; return GW.guideNow(); }), false);

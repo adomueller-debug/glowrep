@@ -1801,7 +1801,7 @@ struct NodeRow: View {
         case "list": ListNode(node: node)
         case "pgGraph": PlanGraph(node: node)
         case "stage":
-            ExerciseStage(exercise: node.str("ex") ?? "")
+            ExerciseStage(exercise: node.str("ex") ?? "", level: 1)
                 .frame(height: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         case "img": ImageNode(node: node)
@@ -4714,7 +4714,7 @@ struct ExerciseLog: View {
     private var logger: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let st = stage, !now {
-                ExerciseStage(exercise: st.str("ex") ?? "")
+                ExerciseStage(exercise: st.str("ex") ?? "", level: 1)
                     .frame(height: 190)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }

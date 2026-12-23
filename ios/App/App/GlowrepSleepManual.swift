@@ -8,7 +8,7 @@ import SwiftUI
 //    (sonst ist es nur ein Sync-Verzug oder das Schlaf-Tracking ist aus).
 //  - Als große Frage nur von 5 bis 12 Uhr. Danach oder nach „Später“ bleibt bis Mitternacht eine ruhige Zeile
 //    auf Home, und auf der Detailseite lässt sich jede Nacht der letzten 7 Tage nachtragen (Jonas 2026-12-23).
-//  - „Heute ohne Werte“ (im Blatt) lässt „–“ stehen und fragt nicht mehr.
+//  - „Heute ohne Werte“ (im Blatt) lässt „–“ stehen und fragt auf Home nicht mehr.
 //  - Echte Daten ersetzen die Schätzung von selbst (CoachManual.merge nimmt nur Nächte ohne Messung).
 //  - Die Antworten bleiben auf dem iPhone (UserDefaults), nichts wird in Apple Health geschrieben.
 //  - Geschätzte Nächte zählen für Schlafmangel, Regelmäßigkeit und Trends, nie für HRV/Ruhepuls-Normalbereiche
@@ -86,12 +86,13 @@ enum CoachManual {
         return r
     }
 
-    // Fehlt diese Nacht und lässt sie sich nachtragen? `base` = Health-Daten ohne Schätzungen
-    static func missing(base: CoachRaw, day: String, now: Date = Date()) -> Bool {
+    // Fehlt diese Nacht und lässt sie sich nachtragen? `base` = Health-Daten ohne Schätzungen.
+    // `skippedToo`: auch nach „Heute ohne Werte“ (Detailseite), damit ein Fehltipp nicht endgültig ist
+    static func missing(base: CoachRaw, day: String, now: Date = Date(), skippedToo: Bool = false) -> Bool {
         let today = GlowrepShared.day(now)
         guard day <= today, day >= CoachMath.addDays(today, -7),
               day != today || Calendar.current.component(.hour, from: now) >= 5,
-              base.nights[day] == nil, get(day) == nil, !skipped(day),
+              base.nights[day] == nil, get(day) == nil, skippedToo || !skipped(day),
               let start = GlowrepShared.date(day) else { return false }
         // Hat die Uhr nachts Puls gemessen, war sie am Arm: dann fehlt nur der Abgleich (oder das Schlaf-Tracking ist aus)
         let nightMinutes = (base.hrMinutes[day] ?? []).filter { $0.0 < start.addingTimeInterval(6 * 3600) }.count
@@ -345,13 +346,17 @@ struct NightAskSheet: View {
                     NightAskFlow(day: day) { dismiss() }
                     // Nur solange nichts eingetragen ist: diese Nacht bewusst leer lassen
                     if CoachManual.get(day) == nil {
-                        Button(isToday ? "Heute ohne Werte" : "Ohne Werte lassen") {
+                        Button {
                             CoachManual.skip(day)
                             withAnimation(.smooth) { GlowrepCoach.shared.recompute() }
                             dismiss()
+                        } label: {
+                            Text(isToday ? "Heute ohne Werte" : "Ohne Werte lassen")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 30)
@@ -401,10 +406,13 @@ private struct NightRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Button(action) { edit = true }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                    .fixedSize()
-                    .frame(minHeight: 44)
+                Button { edit = true } label: {
+                    Text(action).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                        .fixedSize()
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $edit) { NightAskSheet(day: day) }
