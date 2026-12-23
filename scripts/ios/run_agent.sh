@@ -45,13 +45,16 @@ crash_reports() {
     while read -r f; do cp "$f" "results/$PERSONA/crash/"; done
   ls "results/$PERSONA/crash" | sed 's/^/Absturzbericht: /'
 }
+# Läuft die App? Erst die ganze Liste lesen: grep -q beendet die Pipe früh, mit pipefail galt das als Fehler
+# und eine laufende App als abgestürzt (Fehlalarm bei karim/julia, 2026-12-23)
+app_running() { local l; l=$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null); grep -q "$APP_ID" <<< "$l"; }
 # Startet die App gar nicht, gibt es nichts zu testen: Absturzbericht sichern, Agent sparen
-if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$APP_ID"; then
+if ! app_running; then
   # zweiter Versuch mit Konsole: fatalError-Texte und Logs landen in crash/
   mkdir -p "results/$PERSONA/crash"; sleep 3
   xcrun simctl launch --stdout="$PWD/results/$PERSONA/crash/stdout.txt" --stderr="$PWD/results/$PERSONA/crash/stderr.txt" "$UDID" "$APP_ID"; sleep 8
   xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "App" OR eventMessage CONTAINS "com.adomueller.glowrep"' > "results/$PERSONA/crash/system-log.txt" 2>&1 || true
-  if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$APP_ID"; then
+  if ! app_running; then
     echo "::warning::App läuft nach dem Start nicht (Absturz): Agent übersprungen, Absturzbericht in den Ergebnissen"
     crash_reports
     printf '{"score": 0, "issues": [{"title": "App stürzt beim Start im Simulator ab (Absturzbericht in crash/)", "severity": "blocker", "screen": "Start", "screens": []}]}\n' > "results/$PERSONA/findings.json"
