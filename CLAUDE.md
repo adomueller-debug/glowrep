@@ -24,7 +24,8 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 
 - Hinweise (`toast()` in index.html) zeigt `ToastView`. Blätter (Sheets) liegen darüber: `SheetScreen` und `LiveWorkout` haben deshalb ein eigenes `ToastView`-Overlay. Neue Blätter mit Eingaben brauchen das auch, sonst sind Fehlerhinweise unsichtbar.
 - Im Live-Training gibt es nur eine Karte für „jetzt dran“: `stage()` in `LiveWorkout`, für Übungen, Aufwärmen und Reha. Keine zweite Ansicht daneben bauen.
-- Die 3D-Figur ist eine einzige, geteilte Webansicht (`GlowrepStage`). Flächen holen und geben sie nur über `StageContainer.sync()` (`claim`/`release`, oberste Ebene `level` gewinnt), sonst bleibt sie nach einem Blatt leer. Das Blatt-Feld `now` (`GW.guideNow()`) blendet sie in der Anleitung der laufenden Übung aus.
+- `nowCard()` stapelt `stage()`: Karten über `ForEach` und `LWModel.card` (zIndex), nicht über `.id`, sonst liegt die wegfliegende Karte unter der neuen. Zahlen im aktuellen Satz gibt man im eigenen Ziffernblock ein (`SetPad`, schreibt erst beim Schließen per `GW.val`), nur die Satz-Tabelle nutzt die Tastatur.
+- Die 3D-Figur ist eine einzige, geteilte Webansicht (`GlowrepStage`). Flächen holen und geben sie nur über `StageContainer.sync()` (`claim`/`release`, oberste Ebene `level` gewinnt), sonst bleibt sie nach einem Blatt leer. Die abgebende Fläche behält ein Standbild (`freeze`/`thaw`). Das Blatt-Feld `now` (`GW.guideNow()`) blendet sie in der Anleitung der laufenden Übung aus.
 - `CoachToday.askNight` = große Morgenfrage (5–12 Uhr), `nightMissing` = Zeile zum Nachtragen (bis Mitternacht). Eine Frage auf Home braucht immer einen zweiten, bleibenden Weg.
 - Zeiträume heißen überall wie in `TrendsSpan.all`.
 
@@ -32,3 +33,4 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 
 - `SportStore` (GlowrepSport.swift) ist die einzige Quelle für Einheiten aus Apple Health. `TourBridge.push` gibt sie an `window.GW_ENDUR` (index.html) weiter, nur in den Speicher: `S.profile` und `S.sessions` gehen auf den Server, Gesundheitsdaten dürfen dort nicht hinein.
 - Muskel-Erholung, Tausch-Vorschlag und „Plan anpassen lassen“ rechnen alle über `recContrib()`. Tests: `node tests/touren.test.js`.
+- Wochenvergleiche in Trends rechnen die Vorwoche nur bis zum selben Wochentag (`vb` in `TrendsPageData`), sonst steht montags immer „weniger“. Test: `node tests/trends-gewicht.test.js`.

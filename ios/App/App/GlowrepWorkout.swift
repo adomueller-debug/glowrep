@@ -56,6 +56,7 @@ struct LWModel {
     var dur: [Double] = [0, 0, 0]
     var blocks: [LWBlock] = []
     var any = false
+    var card = 0      // zählt bei jedem Wechsel der Übung hoch: die ältere Karte liegt beim Wegfliegen oben
     var skipped = 0   // für heute entfernte Übungen (lassen sich wiederherstellen)
 
     var all: [LWItem] { blocks.flatMap(\.items) }
@@ -91,6 +92,7 @@ final class LiveWorkoutData: ObservableObject {
         m.start = date(o["start"])
         m.phase = o["phase"] as? String
         m.cur = o["cur"] as? String
+        if let old = model { m.card = old.cur == m.cur ? old.card : old.card + 1 }
         m.left = num(o["left"]); m.total = num(o["total"])
         m.dur = (o["dur"] as? [Any] ?? []).map { num($0) }
         m.any = o["any"] as? Bool ?? false
@@ -152,7 +154,10 @@ struct LiveWorkout: View {
     @State private var keyboard = false
     @ObservedObject private var voice = VoiceLog.shared
     @State private var painOpen = false
+    @State private var pad: PadTarget?      // Ziffernblock für den aktuellen Satz
+    @State private var restOver = false     // Pausenzeit abgelaufen (Uhr zählt ins Minus weiter): Figur kommt zurück
     @Environment(\.wideLayout) private var wide
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -163,13 +168,7 @@ struct LiveWorkout: View {
                         SetThread(model: m)
                         // Pause steht NICHT mehr hier im Fluss: sie schob die Sätze nach unten, man tippte daneben
                         // (KI-Tester Nachttest 2026-12-15). Sie schwebt jetzt unten an der Stelle von „Satz fertig“.
-                        if m.empty {
-                            emptyState
-                        } else if let cur = m.current {
-                            stage(cur, m)
-                        } else {
-                            allDone(m)
-                        }
+                        nowCard(m)
                         upNext(m)
                         // Freies Training: die nächste Übung gleich hier anhängen, nicht nur über „…“ (Jonas 2026-12-19)
                         if m.free, m.current != nil {
@@ -275,11 +274,12 @@ struct LiveWorkout: View {
                 Text((data.model?.any ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
             }
         }
+        .overlay { padLayer }
         .overlay(alignment: .top) { WatchDetectBanner() }
         // Hinweise (z. B. „Bitte erst die Wiederholungen eintragen“) auch im Live-Blatt zeigen: die Hauptansicht liegt dahinter (KI-Tester 2026-12-23)
         .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(drag.active)
+        .interactiveDismissDisabled(drag.active || pad != nil)
         // Übungsseite, Auswahl beim Hinzufügen/Tauschen: als Sheet über dem Dialog
         .sheet(isPresented: Binding(get: { engine.liveOpen && engine.sheetShown.wrappedValue },
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
@@ -319,7 +319,84 @@ struct LiveWorkout: View {
         .accessibilityElement(children: .contain)
     }
 
+    private var restEnd: Double { engine.timer?.num("end") ?? 0 }
+    private var calm: Bool { restEnd > 0 && !restOver }
+
+    private func watchRest() async {
+        restOver = false
+        guard restEnd > 0 else { return }
+        let left = restEnd / 1000 - Date().timeIntervalSince1970
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        if !Task.isCancelled { restOver = true }
+    }
+
+    // MARK: Ziffernblock
+
+    private func setKey(_ m: LWModel?) -> String? {
+        guard let it = m?.current, it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }) else { return nil }
+        return "\(it.id):\(j)"
+    }
+
+    private func openPad(_ it: LWItem, _ j: Int, _ k: Int) {
+        let v = it.rows[j].values
+        let t = PadTarget(key: "\(it.id):\(j)", index: it.index, row: j, title: "\(it.name), Satz \(j + 1) von \(it.rows.count)",
+                          fields: it.fields, values: it.fields.indices.map { v.indices.contains($0) ? v[$0] : "" }, start: k)
+        withAnimation(.snappy(duration: 0.25)) { pad = t }
+    }
+
+    private func closePad(_ t: PadTarget, _ values: [Int: String], done: Bool) {
+        var js = values.sorted { $0.key < $1.key }.map { "GW.val(\(t.index),\(t.row),\($0.key),\(jsString($0.value)));" }.joined()
+        if done { js += "GW.tick(\(t.index),\(t.row));"; ticks += 1 }
+        if !js.isEmpty { act(js) }
+        withAnimation(.snappy(duration: 0.25)) { pad = nil }
+    }
+
+    private var padLayer: some View {
+        let slide: AnyTransition = reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+        return ZStack {
+            if let t = pad {
+                SetPad(target: t, resting: engine.timer != nil) { values, done in closePad(t, values, done: done) }
+                    .id(t.key)
+                    .transition(slide)
+            }
+        }
+        // Die Uhr oder die Sprache hat den Satz inzwischen abgehakt: nicht in einen fremden Satz schreiben
+        .onChange(of: setKey(data.model)) { _, k in if let p = pad, p.key != k { pad = nil } }
+    }
+
     // MARK: Jetzt
+
+    // Übungen als Stapel (Jonas 2026-12-23): die nächste schaut dahinter hervor, die fertige fliegt nach oben weg.
+    // ForEach statt .id: so behält die wegfliegende Karte ihren zIndex und liegt über der neuen.
+    @ViewBuilder private func nowCard(_ m: LWModel) -> some View {
+        let more = !m.upcoming.isEmpty && m.current != nil
+        ZStack(alignment: .top) {
+            if more {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(red: 0.24, green: 0.28, blue: 0.37))
+                    .frame(height: 120)
+                    .padding(.horizontal, 14)
+                    .opacity(calm ? 0 : 1)
+                    .zIndex(-10_000)
+                    .accessibilityHidden(true)
+            }
+            if m.empty {
+                emptyState
+            } else if m.current == nil {
+                allDone(m).transition(.opacity).zIndex(Double(-m.card))
+            }
+            ForEach(m.current.map { [$0] } ?? []) { it in
+                stage(it, m)
+                    .background(Glow.bg, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .padding(.top, more ? 10 : 0)
+                    .transition(.workoutCard(reduceMotion: reduceMotion))
+                    .zIndex(Double(-m.card))
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.55), value: m.card)
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.28), value: calm)
+        .task(id: restEnd) { await watchRest() }
+    }
 
     // Die eine Karte für alles, was gerade dran ist (Jonas 2026-12-23: Aufwärmen und Reha hatten eine zweite Ansicht mit
     // stehendem Bild). Oben immer Figur, Name und Menü, darunter der Arbeitsteil: bei Übungen „Satz 2 von 3“ und die großen
@@ -344,6 +421,9 @@ struct LiveWorkout: View {
             }
             .background(Color(red: 0.11, green: 0.13, blue: 0.19))
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            // In der Pause tritt die Figur zurück; ist die Zeit um, federt sie wieder vor
+            .scaleEffect(calm && !reduceMotion ? 0.8 : 1)
+            .opacity(calm ? 0.6 : 1)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
@@ -364,7 +444,6 @@ struct LiveWorkout: View {
 
             if it.kind == "ex" { setWork(it) } else { prepWork(it, m) }
         }
-        .id(it.id)
     }
 
     @ViewBuilder private func nowMenu(_ it: LWItem, _ m: LWModel) -> some View {
@@ -451,7 +530,7 @@ struct LiveWorkout: View {
                 ForEach(Array(it.fields.enumerated()), id: \.offset) { k, f in
                     StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f),
                              step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
-                             set: { text in engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))") })
+                             edit: { openPad(it, j, k) })
                 }
             }
             .background(Glow.bg)
@@ -951,51 +1030,42 @@ struct SetDashes: View {
     }
 }
 
-// Großer Wert mit − links und + rechts (Jonas 2026-12-14). Halten wiederholt; Tippen auf die Zahl öffnet die Tastatur.
+// Großer Wert mit − links und + rechts (Jonas 2026-12-14). Halten wiederholt; Tippen auf die Zahl öffnet den Ziffernblock.
 struct StepTile: View {
     let value: String
     let unit: String
     let step: (Int) -> Void
-    let set: (String) -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    let edit: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             pm("minus", -1)
-            VStack(spacing: 0) {
-                TextField("–", text: $text)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .scaledFont(size: 44, weight: .semibold, design: .rounded)
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.5)
-                    .focused($focused)
-                    .accessibilityLabel("\(unit), \(value.isEmpty ? "leer" : value)")
-                Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Button(action: edit) {
+                VStack(spacing: 0) {
+                    Text(value.isEmpty ? "–" : value)
+                        .scaledFont(size: 44, weight: .semibold, design: .rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(value.isEmpty ? .tertiary : .primary)
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .contentTransition(.numericText())
+                        .animation(.snappy(duration: 0.18), value: value)
+                    Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity)
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(unit), \(value.isEmpty ? "leer" : value)")
+            .accessibilityHint("Öffnet den Ziffernblock")
             pm("plus", 1)
         }
         .padding(10)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .onAppear { text = value }
-        .onChange(of: value) { _, v in if !focused { text = v } }
-        .onChange(of: text) { _, v in if focused, v != value { set(v) } }
-        .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value }; if f { selectAllOnFocus() } }
         .sensoryFeedback(.selection, trigger: value)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if focused {
-                    Spacer()
-                    Button("Fertig") { focused = false }.fontWeight(.semibold)
-                }
-            }
-        }
     }
 
     private func pm(_ sf: String, _ dir: Int) -> some View {
-        Button { focused = false; step(dir) } label: {
+        Button { step(dir) } label: {
             Image(systemName: sf).symbolA11y(sf).font(.title2.weight(.medium))
                 .frame(width: 56, height: 56)
                 .background(Color(uiColor: .tertiarySystemFill), in: Circle())
