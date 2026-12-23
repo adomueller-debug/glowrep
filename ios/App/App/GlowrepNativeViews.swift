@@ -358,15 +358,7 @@ struct MainTabs: View {
                 SettingsScreen().environmentObject(engine)
             }
         }
-        .confirmationDialog("Training beenden?", isPresented: Binding(get: { engine.askEnd != nil }, set: { if !$0 { engine.askEnd = nil } }), titleVisibility: .visible) {
-            let sets = engine.askEnd?.sets ?? false
-            Button(sets ? "Beenden und speichern" : "Training beenden", role: sets ? ButtonRole?.none : ButtonRole.destructive) {
-                let a = engine.askEnd?.action ?? "live:end"; engine.askEnd = nil; engine.tap(a)
-            }
-            Button("Weiter trainieren", role: .cancel) { engine.askEnd = nil }
-        } message: {
-            Text((engine.askEnd?.sets ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
-        }
+        .modifier(EndWorkoutDialog(engine: engine))
         .environment(\.glowZoom, zoom)
     }
 }
@@ -5801,5 +5793,21 @@ private struct HrLine: View {
                 }
             }
         }
+    }
+}
+
+// „Training beenden?“ aus der Mini-Leiste. Eigener Modifier, damit der Body oben für Xcode 26 (KI-Tester-Build) prüfbar bleibt.
+private struct EndWorkoutDialog: ViewModifier {
+    @ObservedObject var engine: GlowrepEngine
+    func body(content: Content) -> some View {
+            content.confirmationDialog("Training beenden?", isPresented: Binding(get: { engine.askEnd != nil }, set: { if !$0 { engine.askEnd = nil } }), titleVisibility: .visible) {
+                let sets = engine.askEnd?.sets ?? false
+                Button(sets ? "Beenden und speichern" : "Training beenden", role: sets ? ButtonRole?.none : ButtonRole.destructive) {
+                    let a = engine.askEnd?.action ?? "live:end"; engine.askEnd = nil; engine.tap(a)
+                }
+                Button("Weiter trainieren", role: .cancel) { engine.askEnd = nil }
+            } message: {
+                Text((engine.askEnd?.sets ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
+            }
     }
 }
