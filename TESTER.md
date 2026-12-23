@@ -63,3 +63,7 @@ Wenn GitHub keine macOS-Rechner frei hat: `bash scripts/local/run.sh lena,marco`
 Baut die App mit dem Xcode des Macs, testet eine Persona nach der anderen mit dem angemeldeten
 `claude` und legt die Ergebnisse unverschlüsselt in `runs/local-<Zeit>/` samt `SUMMARY.md`.
 Der Mac bleibt dabei wach (caffeinate). Pro Persona etwa 20 bis 40 Minuten, gleiches Claude-Limit wie auf GitHub.
+
+**Live zusehen:** `python3 scripts/local/dashboard.py`, dann `http://localhost:8787` öffnen. Zeigt, wer gerade
+testet, das aktuelle Bild mit der Tippstelle, alle Aktionen, Funde und die Warteschlange. Liest nur mit und ist
+nur auf diesem Mac erreichbar. Erwartet die Tester-Kopie unter `~/Developer/glowrep-tester` (sonst `--repo`).
