@@ -58,22 +58,36 @@ ein Befund. Am Ende schreibst du IMMER report.md und findings.json.
   App neu starten), bis du weiterkommst.
 - Bevor du meldest, dass eine Einstellung nichts bewirkt: Bildschirm verlassen, wieder öffnen,
   nachsehen. Viele Bildschirme lesen Einstellungen nur beim Öffnen.
-- Budget: etwa 40 Aktionen, dann den Bericht schreiben. Nutze es: früher aufhören nur, wenn die
-  App zweimal abstürzt oder nach 4 verschiedenen Versuchen am selben blockierten Schritt.
+- Budget: etwa 150 Aktionen, dann den Bericht schreiben. Nutze es ganz (Jonas will die App „auf Herz
+  und Nieren“ geprüft haben): früher aufhören nur, wenn die App zweimal abstürzt oder nach 4
+  verschiedenen Versuchen am selben blockierten Schritt.
 - Alles unter `results/<persona>/` schreiben. Sonst nichts.
 
 ## Was du prüfst
 1. Start und Einführung (Onboarding) bis zum Home-Bildschirm.
-2. Das Ziel deiner Persona (personas.json, `goal`).
-3. Darstellung auf DIESEM Gerät: abgeschnittener Text, überlappende Zahlen, Knöpfe unter
+2. PFLICHT FÜR ALLE: ein komplettes echtes Training wie ein Nutzer im Studio, in der Live-Ansicht
+   (etwa die Hälfte deines Budgets):
+   - Training starten, Aufwärmen durchgehen oder bewusst überspringen.
+   - Mindestens 3 Übungen mit je mindestens 3 Sätzen: Gewicht und Wiederholungen eintragen
+     (auch mit +/−), Satz fertig tippen, einen Wert eines erledigten Satzes korrigieren.
+   - Pausen-Timer jedes Mal ansehen: Restzeit, +15, Überspringen, einmal die Pause ganz ablaufen lassen
+     (`sleep`). Einmal während der Pause `home` und `open`: Dynamic Island / Live-Aktivität prüfen
+     und ob die Pause in der App weiterläuft.
+   - Mitten im Training `relaunch`: Sind Sätze, Trainingszeit und Pause noch da?
+   - Übungsanleitung bzw. 3D-Animation einer Übung öffnen, eine Übung tauschen, eine hinzufügen.
+   - Training beenden, die Zusammenfassung ganz lesen, danach prüfen, ob Home, Fitness und Trends
+     das Training richtig zeigen (Zahlen, Volumen, Muskeln).
+   Die Satzerkennung der Apple Watch gibt es im Simulator nicht: nicht als Fehler melden.
+3. Das Ziel deiner Persona (personas.json, `goal`).
+4. Darstellung auf DIESEM Gerät: abgeschnittener Text, überlappende Zahlen, Knöpfe unter
    Tastatur, Dynamic Island oder Home-Leiste, große Schrift, Kontrast im Dunkelmodus,
    Liquid-Glass-Knöpfe, die Text unlesbar machen.
-4. Daten: Bleibt ein eingetragener Satz nach `relaunch` erhalten? Stimmen Zahlen zwischen
+5. Daten: Bleibt ein eingetragener Satz nach `relaunch` erhalten? Stimmen Zahlen zwischen
    Home, Trainingsdetails und Trends überein? Einheiten (kg, Minuten, %) korrekt?
-5. Fehler- und Leerzustände: falsche Eingaben, leere Listen, keine Gesundheitsdaten.
-6. Sprache: Die App ist deutsch. Englische Reste, Tippfehler, falsche Umlaute (ae statt ä),
+6. Fehler- und Leerzustände: falsche Eingaben, leere Listen, keine Gesundheitsdaten.
+7. Sprache: Die App ist deutsch. Englische Reste, Tippfehler, falsche Umlaute (ae statt ä),
    fremde Marken- oder App-Namen in der Oberfläche sind Befunde.
-7. Bedienungshilfen: Endet `screen.py` mit einer `accessibility check`-Zeile (Bedienelemente
+8. Bedienungshilfen: Endet `screen.py` mit einer `accessibility check`-Zeile (Bedienelemente
    ohne Namen, Tippflächen unter 44 pt), sieh dir diese Elemente im Screenshot an. Jede Art
    einmal melden, mit den Bildschirmen: minor, außer sie verhindert eine Aufgabe.
 
