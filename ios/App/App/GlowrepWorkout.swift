@@ -1001,7 +1001,7 @@ struct StepTile: View {
         .onAppear { text = value }
         .onChange(of: value) { _, v in if !focused { text = v } }
         .onChange(of: text) { _, v in if focused, v != value { set(v) } }
-        .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value } }
+        .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value }; if f { selectAllOnFocus() } }
         .sensoryFeedback(.selection, trigger: value)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -1060,6 +1060,14 @@ struct ProgressCheck: View {
     }
 }
 
+// Beim Antippen eines Satzwerts alles markieren: Tippen ersetzt den Wert. Vorher wurde angehängt,
+// aus 5 kg und „20“ wurden 205 kg (KI-Tester 2026-12-23).
+@MainActor func selectAllOnFocus() {
+    DispatchQueue.main.async {
+        UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+    }
+}
+
 // Ein Wert im Satz (kg, Wdh, Sek …), direkt eintippen
 struct SetCell: View {
     let value: String
@@ -1081,7 +1089,7 @@ struct SetCell: View {
             .onChange(of: value) { _, v in if !focused { text = v } }
             .onChange(of: text) { _, v in if focused, v != value { onChange(v) } }
             // Nach der Eingabe die Schreibweise der App zeigen (20.5 -> 20,5, KI-Tester nora)
-            .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value } }
+            .onChange(of: focused) { _, f in if !f, !value.isEmpty { text = value }; if f { selectAllOnFocus() } }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     if focused {

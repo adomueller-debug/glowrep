@@ -3682,6 +3682,8 @@ function startTimer(sec, name) {
 // iPhone-App: Pause als Live Activity (Sperrbildschirm, Dynamic Island) und Ende-Zeitpunkt für die native Timer-Leiste
 function restNative(on) {
   $('#timer').dataset.end = on ? TM.end : 0;
+  // Pause merken: nach einem Neustart der App war sie weg (KI-Tester 2026-12-23, alle Personas)
+  try { if (on) localStorage.setItem('glowrep.rest', JSON.stringify({ end: TM.end, total: TM.total, name: TM.name || '' })); else localStorage.removeItem('glowrep.rest'); } catch (e) { }
   try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(on ? { type: 'rest', end: TM.end, total: TM.total, name: TM.name || '', day: SH.day ? dayName(SH.day) : '' } : { type: 'rest', end: 0 }); } catch (e) { }
 }
 // Nach Ablauf zählt die Pause rot ins Minus weiter (auch im Sperrbildschirm), bis der nächste Satz
@@ -3695,6 +3697,16 @@ function tick(silent) {
   $('#timer').classList.toggle('over', over > 0);
   if (left <= 0 && !TM.over) { TM.over = 1; if (silent !== true) chime(); $('#tl').textContent = 'Los, nächster Satz'; clearInterval(TM.id); TM.id = setInterval(tick, 1000); }
   if (over > OVER_MAX) stopTimer();
+}
+// Gemerkte Pause nach dem Start wieder aufnehmen, nur solange ein Training läuft und höchstens 15 Minuten nach ihrem Ende
+function restRestore() {
+  try {
+    const r = JSON.parse(localStorage.getItem('glowrep.rest') || 'null'); if (!r || TM.id) return;
+    if (!(GW.live && GW.live()) || !r.end || Date.now() - r.end > OVER_MAX * 1000) { localStorage.removeItem('glowrep.rest'); return; }
+    TM.total = r.total || 60; TM.end = r.end; TM.name = r.name || ''; TM.over = 0;
+    $('#tl').textContent = 'Pause · ' + TM.name; $('#timer').classList.remove('over'); $('#timer').classList.add('on');
+    clearInterval(TM.id); TM.id = setInterval(tick, 250); tick(); restNative(true);
+  } catch (e) { }
 }
 function stopTimer() { clearInterval(TM.id); TM.id = null; TM.over = 0; $('#timer').classList.remove('on', 'over'); restNative(false); }
 // iPhone: Knopf "Nächster Satz" im Sperrbildschirm beendet die Pause
@@ -7269,7 +7281,7 @@ $('#shBot').addEventListener('click', e => {
 });
 
 /* ---------- boot ---------- */
-GB.ready.then(uid => { LKEY = 'gymbuch.v1.' + uid; loadLocal(); renderToday(); initSync(); });
+GB.ready.then(uid => { LKEY = 'gymbuch.v1.' + uid; loadLocal(); renderToday(); initSync(); setTimeout(restRestore, 600); });
 
 /* ---------- variant choice (v31) ---------- */
 document.addEventListener('change', e => {

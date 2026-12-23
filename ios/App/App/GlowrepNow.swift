@@ -708,6 +708,10 @@ struct NowHome: View {
         case .week:
             state.ack("w|" + week.week)
             review = true
+        case .gym, .training, .open:
+            // Home meint immer heute: war in Fitness ein anderer Tag gewählt, startete sonst dieser (KI-Tester 2026-12-23)
+            engine.js("window.GW_SELECT&&GW_SELECT(today())")
+            engine.show("today")
         default:
             engine.show("today")
         }
