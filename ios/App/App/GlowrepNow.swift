@@ -8,12 +8,12 @@ import FoundationModels
 // MARK: - Home „Jetzt dran“ (Jonas 2026-12-15)
 // Home zeigt immer nur die eine Sache, die jetzt dran ist: ein Satz wie von einem Coach, ein Knopf,
 // darunter der Weg zum Ziel. Keine Energie-Prozente, keine Kachelwand.
-// Vorrang: Pause > Training läuft > Im Studio > Belohnung > Woche geschafft > Bewegung erkannt
+// Vorrang: Pause > Training läuft > Im Studio > Belohnung > Woche geschafft > Sport geschafft > Bewegung erkannt
 //          > Abend/Nacht > Supplemente > müde Muskeln nach einer Tour > Training heute > Sportart > Ruhetag.
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, place, reward, done, week, walk, sleepAsk, bed, night, training, tour, open, act, actDone, rest
+    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, open, act, actDone, rest
 }
 
 struct NowMoment: Equatable {
@@ -26,6 +26,7 @@ struct NowMoment: Equatable {
     var secondary: String? = nil
     var chips: [String] = []
     var tour: TourHint? = nil  // Vorschlag nach einer Tour (eigene Knöpfe, GlowrepTour.swift)
+    var sport: SportSession? = nil   // aufgezeichnete Einheit: der Knopf öffnet sie
     var links: [String] = []   // leise Antworten unter dem Knopf (Studio-Frage: „Nein“, „Hier wohne ich“)
     var night = false
     var key: String { kind.rawValue + "|" + lead + "|" + rest }
@@ -230,10 +231,29 @@ enum NowEngine {
 
     private static let words = ["", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben"]
 
-    // Erkannte Bewegung von der Uhr (Apple Health): Gehen, Wandern, Rad, Laufen in den letzten 3 Stunden, ab 10 min
+    // Sport aus Apple Health, der gerade fertig ist (höchstens 3 Stunden her, ab 10 min). Gehen fragt walk() nach.
+    static func sport(_ list: [SportSession], now: Date, state: NowState) -> SportSession? {
+        list.filter {
+            $0.name != "Gehen" && $0.end > now.addingTimeInterval(-3 * 3600) && $0.end <= now
+                && $0.minutes >= 10 && SportGate.on($0.sport) && !state.isSeen(sportID($0))
+        }.max { $0.end < $1.end }
+    }
+
+    static func sportID(_ s: SportSession) -> String { "sp|" + s.id.uuidString }
+
+    // „10,2 km in 1:00 h, Puls im Schnitt 148.“ Was fehlt, fällt weg
+    static func sportLine(_ s: SportSession) -> String {
+        let t = SportMath.time(s.minutes), time = "\(t.0)\u{00A0}\(t.1)"
+        var out = time
+        if let m = s.meters, m >= 1000 { out = "\(SportMath.km(m))\u{00A0}km in \(time)" }
+        if let h = s.avgHR, h > 0 { out += ", Puls im Schnitt \(Int(h.rounded()))" }
+        return out + "."
+    }
+
+    // Erkannte Bewegung von der Uhr (Apple Health): Gehen in den letzten 3 Stunden, ab 10 min
     static func walk(_ t: CoachToday?, now: Date, state: NowState) -> CoachWorkout? {
         (t?.workouts ?? []).filter {
-            ["Gehen", "Wandern", "Rad", "Laufen"].contains($0.name) && $0.end > now.addingTimeInterval(-3 * 3600)
+            $0.name == "Gehen" && $0.end > now.addingTimeInterval(-3 * 3600)
                 && $0.end.timeIntervalSince($0.start) >= 600 && !state.isSeen(walkID($0))
         }.max { $0.end < $1.end }
     }
@@ -262,7 +282,7 @@ enum NowEngine {
 
     static func pick(now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp], week: HomeWeek,
                      state: NowState, inStudio: Bool, studioSaved: Bool,
-                     studioName: String? = nil, ask: PlaceAsk? = nil) -> NowMoment {
+                     studioName: String? = nil, ask: PlaceAsk? = nil, sports: [SportSession] = []) -> NowMoment {
         let h = Calendar.current.component(.hour, from: now)
         let title = train.title ?? "Dein Training"
         let running = train.started != nil && train.finished == nil
@@ -329,12 +349,15 @@ enum NowEngine {
             return NowMoment(kind: .week, label: "Woche \(Calendar(identifier: .iso8601).component(.weekOfYear, from: now))",
                              lead: "Woche geschafft.", rest: rest, action: "Wochenrückblick")
         }
+        if let s = sport(sports, now: now, state: state) {
+            return NowMoment(kind: .sport, label: "Geschafft", lead: "\(s.title) geschafft.", rest: sportLine(s),
+                             action: "\(s.title) ansehen", sport: s, links: ["Weiter"])
+        }
         if let w = walk(t, now: now, state: state) {
             let mins = Int(w.end.timeIntervalSince(w.start) / 60)
-            let what = w.name == "Rad" ? "eine Radfahrt" : w.name == "Laufen" ? "einen Lauf" : "einen Spaziergang"
             return NowMoment(kind: .walk, label: "Bewegung erkannt", lead: "\(mins) Minuten unterwegs.",
-                             rest: "Deine Uhr hat \(what) erkannt. Was war es?",
-                             chips: w.name == "Laufen" ? ["Lauf", "Spaziergang", "Mit Hund"] : ["Spaziergang", "Mit Hund", "Rad"])
+                             rest: "Deine Uhr hat einen Spaziergang erkannt. Was war es?",
+                             chips: ["Spaziergang", "Mit Hund", "Rad"])
         }
         // Uhr nachts nicht getragen (Jonas 2026-12-20): morgens einmal nach der Nacht fragen, daraus schätzt celado
         // Schlaf und Erholung (GlowrepSleepManual.swift). Kommt vor dem Training, damit die Empfehlung passt.
@@ -433,7 +456,7 @@ enum NowEngine {
     }
 
     // Der Tag als Liste: Supplemente je Uhrzeit, Training oder Sportart, Schlafengehen
-    static func day(_ m: NowMoment, now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp]) -> [NowDayRow] {
+    static func day(_ m: NowMoment, now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp], sports: [SportSession] = []) -> [NowDayRow] {
         var rows: [(String, NowDayRow)] = []
         let byTime = Dictionary(grouping: supps, by: \.time)
         for (time, xs) in byTime {
@@ -452,7 +475,15 @@ enum NowEngine {
                                                        symbol: "dumbbell", done: train.finished != nil,
                                                        current: [.live, .gym, .training, .tour, .open, .reward, .done].contains(m.kind))))
         }
+        // Aufgezeichneter Sport mit Startzeit. Eine geplante Sportart und ihre Einheit sind eine Zeile.
+        let done = sports.filter { $0.day == GlowrepShared.day(now) && $0.minutes >= 10 }
+        for s in done {
+            rows.append((CoachMath.clock(s.start), NowDayRow(id: "w" + s.id.uuidString, time: CoachMath.clock(s.start), title: s.title, sub: s.line,
+                                                            symbol: s.symbol, done: true, current: m.sport?.id == s.id)))
+        }
+        var left = Dictionary(grouping: done, by: \.sport).mapValues(\.count)
         for (i, a) in train.acts.enumerated() {
+            if a.done, let n = left[a.sport], n > 0 { left[a.sport] = n - 1; continue }
             rows.append(("12:0\(i)", NowDayRow(id: "a\(i)", time: "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
                                               done: a.done, current: m.kind == .act && !a.done)))
         }
@@ -492,6 +523,8 @@ struct NowHome: View {
     var ready = true            // erst zeigen, wenn Plan und Health geladen sind: sonst wechselt der Satz sichtbar
     var onTop: (NowTop) -> Void = { _ in }
     @ObservedObject private var studio = NowStudio.shared
+    @ObservedObject private var sport = SportStore.shared
+    @Environment(\.openSport) private var openSport
     @ObservedObject private var phrase = NowPhrase.shared
     @ObservedObject private var theme = GlowTheme.shared
     @State private var review = false
@@ -506,7 +539,7 @@ struct NowHome: View {
         TimelineView(.everyMinute) { ctx in
             let m = NowEngine.pick(now: ctx.date, t: coach.today, train: train, supps: supps.items, week: week,
                                    state: state, inStudio: studio.inside, studioSaved: studio.saved,
-                                   studioName: studio.insideName, ask: studio.ask)
+                                   studioName: studio.insideName, ask: studio.ask, sports: sport.recent)
             Group {
                 if ready { content(m) } else { Color.clear.frame(height: max(minHeight, 320)) }
             }
@@ -570,8 +603,9 @@ struct NowHome: View {
             .transition(.opacity)
             // Dein Tag: alles, was heute ansteht, als ruhiger Faden (Jonas 2026-12-15: Home wirkte zu leer)
             if m.kind != .reward {
-                NowDayView(rows: NowEngine.day(m, now: Date(), t: coach.today, train: train, supps: supps.items), color: color) { r in
-                    if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { engine.show("today") }
+                NowDayView(rows: NowEngine.day(m, now: Date(), t: coach.today, train: train, supps: supps.items, sports: sport.recent), color: color) { r in
+                    if r.id.hasPrefix("w"), let s = sport.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
+                    else if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { engine.show("today") }
                 }
                 .padding(.top, 30)
             }
@@ -602,13 +636,13 @@ struct NowHome: View {
             HomeHeadRow(label: m.label, color: color)
                 .morphSource(MorphHead.home)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
-            Button { if m.kind != .place, m.kind != .sleepAsk { why = true } } label: {
+            Button { if m.kind == .sport { act(m) } else if m.kind != .place, m.kind != .sleepAsk { why = true } } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             // Bei Ort- und Schlaf-Frage tut der Satz nichts: dann auch kein Knopf für VoiceOver
             .accessibilityRemoveTraits(m.kind == .place || m.kind == .sleepAsk ? .isButton : [])
-            .accessibilityHint(m.kind == .place || m.kind == .sleepAsk ? "" : "Zeigt, worauf der Satz beruht")
+            .accessibilityHint(m.kind == .place || m.kind == .sleepAsk || m.kind == .sport ? "" : "Zeigt, worauf der Satz beruht")
             // KI-Satz (Funken): lange drücken zum Neu-Formulieren oder für eine Rückmeldung (Apple-Richtlinie: Retry + Feedback)
             .contextMenu {
                 if line.2 {
@@ -638,7 +672,7 @@ struct NowHome: View {
                 .padding(.top, 20)
             }
             // Zwei leise Wege: Begründung ansehen, und widersprechen, wenn das Leben dazwischenkommt
-            if m.kind != .place, m.kind != .sleepAsk {
+            if m.kind != .place, m.kind != .sleepAsk, m.kind != .sport {
                 HStack(spacing: 18) {
                     Button("Warum?") { why = true }
                     if [.training, .open, .gym].contains(m.kind), train.started == nil, train.finished == nil {
@@ -675,14 +709,16 @@ struct NowHome: View {
                     ForEach(Array(m.links.enumerated()), id: \.offset) { i, l in
                         Button(l) {
                             withAnimation(.smooth) {
-                                if m.kind == .sleepAsk {
+                                if let s = m.sport {
+                                    state.ack(NowEngine.sportID(s))
+                                } else if m.kind == .sleepAsk {
                                     CoachManual.later(GlowrepShared.day(Date()))
                                     coach.recompute()
                                 } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
                             }
                         }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(i == 0 && m.kind != .sleepAsk ? Glow.ink : Color.secondary)
+                            .foregroundStyle(i == 0 && m.kind != .sleepAsk && m.kind != .sport ? Glow.ink : Color.secondary)
                             .fixedSize()
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -721,6 +757,8 @@ struct NowHome: View {
                 state.ack("r|" + s.sid)
                 engine.js("(function(){try{openSummary(\(jsString(s.sid)));showSheet();}catch(e){}})()")
             }
+        case .sport:
+            if let s = m.sport { openSport(s); state.ack(NowEngine.sportID(s)) }
         case .week:
             state.ack("w|" + week.week)
             review = true
@@ -1564,7 +1602,7 @@ final class NowPhrase: ObservableObject {
 
     func refine(_ m: NowMoment) async {
         let k = id(m)
-        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, m.kind != .place, m.kind != .sleepAsk else { return }
+        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, m.kind != .place, m.kind != .sleepAsk, m.kind != .sport else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         #if canImport(FoundationModels)

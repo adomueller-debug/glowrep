@@ -22,11 +22,17 @@ struct SportSession: Identifiable, Hashable {
     var day: String            // Starttag
 }
 
+// Einzige Prüfstelle für „Deine Sportarten“: nicht gewählt = kein Moment auf Home, keine Trends-Zeile.
+// Aufgezeichnetes bleibt unter „Gemacht“. Bis es die Einstellung gibt, ist alles an.
+enum SportGate {
+    static func on(_ sport: String) -> Bool { true }
+}
+
 @MainActor
 final class SportStore: ObservableObject {
     static let shared = SportStore()
     @Published private(set) var recent: [SportSession] = []   // 30 Tage, neueste zuerst
-    private let store = HKHealthStore()
+    let store = HKHealthStore()
 
     // Zusätzliche Leserechte (Strecke und Route), siehe GlowrepCoach.readTypes
     nonisolated static var readTypes: Set<HKObjectType> {
@@ -46,7 +52,24 @@ final class SportStore: ObservableObject {
         let q = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: from, end: to, options: .strictStartDate))],
                                         sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 1000)
         guard let found = try? await q.result(for: store) else { return [] }
-        return Self.dedupe(found.filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix("com.adomueller.glowrep") }.map(Self.session))
+        let own = found.filter(Self.isOwn)
+        // Krafttraining, das die Trainings-App der Uhr parallel zu celado aufgezeichnet hat, steht schon als Training da
+        let other = found.filter { w in
+            guard !Self.isOwn(w) else { return false }
+            guard [.traditionalStrengthTraining, .functionalStrengthTraining, .coreTraining].contains(w.workoutActivityType) else { return true }
+            return !own.contains { min($0.endDate, w.endDate).timeIntervalSince(max($0.startDate, w.startDate)) >= w.endDate.timeIntervalSince(w.startDate) / 2 }
+        }
+        return Self.dedupe(other.map(Self.session))
+    }
+
+    nonisolated private static func isOwn(_ w: HKWorkout) -> Bool {
+        w.sourceRevision.source.bundleIdentifier.hasPrefix("com.adomueller.glowrep")
+    }
+
+    // Einheiten der letzten `days` Tage, heute eingeschlossen
+    func period(_ days: Int) async -> [SportSession] {
+        let now = Date(), cal = Calendar.current
+        return await sessions(from: cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now)) ?? now, to: now)
     }
 
     func workout(_ id: UUID) async -> HKWorkout? {

@@ -46,6 +46,15 @@ enum TourBridge {
         }
         guard let d = try? JSONSerialization.data(withJSONObject: list), let json = String(data: d, encoding: .utf8) else { return }
         _ = await engine.json("GW_ENDUR.set(\(json))")
+        await check(engine)
+    }
+
+    // Geplante Sportarten der letzten 7 Tage abhaken (GW_SPORT merkt sich nur den Haken, auf diesem iPhone)
+    private static func check(_ engine: GlowrepEngine) async {
+        let list: [[String: Any]] = SportStore.shared.recent.filter { $0.end > Date().addingTimeInterval(-7 * 86400) }
+            .map { ["id": $0.id.uuidString, "d": $0.day, "sp": $0.sport, "min": $0.minutes] }
+        guard !list.isEmpty, let d = try? JSONSerialization.data(withJSONObject: list), let json = String(data: d, encoding: .utf8) else { return }
+        _ = await engine.json("window.GW_SPORT?GW_SPORT.sync(\(json)):0")
     }
 }
 

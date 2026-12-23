@@ -116,7 +116,8 @@ struct TrendsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if data.loaded && data.sessions < 2 {
+            // Nur Sport, noch kaum Krafttraining: Liste zeigen, die Kraft-Karten weglassen
+            if data.loaded && data.sessions < 2 && sport.isEmpty {
                 empty
             } else {
                 Picker("Zeitraum", selection: Binding(get: { days }, set: { storedDays = $0 })) {
@@ -126,8 +127,8 @@ struct TrendsPage: View {
                 .sensoryFeedback(.selection, trigger: storedDays)
                 // Aufgefallen: die größten Veränderungen als Sätze (Jonas 2026-12-19, Idee aus Apples Health-App)
                 let notes = TrendsNoticed.build(data: data, today: coach.today, days: days)
-                if !notes.isEmpty { TrendsNoticedCard(items: notes).padding(.top, 18) }
-                carousel.padding(.top, 18)
+                if data.sessions >= 2 && !notes.isEmpty { TrendsNoticedCard(items: notes).padding(.top, 18) }
+                if data.sessions >= 2 || !data.loaded { carousel.padding(.top, 18) }
                 overview.padding(.top, 18)
                 if !data.records.isEmpty { bests.padding(.top, 26) }
             }
@@ -143,6 +144,7 @@ struct TrendsPage: View {
             }
             .presentationDetents([.medium])
         }
+        .task(id: "\(days)-\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { sport = await SportStore.shared.period(days).filter { SportGate.on($0.sport) } }
         .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
             if engine.ready {
                 await data.load(engine, days: days); await muscles.load(engine); await week.load(engine)
@@ -154,6 +156,7 @@ struct TrendsPage: View {
     // MARK: Drei Karten nebeneinander: wischen, links und rechts schaut die Nachbarkarte heraus (Jonas 2026-12-14)
 
     @State private var heroID: Int?
+    @State private var sport: [SportSession] = []     // Sport aus Apple Health im Zeitraum
     // Animation beim Sichtbarwerden jeder Karte (Jonas 2026-12-15): Kraftkurve zeichnet sich, Rhythmus-Felder
     // füllen sich Woche für Woche, Vergleich-Linien wachsen von damals nach heute, Wochenrückblick blendet ein.
     // Läuft jedes Mal, wenn eine Karte in die Mitte kommt oder Trends geöffnet wird. Reduce Motion: sofort fertig.
@@ -598,6 +601,17 @@ struct TrendsPage: View {
         VStack(spacing: 0) {
             row("Regelmäßigkeit", data.need > 0 ? "\(data.done) von \(data.need) geplanten Trainings" : "Trainings im Zeitraum", .training) {
                 weekBars
+            }
+            if !sport.isEmpty {
+                Divider().padding(.leading, 16)
+                let t = SportMath.time(sport.map(\.minutes).reduce(0, +))
+                row("Sport", SportSum.line(sport), .sport) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(t.0).font(.headline).monospacedDigit()
+                        Text(t.1).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                }
             }
             Divider().padding(.leading, 16)
             weightRow

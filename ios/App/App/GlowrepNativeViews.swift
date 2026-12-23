@@ -678,6 +678,9 @@ struct TabScreen: View {
                              if let h = hero {
                                  DayHero(node: h.with(["eyebrow": Self.heroEyebrow(week: week, training: h.raw["thread"] != nil)]))
                              }
+                             if tabID == "today", let d = week?.list("days").first(where: { $0.bool("sel") })?.str("date") {
+                                 SportDayList(day: d)
+                             }
                              // Trends: oben der Verlauf von Schlaf, Erholung und Belastung aus Apple Health
                              // Trends: ein Zeitraum für alles, dann Gesundheit, Training, Muskeln, Ziel und Steigerungen als Kacheln
                              if tabID == "progress" {
@@ -728,6 +731,7 @@ struct TabScreen: View {
                         ScoreDetail(kind: kind, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
                     }
                     // Trends-Kacheln: Knöpfe statt NavigationLinks (alle Kacheln stehen in einer Listenzeile)
+                    .modifier(SportPages())
                     .environment(\.openTrend) { r in coachDetail = nil; trendRoute = r }
                     .environment(\.openCoach, wideTrends ? { (k: CoachKind) in trendRoute = nil; coachDetail = k } : nil)
                     .navigationDestination(item: wideTrends ? Binding<TrendRoute?>.constant(nil) : $trendRoute) { r in
@@ -2589,6 +2593,7 @@ struct WeekView: View {
     var onPillsY: ((CGFloat) -> Void)? = nil
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
+    @ObservedObject private var sport = SportStore.shared
     @State private var band: [BandDay] = []
     @State private var center: String?
     @State private var width: CGFloat = 360
@@ -2766,6 +2771,8 @@ struct WeekView: View {
         let d = b.node
         let f = planFocus.focus(tag: d.str("tag"), rest: d.bool("rest")).0
         let sel = b.id == center, today = b.id == todayDay
+        // Ruhetag mit aufgezeichnetem Sport zählt als erledigt, ein Spaziergang nicht
+        let sported = sport.recent.contains { $0.day == b.id && $0.sport != "spazieren" }
         return Button { select(b.id) } label: {
             VStack(spacing: 5) {
                 // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)
@@ -2780,7 +2787,7 @@ struct WeekView: View {
                 // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
                 // Haken = erledigt, Ruhetag ohne Zeichen. Die Bedeutung steht zusätzlich in der Bedienungshilfe.
                 ZStack {
-                    if d.bool("logged") && f != .rest {
+                    if (d.bool("logged") && f != .rest) || (f == .rest && sported) {
                         Circle().fill(Glow.ink).frame(width: 15, height: 15)
                         Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(Glow.onInk)
                     } else if f == .yoga || f == .activity {
@@ -2808,7 +2815,7 @@ struct WeekView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(today ? "Heute, " : "")\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f.title)\(d.bool("logged") ? ", erledigt" : "")")
+        .accessibilityLabel("\(today ? "Heute, " : "")\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f == .rest && sported ? "Sport" : f.title)\(d.bool("logged") || (f == .rest && sported) ? ", erledigt" : "")")
     }
 }
 
