@@ -274,7 +274,7 @@ enum NowEngine {
         if running {
             let m = max(1, Int(now.timeIntervalSince(train.started ?? now) / 60))
             return NowMoment(kind: .live, label: "Training läuft", lead: "\(title) läuft.",
-                             rest: "Seit \(m) Minuten. Mach bei der nächsten Übung weiter.",
+                             rest: "Seit \(m) \(m == 1 ? "Minute" : "Minuten"). Mach bei der nächsten Übung weiter.",
                              action: "Weiter trainieren", secondary: liveSecondary(ask, studioSaved: studioSaved, inStudio: inStudio))
         }
         if inStudio && planned {

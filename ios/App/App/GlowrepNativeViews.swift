@@ -811,7 +811,12 @@ struct SheetScreen: View {
     // Übung per Foto (Kamera-Knopf in „Übung hinzufügen“)
     @ObservedObject private var photo = PhotoExerciseFlow.shared
 
+    // Hinweise (z. B. „Bitte dein Gewicht in kg eintragen“) lagen hinter dem Blatt und waren unsichtbar (KI-Tester 2026-12-23)
     var body: some View {
+        sheetContent.overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+    }
+
+    @ViewBuilder private var sheetContent: some View {
         let sheet = engine.sheet
         let nat = (sheet?.list("nodes") ?? []).first { $0.t == "nat" }
         let allBottom = nat?.str("kind") == "pain" ? [] : (sheet?.list("bottom") ?? [])
@@ -842,9 +847,16 @@ struct SheetScreen: View {
                         }
                     }
                     ToolbarItem(placement: .principal) {
+                        // Lange Fragen des Plan-Assistenten wurden mit „…“ gekürzt („Wie viel Erfahrung hast du mit Gewic…“,
+                        // KI-Tester 2026-12-23): im Assistenten zwei Zeilen, etwas kleiner, „Schritt x von 8“ nur bei kurzen Fragen.
+                        let title = sheet?.str("title") ?? ""
+                        let longQ = step && title.count > 26
                         VStack(spacing: 1) {
-                            if nat == nil { Text(sheet?.str("title") ?? "").font(.headline).lineLimit(1) }
-                            if !subtitle.isEmpty {
+                            if nat == nil {
+                                Text(title).font(longQ ? .subheadline.weight(.semibold) : .headline)
+                                    .lineLimit(longQ ? 2 : 1).multilineTextAlignment(.center).minimumScaleFactor(0.85)
+                            }
+                            if !subtitle.isEmpty && !longQ {
                                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
@@ -2677,9 +2689,13 @@ struct WeekView: View {
         // Kein Pfeil und kein Punkt über den Tagen mehr (Jonas 2026-12-15, Bild 7: orangener Pfeil schnitt den Rahmen).
         // Gewählter Tag = Rahmen, heute = Zahl in Graphit/Nebelblau.
         .overlay(alignment: todayIsLeft ? .leading : .trailing) { todayArrow }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            let changed = abs(w - width) > 0.5
+            width = w
+            if changed { recenter() }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("fitList")).minY } action: { y in onPillsY?(y) }
-        .sensoryFeedback(.selection, trigger: center)
+        .sensoryFeedback(.selection, trigger: center) { old, new in old != nil && new != nil }
         .onChange(of: center) { _, c in
             guard let c else { return }
             // erst wenn das Band ruht, wird der Tag gewählt
@@ -2727,6 +2743,17 @@ struct WeekView: View {
         band = list
         if let k = keep, list.contains(where: { $0.id == k }) { center = k }
         else { center = selDay ?? todayDay }
+        recenter()
+    }
+
+    // Beim ersten Öffnen stand das Band am Ende des Plans statt bei heute: die Position wurde gesetzt,
+    // bevor die Breite gemessen und der Rand berechnet war (KI-Tester 2026-12-23). Nach dem Layout neu setzen.
+    private func recenter() {
+        guard let c = center else { return }
+        DispatchQueue.main.async {
+            center = nil
+            DispatchQueue.main.async { if center == nil { center = c } }
+        }
     }
 
     private func select(_ id: String) {
@@ -2740,10 +2767,13 @@ struct WeekView: View {
         let sel = b.id == center, today = b.id == todayDay
         return Button { select(b.id) } label: {
             VStack(spacing: 5) {
+                // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)
                 Text(String((d.str("wd") ?? "").prefix(2)))
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.5)
                 Text(d.str("d") ?? "")
                     .font(.headline.monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.5)
                     .fontWeight(today ? .heavy : nil)
                     .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
                 // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
@@ -4360,6 +4390,17 @@ struct RestButtons: View {
     @State private var held = false
     var body: some View {
         HStack(spacing: 6) {
+            if !compact {
+                Button { engine.js("GW.restMinus()") } label: {
+                    Text("−15").font(Font.subheadline.weight(.semibold)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("15 Sekunden weniger Pause")
+            }
             Button {
                 if held { held = false; return }
                 engine.tap(node.str("plus"))
@@ -5248,7 +5289,8 @@ struct PlanGraph: View {
                     PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
                         .symbolSize(60)
                         .foregroundStyle(theme.day)
-                        .annotation(position: down ? .bottom : .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        // links vom Punkt, weg von der Kurve: lag sonst auf der Linie bzw. unter „+23 % Kraft“ (KI-Tester 2026-12-23)
+                        .annotation(position: down ? .bottomLeading : .topLeading, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                 }
@@ -5256,8 +5298,9 @@ struct PlanGraph: View {
                     .symbolSize(110)
                     .foregroundStyle(theme.day)
                     .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        // Hintergrundfarbe statt Weiß: im Dunkelmodus ist die Tagesfarbe hell (weiß auf weiß, KI-Tester 2026-12-23)
                         Text(node.str("end") ?? "")
-                            .font(.caption.weight(.bold)).foregroundStyle(.white)
+                            .font(.caption.weight(.bold)).foregroundStyle(Color(uiColor: .systemBackground))
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(theme.day, in: Capsule())
                     }

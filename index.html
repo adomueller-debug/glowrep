@@ -1639,7 +1639,7 @@ const EX = {
     back: () => `<rect x="150" y="112" width="40" height="30" rx="4" class="pf"/><line x1="146" y1="146" x2="192" y2="146" class="pr" stroke-width="5"/><line x1="152" y1="112" x2="150" y2="70" class="pr" stroke-width="5"/>`, focus: ['th'] },
 };
 EX.gobletslow = Object.assign({}, EX.gobletsq, { n: 'Goblet Squat, 3 s ablassen', cues: ['3 Sekunden nach unten', 'Bewusst leicht, Montag folgt', 'Fersen am Boden'], dur: 1.8 });
-EX.cablerow = Object.assign({}, EX.cablerow1, { n: 'Rudern (Kabel oder brustgestützt)' });
+EX.cablerow = Object.assign({}, EX.cablerow1, { n: 'Rudern (Kabel oder brustgestützt)', cues: ['Aufrecht sitzen oder Brust ans Polster', 'Ellbogen eng nach hinten ziehen', 'Schulter nicht hochziehen'] });
 
 /* ---------- animation ---------- */
 function framesTimeline(ex) {
@@ -4961,7 +4961,7 @@ const GW = window.GW = {
     const x = arr[j], was = !!(x && x.d);
     if (was) { arr[j] = Object.assign({}, x, { d: 0 }); GW.touch(L); return true; }
     const v = Object.assign({}, prefill(it, sid, j), x || {}), o = {};
-    for (const [f] of fieldsFor(t)) { o[f] = num(v[f]); if (o[f] == null) { toast('Bitte erst ' + (f === 'kg' ? 'das Gewicht' : 'einen Wert') + ' eintragen'); return false; } }
+    for (const [f] of fieldsFor(t)) { o[f] = num(v[f]); if (o[f] == null) { toast('Bitte erst ' + ({ kg: 'das Gewicht', reps: t === 'carry' ? 'die Strecke' : 'die Wiederholungen', sec: 'die Sekunden', min: 'die Minuten' }[f] || 'einen Wert') + ' eintragen'); return false; } }
     const prevBest = (() => { const b = baselineOf(it.ex), h = exHistory(it.ex, sid); let m = metricOf(b && b.src === 'manual' ? b : null, t); h.forEach(y => { const q = metricOf(y.best, t); if (q != null) m = m == null ? q : Math.max(m, q); }); return m; })();
     const todayBest = (() => { let m = null; arr.forEach((y, k) => { if (y && y.d && !y.w && k !== j) { const q = metricOf(bestOf([y], t), t); if (q != null) m = m == null ? q : Math.max(m, q); } }); return m; })();
     for (let k = 0; k < j; k++) if (!arr[k]) { const p = Object.assign({}, prefill(it, sid, k), { d: 0 }); delete p.pre; arr[k] = p; }
@@ -5048,6 +5048,8 @@ const GW = window.GW = {
   link(a, b) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssLinkToday(a, b); liveSig = ''; liveTick(); },
   unlink(list) { const L = GW.live() || GW.sel(); if (!L) return; GW.day(L); ssSplitToday(list); liveSig = ''; liveTick(); },
   restPlus() { if (!TM.end) return; if (TM.over) { TM.end = Date.now(); TM.total = 15; TM.over = 0; clearInterval(TM.id); TM.id = setInterval(tick, 250); } TM.end += 15000; TM.total += 15; tick(); restNative(true); },
+  // 15 s weniger (KI-Tester 2026-12-23: es gab nur +15); endet nie sofort, mindestens 1 s bleibt
+  restMinus() { if (!TM.end || TM.over) return; TM.end = Math.max(Date.now() + 1000, TM.end - 15000); TM.total = Math.max(15, TM.total - 15); tick(); restNative(true); },
   restSkip() { stopTimer(); setGo(); },
   // langes Drücken auf „+15 s“: diese Pausenlänge für die Übung merken
   restSave() {
@@ -5867,7 +5869,7 @@ $('#shBot').addEventListener('click', e => {
   if (t.id === 'preSwap') { const i = +t.dataset.i; if (t.dataset.k === 'warm') GW.wswap(i); else GW.swap(i); return; }
   if (t.id === 'preDel') { const i = +t.dataset.i, k = t.dataset.k; hideSheet(); GW.rm(k === 'warm' ? 'warm' : 'ex', i); return; }
   if (t.id === 'gaBack') { if (GA.step > 0) { GA.step--; renderGA(); } return; }
-  if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast('Bitte dein Gewicht in kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
+  if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast(v == null ? 'Bitte dein Gewicht in kg eintragen' : 'Bitte ein Gewicht zwischen 30 und 250 kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
   if (t.id === 'gaSave') {
     const a = GA.a; const before = overall().pct;
     S.profile.plan = { goal: a.goal, span: a.span, exp: a.exp, pain: a.pain, rate: a.rate, date: today() };
@@ -6600,7 +6602,10 @@ function pauseEnd() {
   delete S.profile.pause; persist('profile'); try { renderToday(); } catch (e) { }
 }
 function weekNeed(wk) {
-  let off = 0; for (let i = 0; i < 7; i++) { const dt = addDays(wk, i); if (pauseOn(dt) && dayKeyFor(dt) in DAYS) off++; }
+  // Trainingstage vor dem Planstart zählen nicht als verpasst (neues Konto am Mittwoch: „1 von 14“, KI-Tester 2026-12-23)
+  const mp = S.profile.myPlan, st = mp && !mp.legacy ? (mp.start || PLAN_START) : PLAN_START;
+  if (addDays(wk, 6) < st) return 0;
+  let off = 0; for (let i = 0; i < 7; i++) { const dt = addDays(wk, i); if (dayKeyFor(dt) in DAYS && (dt < st || pauseOn(dt))) off++; }
   return Math.max(0, perWeek() - off);
 }
 // Tage dieser Woche für Home („Dein Rhythmus“): geplant, erledigt, Ruhetag, Pause
@@ -9599,7 +9604,7 @@ const RDL = (prop, w, dz = 0, g = {}) => ({
     [1, O({ p: [0, .895, .32], r: [1.5, 0, 0], hd: -.1 }, H2(w, .4, -.04 + dz))],
   ],
   act: { ham: [[0, .2], [.55, .6], [1, 1]], glute: [[0, .3], [.55, .55], [1, .85]], erector: [[0, .12], [.55, .35], [1, .5]], fore: [[0, .3], [1, .4]] },
-  cueOf: tl => tl.ph === 'hold0' ? 'Knie leicht gebeugt, Rücken gerade' : tl.ph === 'ecc' ? (tl.c < .45 ? 'Hüfte nach hinten schieben' : 'Stange eng an den Beinen runter') : tl.ph === 'hold' ? 'Dehnung hinten im Oberschenkel' : 'Hüfte nach vorn, Po anspannen',
+  cueOf: tl => tl.ph === 'hold0' ? 'Knie leicht gebeugt, Rücken gerade' : tl.ph === 'ecc' ? (tl.c < .45 ? 'Hüfte nach hinten schieben' : 'Gewicht eng an den Beinen runter') : tl.ph === 'hold' ? 'Dehnung hinten im Oberschenkel' : 'Hüfte nach vorn, Po anspannen',
   pr: [prop], cam: [.95, .15], con: 'BA', tc: 1.3, te: 2.2, h2: .5, lb: ['Hüfte nach vorn', 'Hüfte nach hinten'],
 });
 const MOT = {
