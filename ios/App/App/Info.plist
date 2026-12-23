@@ -79,7 +79,7 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Damit celado dich auch bei geschlossener App begrüßt, wenn du ins Studio kommst. Geprüft werden nur deine gemerkten Studios, nichts wird gesendet.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>celado liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte sowie Alter und Geschlecht aus Apple Health. Daraus berechnet celado direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
+	<string>celado liest dein Körpergewicht (z. B. von deiner Waage), deinen Puls im Training, aktive Kalorien, Ruhepuls, Herzfrequenzvariabilität, Schlaf mit Schlafphasen, Atemfrequenz, Hauttemperatur, Schritte, Trainings mit Strecke und Route sowie Alter und Geschlecht aus Apple Health. Daraus berechnet celado direkt auf dem iPhone deine Werte für Schlaf, Erholung und Belastung.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>celado speichert deine Trainings als Workouts und dein Körpergewicht in Apple Health.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

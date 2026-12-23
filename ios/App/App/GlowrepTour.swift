@@ -1,0 +1,406 @@
+import SwiftUI
+
+// MARK: - Kraftplan passt sich an Touren an (Jonas 2026-12-24)
+// Touren, Läufe usw. aus Apple Health zählen in die Muskel-Erholung. Passt das heutige Training nicht dazu, schlägt Home
+// einen Tausch oder ein leichteres Training vor. „Plan anpassen lassen“ fragt nach dem Grund und ordnet dann 7 Tage.
+// Rechnen und Entscheiden: window.GW_ENDUR in index.html. Spec: docs/superpowers/specs/2026-12-24-touren-kraftplan-design.md
+
+struct TourHint: Equatable {
+    var swap = false
+    var lead = "", rest = "", button = "", ease = "", until = ""
+    var ids: [String] = []
+
+    init?(_ o: [String: Any]?) {
+        guard let o, let l = o["lead"] as? String else { return nil }
+        swap = o["mode"] as? String == "swap"
+        lead = l
+        rest = o["rest"] as? String ?? ""
+        button = o["btn"] as? String ?? ""
+        ease = o["ease"] as? String ?? "Leichter"
+        until = o["until"] as? String ?? ""
+        ids = o["ids"] as? [String] ?? []
+    }
+}
+
+// „War locker“: diese Einheiten zählen nur halb. Nur die Kennung, nur auf dem iPhone.
+enum TourEasy {
+    private static let key = "celado.tour.easy"
+    static var ids: [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
+    static func set(_ id: String, _ on: Bool) {
+        var l = ids.filter { $0 != id }
+        if on { l.append(id) }
+        UserDefaults.standard.set(Array(l.suffix(50)), forKey: key)
+    }
+}
+
+@MainActor
+enum TourBridge {
+    // Übergibt die Einheiten der letzten 4 Tage an die Rechnung (dort nur im Speicher, nie im Profil)
+    static func push(_ engine: GlowrepEngine) async {
+        let raw = GlowrepCoach.shared.raw, easy = Set(TourEasy.ids)
+        let list: [[String: Any]] = SportStore.shared.recent.filter { $0.end > Date().addingTimeInterval(-4 * 86400) }.map { s in
+            var o: [String: Any] = ["id": s.id.uuidString, "sp": s.name == "Langlauf" ? "langlauf" : s.sport,
+                                    "end": s.end.timeIntervalSince1970 * 1000, "min": s.minutes, "easy": easy.contains(s.id.uuidString)]
+            if let raw, let l = CoachMath.sessionLoad(raw: raw, start: s.start, end: s.end) { o["load"] = l }
+            return o
+        }
+        guard let d = try? JSONSerialization.data(withJSONObject: list), let json = String(data: d, encoding: .utf8) else { return }
+        _ = await engine.json("GW_ENDUR.set(\(json))")
+    }
+}
+
+extension CoachMath {
+    // Trainingsimpuls einer Einheit aus dem Minutenpuls. nil, wenn der Puls weniger als die Hälfte der Zeit abdeckt.
+    static func sessionLoad(raw: CoachRaw, start: Date, end: Date) -> Double? {
+        let minutes = end.timeIntervalSince(start) / 60
+        guard minutes > 0 else { return nil }
+        let days = Set([GlowrepShared.day(start), GlowrepShared.day(end)])
+        let measured = days.reduce(0) { n, d in n + (raw.hrMinutes[d] ?? []).filter { $0.0 >= start && $0.0 < end }.count }
+        guard Double(measured) >= minutes / 2 else { return nil }
+        return days.reduce(0.0) { sum, d in
+            sum + loadBits(raw: raw, day: d).filter { $0.zone <= 2 && $0.t >= start && $0.t < end }.reduce(0.0) { $0 + $1.trimp }
+        }
+    }
+}
+
+// MARK: - Knöpfe unter dem Vorschlag auf Home
+
+struct TourActions: View {
+    let hint: TourHint
+    let run: (String) -> Void       // JS-Aufruf, danach lädt Home neu
+    let plan: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Button(hint.swap ? hint.button : hint.ease) { run(hint.swap ? "GW_ENDUR.swap()" : "GW_ENDUR.ease()") }
+                .buttonStyle(NowPrimaryStyle())
+            if hint.swap {
+                // Bei großer Schrift untereinander statt abgeschnitten
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { ease; keep }
+                    VStack(spacing: 10) { ease; keep }
+                }
+            } else { keep }
+            Button(action: plan) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.onSoft)
+                        .frame(width: 34, height: 34).background(Glow.soft, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Plan anpassen lassen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                        Text("celado ordnet die nächsten 7 Tage").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+        }
+    }
+
+    private var ease: some View { side(hint.ease) { run("GW_ENDUR.ease()") } }
+    private var keep: some View { side("Wie geplant") { run("GW_ENDUR.skip()") } }
+
+    private func side(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).fixedSize()
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - „Plan anpassen lassen“: Grund bestätigen, dann das Ergebnis
+
+struct TourSheetHost: ViewModifier {
+    @Binding var hint: TourHint?
+    let reload: () async -> Void
+    @EnvironmentObject var engine: GlowrepEngine
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear.sheet(isPresented: Binding(get: { hint != nil }, set: { if !$0 { hint = nil } })) {
+                if let h = hint { TourPlanSheet(hint: h, reload: reload).environmentObject(engine) }
+            }
+        }
+    }
+}
+
+struct TourPlanSheet: View {
+    let hint: TourHint
+    let reload: () async -> Void
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var off: Set<String> = []      // abgewählt = war locker
+    @State private var days: [Day]?
+    @State private var changed = 0
+    @State private var canUndo = false
+    @State private var busy = false
+
+    struct Day: Identifiable { let id: String; let wd: String; let title: String; let kind: String; let from: String }
+
+    private var units: [SportSession] {
+        hint.ids.compactMap { id in SportStore.shared.recent.first { $0.id.uuidString == id } }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let days { result(days) } else { reason }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .navigationTitle(days == nil ? "Ist das der Grund?" : changed > 0 ? "Plan angepasst" : "Plan bleibt")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: days == nil ? .cancellationAction : .confirmationAction) {
+                    Button(days == nil ? "Abbrechen" : "Fertig") { dismiss() }
+                }
+            }
+        }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder private var reason: some View {
+        VStack(spacing: 10) {
+            ForEach(units) { s in
+                if units.count > 1 {
+                    Button { if off.contains(s.id.uuidString) { off.remove(s.id.uuidString) } else { off.insert(s.id.uuidString) } } label: {
+                        unit(s, on: !off.contains(s.id.uuidString))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(off.contains(s.id.uuidString) ? [] : .isSelected)
+                } else { unit(s, on: nil) }
+            }
+        }
+        Text(units.count > 1 ? hint.until + " Was locker war, kannst du abwählen." : hint.until)
+            .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        Button("Stimmt, Plan anpassen") { adjust() }
+            .buttonStyle(NowPrimaryStyle())
+            .disabled(busy || (!units.isEmpty && off.count == units.count))
+            .padding(.top, 4)
+        Button("War locker, Plan so lassen") { easy() }
+            .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .disabled(busy)
+    }
+
+    private func unit(_ s: SportSession, on: Bool?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: s.symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.onSoft)
+                .frame(width: 42, height: 42).background(Glow.soft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(s.name), \(Self.when(s.start))").font(.body.weight(.semibold))
+                Text(Self.facts(s)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let on {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
+                    .foregroundStyle(on ? Glow.ink : Color.secondary).accessibilityHidden(true)
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func result(_ days: [Day]) -> some View {
+        Text(changed > 0 ? "Deine müden Muskeln bekommen mehr Ruhe. Das gilt nur für diese Tage, dein fester Plan bleibt."
+                         : "Es gibt gerade nichts zu ändern. Kein anderer Tag passt besser, oder deine Muskeln sind bis dahin erholt.")
+            .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 0) {
+            ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
+                HStack(spacing: 12) {
+                    Text(d.wd).font(.subheadline.weight(.bold)).foregroundStyle(.secondary).fixedSize().frame(minWidth: 28, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(d.title).font(.body.weight(.semibold))
+                        Text(d.kind == "swap" ? "statt \(d.from)" : d.kind == "ease" ? "müde Muskeln mit weniger Gewicht" : "wie geplant")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if !d.kind.isEmpty {
+                        Text(d.kind == "swap" ? "getauscht" : "leichter").font(.caption.weight(.bold)).foregroundStyle(Glow.onSoft)
+                            .fixedSize().padding(.horizontal, 9).padding(.vertical, 5).background(Glow.soft, in: Capsule())
+                    }
+                }
+                .padding(.vertical, 12).padding(.horizontal, 14)
+                .overlay(alignment: .top) { if i > 0 { Divider().padding(.leading, 14) } }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        if canUndo {
+            Button("Rückgängig") {
+                Task {
+                    _ = await engine.json("GW_ENDUR.undo()")
+                    await reload()
+                    dismiss()
+                }
+            }
+            .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    private func adjust() {
+        busy = true
+        Task {
+            for s in units { TourEasy.set(s.id.uuidString, off.contains(s.id.uuidString)) }
+            await TourBridge.push(engine)
+            let o = await engine.json("GW_ENDUR.adjust()") as? [String: Any]
+            changed = (o?["n"] as? NSNumber)?.intValue ?? 0
+            canUndo = await engine.json("GW_ENDUR.canUndo()") as? Bool ?? false
+            await reload()
+            busy = false
+            withAnimation(.smooth) {
+                days = (o?["days"] as? [[String: Any]] ?? []).map {
+                    Day(id: $0["d"] as? String ?? UUID().uuidString, wd: $0["wd"] as? String ?? "", title: $0["title"] as? String ?? "",
+                        kind: $0["kind"] as? String ?? "", from: $0["from"] as? String ?? "")
+                }
+            }
+        }
+    }
+
+    private func easy() {
+        busy = true
+        Task {
+            for s in units { TourEasy.set(s.id.uuidString, true) }
+            _ = await engine.json("GW_ENDUR.skip()")
+            await reload()
+            dismiss()
+        }
+    }
+
+    static func when(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "heute" }
+        if cal.isDateInYesterday(d) { return "gestern" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EEEE"
+        return f.string(from: d)
+    }
+
+    static func facts(_ s: SportSession) -> String {
+        var p = [CoachMath.hm(s.minutes)]
+        if let m = s.meters, m >= 100 {
+            p.append((m / 1000).formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(m >= 20000 ? 0 : 1))) + " km")
+        }
+        if let h = s.avgHR { p.append("Puls Ø \(Int(h.rounded()))") }
+        return p.joined(separator: ", ")
+    }
+}
+
+// MARK: - Abschnitt für die Detailseite einer Einheit: was die Muskeln noch spüren
+
+struct SportMuscleEffect: View {
+    let session: SportSession
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var rows: [Row] = []
+    @State private var easy = false
+
+    struct Row: Identifiable { let id: String; let load: Double; let hours: Int }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !rows.isEmpty {
+                HomeSectionTitle(text: "Das spüren deine Muskeln noch")
+                HomeCard {
+                    VStack(spacing: 12) {
+                        ForEach(rows) { r in
+                            HStack(spacing: 10) {
+                                Text(r.id).font(.subheadline.weight(.semibold)).fixedSize()
+                                Spacer(minLength: 8)
+                                Text(r.hours == 0 ? "bereit" : "noch " + MuscleGroupRecovery.duration(r.hours, dative: false))
+                                    .font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                                Circle().fill(r.load > 0.5 ? Color.orange : r.load > 0.15 ? Color.yellow : Color.green)
+                                    .frame(width: 10, height: 10).accessibilityHidden(true)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                Button(easy ? "Doch voll zählen" : "War locker, weniger zählen") {
+                    TourEasy.set(session.id.uuidString, !easy)
+                    Task { await load() }
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        easy = TourEasy.ids.contains(session.id.uuidString)
+        await TourBridge.push(engine)
+        let l = await engine.json("GW_ENDUR.effect(\(jsString(session.id.uuidString)))") as? [[String: Any]] ?? []
+        rows = l.map { Row(id: $0["n"] as? String ?? "", load: ($0["f"] as? NSNumber)?.doubleValue ?? 0, hours: ($0["hrs"] as? NSNumber)?.intValue ?? 0) }
+    }
+}
+
+// MARK: - Einstellungen > Apple Health > Andere Apps verbinden
+// Einziger Ort mit fremden App-Namen (Jonas 2026-12-24): nur Text, keine Logos.
+
+struct ConnectAppsPage: View {
+    private struct Guide: Identifiable { let id: String; let steps: [String]; var note: String? = nil }
+    private static let noHRV = "Die Herzfrequenzvariabilität kommt nicht mit. Deine Erholung bleibt deshalb vorläufig."
+    private let guides = [
+        Guide(id: "Strava", steps: ["Im Reiter „Du“ oben auf das Zahnrad tippen", "„Apps und Geräte verwalten“, dann „Gesundheit“ öffnen", "Verbinden und „An Health senden“ einschalten"],
+              note: "Zeichnest du mit einer Uhr oder einem Radcomputer auf, verbinde auch dessen App. Von dort kommen meist mehr Daten."),
+        Guide(id: "Whoop", steps: ["In den App-Einstellungen „Integrationen“ öffnen", "„Apple Health“ wählen und verbinden", "Alle Kategorien erlauben"], note: noHRV),
+        Guide(id: "Garmin", steps: ["In Garmin Connect „Mehr“, dann „Einstellungen“ öffnen", "„Verbundene Apps“, dann „Apple Health“ wählen", "Alle Kategorien erlauben"], note: noHRV),
+        Guide(id: "Coros", steps: ["Im Profil die Einstellungen öffnen", "„Drittanbieter-Apps“, dann „Apple Health“ wählen", "Alle Kategorien erlauben"], note: noHRV),
+        Guide(id: "Oura", steps: ["Oben links das Menü, dann „Einstellungen“ öffnen", "Unter „Datenfreigabe“ „Apple Health“ wählen", "Verbindung einschalten"], note: noHRV),
+        Guide(id: "Polar", steps: ["In Polar Flow „Mehr“, dann die allgemeinen Einstellungen öffnen", "„Apple Health“ einschalten", "Alle Kategorien erlauben"], note: noHRV),
+        Guide(id: "Fitbit", steps: ["In der App Google Health „Verbindungen“ öffnen", "„Apps und Dienste“, dann „Apple Health“ wählen", "Alle Kategorien erlauben"])
+    ]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(guides) { g in
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(Array(g.steps.enumerated()), id: \.offset) { i, s in
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit()
+                                    Text(s).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            if let n = g.note {
+                                Text(n).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .font(.subheadline)
+                        .padding(.vertical, 6)
+                    } label: { Text(g.id).font(.body.weight(.semibold)) }
+                }
+            } header: { Text("In der anderen App einschalten") } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("celado liest alles aus Apple Health. Schreibt deine App dorthin, erscheinen Touren, Puls und Schlaf hier von selbst.")
+                    Text("Tragen zwei Apps dieselbe Tour ein, zählt celado sie nur einmal. Die Menüs können je nach Version etwas anders heißen.")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .readableWidth()
+        .navigationTitle("Andere Apps verbinden")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
