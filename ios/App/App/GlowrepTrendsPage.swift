@@ -54,8 +54,8 @@ final class TrendsPageData: ObservableObject {
             if(t==='w'&&ref!=null&&inR.length){var mx=Math.max.apply(null,inR.map(function(x){return x.best.kg||0;})),rk=Math.max.apply(null,bef.map(function(x){return x.best.kg||0;})),g=mx-rk;
               if(g>0&&(!gn||g/Math.max(1,rk)>gn.r))gn={n:EX[ex].n,d:g,r:g/Math.max(1,rk),pts:[rk].concat(inR.map(function(x){return x.best.kg||0;}))};}});
           var kr=days.map(function(d){var s=0,n=0;exs.forEach(function(e){var ref=e.ref,best=ref;e.pts.forEach(function(q){if(q[0]<=d){if(ref==null){ref=q[1];best=q[1];}if(q[1]>best)best=q[1];}});if(ref&&ref>0){s+=best/ref;n++;}});return [d,n?s/n*100:100];});
-          var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=(S.profile.actDone||{})[dt],pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
-            cp.push(dt>td?'f':gym[dt]?'k':(act&&Object.keys(act).length)?'y':pauseOn(dt)?'p':(pl&&dt<td)?'x':'');}
+          var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=actAny(dt),pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
+            cp.push(dt>td?'f':gym[dt]?'k':act?'y':pauseOn(dt)?'p':(pl&&dt<td)?'x':'');}
           var dn=0,nd=0,wk=monday(from);for(;wk<=td;wk=addDays(wk,7)){var c=weekCount(wk),need=weekNeed(wk);
             if(wk===monday(td)){var so=0;for(var j=0;j<7;j++){var q=addDays(wk,j);if(q<=td&&(dayKeyFor(q) in DAYS)&&!pauseOn(q))so++;}need=Math.min(need,Math.max(so,c));}
             dn+=Math.min(c,need);nd+=need;}

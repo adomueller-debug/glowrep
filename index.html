@@ -3184,7 +3184,7 @@ function weekDayData(off) {
   return weekDates(off).map(dt => {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
-    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || actAny(dt);
     const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
   });
@@ -3195,7 +3195,7 @@ window.GW_DAYS = function (from, n) { try { const sel = curDate(), td = today();
   const done = new Set(Object.values(S.sessions).filter(x => x && x.date && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))).map(x => x.date));
   return Array.from({ length: n }, (_, i) => addDays(from, i)).map(dt => {
   const d = parseISO(dt), k = dayKeyFor(dt), ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
-  const logged = done.has(dt) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+  const logged = done.has(dt) || actAny(dt);
   const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
   return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
 }); } catch (e) { return null; } };
@@ -3215,7 +3215,7 @@ function weekStrip() {
   days.forEach(dt => {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
-    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || actAny(dt);
     const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     h += `<button data-date="${dt}" aria-pressed="${dt === sel}" class="${dt === td ? 'is-today' : ''} ${k === 'R' && !ac.length ? 'rest' : ''}"><small>${WD[d.getDay()].slice(0, 2)}</small><b class="num">${d.getDate()}</b><span class="tag">${tag}</span>${logged ? '<i class="ld"></i>' : ''}</button>`;
   });
@@ -6606,7 +6606,7 @@ $('#sheet').addEventListener('click', e => {
 const isDeloadWeek = wk => (S.profile.deload || []).includes(wk);
 function weekCount(wk) {
   const gym = new Set(sessionsSorted().filter(([, s]) => s.date >= wk && s.date < addDays(wk, 7) && s.day && s.day !== 'Y').map(([, s]) => s.date));
-  const extra = Object.keys(S.profile.actDone || {}).filter(dt => dt >= wk && dt < addDays(wk, 7) && !gym.has(dt) && Object.keys(S.profile.actDone[dt] || {}).length).length;
+  const extra = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(wk, i)).filter(dt => !gym.has(dt) && actAny(dt)).length;
   return rangeStats(wk, addDays(wk, 7)).trainings + extra;
 }
 // Pause (krank, verletzt, Auszeit): geplante Trainingstage in der Pause zählen für die Serie als erfüllt,
@@ -6636,7 +6636,7 @@ function weekPlanDays() {
     const k = dayKeyFor(dt), train = k in DAYS;
     const lv = liveSid();
     const done = Object.entries(S.sessions).some(([id, x]) => id !== lv && x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
-    const act = Object.keys((S.profile.actDone || {})[dt] || {}).length > 0;
+    const act = actAny(dt);
     // eingetragene Sportart (Yoga, Padel …) an dem Tag: kein Ruhetag, sondern diese Einheit
     const sp = actsFor(dt).map(a => a.sp);
     return { d: WD[parseISO(dt).getDay()].slice(0, 2), dt, train, yoga: k === 'Y' || (!train && sp[0] === 'yoga'), done, act, sp: sp[0] || null, pause: pauseOn(dt), today: dt === td, future: dt > td };
@@ -6749,7 +6749,37 @@ function actsFor(dt) {
 const actName = a => a.sp === 'andere' ? (a.n || 'Aktivität') : SPORT[a.sp][1];
 const actIc = a => SPORT[a.sp][2];
 const actDur = a => fmtMin((+a.min || 0) * 60);
-const actDone = (dt, id) => !!(((S.profile.actDone || {})[dt] || {})[id]);
+// Aufgezeichneter Sport hakt Geplantes ab. Der Haken kommt aus Apple Health und bleibt deshalb auf dem iPhone
+// (localStorage), nicht in S.profile. on = von selbst abgehakt, off = vom Nutzer weggenommen: bleibt weg.
+const ACT_AUTO = 'glowrep.sport.auto';
+const actAuto = () => { try { return Object.assign({ on: {}, off: {} }, JSON.parse(localStorage.getItem(ACT_AUTO))); } catch (e) { return { on: {}, off: {} }; } };
+const actHand = (dt, id) => !!(((S.profile.actDone || {})[dt] || {})[id]);
+const actDone = (dt, id) => actHand(dt, id) || !!((actAuto().on[dt] || {})[id]);
+const actAny = dt => Object.keys((S.profile.actDone || {})[dt] || {}).length > 0 || Object.keys(actAuto().on[dt] || {}).length > 0;
+function actAutoSet(dt, id, on) {
+  const A = actAuto(), old = addDays(today(), -400);
+  [A.on, A.off].forEach(m => { Object.keys(m).forEach(d => { if (d < old) delete m[d]; }); if (m[dt]) { delete m[dt][id]; if (!Object.keys(m[dt]).length) delete m[dt]; } });
+  const m = on ? A.on : A.off; (m[dt] = m[dt] || {})[id] = 1; localStorage.setItem(ACT_AUTO, JSON.stringify(A));
+}
+function actToggle(dt, id) {
+  const was = actDone(dt, id), m = S.profile.actDone = Object.assign({}, S.profile.actDone), day = m[dt] = Object.assign({}, m[dt]);
+  if (was) { delete day[id]; if ((actAuto().on[dt] || {})[id]) actAutoSet(dt, id, false); } else day[id] = 1;
+  if (!Object.keys(day).length) delete m[dt];
+  return !was;
+}
+window.GW_SPORT = {
+  // Einheiten { id, d, sp, min }: je Einheit höchstens eine offene Aktivität gleicher Sportart am selben Tag. Liefert die Zahl neuer Haken.
+  sync(list) {
+    let n = 0; const by = {}; (list || []).forEach(e => { if (e && e.d && e.sp) { const k = e.d + '|' + e.sp; by[k] = (by[k] || 0) + 1; } });
+    Object.keys(by).forEach(k => {
+      const [d, sp] = k.split('|'), A = actAuto(), same = actsFor(d).filter(a => a.sp === sp);
+      let free = by[k] - same.filter(a => actDone(d, a.id) || (A.off[d] || {})[a.id]).length;
+      same.forEach(a => { if (free > 0 && !actDone(d, a.id) && !(A.off[d] || {})[a.id]) { actAutoSet(d, a.id, true); free--; n++; } });
+    });
+    if (n) { hcClear(); try { renderToday(); } catch (e) { } }
+    return n;
+  }
+};
 const intPill = i => `<b class="int-p i${i}">${INT[i][0]}</b>`;
 const isRemoved = dt => (S.profile.ovr || {})[dt] === 'R';
 function actLine(ac, when) {
@@ -7385,7 +7415,7 @@ $('#app').addEventListener('click', e => {
   if (t.id === 'actPlanAdd') { openAct(null, 'plan'); return; }
   if (t.dataset.actedit) { openAct(t.dataset.actedit, 'day'); return; }
   if (t.dataset.actplan) { openAct(t.dataset.actplan, 'plan'); return; }
-  if (t.dataset.actdone) { const d = curDate(), id = t.dataset.actdone, m = S.profile.actDone = Object.assign({}, S.profile.actDone), day = m[d] = Object.assign({}, m[d]); if (day[id]) delete day[id]; else { day[id] = 1; if (navigator.vibrate) navigator.vibrate(12); } if (!Object.keys(day).length) delete m[d]; persist('profile'); hcClear(); renderToday(); return; }
+  if (t.dataset.actdone) { if (actToggle(curDate(), t.dataset.actdone) && navigator.vibrate) navigator.vibrate(12); persist('profile'); hcClear(); renderToday(); return; }
   if (t.id === 'dayDel') { openDayDel(); return; }
 });
 $('#sheet').addEventListener('click', e => {

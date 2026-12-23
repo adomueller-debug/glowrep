@@ -1,0 +1,67 @@
+// Tests „Aufgezeichneter Sport hakt Geplantes ab“ (GW_SPORT in index.html). Start: node tests/sport.test.js
+const path = require('path');
+const { chromium } = require('playwright');
+const assert = require('assert');
+const T = [];
+const test = (name, fn) => T.push([name, fn]);
+
+const setup = () => {
+  S.profile.acts = [{ id: 'a1', sp: 'joggen', min: 60, int: 1, d: today() }];
+  window.run = o => Object.assign({ id: 'GEHEIM', d: today(), sp: 'joggen', min: 58 }, o);
+};
+
+test('Lauf hakt geplantes Joggen ab, zweites Mal ist nichts neu', async p => {
+  const r = await p.evaluate(() => [GW_SPORT.sync([run()]), actDone(today(), 'a1'), GW_SPORT.sync([run()])]);
+  assert.deepStrictEqual(r, [1, true, 0]);
+});
+test('Ski hakt Joggen nicht ab und legt nichts an', async p => {
+  const r = await p.evaluate(() => [GW_SPORT.sync([run({ sp: 'ski', min: 200 })]), actDone(today(), 'a1'), S.profile.acts.length]);
+  assert.deepStrictEqual(r, [0, false, 1]);
+});
+test('ein Lauf hakt nur eine von zwei Einheiten ab, zwei Läufe beide', async p => {
+  const r = await p.evaluate(() => {
+    S.profile.acts.push({ id: 'a2', sp: 'joggen', min: 30, int: 1, d: today() });
+    const one = GW_SPORT.sync([run()]), n = ['a1', 'a2'].filter(i => actDone(today(), i)).length;
+    return [one, n, GW_SPORT.sync([run(), run({ id: 'z' })]), actDone(today(), 'a2')];
+  });
+  assert.deepStrictEqual(r, [1, 1, 1, true]);
+});
+test('schon von Hand abgehakt: nichts Neues', async p => {
+  const r = await p.evaluate(() => { S.profile.actDone = { [today()]: { a1: 1 } }; return GW_SPORT.sync([run()]); });
+  assert.strictEqual(r, 0);
+});
+test('Haken weggenommen: bleibt weg, von Hand geht er wieder', async p => {
+  const r = await p.evaluate(() => {
+    GW_SPORT.sync([run()]); const tap = () => { actToggle(today(), 'a1'); return actDone(today(), 'a1'); };
+    return [tap(), GW_SPORT.sync([run()]), actDone(today(), 'a1'), tap()];
+  });
+  assert.deepStrictEqual(r, [false, 0, false, true]);
+});
+test('Tag gilt als erledigt (Wochenleiste)', async p => {
+  const r = await p.evaluate(() => { const f = () => GW_DAYS(today(), 1)[0].logged; const a = !!f(); GW_SPORT.sync([run()]); return [a, !!f()]; });
+  assert.deepStrictEqual(r, [false, true]);
+});
+test('nichts davon im Profil oder in den Trainings (die gehen auf den Server)', async p => {
+  const r = await p.evaluate(() => { const b = JSON.stringify([S.profile, S.sessions]); GW_SPORT.sync([run()]); return [b === JSON.stringify([S.profile, S.sessions]), JSON.stringify(Object.assign({}, localStorage)).includes('GEHEIM')]; });
+  assert.deepStrictEqual(r, [true, false]);
+});
+test('kaputter Speicher stört nicht', async p => {
+  const r = await p.evaluate(() => { localStorage.setItem('glowrep.sport.auto', '{x'); return [actDone(today(), 'a1'), GW_SPORT.sync([run()]), GW_SPORT.sync(null)]; });
+  assert.deepStrictEqual(r, [false, 1, 0]);
+});
+
+(async () => {
+  const b = await chromium.launch(); let fail = 0;
+  for (const [name, fn] of T) {
+    const p = await b.newPage();
+    await p.route(/^https?:/, r => r.abort());
+    await p.clock.setFixedTime(new Date('2026-12-21T20:00:00'));
+    await p.goto('file://' + path.resolve(__dirname, '../index.html'));
+    await p.waitForFunction(() => typeof renderToday === 'function' && window.GW_ENDUR);
+    await p.evaluate(() => { localStorage.clear(); S.sessions = {}; S.profile.ovr = {}; delete S.profile.actDone; hcClear(); });
+    await p.evaluate(setup);
+    try { await fn(p); console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, '\n     ', e.message.split('\n').slice(0, 4).join(' | ')); }
+    await p.close();
+  }
+  await b.close(); console.log(`${T.length - fail}/${T.length} bestanden`); process.exit(fail ? 1 : 0);
+})();
