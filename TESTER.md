@@ -13,7 +13,7 @@ Lizenz: `scripts/LICENSE-mobile-agent-testers.txt`.
 | Datei | Wofür |
 |---|---|
 | `.github/workflows/agent-testers.yml` | der Lauf: App bauen, Simulatoren starten, Agenten, verschlüsselte Ergebnisse |
-| `personas.json` | 8 Personas, alle iPhone, iOS 26 |
+| `personas.json` | 20 Personas, alle iPhone, iOS 26 |
 | `AGENT_BRIEF.md` | Auftrag für alle Tester (was Celado ist, was geprüft wird) |
 | `briefs/` | andere Aufträge: `live-training.md`, `improve.md` (Verbesserungsbericht), `reproduce.md` (Fehler nachstellen) |
 | `scripts/` | Werkzeuge der Agenten (Screenshot, Tippen, Wischen) und `collect.sh` zum Entschlüsseln |
@@ -34,7 +34,7 @@ Lizenz: `scripts/LICENSE-mobile-agent-testers.txt`.
 Am einfachsten auf github.com: Repo > Actions > Agent testers > Run workflow. Oder im Terminal:
 ```bash
 gh workflow run agent-testers.yml                                   # lena + marco, ca. 25 Min.
-gh workflow run agent-testers.yml -f ios_personas=all               # alle 8 (5 gleichzeitig)
+gh workflow run agent-testers.yml -f ios_personas=all               # alle 20 (5 gleichzeitig)
 gh workflow run agent-testers.yml -f ios_personas=marco,tim -f brief=briefs/live-training.md
 gh workflow run agent-testers.yml --ref claude/irgendein-branch     # einen PR-Branch testen
 gh workflow run agent-testers.yml -f bug_report="Nach Relaunch fehlt der letzte Satz"   # Fehler nachstellen
