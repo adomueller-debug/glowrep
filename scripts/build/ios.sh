@@ -10,7 +10,7 @@ cd "$1" || exit 1
 FW=$2; [ "$FW" = auto ] && FW=$(bash "$ROOT/scripts/build/detect.sh")
 echo "Framework: $FW"
 q() { "$@" >>"$LOG" 2>&1; }
-fail() { echo "::error::iOS build failed ($FW): see the encrypted build log"; exit 1; }
+fail() { grep -E "error:" "$LOG" | sed "s|.*/ios/App/|ios/App/|" | sort -u | head -40 || true; echo "::error::iOS build failed ($FW): see the encrypted build log"; exit 1; }
 npm_install() { [ -f package.json ] && { q npm ci || q npm install; }; return 0; }
 # xcodebuild for the Simulator, arm64 only (hosted Macs are Apple Silicon: twice
 # as fast, and no Swift compiler crash on x86_64 slices of some pods)
