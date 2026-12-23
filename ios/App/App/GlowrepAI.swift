@@ -236,7 +236,7 @@ extension CeladoAI {
     // nil = kein Apple Intelligence oder iOS < 27, dann zählt nur die Texterkennung des Schilds.
     static func see(_ image: CGImage, cats: [String], eq: [String]) async -> [String: Any]? {
         guard available else { return nil }
-        #if canImport(FoundationModels)
+        #if canImport(FoundationModels) && compiler(>=6.4)  // Bilder im Prompt erst ab iOS-27-SDK (Xcode 27); Xcode 26 der KI-Tester überspringt das
         if #available(iOS 27.0, *) {
             let session = CeladoAI.session(instructions: """
             Du erkennst auf Fotos aus dem Fitnessstudio, welches Trainingsgerät oder welche Übung zu sehen ist. \

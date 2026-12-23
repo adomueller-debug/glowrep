@@ -179,7 +179,9 @@ struct MainTabs: View {
     private static let askSlot = "ask"
     @available(iOS 18, *)
     private static var askRole: TabRole {
+        #if compiler(>=6.4)  // .prominent gibt es erst im iOS-27-SDK (Xcode 27)
         if #available(iOS 27, *) { return .prominent }
+        #endif
         return .search
     }
     private var selection: Binding<String> {

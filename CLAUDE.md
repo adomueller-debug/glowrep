@@ -15,3 +15,7 @@ Standard-Vokabular: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: ein `GLOSSARY.md` und `docs/adr/` im Repo-Root (werden bei Bedarf angelegt). See `docs/agents/domain.md`.
+
+## Build
+
+Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode 26, Jonas mit Xcode 27. Neue APIs aus dem iOS-27-SDK deshalb zusätzlich zu `#available(iOS 27, *)` in `#if compiler(>=6.4)` einschließen, sonst bricht der Tester-Build.
