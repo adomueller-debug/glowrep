@@ -43,7 +43,7 @@ want = [p["id"] for p in ps] if sys.argv[1] == "all" else sys.argv[1].split(",")
 by = {p["id"]: p for p in ps}
 for pid in want:
     p = by[pid.strip()]; d = p["device"]
-    print("\t".join([p["id"], d.get("simulator", "iPhone 17"), str(d.get("ios", 26)), d.get("text_size", "large"),
+    print("\x1f".join([p["id"], d.get("simulator", "iPhone 17"), str(d.get("ios", 26)), d.get("text_size", "large"),
                      d.get("theme", "light"), "true" if d.get("increase_contrast") else "false",
                      "true" if d.get("reduce_motion") else "false", d.get("color_filter") or "",
                      p.get("locale", "de-DE"), ",".join(str(x) for x in p.get("geo", [52.52, 13.405]))]))
@@ -51,7 +51,8 @@ EOF
 ) || exit 1
 
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-while IFS=$'\t' read -r PERSONA SIM IOSV TEXT_SIZE THEME INCREASE_CONTRAST REDUCE_MOTION COLOR_FILTER LOCALE GEO; do
+# Trennzeichen \x1f statt Tab: read verschluckt sonst leere Felder (color_filter) und die Spalten rutschen
+while IFS=$'\x1f' read -r PERSONA SIM IOSV TEXT_SIZE THEME INCREASE_CONTRAST REDUCE_MOTION COLOR_FILTER LOCALE GEO; do
   export PERSONA TEXT_SIZE THEME INCREASE_CONTRAST REDUCE_MOTION COLOR_FILTER LOCALE GEO
   echo "== $PERSONA ($SIM) $(date +%H:%M)"
   # Xcode 27 hat oft nur iOS-27-Simulatoren: create_sim.py nimmt dann den neuesten
