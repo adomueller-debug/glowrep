@@ -267,16 +267,17 @@ enum NowEngine {
         let running = train.started != nil && train.finished == nil
         let planned = train.dayKey != nil && train.started == nil && train.finished == nil
 
-        if let p = t?.pause {
-            let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
-            return NowMoment(kind: .pause, label: "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
-                             rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
-        }
+        // Ein laufendes Training steht immer oben, auch wenn eine Pause eingetragen ist (Jonas 2026-12-23)
         if running {
             let m = max(1, Int(now.timeIntervalSince(train.started ?? now) / 60))
             return NowMoment(kind: .live, label: "Training läuft", lead: "\(title) läuft.",
                              rest: "Seit \(m) \(m == 1 ? "Minute" : "Minuten"). Mach bei der nächsten Übung weiter.",
                              action: "Weiter trainieren", secondary: liveSecondary(ask, studioSaved: studioSaved, inStudio: inStudio))
+        }
+        if let p = t?.pause {
+            let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
+            return NowMoment(kind: .pause, label: "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
+                             rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
         }
         if inStudio && planned {
             let first = train.exercises.first.map { " Los geht es mit \($0.name)." } ?? ""

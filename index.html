@@ -5018,6 +5018,11 @@ const GW = window.GW = {
     GW.del(i, j);
   },
   kind(i, j) { const L = GW.live() || GW.sel(); if (!L) return; const { sid, s, key, d } = L, it = itemFor(key, i, d); if (!it) return; s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || []; for (let k = arr.length; k <= j; k++) arr[k] = arr[k] || null; if (!arr[j]) { const p = Object.assign({}, prefill(it, sid, j), { d: 0 }); delete p.pre; arr[j] = p; } cycleKind(arr[j], j === 0); GW.touch(L); },
+  // Offene Anleitung gehört zur Übung, die gerade dran ist: ihre Figur läuft schon im Trainings-Dialog
+  guideNow() {
+    const L = GW.live(), st = L && SH.guide ? liveStep(L.s, L.key, L.d) : null; if (!st) return false;
+    return st.warm != null ? SH.warm === st.warm : SH.warm == null && SH.idx === st.idx;
+  },
   open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); if (GW.live() && window.GLOWREP_SWIFTUI) { SH.guide = true; renderSheet(); } },
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
   // Vorschaubilder kommen aus dem 3D-Modul (type=module, eigener Gültigkeitsbereich): nur über window erreichbar
@@ -5483,7 +5488,7 @@ function nativeUIStart(post) {
     const sh = screen(D.getElementById('sheetIn'), 'sheet');
     sh.bottom = [...D.querySelectorAll('#shBotIn > button')].map(button);
     // Anleitung aus dem Trainings-Dialog: nur ansehen, keine Sätze, kein „Nächste Übung“
-    if (SH.guide && !SH.pick && !SH.wpick) sh.guide = true;
+    if (SH.guide && !SH.pick && !SH.wpick) { sh.guide = true; if (GW.guideNow()) sh.now = true; }
     const web = D.querySelector('#sheetIn .pg:not([data-pg]) .pg-stage,#sheetIn canvas:not(.stage canvas)');
     if (web) sh.web = true;
     return sh;

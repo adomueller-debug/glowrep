@@ -165,7 +165,7 @@ struct LiveWorkout: View {
                         if m.empty {
                             emptyState
                         } else if let cur = m.current {
-                            nowCard(cur, m)
+                            stage(cur, m)
                         } else {
                             allDone(m)
                         }
@@ -320,78 +320,10 @@ struct LiveWorkout: View {
 
     // MARK: Jetzt
 
-    @ViewBuilder private func nowCard(_ it: LWItem, _ m: LWModel) -> some View {
-        if it.kind == "ex" { stage(it, m) } else { prepCard(it, m) }
-    }
-
-    @ViewBuilder private func prepCard(_ it: LWItem, _ m: LWModel) -> some View {
-        let color = theme.day
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Jetzt · \(Self.phaseName(it.phase))").font(.caption.weight(.bold)).foregroundStyle(color)
-                Spacer()
-                if let a = it.at {
-                    HStack(spacing: 4) {
-                        Image(systemName: "stopwatch").symbolA11y("stopwatch")
-                        Text(a, style: .timer).monospacedDigit()
-                    }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .accessibilityLabel("Zeit bei dieser Übung")
-                }
-            }
-            HStack(spacing: 14) {
-                thumb(it, side: 68)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(it.name).font(.title3.weight(.bold)).lineLimit(2)
-                    Text(it.kind == "ex" ? "\(it.sub) · Satz \(min(it.doneSets + 1, it.sets)) von \(it.sets)" : it.sub)
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
-                        Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
-                            .font(.caption.weight(.semibold)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 4)
-                ProgressCheck(done: it.doneSets, total: it.sets, color: color) {
-                    if it.kind == "warm" { act("GW.warm(\(it.index))") } else { act("GW.quick(\(it.index))") }
-                    if !it.done { ticks += 1 }
-                }
-            }
-            if it.kind == "ex" {
-                sets(it)
-            } else {
-                HStack(spacing: 10) {
-                    Button { open(it) } label: {
-                        Label("Anleitung", systemImage: "play.circle").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                    }
-                    .glowStyle(prominent: false)
-                    Button { remove(it) } label: {
-                        Label("Entfernen", systemImage: "trash").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                    }
-                    .glowStyle(prominent: false)
-                }
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                if it.phase == "w", m.phase == "w" {
-                    // als echter Knopf erkennbar (KI-Tester: wirkte wie eine Textzeile)
-                    Button { act("GW.endWarm()") } label: {
-                        Label("Restliches Aufwärmen überspringen", systemImage: "forward.end").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                    }
-                    .glowStyle(prominent: false)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                }
-            }
-        }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(color.opacity(0.5), lineWidth: 1.5) }
-        .id(it.id)
-    }
-
-    // Übung mit Sätzen: Bild, Name, „Satz 2 von 3“ und die zwei großen Werte mit − und + links und rechts
-    // (Jonas 2026-12-14, Variante B). Abhaken über den schwebenden Knopf „Satz fertig“ unten.
+    // Die eine Karte für alles, was gerade dran ist (Jonas 2026-12-23: Aufwärmen und Reha hatten eine zweite Ansicht mit
+    // stehendem Bild). Oben immer Figur, Name und Menü, darunter der Arbeitsteil: bei Übungen „Satz 2 von 3“ und die großen
+    // Werte mit − und + (Jonas 2026-12-14, Variante B), bei Aufwärmen und Reha die Dosis. Abhaken über den Knopf unten.
     @ViewBuilder private func stage(_ it: LWItem, _ m: LWModel) -> some View {
-        let j = it.rows.firstIndex(where: { !$0.done })
         VStack(alignment: .leading, spacing: 14) {
             // Die Figur bewegt sich direkt hier (Jonas 2026-12-20: vorher ein stehendes Bild mit Play-Knopf, das in eine
             // zweite Übungsseite mit eigener Satz-Eingabe führte). „Anleitung“ zeigt nur Erklärung und Muskeln.
@@ -414,81 +346,131 @@ struct LiveWorkout: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(it.name).font(.title2.weight(.bold)).lineLimit(2)
+                    Text(it.name).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Menu {
-                        Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
-                        Button { act("GW.add(\(it.index))") } label: { Label("Satz hinzufügen", systemImage: "plus") }
-                        if it.rows.count > 1 { Button { act("GW.fewer(\(it.index))") } label: { Label("Einen Satz weniger", systemImage: "minus") } }
-                        supersetMenu(it, m)
-                        Button { withAnimation(.snappy) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
-                            Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
-                        }
-                        Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
-                        Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
-                    } label: {
+                    Menu { nowMenu(it, m) } label: {
                         Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
                             .frame(width: 36, height: 36).background(Color(uiColor: .tertiarySystemFill), in: Circle())
                     }
                     .accessibilityLabel("Aktionen für \(it.name)")
                 }
-                // Satzzahl direkt hier ändern: − streicht den letzten offenen Satz, + hängt einen an (Jonas 2026-12-20)
-                HStack(spacing: 10) {
-                    Text(j.map { "Satz \($0 + 1) von \(it.rows.count)" } ?? "Alle Sätze erledigt")
-                        .font(.headline).foregroundStyle(.secondary).fixedSize()
-                    Spacer(minLength: 8)
-                    Button { act("GW.fewer(\(it.index))") } label: {
-                        Image(systemName: "minus").symbolA11y("minus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(it.rows.count <= 1 || j == nil)
-                    .opacity(it.rows.count <= 1 || j == nil ? 0.35 : 1)
-                    .accessibilityLabel("Einen Satz weniger")
-                    Button { act("GW.add(\(it.index))") } label: {
-                        Image(systemName: "plus").symbolA11y("plus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Einen Satz mehr")
-                }
+                if it.kind == "ex" { setCount(it) } else { prepHead(it) }
                 if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
                     Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            if allSets.contains(it.id) || j == nil {
-                sets(it)
-            } else if let j {
-                let r = it.rows[j]
-                VStack(spacing: 10) {
-                    ForEach(Array(it.fields.enumerated()), id: \.offset) { k, f in
-                        StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f),
-                                 step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
-                                 set: { text in engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))") })
-                    }
-                }
-                .background(Glow.bg)
-                // Nach links wischen löscht diesen Satz (Jonas 2026-12-20), wie in der Satz-Tabelle
-                .swipeReveal([
-                    SwipeAction(label: "Satz löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
-                ], cornerRadius: 20)
-                .accessibilityAction(named: "Satz löschen") { act("GW.del(\(it.index),\(j))") }
-                HStack(spacing: 14) {
-                    let prev = it.rows.prefix(j).filter(\.done)
-                    if let last = prev.last {
-                        Text("Satz \(j) ").foregroundStyle(.secondary) + Text(Self.setText(last, it.fields)).fontWeight(.semibold)
-                    }
-                    Text(it.sub).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                }
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
-            }
+            if it.kind == "ex" { setWork(it) } else { prepWork(it, m) }
         }
         .id(it.id)
+    }
+
+    @ViewBuilder private func nowMenu(_ it: LWItem, _ m: LWModel) -> some View {
+        Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
+        if it.kind == "ex" {
+            Button { act("GW.add(\(it.index))") } label: { Label("Satz hinzufügen", systemImage: "plus") }
+            if it.rows.count > 1 { Button { act("GW.fewer(\(it.index))") } label: { Label("Einen Satz weniger", systemImage: "minus") } }
+            supersetMenu(it, m)
+            Button { withAnimation(.snappy) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
+                Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
+            }
+        }
+        Button { swap(it) } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
+        Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
+    }
+
+    // Aufwärmen und Reha: Teil des Trainings und die Zeit bei dieser Übung, dort wo sonst „Satz 2 von 3“ steht
+    private func prepHead(_ it: LWItem) -> some View {
+        HStack(spacing: 10) {
+            Text(Self.phaseName(it.phase)).font(.headline).foregroundStyle(.secondary).fixedSize()
+            Spacer(minLength: 8)
+            if let a = it.at {
+                HStack(spacing: 4) {
+                    Image(systemName: "stopwatch").symbolA11y("stopwatch")
+                    Text(a, style: .timer).monospacedDigit().accessibilityLabel("Zeit bei dieser Übung")
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(minHeight: 34)
+    }
+
+    // Dosis groß auf derselben Fläche wie die Werte einer Übung
+    @ViewBuilder private func prepWork(_ it: LWItem, _ m: LWModel) -> some View {
+        if !it.sub.isEmpty {
+            Text(it.sub).font(.title2.weight(.semibold)).fontDesign(.rounded).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(10)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        if it.phase == "w", m.phase == "w" {
+            // als echter Knopf erkennbar (KI-Tester: wirkte wie eine Textzeile)
+            Button { act("GW.endWarm()") } label: {
+                Label("Restliches Aufwärmen überspringen", systemImage: "forward.end").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+            }
+            .glowStyle(prominent: false)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder private func setCount(_ it: LWItem) -> some View {
+        let j = it.rows.firstIndex(where: { !$0.done })
+        // Satzzahl direkt hier ändern: − streicht den letzten offenen Satz, + hängt einen an (Jonas 2026-12-20)
+        HStack(spacing: 10) {
+            Text(j.map { "Satz \($0 + 1) von \(it.rows.count)" } ?? "Alle Sätze erledigt")
+                .font(.headline).foregroundStyle(.secondary).fixedSize()
+            Spacer(minLength: 8)
+            Button { act("GW.fewer(\(it.index))") } label: {
+                Image(systemName: "minus").symbolA11y("minus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(it.rows.count <= 1 || j == nil)
+            .opacity(it.rows.count <= 1 || j == nil ? 0.35 : 1)
+            .accessibilityLabel("Einen Satz weniger")
+            Button { act("GW.add(\(it.index))") } label: {
+                Image(systemName: "plus").symbolA11y("plus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Einen Satz mehr")
+        }
+    }
+
+    @ViewBuilder private func setWork(_ it: LWItem) -> some View {
+        let j = it.rows.firstIndex(where: { !$0.done })
+        if allSets.contains(it.id) || j == nil {
+            sets(it)
+        } else if let j {
+            let r = it.rows[j]
+            VStack(spacing: 10) {
+                ForEach(Array(it.fields.enumerated()), id: \.offset) { k, f in
+                    StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f),
+                             step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
+                             set: { text in engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))") })
+                }
+            }
+            .background(Glow.bg)
+            // Nach links wischen löscht diesen Satz (Jonas 2026-12-20), wie in der Satz-Tabelle
+            .swipeReveal([
+                SwipeAction(label: "Satz löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
+            ], cornerRadius: 20)
+            .accessibilityAction(named: "Satz löschen") { act("GW.del(\(it.index),\(j))") }
+            HStack(spacing: 14) {
+                let prev = it.rows.prefix(j).filter(\.done)
+                if let last = prev.last {
+                    Text("Satz \(j) ").foregroundStyle(.secondary) + Text(Self.setText(last, it.fields)).fontWeight(.semibold)
+                }
+                Text(it.sub).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+        }
     }
 
     // Schwebender Hauptknopf unten: „Satz fertig“ bzw. „Erledigt“ (Glas nur schwebend)

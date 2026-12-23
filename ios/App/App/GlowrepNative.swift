@@ -390,7 +390,35 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         if let url = parts.url { webView.loadFileURL(url, allowingReadAccessTo: file.deletingLastPathComponent()) }
     }
 
-    func show(_ exercise: String) {
+    // Es gibt nur eine Figur (Web-Ansicht), aber mehrere Flächen, die sie zeigen wollen (Live-Training, Blatt darüber,
+    // Vollbild). Die neueste Fläche bekommt sie; verschwindet die, geht die Figur an die darunter zurück (Jonas 2026-12-23).
+    private struct Host { weak var view: StageContainer? }
+    private var hosts: [Host] = []
+
+    func claim(_ host: StageContainer) {
+        hosts.removeAll { $0.view == nil }
+        if !hosts.contains(where: { $0.view === host }) { hosts.append(Host(view: host)) }
+        // Verdeckte Fläche mit neuer Übung: nimmt der oberen die Figur nicht weg
+        if hosts.last?.view === host { attach(host) }
+    }
+
+    func release(_ host: StageContainer) {
+        let top = hosts.last?.view === host
+        hosts.removeAll { $0.view == nil || $0.view === host }
+        if top, let next = hosts.last?.view { attach(next) }
+    }
+
+    private func attach(_ host: StageContainer) {
+        if webView.superview !== host {
+            webView.removeFromSuperview()
+            webView.frame = host.bounds
+            webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            host.addSubview(webView)
+        }
+        show(host.exercise)
+    }
+
+    private func show(_ exercise: String) {
         guard !exercise.isEmpty, exercise != current else { return }
         current = exercise
         if loaded {
@@ -446,23 +474,22 @@ struct StageView: UIViewRepresentable {
     let exercise: String
     var active = true
 
-    func makeUIView(context: Context) -> UIView {
+    func makeUIView(context: Context) -> StageContainer {
         let v = StageContainer()
         v.backgroundColor = .clear
         v.clipsToBounds = true
         return v
     }
 
-    func updateUIView(_ container: UIView, context: Context) {
-        let web = GlowrepStage.shared.webView
-        guard active else { return }
-        if web.superview !== container {
-            web.removeFromSuperview()
-            web.frame = container.bounds
-            web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            container.addSubview(web)
-        }
-        GlowrepStage.shared.show(exercise)
+    func updateUIView(_ container: StageContainer, context: Context) {
+        container.exercise = exercise
+        container.active = active
+        container.sync()
+    }
+
+    static func dismantleUIView(_ container: StageContainer, coordinator: ()) {
+        container.active = false
+        container.sync()
     }
 }
 
@@ -470,6 +497,19 @@ struct StageView: UIViewRepresentable {
 // Dafür werden die Wisch-Gesten der umgebenden Liste/des Sheets kurz ausgeschaltet (sonst scrollt die Seite mit).
 final class StageContainer: UIView, UIGestureRecognizerDelegate {
     private var paused: [UIGestureRecognizer] = []
+    var exercise = ""
+    var active = true
+
+    // Figur holen, solange die Fläche sichtbar ist, sonst abgeben
+    func sync() {
+        if active, window != nil { GlowrepStage.shared.claim(self) } else { GlowrepStage.shared.release(self) }
+    }
+
+    // Vollbild und Tab-Wechsel nehmen die Fläche aus dem Fenster, ohne dass SwiftUI sie danach aktualisiert
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        sync()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)

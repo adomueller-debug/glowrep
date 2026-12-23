@@ -522,10 +522,7 @@ struct TrainingTrendDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 TrendHeader(title: "Training", sub: data.from.isEmpty ? "" : TrendFmt.range(data.from, data.to))
                 Picker("Zeitraum", selection: $period) {
-                    Text("7 T").tag("7")
-                    Text("30 T").tag("30")
-                    Text("3 M").tag("90")
-                    Text("12 M").tag("365")
+                    ForEach(TrendsSpan.all, id: \.0) { Text($0.1).tag(String($0.0)) }
                 }
                 .pickerStyle(.segmented)
 
@@ -790,9 +787,7 @@ struct ProgressOverview: View {
             VStack(alignment: .leading, spacing: 14) {
                 TrendHeader(title: "Fortschritt", sub: data.loaded ? "\(list.count) Übungen trainiert · \(up) gesteigert" : "")
                 Picker("Zeitraum", selection: $period) {
-                    Text("7 T").tag(7)
-                    Text("30 T").tag(30)
-                    Text("3 M").tag(90)
+                    ForEach(TrendsSpan.all.prefix(3), id: \.0) { Text($0.1).tag($0.0) }
                     Text("Alles").tag(0)
                 }
                 .pickerStyle(.segmented)
@@ -1309,9 +1304,7 @@ struct MuscleBalanceDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 TrendHeader(title: "Muskelbalance", sub: "Sätze pro Woche je Muskelgruppe")
                 Picker("Zeitraum", selection: $period) {
-                    Text("7 T").tag("7")
-                    Text("30 T").tag("30")
-                    Text("3 M").tag("90")
+                    ForEach(TrendsSpan.all.prefix(3), id: \.0) { Text($0.1).tag(String($0.0)) }
                 }
                 .pickerStyle(.segmented)
                 HomeCard {
@@ -1427,9 +1420,7 @@ struct GoalWeightDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 TrendHeader(title: "Ziel & Gewicht", sub: data.overall.map { "\(Int(($0 * 100).rounded())) % deiner Ziele geschafft" } ?? "")
                 Picker("Zeitraum", selection: $days) {
-                    Text("30 T").tag(30)
-                    Text("3 M").tag(90)
-                    Text("12 M").tag(365)
+                    ForEach(TrendsSpan.all.dropFirst(), id: \.0) { Text($0.1).tag($0.0) }
                     Text("Alles").tag(0)
                 }
                 .pickerStyle(.segmented)
