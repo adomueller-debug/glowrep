@@ -2866,6 +2866,8 @@ function itemFor(day, idx, date) {
   // Tages-Anpassung von Home übernommen (wenig erholt): ein Satz weniger, solange der Satz nicht von Hand geändert wurde
   const a = !(ns > 0) && dayAdj(date, day);
   if (a && (a.lvl === 0 || a.lvl === 3) && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
+  // Leichter wegen müder Muskeln nach einer Tour (GW_ENDUR): nur Übungen, deren Hauptmuskel müde ist
+  else if (!a && !(ns > 0) && o.sets > 2 && legAdjFor(date, day, o)) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
   const out = restAdj(o);
   // „Weniger Zeit“ (Home, Passt heute nicht): Pausen höchstens 75 s
   return a && a.lvl === 3 && out && +out.rest > 75 ? Object.assign({}, out, { rest: 75 }) : out;
@@ -3372,6 +3374,7 @@ function prefill0(it, sid, i) {
   // Tages-Anpassung von Home: Startgewicht −10 % (wenig erholt) oder +5 % (gut erholt)
   const da = dayAdj(s ? s.date : curDate(), s ? s.day : null);
   if (da && (da.lvl === 0 || da.lvl === 2) && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
+  if (!da && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last && s && legAdjFor(s.date, s.day, it)) v.kg = Math.max(0, roundTo(v.kg * .9, incOf(it.ex, it.inc)));
   if (it.type === 'cardio' && v.min == null) v.min = num(it.reps);
   v.d = 0; v.pre = 1;
   SH.draft[k] = v; return v;
@@ -3595,8 +3598,9 @@ const SMALL_MUS = ['bi', 'tri', 'fore', 'delt', 'rdelt', 'calf', 'abs', 'oblique
 const REGION = { quad: 'Beine', glute: 'Po', ham: 'Beine', adduct: 'Beine', calf: 'Waden', chest: 'Brust', lat: 'Rücken', upback: 'Rücken', erector: 'unterer Rücken', delt: 'Schultern', rdelt: 'Schultern', bi: 'Arme', tri: 'Arme', fore: 'Arme', abs: 'Bauch', oblique: 'Bauch' };
 const REC_COL = { fresh: [1, .38, .16], rec: [1, .74, .18], ready: [.2, .78, .36] };
 const REC_TXT = { fresh: 'Frisch trainiert', rec: 'Erholt sich', ready: 'Bereit', old: 'Länger nicht trainiert' };
-function recContrib(now) {
+function recContrib(now, noEndur) {
   const C = {};
+  if (!noEndur) endurContrib(C, now);
   sessionsSorted().forEach(([, s]) => {
     const t0 = parseISO(s.date).getTime() + 17 * 3600e3;
     if (now - t0 > 14 * 864e5) return;
@@ -6874,7 +6878,7 @@ function moveDay(a, b, msg) {
   ovPut(o, a, kb); ovPut(o, b, ka);
   if (o[a] || o[b]) { m[a] = b; m[b] = a; }
   ovTidy(); persist('profile'); hcClear(); renderToday();
-  toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); renderToday(); });
+  if (msg) toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); renderToday(); });
 }
 // „Passt heute nicht“ auf Home: heutiges Training mit morgen tauschen, der Rest der Woche bleibt
 function moveTomorrow() { const td = today(); if (!(dayKeyFor(td) in DAYS)) return false; moveDay(td, addDays(td, 1), 'Training auf morgen verschoben'); return true; }
@@ -6973,7 +6977,7 @@ window.GW_PLAN = {
       return { wd, key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr ? dayMin(k) : 0, time: tr ? (calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk)) : null }; });
   },
   // nur diese Woche: a -> b. mode 'swap' (Ziel-Training rückt auf a) oder 'replace' (Ziel-Training fällt aus)
-  move(a, b, mode) {
+  move(a, b, mode, quiet) {
     const ka = dayKeyFor(a), kb = dayKeyFor(b);
     if (mode === 'replace' && isTrainKey(kb)) {
       const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
@@ -6984,7 +6988,7 @@ window.GW_PLAN = {
     }
     const ot = S.profile.ovt ? Object.assign({}, S.profile.ovt) : null;
     if (ot) { const ta = ot[a], tb = ot[b]; delete ot[a]; delete ot[b]; if (ta) ot[b] = ta; if (tb) ot[a] = tb; S.profile.ovt = ot; if (!Object.keys(ot).length) delete S.profile.ovt; }
-    moveDay(a, b, `${dayName(ka)} ${isTrainKey(kb) ? 'getauscht' : 'verschoben'}`); return true;
+    moveDay(a, b, quiet ? '' : `${dayName(ka)} ${isTrainKey(kb) ? 'getauscht' : 'verschoben'}`); return true;
   },
   undo(dt) { undoMove(dt); return true; },
   // Uhrzeit nur für diesen Tag
@@ -7094,6 +7098,127 @@ window.GW_TODAY = {
     S.profile.ovr = Object.assign({}, S.profile.ovr); delete S.profile.ovr[d]; if (!Object.keys(S.profile.ovr).length) delete S.profile.ovr; persist('profile');
     const sid = sidFor(d, FREE); delete S.sessions[sid]; persist('session', sid);
     S.selDate = d; hcClear(); renderToday(); return true;
+  }
+};
+/* ---------- Touren und andere Ausdauer aus Apple Health (Jonas 2026-12-24) ----------
+   Die Einheiten kommen vom iPhone und bleiben nur im Speicher (Gesundheitsdaten, S.profile geht auf den Server).
+   Sie zählen wie Kraftsätze in recContrib. Spec: docs/superpowers/specs/2026-12-24-touren-kraftplan-design.md */
+const END = { list: [] };
+const END_MUS = {
+  rad: { quad: 1, glute: .8, ham: .5, calf: .5 }, joggen: { calf: 1, quad: .8, ham: .7, glute: .6 },
+  wandern: { quad: .7, glute: .6, calf: .6 }, spazieren: { quad: .7, glute: .6, calf: .6 },
+  ski: { quad: 1, glute: .7, ham: .4, calf: .3 }, langlauf: { quad: 1, glute: .7, ham: .4, calf: .3 },
+  schwimmen: { lat: 1, delt: .7, upback: .6, tri: .4 }, rudern: { lat: .8, upback: .8, quad: .8, glute: .6 }
+};
+const END_FAC = { rad: .8, joggen: 1.3, schwimmen: .9, rudern: 1.1, langlauf: 1.2, wandern: .6, ski: .5, spazieren: .2 };   // Härte je Minute, wenn der Puls fehlt
+const END_WORD = { rad: 'Rad', joggen: 'Laufen', wandern: 'Wandern', spazieren: 'Gehen', ski: 'Ski', langlauf: 'Langlauf', schwimmen: 'Schwimmen', rudern: 'Rudern' };
+const END_NAME = { quad: 'Oberschenkel', glute: 'Po', ham: 'Beinbeuger', calf: 'Waden', lat: 'Rücken', upback: 'Oberer Rücken', delt: 'Schultern', tri: 'Trizeps' };
+const END_LEAD = { Beine: 'Deine Beine sind', Po: 'Dein Po ist', Waden: 'Deine Waden sind', 'Rücken': 'Dein Rücken ist', Schultern: 'Deine Schultern sind', Arme: 'Deine Arme sind' };
+const END_FRESH = .5, END_OK = .3;
+// Sätze-Äquivalente einer Einheit
+const endSets = e => Math.min(10, (e.load != null ? e.load : e.min * END_FAC[e.sp]) * (e.easy ? .5 : 1) / 30);
+const endHours = k => SMALL_MUS.includes(k) ? 48 : 72;
+function endurContrib(C, now, only) {
+  END.list.forEach(e => {
+    if (e.end > now || now - e.end > 4 * 864e5 || (only && e.id !== only)) return;
+    const n = endSets(e); Object.entries(END_MUS[e.sp]).forEach(([k, w]) => (C[k] = C[k] || []).push({ w: n * w, ts: e.end, h: endHours(k), e: e.id }));
+  });
+  return C;
+}
+function legAdjFor(dt, day, it) {
+  const a = dt && (S.profile.legAdj || {})[dt]; if (!a || a.day !== day || !it || it.type === 'cardio' || it.ex === 'copen') return false;
+  const pm = musOf(it.ex); return !!pm && pm[0].some(k => a.m.includes(k));
+}
+const endAt = dt => Math.max(Date.now(), new Date(dt + 'T' + dayTime(dt, dayKeyFor(dt))).getTime());
+// Anteil der Sätze eines Tages, die diese Muskeln als Hauptmuskel treffen
+function endShare(key, dt, mus) {
+  let all = 0, hit = 0;
+  dayItems(key, dt).forEach(it => { if (it.type === 'cardio' || it.ex === 'copen') return; const pm = musOf(it.ex), n = +it.sets || 0; all += n; if (pm && pm[0].some(k => mus.includes(k))) hit += n; });
+  return all ? hit / all : 0;
+}
+const endPlan = dt => { const k = dayKeyFor(dt), s = S.sessions[sidFor(dt, k)]; return k in DAYS && !isFree(k) && !dayLogged(dt) && !(s && (s.started || s.finished)) ? k : null; };
+const endDay = (dt, day) => dt === addDays(day, 1) ? 'morgen' : 'am ' + WD[parseISO(dt).getDay()];
+// Vorschlag für einen Tag: Tausch, sonst leichter, sonst nichts
+function endHint(dt, used) {
+  const key = endPlan(dt); if (!key || !END.list.length) return null;
+  if (S.profile.pause || (typeof phaseOn === 'function' && phaseOn(dt)) || dayAdj(dt, key) || (S.profile.legAdj || {})[dt]) return null;
+  const at = endAt(dt), C = recContrib(at), C0 = recContrib(at, true), main = {};
+  dayItems(key, dt).forEach(it => { if (it.type === 'cardio' || it.ex === 'copen') return; const pm = musOf(it.ex); if (pm) pm[0].forEach(k => { main[k] = 1; }); });
+  const m = Object.keys(main).filter(k => recAt(C[k], at) > END_FRESH && recAt(C0[k], at) <= END_FRESH);
+  if (!m.length) return null;
+  const sum = {}; m.forEach(k => C[k].forEach(x => { if (x.e) sum[x.e] = (sum[x.e] || 0) + x.w * Math.max(0, 1 - (at - x.ts) / (x.h * 36e5)); }));
+  const ids = Object.keys(sum).filter(i => sum[i] >= .3).sort((a, b) => sum[b] - sum[a]);
+  const h = { d: dt, key, m, ids, mode: 'ease' };
+  if (endShare(key, dt, m) >= .5 && !movedWith(dt)) {
+    const tired = Object.keys(C).filter(k => recAt(C[k], at) > END_FRESH);
+    for (let i = 1; i <= 6; i++) {
+      const b = addDays(dt, i), kb = endPlan(b);
+      if (!kb || movedWith(b) || (used && used[b]) || (typeof phaseOn === 'function' && phaseOn(b)) || endShare(kb, b, m) > .3 || endShare(kb, b, tired) > .3) continue;
+      const tb = endAt(b), Cb = recContrib(tb); if (m.some(k => recAt(Cb[k], tb) > END_OK)) continue;
+      if ([-1, 1].some(n => { const x = addDays(b, n), kx = dayKeyFor(x); return x !== dt && kx in DAYS && !isFree(kx) && endShare(kx, x, m) >= .5; })) continue;
+      h.mode = 'swap'; h.to = b; h.kb = kb; break;
+    }
+  }
+  return h;
+}
+function endDur(min) {
+  if (min < 90) return Math.round(min / 5) * 5 + ' Minuten';
+  const h = Math.round(min / 30), f = Math.floor(h / 2); return f + (h % 2 ? '½' : '') + ' Stunden';
+}
+function endText(h) {
+  const td = today(), regs = [...new Set(h.m.map(k => REGION[k]))], reg = regs.includes('Beine') ? 'Beine' : regs[0], e = END.list.find(x => x.id === h.ids[0]);
+  const ed = iso(new Date(e.end)), when = ed === td ? 'Heute' : ed === addDays(td, -1) ? 'Gestern' : ed === addDays(td, -2) ? 'Vorgestern' : 'Am ' + WD[parseISO(ed).getDay()];
+  const own = dayName(h.key, h.d), to = h.to ? endDay(h.to, h.d) : '', other = h.to ? dayName(h.kb, h.to) : '';
+  let t = Date.now(); for (let i = 0; i < 48 && h.m.some(k => recAt(recContrib(t)[k], t) > END_OK); i++) t += 2 * 36e5;
+  const ud = iso(new Date(t));
+  return { mode: h.mode, ids: h.ids, lead: (END_LEAD[reg] || 'Deine Muskeln sind') + ' noch müde.',
+    rest: `${when} ${endDur(e.min)} ${END_WORD[e.sp]}. ` + (h.to ? (own === other ? `Heute lieber das Training von ${to === 'morgen' ? to : WD[parseISO(h.to).getDay()]}.` : `Heute lieber ${other}, ${own} ${to}.`) : `Mach heute die Übungen für ${reg} etwas leichter.`),
+    btn: h.to ? (to === 'morgen' ? 'Mit morgen tauschen' : `Mit ${WD[parseISO(h.to).getDay()]} tauschen`) : '', ease: reg + ' leichter',
+    until: ((END_LEAD[reg] || 'Deine Muskeln sind').replace(/ sind$/, ' brauchen').replace(/ ist$/, ' braucht')) + ' noch bis etwa ' + (ud === td ? 'heute Abend' : ud === addDays(td, 1) ? 'morgen' : WD[parseISO(ud).getDay()]) + ' Erholung.' };
+}
+const END_SKIP = 'glowrep.endur.skip', END_BACK = 'glowrep.endur.back', END_F = ['ovr', 'ovm', 'ovt', 'legAdj'];
+const endSnap = () => JSON.stringify(END_F.map(k => S.profile[k] || null));
+function endEase(h) {
+  const L = S.profile.legAdj = Object.assign({}, S.profile.legAdj); Object.keys(L).forEach(d => { if (d < addDays(today(), -30)) delete L[d]; });
+  L[h.d] = { day: h.key, m: h.m };
+}
+const endDone = () => { SH.draft = {}; persist('profile'); hcClear(); try { renderToday(); } catch (e) { } };
+window.GW_ENDUR = {
+  set(list) {
+    END.list = (list || []).filter(e => e && END_MUS[e.sp] && e.min >= (e.sp === 'spazieren' ? 60 : 20)).map(e => ({ id: String(e.id), sp: e.sp, end: +e.end, min: +e.min, load: e.load == null ? null : +e.load, easy: !!e.easy }));
+    hcClear(); return END.list.length;
+  },
+  today() { if (localStorage.getItem(END_SKIP) === today()) return null; const h = endHint(today()); return h ? endText(h) : null; },
+  // Heute steht schon die leichtere Version
+  eased() { const a = (S.profile.legAdj || {})[today()]; return !!a && a.day === dayKeyFor(today()); },
+  swap() { const h = endHint(today()); if (!h || !h.to) return false; return GW_PLAN.move(h.d, h.to, 'swap'); },
+  ease() { const h = endHint(today()); if (!h) return false; endEase(h); endDone(); return true; },
+  unease() { if (!S.profile.legAdj) return false; S.profile.legAdj = Object.assign({}, S.profile.legAdj); delete S.profile.legAdj[today()]; if (!Object.keys(S.profile.legAdj).length) delete S.profile.legAdj; localStorage.setItem(END_SKIP, today()); endDone(); return true; },
+  skip() { localStorage.setItem(END_SKIP, today()); return true; },
+  // Die nächsten 7 Tage ordnen: dieselben Regeln der Reihe nach, von Hand verschobene Tage bleiben
+  adjust() {
+    const td = today(), before = endSnap(), used = {}, kind = {}, from = {};
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(td, i); if (used[d] || movedWith(d)) continue;
+      const h = endHint(d, used); if (!h) continue;
+      from[d] = dayName(h.key, d); used[d] = 1;
+      if (h.to) { from[h.to] = dayName(h.kb, h.to); used[h.to] = 1; GW_PLAN.move(d, h.to, 'swap', true); kind[d] = kind[h.to] = 'swap'; } else { endEase(h); kind[d] = 'ease'; }
+    }
+    const n = Object.keys(kind).length;
+    if (n) { endDone(); localStorage.setItem(END_BACK, JSON.stringify({ d: td, before, after: endSnap() })); }
+    const days = []; for (let i = 0; i < 7; i++) { const d = addDays(td, i), k = dayKeyFor(d); if (k in DAYS) days.push({ d, wd: WD[parseISO(d).getDay()].slice(0, 2), title: dayName(k, d), kind: kind[d] || '', from: kind[d] === 'swap' ? from[d] : '' }); }
+    return { n, days };
+  },
+  canUndo() { try { const b = JSON.parse(localStorage.getItem(END_BACK)); return !!b && b.d === today() && b.after === endSnap() && !dayLogged(today()); } catch (e) { return false; } },
+  undo() {
+    if (!this.canUndo()) return false;
+    JSON.parse(JSON.parse(localStorage.getItem(END_BACK)).before).forEach((v, i) => { if (v) S.profile[END_F[i]] = v; else delete S.profile[END_F[i]]; });
+    localStorage.removeItem(END_BACK); endDone(); return true;
+  },
+  // Was die Muskeln von einer Einheit noch spüren (Detailseite)
+  effect(id) {
+    const now = Date.now(), C = endurContrib({}, now, String(id));
+    return Object.entries(C).map(([k, L]) => { const f = recAt(L, now); let hrs = 0; while (hrs < 96 && recAt(L, now + hrs * 36e5) > .15) hrs += 2; return { n: END_NAME[k], f: Math.round(f * 100) / 100, hrs }; });
   }
 };
 window.GW_GOAL = {

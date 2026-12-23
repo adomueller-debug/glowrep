@@ -1062,6 +1062,13 @@ struct HealthSetup: View {
                 }
             }
             Section {
+                NavigationLink { ConnectAppsPage() } label: {
+                    SettingLabel(title: "Andere Apps verbinden", symbol: "link", color: .blue)
+                }
+            } footer: {
+                Text("Touren, Puls und Schlaf aus anderen Apps und von anderen Uhren oder Bändern.")
+            }
+            Section {
                 // Schalter in der Zeile, Häufigkeit nur wenn an (Jonas 2026-12-15: Auswahl untereinander sah unaufgeräumt aus)
                 Toggle(isOn: Binding(get: { feelAsk != "never" }, set: { feelAsk = $0 ? "off" : "never" })) {
                     SettingLabel(title: "Befinden abfragen", symbol: "face.smiling", color: .teal)
