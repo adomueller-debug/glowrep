@@ -69,6 +69,7 @@ struct NowSession: Equatable {
 
 // Was der eingeklappte Kopf beim Scrollen zeigt: Name des Moments
 struct NowTop: Equatable {
+    var kind: NowKind
     var label: String
     var night: Bool
 }
@@ -339,7 +340,7 @@ enum NowEngine {
             return NowMoment(kind: .sleepAsk, label: "Letzte Nacht", lead: "Von heute Nacht fehlen Schlafdaten.",
                              rest: "Sag kurz, wie es war, dann schätzt celado Schlaf und Erholung.",
                              meta: "3 kurze Fragen, etwa 15 Sekunden", action: "Nacht schätzen",
-                             links: ["Heute ohne Werte"])
+                             links: ["Später"])
         }
         // Abend und Nacht: ab 15 min vor dem Abschalten bis zum Aufwachen
         if h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) {
@@ -504,8 +505,8 @@ struct NowHome: View {
                 if ready { content(m) } else { Color.clear.frame(height: max(minHeight, 320)) }
             }
                 .task(id: m.key) { await phrase.refine(m) }
-                .onAppear { onTop(NowTop(label: m.label, night: m.night)) }
-                .onChange(of: NowTop(label: m.label, night: m.night)) { _, v in onTop(v) }
+                .onAppear { onTop(NowTop(kind: m.kind, label: m.label, night: m.night)) }
+                .onChange(of: NowTop(kind: m.kind, label: m.label, night: m.night)) { _, v in onTop(v) }
         }
         // Beim Öffnen einmal schauen, ob du im Studio bist (GlowrepPlaces.swift: Regeln, Zuhause, Datenschutz)
         .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
@@ -660,7 +661,7 @@ struct NowHome: View {
                         Button(l) {
                             withAnimation(.smooth) {
                                 if m.kind == .sleepAsk {
-                                    CoachManual.skip(GlowrepShared.day(Date()))
+                                    CoachManual.later(GlowrepShared.day(Date()))
                                     coach.recompute()
                                 } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
                             }

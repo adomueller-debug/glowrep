@@ -1182,6 +1182,12 @@ struct ScoreDetail: View {
                                     .frame(minHeight: 44)
                             }
                         }
+                    } else if kind != .strain, let base = coach.base, CoachManual.missing(base: base, day: day) {
+                        Button { editNight = true } label: { Label("Nacht nachtragen", systemImage: "moon") }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.onSoft)
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(Glow.soft, in: Capsule())
+                            .buttonStyle(.plain)
                     } else if kind == .recovery, s?.provisional == true {
                         Label("Vorläufig · ohne HRV der Nacht", systemImage: "clock.badge.questionmark")
                             .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)

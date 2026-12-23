@@ -59,7 +59,7 @@ struct SportSession: Identifiable, Hashable {
 
 - [ ] **Step 1:** Lesetypen ergänzen: `distanceWalkingRunning`, `distanceCycling`, `distanceSwimming`, `distanceDownhillSnowSports`, `HKSeriesType.workoutRoute()`. Werte je Einheit über `HKWorkout.statistics(for:)`; Höhenmeter aus `HKMetadataKeyElevationAscended`/`…Descended`, beim Ski sonst Summe der `.segment`-Ereignisse.
 - [ ] **Step 2:** `workoutName` ergänzen: `downhillSkiing` „Ski“, `snowboarding` „Snowboard“ (beide Schlüssel `ski`), `crossCountrySkiing` „Langlauf“, `rowing`, `climbing`, `socialDance`/`cardioDance`, `martialArts`/`kickboxing`.
-- [ ] **Step 3:** Ausgeschlossen sind Einheiten der eigenen App und ihrer Uhr-App (Bundle-ID beginnt mit `com.adomueller.glowrep`). `dedupe`: gleiche Sportart und Überlappung ≥ 80 % der kürzeren Einheit → behalten wird die mit Strecke, bei Gleichstand die längere.
+- [ ] **Step 3:** Ausgeschlossen sind Einheiten der eigenen App und ihrer Uhr-App (Bundle-ID beginnt mit `com.adomueller.glowrep`). `dedupe`: Überlappung ≥ 80 % der kürzeren Einheit, gleiche Sportart oder eine von beiden `andere` → behalten wird die mit konkreter Sportart, dann die mit Strecke, dann die längere.
 - [ ] **Step 4:** Nach Health-Meldungen lädt `GlowrepCoach.load` auch `SportStore`. Commit.
 
 ### Task 2: Geplante Sportart selbst abhaken
@@ -98,6 +98,7 @@ test('Ski hakt Joggen nicht ab und legt nichts an', async p => {
 - [ ] **Step 3:** Pulskurve mit Ø und Maximum, darunter Zonen. Unter 10 Messwerten entfällt der Block.
 - [ ] **Step 4:** Abschnitte: Laufen/Gehen/Rad je Kilometer aus der Route; Ski je `.segment`-Ereignis mit `HKMetadataKeyElevationDescended` und `HKMetadataKeyMaximumSpeed`. Die ersten 5 sichtbar, „Alle anzeigen“ klappt auf.
 - [ ] **Step 5:** „Im Vergleich“: ein Satz gegen den Schnitt der letzten 4 Einheiten derselben Sportart (Strecke, sonst Zeit), nur bei ≥ 2 früheren. Commit.
+- [ ] **Step 6:** Direkt unter den Hauptwerten bleibt die Stelle für `SportMuscleEffect(session: SportSession)` frei. Diese View liefert die Touren-Arbeit (Branch `claude/project-thread-gammy7`), hier nicht bauen.
 
 ### Task 4: Fitness zeigt den ganzen Tag
 

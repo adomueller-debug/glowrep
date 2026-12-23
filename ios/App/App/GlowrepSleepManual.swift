@@ -1,12 +1,14 @@
 import SwiftUI
 
 // MARK: - Schlaf ohne Uhr von Hand schätzen (Jonas 2026-12-20, Variante A)
-// War die Apple Watch nachts nicht am Arm, fehlen Schlaf und Erholung. Home fragt dann morgens einmal
+// War die Apple Watch nachts nicht am Arm, fehlen Schlaf und Erholung. Home fragt dann morgens
 // drei kurze Fragen (Zeiten, wie war die Nacht, Befinden) und celado schätzt daraus grob beide Werte.
 // Regeln:
-//  - Nur zwischen 5 und 12 Uhr, nur wenn Health für die Nacht keinen Schlaf hat und die Uhr in der Nacht
-//    keinen Puls gemessen hat (sonst ist es nur ein Sync-Verzug oder das Schlaf-Tracking ist aus).
-//  - Höchstens einmal am Tag. „Heute ohne Werte“ lässt „–“ stehen.
+//  - Nur wenn Health für die Nacht keinen Schlaf hat und die Uhr in der Nacht keinen Puls gemessen hat
+//    (sonst ist es nur ein Sync-Verzug oder das Schlaf-Tracking ist aus).
+//  - Als große Frage nur von 5 bis 12 Uhr. Danach oder nach „Später“ bleibt bis Mitternacht eine ruhige Zeile
+//    auf Home, und auf der Detailseite lässt sich jede Nacht der letzten 7 Tage nachtragen (Jonas 2026-12-23).
+//  - „Heute ohne Werte“ (im Blatt) lässt „–“ stehen und fragt nicht mehr.
 //  - Echte Daten ersetzen die Schätzung von selbst (CoachManual.merge nimmt nur Nächte ohne Messung).
 //  - Die Antworten bleiben auf dem iPhone (UserDefaults), nichts wird in Apple Health geschrieben.
 //  - Geschätzte Nächte zählen für Schlafmangel, Regelmäßigkeit und Trends, nie für HRV/Ruhepuls-Normalbereiche
@@ -23,6 +25,7 @@ struct CoachManualNight: Codable, Equatable {
 enum CoachManual {
     static let key = "glowrep.sleep.manual"          // [Tag: JSON]
     static let skipKey = "glowrep.sleep.manual.skip" // Tage mit „Heute ohne Werte“
+    static let laterKey = "glowrep.sleep.manual.later" // Tage mit „Später“: große Frage weg, Zeile bleibt
     static let latency = 15.0                        // Minuten bis zum Einschlafen (Ohayon et al. 2017: ≤ 30 min normal)
     static let qualityWords = ["Mies", "Schlecht", "Okay", "Gut", "Super"]
     static let wakeWords = ["Nie", "1–2-mal", "Öfter"]
@@ -45,13 +48,17 @@ enum CoachManual {
         stampBump()
     }
 
-    static func skip(_ day: String) {
-        var s = UserDefaults.standard.stringArray(forKey: skipKey) ?? []
+    static func skip(_ day: String) { mark(day, skipKey); stampBump() }
+    static func skipped(_ day: String) -> Bool { marked(day, skipKey) }
+    static func later(_ day: String) { mark(day, laterKey) }
+    static func isLater(_ day: String) -> Bool { marked(day, laterKey) }
+
+    private static func mark(_ day: String, _ key: String) {
+        var s = UserDefaults.standard.stringArray(forKey: key) ?? []
         if !s.contains(day) { s.append(day) }
-        UserDefaults.standard.set(Array(s.suffix(30)), forKey: skipKey)
-        stampBump()
+        UserDefaults.standard.set(Array(s.suffix(30)), forKey: key)
     }
-    static func skipped(_ day: String) -> Bool { (UserDefaults.standard.stringArray(forKey: skipKey) ?? []).contains(day) }
+    private static func marked(_ day: String, _ key: String) -> Bool { (UserDefaults.standard.stringArray(forKey: key) ?? []).contains(day) }
 
     // Für Zwischenspeicher (CoachHistory): ändert sich bei jeder Eingabe
     static var stamp: Int { UserDefaults.standard.integer(forKey: key + ".v") }
@@ -79,18 +86,24 @@ enum CoachManual {
         return r
     }
 
-    // Soll Home heute nach der Nacht fragen? `base` = Health-Daten ohne Schätzungen
-    static func shouldAsk(base: CoachRaw, now: Date = Date()) -> Bool {
-        let day = GlowrepShared.day(now)
-        let h = Calendar.current.component(.hour, from: now)
-        guard h >= 5, h < 12, base.nights[day] == nil, get(day) == nil, !skipped(day) else { return false }
+    // Fehlt diese Nacht und lässt sie sich nachtragen? `base` = Health-Daten ohne Schätzungen
+    static func missing(base: CoachRaw, day: String, now: Date = Date()) -> Bool {
+        let today = GlowrepShared.day(now)
+        guard day <= today, day >= CoachMath.addDays(today, -7),
+              day != today || Calendar.current.component(.hour, from: now) >= 5,
+              base.nights[day] == nil, get(day) == nil, !skipped(day),
+              let start = GlowrepShared.date(day) else { return false }
         // Hat die Uhr nachts Puls gemessen, war sie am Arm: dann fehlt nur der Abgleich (oder das Schlaf-Tracking ist aus)
-        let start = Calendar.current.startOfDay(for: now)
         let nightMinutes = (base.hrMinutes[day] ?? []).filter { $0.0 < start.addingTimeInterval(6 * 3600) }.count
         guard nightMinutes < 30 else { return false }
-        // Nur für alle, die sonst mit Uhr schlafen: mindestens 3 gemessene Nächte in den letzten 14
-        let measured = (1...14).filter { base.nights[CoachMath.addDays(day, -$0)] != nil }.count
-        return measured >= 3
+        // Nur für alle, die sonst mit Uhr schlafen: mindestens 3 gemessene Nächte in den letzten 30
+        return (1...30).filter { base.nights[CoachMath.addDays(day, -$0)] != nil }.count >= 3
+    }
+
+    // Soll Home die große Morgenfrage stellen?
+    static func shouldAsk(base: CoachRaw, now: Date = Date()) -> Bool {
+        let day = GlowrepShared.day(now)
+        return Calendar.current.component(.hour, from: now) < 12 && !isLater(day) && missing(base: base, day: day, now: now)
     }
 
     // Vorschlag für die Zeiten: Schlafenszeit des iPhones („Im Bett“ in Health), sonst die üblichen Zeiten
@@ -269,9 +282,9 @@ struct NightAskFlow: View {
 
     private var feelStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Und wie fühlst du dich jetzt?").font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            Text(day == HealthDay.today ? "Und wie fühlst du dich jetzt?" : "Wie hast du dich an dem Tag gefühlt?").font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
-            Text("Ohne Uhr fehlen Puls und HRV der Nacht. Dein Gefühl ersetzt sie heute zum Teil.")
+            Text("Ohne Uhr fehlen Puls und HRV der Nacht. Dein Gefühl ersetzt sie zum Teil.")
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             VStack(spacing: 8) {
@@ -320,18 +333,31 @@ struct NightAskFlow: View {
     }
 }
 
-// Blatt für „Ändern“ (Detailseite Schlaf/Erholung und Hinweis auf Home)
+// Blatt für „Ändern“ und „Eintragen“ (Detailseite Schlaf/Erholung und Zeilen auf Home)
 struct NightAskSheet: View {
     let day: String
     @Environment(\.dismiss) private var dismiss
+    private var isToday: Bool { day == HealthDay.today }
     var body: some View {
         NavigationStack {
             ScrollView {
-                NightAskFlow(day: day) { dismiss() }
-                    .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 30)
+                VStack(spacing: 8) {
+                    NightAskFlow(day: day) { dismiss() }
+                    // Nur solange nichts eingetragen ist: diese Nacht bewusst leer lassen
+                    if CoachManual.get(day) == nil {
+                        Button(isToday ? "Heute ohne Werte" : "Ohne Werte lassen") {
+                            CoachManual.skip(day)
+                            withAnimation(.smooth) { GlowrepCoach.shared.recompute() }
+                            dismiss()
+                        }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 30)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Letzte Nacht").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(isToday ? "Letzte Nacht" : HealthDay.label(day)).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
         }
         .presentationDetents([.large])
@@ -341,6 +367,26 @@ struct NightAskSheet: View {
 // Ruhige Zeile auf Home, solange heute ein geschätzter Wert gilt
 struct NightEstimatedRow: View {
     let day: String
+    var body: some View {
+        NightRow(day: day, title: "Geschätzt aus deinen Antworten",
+                 text: "Kommen noch Daten der Uhr, ersetzen sie die Schätzung.", action: "Ändern")
+    }
+}
+
+// Ruhige Zeile auf Home, solange die Nacht fehlt (nach „Später“ oder nach 12 Uhr, Jonas 2026-12-23)
+struct NightMissingRow: View {
+    let day: String
+    var body: some View {
+        NightRow(day: day, title: "Schlaf von heute Nacht fehlt",
+                 text: "Drei kurze Fragen, dann schätzt celado Schlaf und Erholung.", action: "Eintragen")
+    }
+}
+
+private struct NightRow: View {
+    let day: String
+    let title: String
+    let text: String
+    let action: String
     @State private var edit = false
     var body: some View {
         HomeCard {
@@ -349,13 +395,13 @@ struct NightEstimatedRow: View {
                     .frame(width: 32, height: 32)
                     .background(Glow.soft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Geschätzt aus deinen Antworten").font(.subheadline.weight(.semibold))
+                    Text(title).font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Kommen noch Daten der Uhr, ersetzen sie die Schätzung.").font(.footnote).foregroundStyle(.secondary)
+                    Text(text).font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Button("Ändern") { edit = true }
+                Button(action) { edit = true }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
                     .fixedSize()
                     .frame(minHeight: 44)
