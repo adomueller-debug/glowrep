@@ -69,7 +69,8 @@ while IFS=$'\t' read -r PERSONA SIM IOSV TEXT_SIZE THEME INCREASE_CONTRAST REDUC
   done
   xcrun simctl shutdown "$UDID" && xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b >/dev/null
   rm -rf results; mkdir -p results
-  bash scripts/ios/run_agent.sh 2>&1 | tee "$RUNNER_TEMP/agent.log"
+  # stdin zu, sonst liest claude -p die restliche Personenliste mit und die Schleife endet nach Persona 1
+  bash scripts/ios/run_agent.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/agent.log"
   mkdir -p "$OUT/$PERSONA"; mv results "$OUT/$PERSONA/results"; cp "$RUNNER_TEMP/agent.log" "$OUT/$PERSONA/"
   xcrun simctl shutdown "$UDID" >/dev/null 2>&1; xcrun simctl delete "$UDID" >/dev/null 2>&1
 done <<< "$LIST"
