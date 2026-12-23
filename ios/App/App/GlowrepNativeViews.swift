@@ -834,7 +834,7 @@ struct SheetScreen: View {
         let bodyNodes = ebIdx.map { i in raw.enumerated().filter { $0.offset != i }.map(\.element) } ?? raw
         let subtitle = [eyebrow, sheet?.str("sub")].compactMap { $0 }.joined(separator: " · ")
         NavigationStack {
-            sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide)
+            sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide, now: guide && sheet?.bool("now") == true)
                 .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -899,21 +899,22 @@ struct SheetScreen: View {
         .onDisappear { GlowZoom.pending = nil }
     }
 
-    // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt
-    @ViewBuilder private func sheetBody(_ nodes: [UINode], guide: Bool = false) -> some View {
+    // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt.
+    // `now`: Anleitung der Übung, die gerade dran ist. Ihre Figur läuft schon im Dialog darunter, hier keine zweite (Jonas 2026-12-23)
+    @ViewBuilder private func sheetBody(_ nodes: [UINode], guide: Bool = false, now: Bool = false) -> some View {
         if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "pain" }) {
             ScrollView { PainCheck(node: n).padding(16) }
                 .background(Glow.bg.ignoresSafeArea())
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
             NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
         } else if ExerciseLog.isExercise(nodes) {
-            ExerciseLog(nodes: nodes, guide: guide)
+            ExerciseLog(nodes: nodes, guide: guide, now: now)
         } else if let run = nodes.first(where: { $0.t == "pgRun" }) {
             PlanGenRun(node: run)
         } else if let run = nodes.first(where: { $0.t == "bkRun" }) {
             PlanBuildRun(node: run)
         } else {
-            NodeList(nodes: nodes, eyebrow: nil, showModeSwitch: false)
+            NodeList(nodes: now ? nodes.filter { $0.t != "stage" } : nodes, eyebrow: nil, showModeSwitch: false)
         }
     }
 }
@@ -1800,7 +1801,7 @@ struct NodeRow: View {
         case "list": ListNode(node: node)
         case "pgGraph": PlanGraph(node: node)
         case "stage":
-            ExerciseStage(exercise: node.str("ex") ?? "")
+            ExerciseStage(exercise: node.str("ex") ?? "", level: 1)
                 .frame(height: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         case "img": ImageNode(node: node)
@@ -4569,6 +4570,7 @@ struct GoalCard: View {
 struct ExerciseLog: View {
     let nodes: [UINode]
     var guide = false          // aus dem Trainings-Dialog: Figur, Ziel, Anleitung, Verlauf — ohne Satz-Eingabe
+    var now = false            // Anleitung der laufenden Übung: ohne Figur, die läuft schon im Dialog
     @EnvironmentObject var engine: GlowrepEngine
     @State private var picked: Int?
     @State private var checked = 0
@@ -4711,8 +4713,8 @@ struct ExerciseLog: View {
 
     private var logger: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let st = stage {
-                ExerciseStage(exercise: st.str("ex") ?? "")
+            if let st = stage, !now {
+                ExerciseStage(exercise: st.str("ex") ?? "", level: 1)
                     .frame(height: 190)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }

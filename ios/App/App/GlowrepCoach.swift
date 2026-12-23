@@ -181,6 +181,7 @@ struct CoachToday {
     var feel: CoachFeel?              // Befinden heute (selbst eingetragen)
     var pause: CoachPause?            // laufende Pause (krank, verletzt, Auszeit)
     var askNight = false              // Home fragt nach der Nacht (Uhr nicht getragen), siehe CoachManual.shouldAsk
+    var nightMissing = false          // Nacht fehlt noch und lässt sich nachtragen (bis Mitternacht), siehe CoachManual.missing
 }
 
 // Ein Tag im Rhythmus-Korridor (Werte als Belastung in %, wie die Kachel)
@@ -374,6 +375,7 @@ final class GlowrepCoach: ObservableObject {
         self.raw = raw
         var t = CoachMath.home(raw: raw, need: sleepNeed)
         t.askNight = CoachManual.shouldAsk(base: fetched)
+        t.nightMissing = CoachManual.missing(base: fetched, day: GlowrepShared.day(Date()))
         today = t
         // Für die Uhr: Pulsgrenze „sehr hoch“ (90 % Pulsreserve, an schwachen Tagen 85 %) und die Empfehlung von heute
         let day = GlowrepShared.day(Date())

@@ -12,7 +12,7 @@
 3. Server-seitige Sätze. Verworfen für Schritt 1 (Kosten, Einwilligung).
 
 ## Momente (Vorrang von oben nach unten)
-Pause > Training läuft > Im Studio > Bestwert/Training geschafft (Belohnung) > Woche geschafft > Bewegung erkannt > Abend/Nacht > Supplemente fällig > Training heute (oder „noch offen“) > Sportart heute > Ruhetag/Weg.
+Training läuft > Pause > Im Studio > Bestwert/Training geschafft (Belohnung) > Woche geschafft > Bewegung erkannt > Abend/Nacht > Supplemente fällig > Training heute (oder „noch offen“) > Sportart heute > Ruhetag/Weg.
 
 ## Sätze
 Feste Regeln liefern `lead` (kurz, schwarz) + `rest` (grau). Auf Geräten mit Apple Intelligence formuliert Apples Modell auf dem Gerät (FoundationModels, ab iOS 26) neu; die Antwort wird verworfen, wenn sie zu lang ist oder Zahlen enthält, die in den Fakten nicht vorkommen. Sonst bleibt der Regel-Satz.

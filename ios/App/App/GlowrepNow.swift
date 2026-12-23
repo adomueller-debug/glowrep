@@ -70,6 +70,7 @@ struct NowSession: Equatable {
 
 // Was der eingeklappte Kopf beim Scrollen zeigt: Name des Moments
 struct NowTop: Equatable {
+    var kind: NowKind
     var label: String
     var night: Bool
 }
@@ -267,16 +268,17 @@ enum NowEngine {
         let running = train.started != nil && train.finished == nil
         let planned = train.dayKey != nil && train.started == nil && train.finished == nil
 
-        if let p = t?.pause {
-            let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
-            return NowMoment(kind: .pause, label: "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
-                             rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
-        }
+        // Ein laufendes Training steht immer oben, auch wenn eine Pause eingetragen ist (Jonas 2026-12-23)
         if running {
             let m = max(1, Int(now.timeIntervalSince(train.started ?? now) / 60))
             return NowMoment(kind: .live, label: "Training läuft", lead: "\(title) läuft.",
                              rest: "Seit \(m) \(m == 1 ? "Minute" : "Minuten"). Mach bei der nächsten Übung weiter.",
                              action: "Weiter trainieren", secondary: liveSecondary(ask, studioSaved: studioSaved, inStudio: inStudio))
+        }
+        if let p = t?.pause {
+            let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
+            return NowMoment(kind: .pause, label: "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
+                             rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
         }
         if inStudio && planned {
             let first = train.exercises.first.map { " Los geht es mit \($0.name)." } ?? ""
@@ -340,7 +342,7 @@ enum NowEngine {
             return NowMoment(kind: .sleepAsk, label: "Letzte Nacht", lead: "Von heute Nacht fehlen Schlafdaten.",
                              rest: "Sag kurz, wie es war, dann schätzt celado Schlaf und Erholung.",
                              meta: "3 kurze Fragen, etwa 15 Sekunden", action: "Nacht schätzen",
-                             links: ["Heute ohne Werte"])
+                             links: ["Später"])
         }
         // Abend und Nacht: ab 15 min vor dem Abschalten bis zum Aufwachen
         if h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) {
@@ -509,8 +511,8 @@ struct NowHome: View {
                 if ready { content(m) } else { Color.clear.frame(height: max(minHeight, 320)) }
             }
                 .task(id: m.key) { await phrase.refine(m) }
-                .onAppear { onTop(NowTop(label: m.label, night: m.night)) }
-                .onChange(of: NowTop(label: m.label, night: m.night)) { _, v in onTop(v) }
+                .onAppear { onTop(NowTop(kind: m.kind, label: m.label, night: m.night)) }
+                .onChange(of: NowTop(kind: m.kind, label: m.label, night: m.night)) { _, v in onTop(v) }
         }
         // Beim Öffnen einmal schauen, ob du im Studio bist (GlowrepPlaces.swift: Regeln, Zuhause, Datenschutz)
         .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
@@ -674,7 +676,7 @@ struct NowHome: View {
                         Button(l) {
                             withAnimation(.smooth) {
                                 if m.kind == .sleepAsk {
-                                    CoachManual.skip(GlowrepShared.day(Date()))
+                                    CoachManual.later(GlowrepShared.day(Date()))
                                     coach.recompute()
                                 } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
                             }

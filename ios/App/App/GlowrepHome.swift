@@ -261,7 +261,10 @@ struct HomeScreen: View {
                         .id(visit)
                     // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
                     // Während Home nach der Nacht ohne Uhr fragt, kommt das Befinden dort als dritte Frage
-                    if let t = coach.today, !t.askNight { FeelCard(t: t, week: week) }
+                    let asking = top.map { $0.kind == .sleepAsk } ?? (coach.today?.askNight == true)
+                    if let t = coach.today, !asking { FeelCard(t: t, week: week) }
+                    // Nacht fehlt noch: bleibt bis Mitternacht stehen, auch wenn Studio oder Training die Frage verdrängt
+                    if coach.today?.nightMissing == true, !asking { NightMissingRow(day: HealthDay.today) }
                     // Schlaf heute von Hand geschätzt: ruhige Zeile mit „Ändern“ (Jonas 2026-12-20)
                     if coach.today?.sleep.estimated == true, coach.today?.carryDay == nil, CoachManual.get(HealthDay.today) != nil {
                         NightEstimatedRow(day: HealthDay.today)
