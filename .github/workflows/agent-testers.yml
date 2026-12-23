@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       ios_personas:
-        description: Personas aus personas.json (Komma-getrennt, all = alle 8)
+        description: Personas aus personas.json (Komma-getrennt, all = alle 20)
         default: "lena,marco"
       brief:
         description: "Auftrag: AGENT_BRIEF.md (erkunden), briefs/live-training.md, briefs/improve.md"
