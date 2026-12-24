@@ -6,15 +6,15 @@
       "scale": "2x"
     },
     {
+      "filename": "sport_kampfsport_d.png",
+      "idiom": "universal",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",
           "value": "dark"
         }
-      ],
-      "filename": "sport_kampfsport_d.png",
-      "idiom": "universal",
-      "scale": "2x"
+      ]
     }
   ],
   "info": {
