@@ -17,7 +17,9 @@ extension GlowrepEngine {
     func json(_ expr: String) async -> Any? {
         guard let s = await evaluate("(function(){try{return JSON.stringify(\(expr));}catch(e){return '';}})()"),
               let d = s.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: d)
+        // Auch einzelne Werte (true, 3): ohne diese Option kam ein Bool immer als nil an
+        let v = try? JSONSerialization.jsonObject(with: d, options: .fragmentsAllowed)
+        return v is NSNull ? nil : v
     }
     // Profil ändern und speichern; die Web-App rechnet und synchronisiert danach selbst
     func saveProfile(_ js: String) {
@@ -37,6 +39,12 @@ struct SettingsScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(GlowrepUser.key) private var name = ""
+    @ObservedObject private var sports = SportPrefs.shared
+    private var sportsValue: String {
+        if sports.picks.count == 1 { return sports.picks[0].name }
+        if !sports.picks.isEmpty { return "\(sports.picks.count)" }
+        return sports.configured ? "Keine" : "Auswählen"
+    }
     @State private var need: Double = 480
     @State private var sound = true
     @State private var savedSound: Bool?   // zuletzt gespeicherter Wert: Laden löst kein erneutes Speichern aus
@@ -152,6 +160,12 @@ struct SettingsScreen: View {
                                     sub: suppCount == 0 ? "Tippen zum Einrichten" : "eingetragen", chevron: true, color: .mint)
                     }
                     .buttonStyle(.plain)
+                    NavigationLink { SportsPage() } label: {
+                        SettingTile(symbol: "figure.run", title: "Deine Sportarten",
+                                    value: sportsValue,
+                                    sub: "Außer Fitnessstudio", chevron: true, color: .green)
+                    }
+                    .buttonStyle(.plain)
                     NavigationLink { HealthSetup() } label: {
                         SettingTile(symbol: "heart.fill", title: "Apple Health", value: coach.found.isEmpty ? "Einrichten" : "\(coach.found.count) Datenarten",
                                     sub: "Freigaben und Daten", chevron: true, color: .pink)
@@ -168,6 +182,7 @@ struct SettingsScreen: View {
         .background(Glow.bg)
         .navigationTitle("Einstellungen")
         .onAppear { need = coach.sleepNeed; aiShort = CeladoAI.short }
+        .task { await sports.load(engine) }
         .onChange(of: need) { _, v in coach.sleepNeed = v }
         .onChange(of: sound) { _, v in
             guard v != savedSound else { return }
@@ -1063,7 +1078,7 @@ struct HealthSetup: View {
             }
             Section {
                 NavigationLink { ConnectAppsPage() } label: {
-                    SettingLabel(title: "Andere Apps verbinden", symbol: "link", color: .blue)
+                    SettingLabel(title: "Deine Apps und Uhren", symbol: "link", color: .blue)
                 }
             } footer: {
                 Text("Touren, Puls und Schlaf aus anderen Apps und von anderen Uhren oder Bändern.")

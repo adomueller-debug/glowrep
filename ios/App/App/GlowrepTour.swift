@@ -354,12 +354,17 @@ struct SportMuscleEffect: View {
     }
 }
 
-// MARK: - Einstellungen > Apple Health > Andere Apps verbinden
+// MARK: - Einstellungen > Deine Apps und Uhren
 // Einziger Ort mit fremden App-Namen (Jonas 2026-12-24): nur Text, keine Logos.
 
+// Oben, was wirklich liefert. Darunter die Anleitungen für alles, was noch fehlt.
 struct ConnectAppsPage: View {
     private struct Guide: Identifiable { let id: String; let steps: [String]; var note: String? = nil }
     private static let noHRV = "Die Herzfrequenzvariabilität kommt nicht mit. Deine Erholung bleibt deshalb vorläufig."
+    @State private var sources: [HealthSource] = []
+    private var missing: [Guide] {
+        guides.filter { g in !sources.contains { ($0.name + " " + $0.id).lowercased().contains(g.id.lowercased()) } }
+    }
     private let guides = [
         Guide(id: "Strava", steps: ["Im Reiter „Du“ oben auf das Zahnrad tippen", "„Apps und Geräte verwalten“, dann „Gesundheit“ öffnen", "Verbinden und „An Health senden“ einschalten"],
               note: "Zeichnest du mit einer Uhr oder einem Radcomputer auf, verbinde auch dessen App. Von dort kommen meist mehr Daten."),
@@ -373,8 +378,19 @@ struct ConnectAppsPage: View {
 
     var body: some View {
         List {
+            if !sources.isEmpty {
+                Section("Verbunden") {
+                    ForEach(sources) { s in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.name).font(.body.weight(.semibold))
+                            Text(s.sub).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             Section {
-                ForEach(guides) { g in
+                ForEach(missing) { g in
                     DisclosureGroup {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(Array(g.steps.enumerated()), id: \.offset) { i, s in
@@ -391,7 +407,7 @@ struct ConnectAppsPage: View {
                         .padding(.vertical, 6)
                     } label: { Text(g.id).font(.body.weight(.semibold)) }
                 }
-            } header: { Text("In der anderen App einschalten") } footer: {
+            } header: { Text("Was nutzt du noch?") } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("celado liest alles aus Apple Health. Schreibt deine App dorthin, erscheinen Touren, Puls und Schlaf hier von selbst.")
                     Text("Tragen zwei Apps dieselbe Tour ein, zählt celado sie nur einmal. Die Menüs können je nach Version etwas anders heißen.")
@@ -400,7 +416,8 @@ struct ConnectAppsPage: View {
         }
         .listStyle(.insetGrouped)
         .readableWidth()
-        .navigationTitle("Andere Apps verbinden")
+        .task { sources = await HealthSource.load() }
+        .navigationTitle("Deine Apps und Uhren")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
