@@ -391,7 +391,8 @@ enum NowEngine {
                              links: ["Später"])
         }
         // Abend und Nacht: ab 15 min vor dem Abschalten bis zum Aufwachen
-        if h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) {
+        // Nach Tagschlaf (Nachtschicht) passt die feste Schlafenszeit nicht: dann keine Uhrzeit nennen
+        if t?.night?.byDay != true, h >= 12 || t?.carryDay != nil || (t?.night == nil && h < 5) {
             let b = bed(now)
             if now >= b.wind.addingTimeInterval(-900) {
                 let early = h < 12
@@ -431,7 +432,7 @@ enum NowEngine {
                (t?.level ?? 0) >= 0 {
                 let mins = bed(now).wind.timeIntervalSince(now) / 60
                 return NowMoment(kind: .open, label: "Noch offen", lead: "\(title) wartet noch.",
-                                 rest: mins >= 75 ? "Bis zum Abschalten um \(CoachMath.clock(bed(now).wind)) passt eine kompakte Einheit rein."
+                                 rest: t?.night?.byDay == true ? "Du hast tagsüber geschlafen. Trainier, wenn es in deine Schicht passt." : mins >= 75 ? "Bis zum Abschalten um \(CoachMath.clock(bed(now).wind)) passt eine kompakte Einheit rein."
                                                   : "Heute wird es knapp. Schieb es lieber auf morgen, Schlaf bringt dir mehr.",
                                  action: "Training starten")
             }
@@ -535,9 +536,9 @@ enum NowEngine {
         // Schon über der Zeit: zeigen, was noch bleibt, statt einer Dauer, die nicht mehr stimmt
         let late = now >= b.bed
         let asleep = HomeDuration.text(Int(((late ? b.wake.timeIntervalSince(now) / 60 : b.need)).rounded()))
-        rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
+        if GlowrepCoach.shared.today?.night?.byDay != true { rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
                                                         sub: late ? "Noch \(asleep) bis \(CoachMath.clock(b.wake))" : "Damit du auf \(asleep) kommst",
-                                                        symbol: "moon", done: false, current: m.night)))
+                                                        symbol: "moon", done: false, current: m.night))) }
         return rows.sorted { pad($0.0) < pad($1.0) }.map(\.1)
     }
 
@@ -852,6 +853,14 @@ struct NowHome: View {
         case .week:
             state.ack("w|" + week.week)
             review = true
+        case .training, .open, .gym:
+            // „Training starten“ startet wirklich, nicht erst in Fitness (KI-Tester 2026-12-24). „Training ansehen“ zeigt nur.
+            guard m.action == "Training starten" else { showToday(); return }
+            engine.js("(function(){try{S.selDate=today();liveStart();}catch(e){}})()")
+            Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                await train.load(engine, force: true)
+            }
         default:
             showToday()
         }

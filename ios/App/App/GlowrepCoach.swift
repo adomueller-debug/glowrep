@@ -31,6 +31,11 @@ struct CoachNight {
     var manual = false         // von Hand geschätzt (Uhr nachts nicht getragen, GlowrepSleepManual.swift)
     var quality = 3            // nur geschätzt: 1 mies … 5 super
     var wakeAnswer = 1         // nur geschätzt: 0 nie, 1 ein- bis zweimal, 2 öfter wach
+    // Tagschlaf nach einer Nachtschicht: Einschlafen zwischen 5 und 15 Uhr, mindestens 2 h
+    var byDay: Bool {
+        guard bed > .distantPast, asleep >= 120 else { return false }
+        return (5..<15).contains(Calendar.current.component(.hour, from: bed))
+    }
     var hasStages: Bool { deep + rem + core > 0 }
     var span: Double { max(asleep, wake.timeIntervalSince(bed) / 60) }
     var efficiency: Double { span > 0 ? asleep / span : 0 }
@@ -1242,14 +1247,16 @@ enum CoachMath {
             t.sleep.word = word(sl.value)
             t.sleep.sub = hm(n.asleep)
             t.sleep.factors = sl.factors
+            let rest = n.byDay ? "Du hast tagsüber geschlafen. Leg dich nach der Schicht möglichst gleich hin, dunkel und ruhig."
+                : "Heute Abend früher ins Bett hilft am meisten."
             t.sleep.summary = sl.value >= 80 ? "Erholsame Nacht. Dauer, Phasen und Rhythmus passen."
                 : sl.value >= 60 ? "Ordentliche Nacht, aber nicht ganz das, was dein Körper braucht."
-                : "Zu wenig oder unruhiger Schlaf. Heute Abend früher ins Bett hilft am meisten."
+                : "Zu wenig oder unruhiger Schlaf. " + rest
             if n.manual {
                 t.sleep.estimated = true
                 t.sleep.sub = "≈ " + hm(n.asleep)
                 t.sleep.summary = (sl.value >= 75 ? "Klingt nach einer guten Nacht." : sl.value >= 60 ? "Eine ordentliche Nacht, aber nicht ganz, was dein Körper braucht."
-                    : "Eher wenig oder unruhiger Schlaf. Heute Abend früher ins Bett hilft am meisten.")
+                    : "Eher wenig oder unruhiger Schlaf. " + rest)
                     + " Geschätzt aus deinen Antworten, weil die Apple Watch nachts nicht getragen wurde. Tiefschlaf und REM lassen sich so nicht schätzen. Kommen noch Daten der Uhr, ersetzen sie die Schätzung."
             }
         } else {
@@ -1367,7 +1374,7 @@ enum CoachMath {
                 t.advice = "Dein Körper ist bereit. Trainiere wie geplant, bei den schweren Sätzen darfst du heute eine Stufe höher gehen."
             } else if rv >= 67 {
                 t.headline = "Heute: locker steigern"; t.symbol = "sun.max.fill"; t.level = 1
-                t.advice = "Gut erholt, aber der Schlaf war knapp. Trainiere normal und geh heute Abend früher ins Bett."
+                t.advice = "Gut erholt, aber der Schlaf war knapp. Trainiere normal und " + (t.night?.byDay == true ? "schlaf nach der nächsten Schicht etwas länger." : "geh heute Abend früher ins Bett.")
             } else if rv >= 34 {
                 t.headline = "Heute: normal trainieren"; t.symbol = "figure.strengthtraining.traditional"; t.level = 1
                 t.advice = "Ein ganz normaler Tag. Steigere nur, wenn sich die ersten Sätze gut anfühlen."

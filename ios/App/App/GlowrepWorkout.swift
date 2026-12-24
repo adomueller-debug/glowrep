@@ -1918,8 +1918,10 @@ struct SummaryMuscles: View {
                     else { Circle().strokeBorder(Color.orange, lineWidth: 2).background(Circle().fill(color.opacity(0.5))).frame(width: 9, height: 9) }
                     Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                Text(Self.order.filter { ids.contains($0) }.compactMap { Self.names[$0] }.joined(separator: ", "))
-                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                // Ein Muskel je Zeile: in einer Zeile trennte iOS „Ober-schenkel“ (KI-Tester 2026-12-24)
+                ForEach(Self.order.filter { ids.contains($0) }.compactMap { Self.names[$0] }, id: \.self) { n in
+                    Text(n).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
         }
     }
