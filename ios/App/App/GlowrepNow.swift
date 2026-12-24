@@ -334,7 +334,7 @@ enum NowEngine {
         // Neue Sportart aufgezeichnet, die nicht in „Deine Sportarten“ steht: einmal fragen (GlowrepSportPrefs.swift)
         if let s = SportPrefs.shared.newcomer {
             let cal = Calendar.current, name = SportPrefs.shared.name(s.sport)
-            let when = cal.isDateInToday(s.start) ? "Heute" : cal.isDateInYesterday(s.start) ? "Gestern" : "Vor Kurzem"
+            let when = cal.isDateInToday(s.start) ? "Heute" : "Gestern"
             return NowMoment(kind: .sportAsk, label: "Neue Sportart", lead: "\(name) ist neu dabei.",
                              rest: "\(when) \(Int(s.minutes.rounded())) Minuten. Soll celado \(name) ab jetzt mitplanen?",
                              action: "Ja, dazunehmen", links: ["Nein danke"])

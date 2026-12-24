@@ -86,18 +86,18 @@ final class SportPrefs: ObservableObject {
         await load(engine)
     }
 
-    // Aufgezeichnet, aber nicht gewählt: Home fragt je Sportart genau einmal. Spazieren geht jeder, danach fragt celado nicht.
+    // Aufgezeichnet, aber nicht gewählt: Home fragt höchstens einen Tag lang, damit die Frage ohne Antwort nichts blockiert. Spazieren geht jeder, danach fragt celado nicht.
     var newcomer: SportSession? {
         guard configured else { return nil }
         let no = UserDefaults.standard.stringArray(forKey: Self.noKey) ?? []
         return SportStore.shared.recent.first { s in
-            s.end > Date().addingTimeInterval(-3 * 86400) && s.minutes >= 20 && s.sport != "spazieren" && !on(s.sport)
+            s.end > Date().addingTimeInterval(-86400) && s.minutes >= 20 && s.sport != "spazieren" && !on(s.sport)
                 && !no.contains(s.sport) && all.contains { $0.id == s.sport }
         }
     }
     func name(_ key: String) -> String { all.first { $0.id == key }?.name ?? key }
     // Bewusst nicht gewählt: Home fragt danach nicht noch einmal
-    func declineRest() { Set(SportStore.shared.recent.map(\.sport)).filter { !on($0) }.forEach(decline) }
+    func declineRest() { Set(SportStore.shared.recent.map(\.sport)).filter { !on($0) }.forEach { decline($0) } }
     func decline(_ key: String) {
         let l = UserDefaults.standard.stringArray(forKey: Self.noKey) ?? []
         UserDefaults.standard.set(l.filter { $0 != key } + [key], forKey: Self.noKey)

@@ -1,6 +1,55 @@
 # Celado (glowrep)
 
-iOS-App (SwiftUI, Capacitor-Projekt unter `ios/`) mit Supabase-Backend (`supabase/`). Antworten und UI-Texte auf Deutsch.
+Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und UI-Texte auf Deutsch.
+
+## Projektwissen (immer nutzen)
+
+- **Vor jeder Aufgabe lesen:** `docs/wissen/stand.md` (Funktionen, Entscheidungen) und `docs/wissen/fehler.md` (Fehler, Ursache, Lösung).
+- **Vor dem Merge ergänzen, im selben PR:** neuer Fehlertyp in `fehler.md`; neue, geänderte oder entfernte Funktion, Optimierung oder Entscheidung in `stand.md`. Veraltetes ersetzen statt anhängen.
+- Gilt etwas für fast jede Aufgabe, kommt es als eine Zeile hierher. Diese Datei bleibt unter 100 Zeilen.
+- Das Repo ist öffentlich: keine persönlichen Angaben, Gesundheitsdaten oder Zugangsdaten hineinschreiben.
+
+## Architektur
+
+- `index.html`: Web-App und zugleich Motor der iPhone-App (rechnet, speichert, synchronisiert). Nur direkt hier bearbeiten, es gibt keine andere Quelle.
+- `ios/App/App/*.swift`: SwiftUI-Oberfläche; die Web-App läuft unsichtbar dahinter (Brücke: `GlowrepNative.swift`).
+- `ios/App/GlowrepWatch/`, `ios/App/GlowrepWidget/`: Watch-App und Widget.
+- `ios/App/App/public` nie bearbeiten: Eine Xcode-Build-Phase kopiert `index.html`, Manifest und Icons bei jedem Build hinein.
+- Neue Funktionen nur in der iPhone-App; die Web-Oberfläche ist seit 2026-12-09 eingefroren. Logik darf weiter in `index.html`.
+
+## Befehle
+
+- iPhone-App bauen (Mac): `bash scripts/build/celado-ios.sh`
+- Watch-App testen (Mac): `bash scripts/watch/selftest.sh`
+- Watch-Satzerkennung: `cd ios/App/GlowrepWatch/tests && node run.js`
+- Tests „Heute anders“: `node tests/heute-anders.test.js` (braucht Node und Playwright)
+- `npm run ios:sync`: nur nötig nach neuen Capacitor-Plugins
+- KI-Tester: siehe `TESTER.md`
+
+## Regeln für die Oberfläche
+
+- Kein Text mit „…“ und kein Umbruch mitten in Wörtern oder Werten: für 390 pt Breite, iPhone SE und große Schrift rechnen; Einheit fest bei der Zahl.
+- `lineLimit(1)` nicht bei Titeln und Knöpfen in schmalen Zeilen; besser umbrechen oder `ViewThatFits`.
+- Leere Zustände immer mitbauen: Kurve erst ab 2 Messungen, sonst Hinweis und Knopf; fehlt der heutige Wert, den letzten zeigen.
+- Jedes antippbare Element öffnet genau sein Ziel. Satz und Zahl dürfen sich nicht widersprechen.
+- Nichts unter der Tab-, Pausen- oder Live-Leiste verstecken; Hintergrund reicht bis unter Status- und Tab-Leiste.
+- Immer die `TabView`-Leiste des Systems, keine eigene Glas-Leiste.
+- Bedeutung nie nur über Farbe zeigen. Keine fremden Marken oder App-Namen.
+- Beim Umbau die alte Komponente ganz entfernen.
+
+## Regeln für Swift
+
+- Helfer, die `CoachHistory`, `GlowrepCoach`, `engine` und Ähnliches nutzen, mit `@MainActor` markieren.
+- Lange Ausdrücke in Schritte mit festen Typen zerlegen, sonst „unable to type-check“.
+- Vor einem neuen Typ nach dem Namen suchen (doppelte Typen brechen den Build).
+- Wurde Swift nicht kompiliert, das im PR und in der Antwort offen sagen.
+
+## Achtung
+
+- `main` ist sofort live (GitHub Pages).
+- `supabase/*.sql` wirkt erst, wenn es im Supabase SQL Editor ausgeführt wird.
+- Die KI-Tester nutzen das echte Supabase-Backend: eigenes Testkonto, nie „Konto löschen“ oder „Alles zurücksetzen“.
+- Die CI-Logs sind öffentlich: Build-Log, Screenshots und Berichte nie unverschlüsselt ausgeben. Details in `TESTER.md`.
 
 ## Agent skills
 
@@ -24,7 +73,8 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 
 - Hinweise (`toast()` in index.html) zeigt `ToastView`. Blätter (Sheets) liegen darüber: `SheetScreen` und `LiveWorkout` haben deshalb ein eigenes `ToastView`-Overlay. Neue Blätter mit Eingaben brauchen das auch, sonst sind Fehlerhinweise unsichtbar.
 - Im Live-Training gibt es nur eine Karte für „jetzt dran“: `stage()` in `LiveWorkout`, für Übungen, Aufwärmen und Reha. Keine zweite Ansicht daneben bauen.
-- Die 3D-Figur ist eine einzige, geteilte Webansicht (`GlowrepStage`). Flächen holen und geben sie nur über `StageContainer.sync()` (`claim`/`release`, oberste Ebene `level` gewinnt), sonst bleibt sie nach einem Blatt leer. Das Blatt-Feld `now` (`GW.guideNow()`) blendet sie in der Anleitung der laufenden Übung aus.
+- `nowCard()` stapelt `stage()`: Karten über `ForEach` und `LWModel.card` (zIndex), nicht über `.id`, sonst liegt die wegfliegende Karte unter der neuen. Zahlen im aktuellen Satz gibt man im eigenen Ziffernblock ein (`SetPad`, schreibt erst beim Schließen per `GW.val`), nur die Satz-Tabelle nutzt die Tastatur.
+- Die 3D-Figur ist eine einzige, geteilte Webansicht (`GlowrepStage`). Flächen holen und geben sie nur über `StageContainer.sync()` (`claim`/`release`, oberste Ebene `level` gewinnt), sonst bleibt sie nach einem Blatt leer. Die abgebende Fläche behält ein Standbild (`freeze`/`thaw`). Das Blatt-Feld `now` (`GW.guideNow()`) blendet sie in der Anleitung der laufenden Übung aus.
 - `CoachToday.askNight` = große Morgenfrage (5–12 Uhr), `nightMissing` = Zeile zum Nachtragen (bis Mitternacht). Eine Frage auf Home braucht immer einen zweiten, bleibenden Weg.
 - Zeiträume heißen überall wie in `TrendsSpan.all`.
 
@@ -33,3 +83,4 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 - `SportStore` (GlowrepSport.swift) ist die einzige Quelle für Einheiten aus Apple Health. `TourBridge.push` gibt sie an `window.GW_ENDUR` (index.html) weiter, nur in den Speicher: `S.profile` und `S.sessions` gehen auf den Server, Gesundheitsdaten dürfen dort nicht hinein.
 - Muskel-Erholung, Tausch-Vorschlag und „Plan anpassen lassen“ rechnen alle über `recContrib()`. Tests: `node tests/touren.test.js`.
 - „Deine Sportarten“ (`GW_SPORTS`, `S.profile.sports`, Swift `SportPrefs`): Jede Ansicht zu einer Sportart fragt vorher `GW_SPORTS.on(key)` bzw. `SportPrefs.shared.on(key)`. Nie gewählt heißt alles an. Feste Wochentage stehen weiter in `S.profile.acts`, Saison und „nicht einplanen“ filtert `actsFor()`. Tests: `node tests/sportarten.test.js`.
+- Wochenvergleiche in Trends rechnen die Vorwoche nur bis zum selben Wochentag (`vb` in `TrendsPageData`), sonst steht montags immer „weniger“. Test: `node tests/trends-gewicht.test.js`.

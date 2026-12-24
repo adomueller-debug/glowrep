@@ -1,0 +1,73 @@
+# Stand der App: Funktionen und Entscheidungen
+
+Vor jeder Aufgabe lesen. Beschreibt, was heute gilt (Stand 2026-12-21), nicht den Weg dorthin. Zahlen in Klammern sind PRs.
+Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen früheren Entwurf nie wiederherstellen.
+
+## Grundsätze
+
+- Die App rechnet selbst. Apple-KI versteht oder formuliert nur und erfindet keine Zahlen (134, 170).
+- Gestaltung: erst Entwürfe zur Wahl, dann umsetzen. Ruhig und Apple-artig.
+- Farben: Light Mode Nebelblau `#4A6A8F` (123), Dark Mode Graphit und unverändert. Farbe zeigt die Tagesform, Orange nur Belastung (115). Glas nur bei Schwebendem.
+- Tage heißen nach Trainingsart, nie A/B/C (`dayName()`, 126).
+- Gewichtskurve: beim Abnehmen nach unten, beim Aufbau nach oben.
+- „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
+
+## Navigation
+
+- Tabs Home, Fitness, Trends, Plan in der System-Leiste (198). „Frag celado“ als runder Knopf daneben, ab iOS 27 per Tab-Rolle `.prominent` (211).
+- Seitenkopf entsteht beim Scrollen aus dem Inhalt (187, 215).
+- iPhone Duo: volle Breite, ab 800 pt Liste links und Detail rechts (200, 202). Siehe `ios/IPHONE-DUO.md`.
+
+## Home
+
+- „Jetzt dran“: ein Moment, ein Satz, ein Knopf, darunter Tag, Woche, Ziel (132, 158). Kein Dashboard.
+- Tagesform als Wort (190), Schlaf ohne Uhr per drei Fragen (199), „Bist du im Studio?“ und Deine Orte (197, 210; Orte bleiben auf dem Gerät).
+
+## Fitness und Live-Training
+
+- Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Pause schwebt unten (146).
+- Sätze mit − / +, löschen per Wischen, Supersatz per Menü (207, 208). Nur der erste Satz kann Aufwärmsatz sein (126).
+- Freies Training startet leer (182, 183). Übungen vor dem Start tauschen und entfernen (195).
+- „Heute was anderes trainieren“: gilt nur heute, der Plan bleibt unverändert (218, 219).
+- Bestwert-Karte mit Konfetti (179), Live-Aktivität im Sperrbildschirm (83).
+
+## Sportarten
+
+- „Deine Sportarten“ in den Einstellungen und bei der ersten Einrichtung („Was machst du außer Fitnessstudio?“): übliche Tage, Dauer, Saison, einplanen, für müde Muskeln zählen. Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan, aufgezeichnete Einheiten bleiben sichtbar.
+- Taucht eine neue Sportart in Apple Health auf, fragt Home einmal. Nachtragen geht immer unter „Deine Sportarten“.
+- „Deine Apps und Uhren“ zeigt, welche Quellen in den letzten 30 Tagen wirklich Daten nach Apple Health geschrieben haben. App-Namen anderer Anbieter stehen nur dort.
+- Offen: Der abonnierte Kalender (Supabase-Funktion) beachtet Saison und „nicht einplanen“ noch nicht.
+
+## Trends
+
+- Zeitraum für die ganze Seite; oben eine Antwort als Satz mit Kraft, Rhythmus, Vergleich (127). Darunter Liste mit Detailseiten (82).
+- Fitnessalter, „Aufgefallen“, Muskel-Erholung mit Figur (80, 190).
+
+## Plan
+
+- Plan-Baukasten mit 7 Fragen oder im Gespräch (203). Bis 4 Tage Ganzkörper, Fachbegriffe nur aufklappbar (212).
+- Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
+- Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87).
+- Beschwerden: 23 Bereiche mit Reha-Übungen (74).
+
+## Apple-KI, Siri, Kamera
+
+- Eine Stelle für die Modellwahl: `CeladoAI.session` (174). Nichts mit Kosten einschalten.
+- Frag celado mit Trainingstagebuch und Wochenplan (172), Sprache und Siri (134, 171), Übung per Foto (156, 180), Kamera-Suche (173).
+
+## Apple Watch und Widgets
+
+- Sätze werden automatisch erkannt und bestätigt (189), Übung in „Satz erkannt“ wählbar (205).
+- Widgets und Uhr lesen denselben Stand wie das iPhone (217, 219).
+
+## Optimierungen, die bleiben müssen
+
+- Home rechnet beim Scrollen nicht jedes Bild neu; Datumsformatierer nur einmal anlegen (217).
+- Zwischenspeicher für Werte, Tageslast und Kalender; beim Ziehen keine Abfragen pro Bild (217).
+- 3D-Bilder aus dem Cache, damit beim Aufklappen nichts flackert (60).
+- Apple-KI beim Öffnen vorwärmen, Antworten streamen (170).
+
+## App Store und Daten
+
+- Konto löschen entfernt auch Gerätedaten; Datenschutz-Dateien für App, Widget und Uhr (61, 217).
+- Offene Schritte: `ios/APP-STORE-VORBEREITUNG.md`.

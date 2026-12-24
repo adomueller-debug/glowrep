@@ -751,7 +751,7 @@ struct ProfileEditor: View {
     }
 
     private var sportsCard: some View {
-        GlowCard("Sportarten", symbol: "figure.run", color: .teal) {
+        GlowCard("Feste Sport-Tage", symbol: "figure.run", color: .teal) {
             if sports.isEmpty {
                 Text("Noch keine").foregroundStyle(.secondary)
             } else {
@@ -768,7 +768,7 @@ struct ProfileEditor: View {
                     }
                 }
             }
-            Text("Neue Sportarten trägst du im Fitness-Tab unter „Sportart eintragen“ ein.").font(.footnote).foregroundStyle(.secondary)
+            Text("Welche Sportarten celado zeigt, wählst du in den Einstellungen unter „Deine Sportarten“.").font(.footnote).foregroundStyle(.secondary)
         }
     }
 
