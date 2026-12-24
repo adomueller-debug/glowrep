@@ -608,6 +608,8 @@ h2,.fold-t{font-weight:700;font-size:22px;letter-spacing:-.02em}
 /* 3D stage controls: neutral glass instead of orange */
 .g3-btns button{border-radius:999px;background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 .5px rgba(255,255,255,.18);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%)}
 .g3-btns button[aria-pressed="true"]{background:rgba(255,255,255,.92);color:#000}
+.g3small .mstrip,.g3small .ztag,.g3small .g3-ph,.g3small .g3-btns [data-g3="slow"],.g3small .g3-btns [data-g3="auto"][aria-pressed="true"]{display:none!important}
+.g3small .g3-btns button[data-g3="full"]{order:-1;margin-left:0}
 .g3-ph{border-radius:14px;background:rgba(20,20,22,.5);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%)}
 .g3-ph i{color:rgba(255,255,255,.7)}
 .stage{border-radius:24px}
@@ -10760,6 +10762,8 @@ const ST8 = { auto: true, slow: false, yawU: 0, pitchU: 0, zoomU: 0, drag: null,
 function sizeLive() {
   if (!MOUNT) return; const r = MOUNT.el.getBoundingClientRect(), w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
   if (w === ST8.w && h === ST8.h) return; ST8.w = w; ST8.h = h;
+  // Kleine Fläche in der iPhone-App (Live-Training): Figur frei halten, alles Weitere steht im Vollbild
+  ST8.small = h <= 260 && document.body.classList.contains('stage-only'); MOUNT.el.classList.toggle('g3small', ST8.small);
   RND.setSize(w, h, false); COMP.setSize(w, h); CAM.aspect = w / h; CAM.fov = w < h ? 42 : 32; CAM.updateProjectionMatrix();
 }
 const PHL = { hold: 'Halten', hold0: '' };
@@ -10793,8 +10797,8 @@ function frame(now) {
   const hl = Math.hypot(ST8.fn.x, ST8.fn.z); let zYaw = hl > .35 ? Math.atan2(ST8.fn.x, ST8.fn.z) : techYaw, zPitch = clamp(Math.asin(clamp(ST8.fn.y, -1, 1)) * .8 + .12, -.15, 1.25);
   if (!ST8.auto) { zYaw = techYaw; zPitch = techPitch; }
   const yaw = angLerp(techYaw, zYaw, z), pitch = lerp(techPitch, zPitch, z);
-  const d0 = fitDist(W, CAM, CAM.aspect), d1 = Math.min(d0 * .7, (CAM.aspect < 1 ? 1.45 : 1.2) + (W.prim.some(k => ['lat', 'quad', 'ham', 'glute', 'chest'].includes(k)) ? .3 : 0));
-  const dist = lerp(d0, d1, z), tgt = _t1.copy(W.center).lerp(ST8.fc, z);
+  const d0 = fitDist(W, CAM, CAM.aspect), d1 = ST8.small ? d0 * .88 : document.body.classList.contains('stage-only') ? Math.min(d0 * .7, 2.2) : Math.min(d0 * .7, (CAM.aspect < 1 ? 1.45 : 1.2) + (W.prim.some(k => ['lat', 'quad', 'ham', 'glute', 'chest'].includes(k)) ? .3 : 0));
+  const dist = lerp(d0, d1, z), tgt = _t1.copy(W.center).lerp(ST8.fc, ST8.small ? z * .35 : z);
   CAM.position.set(tgt.x + Math.sin(yaw) * Math.cos(pitch) * dist, tgt.y + Math.sin(pitch) * dist, tgt.z + Math.cos(yaw) * Math.cos(pitch) * dist);
   if (CAM.position.y < .08) CAM.position.y = .08;
   CAM.lookAt(tgt);
