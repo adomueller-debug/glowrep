@@ -674,7 +674,7 @@ struct TrendsPage: View {
             }
             // Fitnessalter (Jonas 2026-12-19): eigene Seite, hier nur der Wert der Woche
             Divider().padding(.leading, 16)
-            row("Fitnessalter", "Schätzung aus Ausdauer, Schlaf, Kraft und mehr", .fitAge) {
+            row("Fitnessalter", "Schätzung aus Werten deiner Apple Watch", .fitAge) {
                 if let v = FitAgeModel.current {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(v)").font(.headline).monospacedDigit()

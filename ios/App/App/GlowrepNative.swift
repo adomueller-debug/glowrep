@@ -231,6 +231,7 @@ final class GlowrepEngine: ObservableObject {
     }
     // Antwort auf die Apple-Health-Frage: tippt in der Web-App „Verbinden“ bzw. „Später“
     func healthAnswer(_ yes: Bool) {
+        if !yes { UserDefaults.standard.set(true, forKey: HealthPrimer.laterKey) }   // Home fragt dann nicht gleich noch einmal
         run("(function(){var b=document.getElementById('\(yes ? "hkYes" : "hkNo")');if(b&&!b.disabled)b.click();})()")
     }
     // JavaScript in der Web-App ausführen und einen Text zurückbekommen (immer einen String liefern lassen)

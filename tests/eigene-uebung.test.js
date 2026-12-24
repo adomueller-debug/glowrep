@@ -55,6 +55,33 @@ test('Nach dem fertigen Training: freies Training direkt erreichbar, Einheit ble
   assert.deepStrictEqual(r, [true, true]);
 });
 
+test('Erste Mal: Wiederholungen von heute gelten für die nächsten Sätze, eigene Eingaben bleiben', async p => {
+  await start(p);
+  const r = await p.evaluate(() => { const L = GW.live(), i = dayItems(K, L.d).findIndex((_, x) => itemFor(K, x, L.d).type === 'w' && itemFor(K, x, L.d).sets >= 3), it = itemFor(K, i, L.d);
+    prefill(it, L.sid, 0); prefill(it, L.sid, 1); L.s.ex = { [it.ex]: [{ kg: 20, reps: 15 }] }; GW.tick(i, 0); const a = prefill(it, L.sid, 1).reps;
+    SH.draft[it.ex + ':2'] = { kg: 20, reps: 5, pre: 0 }; GW.tick(i, 1); return [a, prefill(it, L.sid, 2).reps]; });
+  assert.deepStrictEqual(r, [15, 5]);
+});
+test('Tauschen mitten in der Übung behält den Wiederholungsbereich', async p => {
+  await start(p);
+  const r = await p.evaluate(() => { const L = GW.live(), i = dayItems(K, L.d).findIndex((_, x) => itemFor(K, x, L.d).type === 'w'), it = itemFor(K, i, L.d);
+    L.s.ex = { [it.ex]: [{ kg: 20, reps: 8, d: 1 }] }; const id = Object.keys(EX).find(e => (TRACK[e] || {}).type === 'w' && TRACK[e].reps && TRACK[e].reps !== it.reps && !dayItems(K, L.d).some(x => x.ex === e));
+    const ok = swapKeepDone(L.s, K, L.d, i, id), n = dayItems(K, L.d).find(x => x.ex === id); return [ok, n.reps === it.reps, n.rest === it.rest]; });
+  assert.deepStrictEqual(r, [true, true, true]);
+});
+test('Plan für zuhause: Übungen mit fehlenden Geräten stehen beim Tauschen getrennt', async p => {
+  await start(p);
+  const r = await p.evaluate(() => { S.profile.bk = { place: 'homedb', eq: ['free'] }; const L = GW.live(); let hit = null;
+    for (let i = 0; i < dayItems(K, L.d).length && !hit; i++) { GW.swap(i); const h = pickList(''), k = h.indexOf('Braucht andere Geräte'); if (k > 0) hit = [/Langhantel|Maschine/.test(h.slice(k)), true]; }
+    return hit; });
+  assert.deepStrictEqual(r, [true, true]);
+});
+test('Einführung: Gesamtzahl der Schritte bleibt gleich', async p => {
+  const r = await p.evaluate(() => { S.profile.sports = null; S.profile.plan = null; S.profile.bk = { place: 'gym' }; S.profile.exp = '1'; WZ.reha = false; PG.on = 0; const t = () => document.querySelector('#sheetIn .sh-top .cap').textContent.split('von')[1];
+    document.querySelector('#sheetIn').innerHTML = '<div class="sh-top"><span class="cap"></span></div>'; pgProg(3); const a = t(); PG.on = 1; GA.a = { goal: 'fat', exp: '1' }; S.profile.reha = false; pgProg(8); return [a, t()]; });
+  assert.strictEqual(r[0], r[1]);
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [name, fn] of T) {

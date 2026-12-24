@@ -149,6 +149,7 @@ struct LiveWorkout: View {
     @State private var opened: Set<String> = []
     @State private var showDone = false
     @State private var askEnd = false
+    @State private var askFinish = false          // „Training abschließen“, obwohl noch Übungen offen sind
     @State private var ticks = 0
     @State private var allSets: Set<String> = []   // aktuelle Übung: alle Sätze als Tabelle zeigen
     // Tastatur offen: „Satz fertig“ schwebte über den Feldern und zählte den getippten Wert noch nicht (KI-Tester 2026-12-23)
@@ -189,7 +190,7 @@ struct LiveWorkout: View {
                             .foregroundStyle(.secondary)
                         }
                         if m.any, m.current != nil {
-                            Button { engine.closeLive(then: "openFinish()") } label: {
+                            Button { askFinish = true } label: {
                                 Label("Training abschließen", systemImage: "flag.checkered").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                             }
                             .glowStyle(prominent: false)
@@ -258,7 +259,7 @@ struct LiveWorkout: View {
                         Divider()
                         // gleiche Worte wie unten: mit Sätzen „abschließen“, ohne Sätze „beenden“
                         if data.model?.any ?? false {
-                            Button { engine.closeLive(then: "openFinish()") } label: { Label("Training abschließen", systemImage: "flag.checkered") }
+                            Button { if data.model?.current != nil { askFinish = true } else { engine.closeLive(then: "openFinish()") } } label: { Label("Training abschließen", systemImage: "flag.checkered") }
                         } else {
                             Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
                         }
@@ -267,6 +268,12 @@ struct LiveWorkout: View {
                     }
                     .accessibilityLabel("Weitere Aktionen")
                 }
+            }
+            .confirmationDialog("Training schon abschließen?", isPresented: $askFinish, titleVisibility: .visible) {
+                Button("Abschließen und speichern") { engine.closeLive(then: "openFinish()") }
+                Button("Weiter trainieren", role: .cancel) { }
+            } message: {
+                Text("Es sind noch Übungen oder Sätze offen. Deine erledigten Sätze werden gespeichert.")
             }
             .confirmationDialog("Training beenden?", isPresented: $askEnd, titleVisibility: .visible) {
                 Button((data.model?.any ?? false) ? "Beenden und speichern" : "Training beenden", role: (data.model?.any ?? false) ? ButtonRole?.none : ButtonRole.destructive) {
@@ -311,7 +318,8 @@ struct LiveWorkout: View {
                 VStack(alignment: .leading, spacing: 0) {
                     RestLeft(node: t).scaledFont(size: 28, weight: .semibold, design: .rounded).fixedSize()
                     // Was nach der Pause kommt: so merkt man den Wechsel zur nächsten Übung (Jonas 2026-12-20)
-                    Text(data.model?.current.map { "Danach: \($0.name)" } ?? (t.str("label") ?? "Pause"))
+                    RestNote(node: t, text: data.model?.current.map { "Danach: \($0.name)" } ?? (t.str("label") ?? "Pause"),
+                             over: data.model?.current.map { "Pause vorbei. Jetzt: \($0.name)" } ?? "Pause vorbei")
                         .font(.footnote).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
                 .layoutPriority(1)
@@ -521,6 +529,7 @@ struct LiveWorkout: View {
             Button { act("GW.fewer(\(it.index))") } label: {
                 Image(systemName: "minus").symbolA11y("minus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
                     .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    .tapArea(5)
             }
             .buttonStyle(.plain)
             .disabled(it.rows.count <= 1 || j == nil)
@@ -529,6 +538,7 @@ struct LiveWorkout: View {
             Button { act("GW.add(\(it.index))") } label: {
                 Image(systemName: "plus").symbolA11y("plus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
                     .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    .tapArea(5)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Einen Satz mehr")
@@ -557,7 +567,16 @@ struct LiveWorkout: View {
             HStack(spacing: 14) {
                 let prev = it.rows.prefix(j).filter(\.done)
                 if let last = prev.last {
-                    Text("Satz \(j) ").foregroundStyle(.secondary) + Text(Self.setText(last, it.fields)).fontWeight(.semibold)
+                    // Antippen öffnet alle Sätze zum Ändern, vorher tat die Zeile nichts (KI-Tester 2026-12-24)
+                    Button { withAnimation(.snappy) { _ = allSets.insert(it.id) } } label: {
+                        HStack(spacing: 5) {
+                            Text("Satz \(j) ").foregroundStyle(.secondary) + Text(Self.setText(last, it.fields)).fontWeight(.semibold)
+                            Image(systemName: "pencil").symbolA11y("pencil").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .tapTall(12)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Öffnet alle Sätze zum Ändern")
                 }
                 Text(it.sub).foregroundStyle(.secondary)
                 Spacer(minLength: 0)

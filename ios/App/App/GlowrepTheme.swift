@@ -156,6 +156,10 @@ extension View {
     func tapArea(_ inset: CGFloat = 8) -> some View {
         padding(inset).contentShape(Rectangle()).padding(-inset)
     }
+    // Nur nach oben und unten größer: für flache Knöpfe, die eng nebeneinander stehen
+    func tapTall(_ inset: CGFloat = 8) -> some View {
+        padding(.vertical, inset).contentShape(Rectangle()).padding(.vertical, -inset)
+    }
 }
 
 // MARK: - Große Schrift (Bedienungshilfen-Größen ab AX1)

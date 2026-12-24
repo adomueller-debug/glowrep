@@ -150,7 +150,10 @@ extension GlowrepHealth {
         let kg = (kilograms * 10).rounded() / 10
         engine.saveProfile("var _t=Date.now();S.profile.bw=(S.profile.bw||[]).filter(function(x){return x&&x.d!=='\(day)';}).concat([{d:'\(day)',kg:\(kg),t:_t}]);if(S.profile.bwStart==null)S.profile.bwStart=bwNow()")
         guard available else { return }
-        if await weightNeedsAccess() { await requestWeightAccess() }
-        _ = try? await saveWeight(day: day, kilograms: kg)
+        // Nicht auf Health warten: Bleibt die Freigabe offen, hätte die Seite den neuen Wert erst nach einem Neustart gezeigt
+        Task {
+            if await weightNeedsAccess() { await requestWeightAccess() }
+            _ = try? await saveWeight(day: day, kilograms: kg)
+        }
     }
 }

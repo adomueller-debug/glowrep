@@ -409,11 +409,11 @@ enum NowEngine {
             }
         }
         // Standort nie erlaubt: einmal an einem Trainingstag fragen, ob es ein Studio gibt
-        if case .permission? = place, planned {
+        if case .permission? = place, planned, !train.atHome {
             return NowMoment(kind: .place, label: "Studio", lead: "Trainierst du in einem Studio?",
                              rest: "celado kann es sich merken und dich dort mit deinem Training begrüßen.",
                              meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Standort erlauben",
-                             links: ["Ich trainiere zu Hause"])
+                             links: ["Nicht jetzt", "Ich trainiere zu Hause"])
         }
         if let p = away, let m = phaseMoment(p, train: train, planned: planned) { return m }
         // Erster Trainingstag nach Krankheit oder langer Pause: anbieten, nie von selbst senken
@@ -427,7 +427,7 @@ enum NowEngine {
             if let h = train.tour, (t?.level ?? 0) >= 0 {
                 return NowMoment(kind: .tour, label: greeting(now), lead: h.lead, rest: h.rest, tour: h)
             }
-            if let time = train.time, let at = GlowrepShared.date(GlowrepShared.day(now), time: time), now > at.addingTimeInterval(5400),
+            if let time = train.shownTime, let at = GlowrepShared.date(GlowrepShared.day(now), time: time), now > at.addingTimeInterval(5400),
                (t?.level ?? 0) >= 0 {
                 let mins = bed(now).wind.timeIntervalSince(now) / 60
                 return NowMoment(kind: .open, label: "Noch offen", lead: "\(title) wartet noch.",
@@ -442,7 +442,7 @@ enum NowEngine {
             case .some(0): rest = "Dein Körper ist noch müde. Nimm heute etwas weniger Gewicht."
             case .some(-1): return NowMoment(kind: .training, label: greeting(now), lead: "Heute lieber Pause.",
                                        rest: t?.advice ?? "Dein Körper braucht Ruhe.", action: "Training ansehen")
-            default: rest = train.time.map { "Um \($0) Uhr steht es im Plan." } ?? "Es steht heute im Plan."
+            default: rest = train.shownTime.map { "Um \($0) Uhr steht es im Plan." } ?? "Es steht heute im Plan."
             }
             // Selbst angepasst über „Passt heute nicht“: der Satz bestätigt die neue Version
             switch train.adj {
@@ -452,13 +452,13 @@ enum NowEngine {
             }
             var meta: [String] = []
             if !train.exercises.isEmpty { meta.append("\(train.exercises.count) Übungen") }
-            if let time = train.time { meta.append("\(time) Uhr") }
+            if let time = train.shownTime { meta.append("\(time) Uhr") }
             return NowMoment(kind: .training, label: greeting(now), lead: "Heute \(title).", rest: rest,
                              meta: meta.isEmpty ? nil : meta.joined(separator: ", "), action: "Training starten")
         }
         if train.finished != nil, let s = state.session {
             return NowMoment(kind: .done, label: "Geschafft", lead: "\(s.title) erledigt.",
-                             rest: "Iss genug Eiweiß und geh früh ins Bett. Morgen bist du wieder voll da.", action: "Zusammenfassung")
+                             rest: "Iss genug Eiweiß und geh früh ins Bett. Das hilft deinem Körper bei der Erholung.", action: "Zusammenfassung")
         }
         if !train.acts.isEmpty {
             let open = train.acts.filter { !$0.done }
@@ -654,7 +654,7 @@ struct NowHome: View {
         // Für Uhr und Widgets bereitlegen (App Group): Stufe + nächstes Training
         .task(id: "\(coach.today?.level ?? 9)|\(train.title ?? "")|\(train.time ?? "")") {
             TagesStufe.publish(TagesStufe.from(coach.today),
-                               next: train.title.map { t in train.time.map { "\(t) \($0)" } ?? t })
+                               next: train.title.map { t in train.shownTime.map { "\(t) \($0)" } ?? t })
         }
     }
 
@@ -767,7 +767,7 @@ struct NowHome: View {
                 // Nein (erste) und „Hier wohne ich“ (zweite); volle Breite geteilt, damit nichts abgeschnitten wird
                 HStack(spacing: 0) {
                     ForEach(Array(m.links.enumerated()), id: \.offset) { i, l in
-                        Button(l) {
+                        Button {
                             withAnimation(.smooth) {
                                 if let s = m.sport {
                                     state.ack(NowEngine.sportID(s))
@@ -778,32 +778,40 @@ struct NowHome: View {
                                     state.ack("back|" + GlowrepShared.day(Date()))
                                 } else if m.kind == .sportAsk {
                                     if let s = sports.newcomer { sports.decline(s.sport) }
+                                } else if case .permission? = studio.ask, i == 0 { studio.later()
+                                } else if case .permission? = studio.ask { studio.answerNo()
                                 } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
                             }
+                        } label: {
+                            // Tippfläche im Label: außen dran reagierte nur der Text (KI-Tester 2026-12-24)
+                            Text(l).font(.subheadline.weight(.semibold))
+                                .foregroundStyle(i == 0 && m.kind != .sleepAsk && m.kind != .sport ? Glow.ink : Color.secondary)
+                                .fixedSize()
+                                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                         }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(i == 0 && m.kind != .sleepAsk && m.kind != .sport ? Glow.ink : Color.secondary)
-                            .fixedSize()
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(.plain)
                     }
                 }
             }
             if let s = m.secondary {
-                Button(s) { if case .studio? = studio.ask { studio.answerYes() } else { studio.remember() } }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                quiet(s) { if case .studio? = studio.ask { studio.answerYes() } else { studio.remember() } }
             } else if m.kind == .gym {
-                Button("Nicht im Studio") { studio.leave() }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                quiet("Nicht im Studio", .secondary) { studio.leave() }
             }
             // Widersprechen, wenn das Leben dazwischenkommt
             if [.training, .open, .gym, .phase].contains(m.kind), train.started == nil, train.finished == nil {
-                Button("Passt heute nicht?") { adjust = true }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                quiet("Passt heute nicht?") { adjust = true }
             }
         }
+    }
+
+    // Leiser Textknopf in voller Breite, die ganze Fläche reagiert
+    private func quiet(_ title: String, _ color: Color = Glow.ink, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(color)
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func checkPlace() {
@@ -956,7 +964,7 @@ struct NowWhySheet: View {
         var r: [Row] = []
         if let title = train.title, train.dayKey != nil {
             r.append(Row(id: "plan", symbol: "calendar", title: "Im Plan",
-                         text: "Heute \(title)" + (train.time.map { " um \($0) Uhr" } ?? "") + (train.exercises.isEmpty ? "." : ", \(train.exercises.count) Übungen.")))
+                         text: "Heute \(title)" + (train.shownTime.map { " um \($0) Uhr" } ?? "") + (train.exercises.isEmpty ? "." : ", \(train.exercises.count) Übungen.")))
         } else {
             r.append(Row(id: "plan", symbol: "calendar", title: "Im Plan",
                          text: "Heute ist kein Training geplant." + (train.nextTitle.map { " Morgen: \($0)." } ?? "")))
