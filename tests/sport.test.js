@@ -65,6 +65,22 @@ test('kaputter Speicher stört nicht', async p => {
   assert.deepStrictEqual(r, [false, 1, 0]);
 });
 
+// Zeilen, die die iPhone-App aus „Weitere Sportarten“ baut
+const rows = p => p.evaluate(() => {
+  document.body.classList.remove('gated'); S.tab = 'today'; S.selDate = today(); renderToday(); let st = null;
+  const N = nativeUIStart(m => { if (m.type === 'ui') st = m; }); N.now();
+  const out = []; const walk = l => (l || []).forEach(n => { if (n.t !== 'week') out.push(n); walk(n.items); }); walk(st.app.nodes);
+  window.NUI_T = N; return out.filter(n => /Joggen/.test((n.title || '') + (n.label || '')));
+});
+test('iPhone: geplante Sportart ist eine Zeile mit einem Kreis, kein zweiter Knopf „erledigt“', async p => {
+  const a = await rows(p);
+  assert.strictEqual(a.length, 1, JSON.stringify(a));
+  assert.deepStrictEqual([a[0].t, a[0].title, a[0].sp, a[0].check, !!a[0].act, a[0].checkAct !== a[0].act], ['row', 'Joggen', 'joggen', false, true, true]);
+  await p.evaluate(x => NUI_T.tap(x), a[0].checkAct);
+  assert.strictEqual(await p.evaluate(() => actDone(today(), 'a1')), true);
+  assert.strictEqual((await rows(p))[0].check, true);
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [name, fn] of T) {

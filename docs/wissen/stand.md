@@ -53,6 +53,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - „Deine Sportarten“ in den Einstellungen und bei der ersten Einrichtung („Was machst du außer Fitnessstudio?“): übliche Tage, Dauer, Saison, einplanen, für müde Muskeln zählen. Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan, aufgezeichnete Einheiten bleiben sichtbar.
 - Muskel-Erholung und Trainingsvorschläge zählen Einheiten aus Apple Health und von Hand abgehakten Sport der letzten 4 Tage (`endHand()`, Dauer und Intensität aus dem Eintrag). Steht dieselbe Sportart am selben Tag in Apple Health, zählt nur die Aufzeichnung. Alle Sportarten außer Yoga, Tischtennis und „Andere“ haben Muskeln (`END_MUS`). `actDone` merkt den Zeitpunkt des Hakens (alte Haken: 1). Der Erholungswert in Prozent kommt weiter nur aus Schlaf und Puls.
+- Fitness zeigt jede Sportart eines Tages nur einmal: Aufgezeichnet steht sie unter „Gemacht“, der abgehakte Plan-Eintrag dazu fällt unter „Weitere Sportarten“ weg (`SportStore.recorded`). Offene und von Hand abgehakte Einträge bleiben dort als eine Zeile mit Kreis links.
 - Taucht eine neue Sportart in Apple Health auf, fragt Home einmal. Nachtragen geht immer unter „Deine Sportarten“.
 - „Deine Apps und Uhren“ zeigt, welche Quellen in den letzten 30 Tagen wirklich Daten nach Apple Health geschrieben haben. App-Namen anderer Anbieter stehen nur dort.
 - Offen: Der abonnierte Kalender (Supabase-Funktion) beachtet Saison und „nicht einplanen“ noch nicht.

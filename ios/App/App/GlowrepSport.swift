@@ -26,6 +26,7 @@ struct SportSession: Identifiable, Hashable {
 final class SportStore: ObservableObject {
     static let shared = SportStore()
     @Published private(set) var recent: [SportSession] = []   // 30 Tage, neueste zuerst
+    @Published private var older: [String: [SportSession]] = [:]   // ältere Tage, die man auf Fitness ansieht
     let store = HKHealthStore()
     private var own: [DateInterval] = []
 
@@ -49,6 +50,32 @@ final class SportStore: ObservableObject {
         guard let found = try? await q.result(for: store) else { return [] }
         let saved = found.filter(Self.isOwn).map { DateInterval(start: $0.startDate, end: $0.endDate) }
         return Self.dedupe(Self.withoutOwn(found.filter { !Self.isOwn($0) }.map(Self.session), own + saved))
+    }
+
+    // Einheiten eines Tages, auch vor den geladenen 30 Tagen (nach loadDay)
+    func day(_ d: String) -> [SportSession] {
+        let list = recent.filter { $0.day == d }
+        return (list + (older[d] ?? []).filter { o in !list.contains { $0.id == o.id } }).sorted { $0.start < $1.start }
+    }
+
+    func loadDay(_ d: String) async {
+        guard d < CoachMath.addDays(GlowrepShared.day(Date()), -29), let from = GlowrepShared.date(d, time: "00:00") else { return }
+        let l = await sessions(from: from, to: from.addingTimeInterval(86400)).filter { $0.day == d }
+        if l != older[d] ?? [] { older[d] = l }
+    }
+
+    // Abgehakte geplante Sportarten (Zeilen mit „sp“), die an diesem Tag aufgezeichnet sind: ihre act-Kennungen.
+    // Eine Einheit deckt höchstens einen Eintrag, ab 10 Minuten wie beim Abhaken (TourBridge.check).
+    func recorded(_ planned: [UINode], day d: String?) -> Set<String> {
+        guard let d, !planned.isEmpty else { return [] }
+        var left: [String] = day(d).filter { $0.minutes >= 10 && $0.sport != "andere" }.map(\.sport)
+        var out: Set<String> = []
+        for n in planned where n.bool("check") {
+            guard let a = n.str("act"), let i = left.firstIndex(of: n.str("sp") ?? "") else { continue }
+            left.remove(at: i)
+            out.insert(a)
+        }
+        return out
     }
 
     // Zeiten der Trainings in celado. Nötig neben Apple Health: läuft eine andere App mit, speichert celado dort kein eigenes.
