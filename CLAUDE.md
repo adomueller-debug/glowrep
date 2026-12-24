@@ -82,4 +82,5 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 
 - `SportStore` (GlowrepSport.swift) ist die einzige Quelle für Einheiten aus Apple Health. `TourBridge.push` gibt sie an `window.GW_ENDUR` (index.html) weiter, nur in den Speicher: `S.profile` und `S.sessions` gehen auf den Server, Gesundheitsdaten dürfen dort nicht hinein.
 - Muskel-Erholung, Tausch-Vorschlag und „Plan anpassen lassen“ rechnen alle über `recContrib()`. Tests: `node tests/touren.test.js`.
+- „Deine Sportarten“ (`GW_SPORTS`, `S.profile.sports`, Swift `SportPrefs`): Jede Ansicht zu einer Sportart fragt vorher `GW_SPORTS.on(key)` bzw. `SportPrefs.shared.on(key)`. Nie gewählt heißt alles an. Feste Wochentage stehen weiter in `S.profile.acts`, Saison und „nicht einplanen“ filtert `actsFor()`. Tests: `node tests/sportarten.test.js`.
 - Wochenvergleiche in Trends rechnen die Vorwoche nur bis zum selben Wochentag (`vb` in `TrendsPageData`), sonst steht montags immer „weniger“. Test: `node tests/trends-gewicht.test.js`.
