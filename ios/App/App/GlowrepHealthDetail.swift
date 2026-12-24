@@ -848,7 +848,7 @@ enum SleepPlan {
             _ = try? await c.requestAuthorization(options: [.alert, .sound])
         }
         let items: [(String, Date, String, String)] = [
-            (ids[0], wind, "Zeit zum Abschalten", "Bildschirm weg, Licht dimmen. In \(Int(bed.timeIntervalSince(wind) / 60)) Minuten ist Schlafenszeit."),
+            (ids[0], wind, "Zeit zum Abschalten", "Zimmer auf \(SleepTips.room), Licht dimmen, Handy weg. In \(Int(bed.timeIntervalSince(wind) / 60)) Minuten ist Schlafenszeit."),
             (ids[1], bed, "Schlafenszeit", "Jetzt ins Bett, dann bekommst du heute Nacht genug Schlaf.")
         ]
         for (id, at, title, body) in items where at > Date() {
