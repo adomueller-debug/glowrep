@@ -1195,7 +1195,7 @@ struct ScoreDetail: View {
                                     .frame(minHeight: 44)
                             }
                         }
-                    } else if kind != .strain, let base = coach.base, CoachManual.missing(base: base, day: day, skippedToo: true) {
+                    } else if kind != .strain, let base = coach.base, CoachManual.missing(base: base, day: day, skippedToo: true, anyone: true) {
                         Button { editNight = true } label: {
                             Label("Nacht nachtragen", systemImage: "moon")
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.onSoft)

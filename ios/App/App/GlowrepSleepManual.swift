@@ -88,7 +88,8 @@ enum CoachManual {
 
     // Fehlt diese Nacht und lässt sie sich nachtragen? `base` = Health-Daten ohne Schätzungen.
     // `skippedToo`: auch nach „Heute ohne Werte“ (Detailseite), damit ein Fehltipp nicht endgültig ist
-    static func missing(base: CoachRaw, day: String, now: Date = Date(), skippedToo: Bool = false) -> Bool {
+    // `anyone`: auch ohne frühere Uhr-Nächte (Detailseite: jeder kann seine Nacht schätzen, KI-Tester 2026-12-24)
+    static func missing(base: CoachRaw, day: String, now: Date = Date(), skippedToo: Bool = false, anyone: Bool = false) -> Bool {
         let today = GlowrepShared.day(now)
         guard day <= today, day >= CoachMath.addDays(today, -7),
               day != today || Calendar.current.component(.hour, from: now) >= 5,
@@ -97,7 +98,8 @@ enum CoachManual {
         // Hat die Uhr nachts Puls gemessen, war sie am Arm: dann fehlt nur der Abgleich (oder das Schlaf-Tracking ist aus)
         let nightMinutes = (base.hrMinutes[day] ?? []).filter { $0.0 < start.addingTimeInterval(6 * 3600) }.count
         guard nightMinutes < 30 else { return false }
-        // Nur für alle, die sonst mit Uhr schlafen: mindestens 3 gemessene Nächte in den letzten 30
+        // Home fragt nur alle, die sonst mit Uhr schlafen: mindestens 3 gemessene Nächte in den letzten 30
+        if anyone { return true }
         return (1...30).filter { base.nights[CoachMath.addDays(day, -$0)] != nil }.count >= 3
     }
 

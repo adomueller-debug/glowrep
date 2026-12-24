@@ -20,6 +20,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Home
 
+- Schlaf ohne Uhr: Home fragt nur Uhr-Träger (3 gemessene Nächte in 30), die Schlaf-Detailseite bietet „Nacht nachtragen“ allen (`CoachManual.missing(anyone:)`).
 - „Jetzt dran“: ein Moment, ein Satz, ein Knopf, darunter Tag, Woche, Ziel (132, 158). Kein Dashboard.
 - Tagesform als Wort (190), Schlaf ohne Uhr per drei Fragen (199), „Bist du im Studio?“ und Deine Orte (197, 210; Orte bleiben auf dem Gerät).
 
