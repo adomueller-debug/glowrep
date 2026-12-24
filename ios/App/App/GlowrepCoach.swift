@@ -1253,7 +1253,7 @@ enum CoachMath {
             }
         } else {
             t.sleep.sub = "keine Daten"
-            t.sleep.summary = "Für heute Nacht gibt es keine Schlafdaten. Trag die Apple Watch beim Schlafen und schalte in der Health-App den Schlaf-Fokus ein."
+            t.sleep.summary = "Für heute Nacht gibt es keine Schlafdaten. Ohne Uhr kannst du die Nacht mit „Nacht nachtragen“ schätzen, mit Apple Watch und Schlaf-Fokus misst celado sie selbst."
         }
 
         // Erholung

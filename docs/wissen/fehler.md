@@ -53,6 +53,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Zwei Startgewichte** (KI-Tester 2026-12-24): Trends nahm die erste Messung im Zeitraum, Plan `bwStart`. Ein Wert, eine Quelle.
 
 - **Größte Schrift schneidet Zahlen ab** (KI-Tester 2026-12-24: Profilgewicht „6…“, Pausenzeit, Schlafplan): Zeilen mit mehreren Werten ab `.xxxLarge` per `AnyLayout` untereinander stellen.
+- **Training fragt Minuten statt kg** (KI-Tester 2026-12-24): Übungen ohne `type` fallen in `fieldsFor` auf Minuten. Jede erzeugte Übung bekommt ihre Art (`bkItem`).
+- **Neues Konto „104 Wochen am Stück“** (KI-Tester 2026-12-24): Wochen ohne Soll (vor dem Planstart) zählten als erfüllt. Soll 0 ohne Training beendet die Serie.
+- **Verletzungshinweise ohne Beschwerden** (KI-Tester 2026-12-24): Übungshinweise immer über `cuesOf()` zeigen, das Leisten-Hinweise nur bei eingetragener Leiste lässt.
 
 ## Datenverlust
 

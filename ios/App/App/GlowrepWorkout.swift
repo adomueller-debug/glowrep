@@ -299,7 +299,8 @@ struct LiveWorkout: View {
     // damit sich beim Start der Pause nichts verschiebt.
     // Große Schrift: Knöpfe unter die Zeit, sonst wurde die Restzeit abgeschnitten (KI-Tester 2026-12-24)
     @ViewBuilder private func restPanel(_ t: UINode) -> some View {
-        let big = typeSize >= .xxxLarge
+        // auch auf schmalen iPhones (SE, 16e): dort brach die Zeit um und der Name wurde zu „Da-nac…“ (KI-Tester 2026-12-24)
+        let big = typeSize >= .xxxLarge || UIScreen.main.bounds.width < 380
         let lay: AnyLayout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
         lay {
             HStack(spacing: 14) {
@@ -308,7 +309,7 @@ struct LiveWorkout: View {
                     RestLeft(node: t).scaledFont(size: 28, weight: .semibold, design: .rounded).fixedSize()
                     // Was nach der Pause kommt: so merkt man den Wechsel zur nächsten Übung (Jonas 2026-12-20)
                     Text(data.model?.current.map { "Danach: \($0.name)" } ?? (t.str("label") ?? "Pause"))
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
                 .layoutPriority(1)
             }

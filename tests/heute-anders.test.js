@@ -14,6 +14,11 @@ test('Vorschau Brust, Rücken, Arme, Beine: 5–7 Übungen, jede Gruppe dabei, T
   for (const g of ['Brust', 'Rücken', 'Arme', 'Beine']) assert.ok(r.ex.some(e => e.g === g), 'fehlt ' + g);
   assert.strictEqual(r.title, 'Brust, Rücken, Arme und Beine');
 });
+test('Ganzer Körper 30 Min: Kraftübungen fragen kg und Wdh ab, nicht Minuten', async p => {
+  const r = await p.evaluate(() => { const t = bkToday(['full'], 30); return t.items.map(it => [it.ex, it.type]); });
+  assert.ok(r.length, 'keine Übungen');
+  for (const [ex, t] of r) assert.ok(['w', 'bw', 'iso', 'carry'].includes(t), ex + ' hat Art ' + t);
+});
 test('Kachel-Reihenfolge bestimmt den Titel, nicht die Klick-Reihenfolge', async p => {
   const r = await p.evaluate(() => GW_TODAY.preview(['legs', 'chest'], 45));
   assert.strictEqual(r.title, 'Brust und Beine');

@@ -2736,7 +2736,8 @@ function addItem(ex) {
 function dayItems(day, date) {
   const D = DAYS[day]; if (!D) return [];
   const s = S.sessions[sidFor(date || curDate(), day)];
-  const base = isFree(day) && s && s.today && Array.isArray(s.today.items) ? s.today.items : D.items;   // Ersatz-Training nur für heute
+  // Ersatz-Training nur für heute; ältere Einträge ohne Art bekommen sie hier (sonst Minuten statt kg und Wdh)
+  const base = isFree(day) && s && s.today && Array.isArray(s.today.items) ? s.today.items.map(it => it.type ? it : Object.assign({}, it, { type: VT[it.ex] || (TRACK[it.ex] || {}).type || 'w' })) : D.items;
   return s && s.add && s.add.length ? base.concat(s.add.filter(ex => EX[ex]).map(addItem)) : base;
 }
 const slotKey = (day, idx) => { const P = DAYS[day] && DAYS[day].items; if (P && idx < P.length) return P[idx].ex; const it = dayItems(day)[idx]; return it ? '+' + it.ex : String(idx); };
@@ -3408,6 +3409,8 @@ function prefill0(it, sid, i) {
   const da = dayAdj(s ? s.date : curDate(), s ? s.day : null);
   if (da && (da.lvl === 0 || da.lvl === 2) && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
   if (!da && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last && s && legAdjFor(s.date, s.day, it)) v.kg = Math.max(0, roundTo(v.kg * .9, incOf(it.ex, it.inc)));
+  // Aufwärmsatz-Merkmal nie in den nächsten Satz kopieren (sonst wurde Satz 2 auch „AW“, KI-Tester 2026-12-24)
+  delete v.w;
   if (it.type === 'cardio' && v.min == null) v.min = num(it.reps);
   // Erstes Mal ohne Verlauf: Wiederholungen aus dem Plan vorschlagen (untere Grenze), sonst startete „+“ bei 1 (KI-Tester 2026-12-24)
   if ((it.type === 'w' || it.type === 'bw') && v.reps == null) { const m = String(it.reps || '').match(/\d+/); if (m && !/\b(s|sek|min)\b/i.test(String(it.reps))) v.reps = +m[0]; }
@@ -3417,6 +3420,9 @@ function prefill0(it, sid, i) {
 function stepperHTML(field, val, label, i) {
   return `<div class="stp"><button data-dec="${field}" data-i="${i}" aria-label="${label} verringern">−</button><input data-f="${field}" data-i="${i}" inputmode="decimal" type="text" value="${val == null ? '' : esc(fmt(val, 2))}" placeholder="${field === 'kg' ? 'kg' : label}" aria-label="${label} Satz ${i + 1}"><button data-inc="${field}" data-i="${i}" aria-label="${label} erhöhen">+</button></div>`;
 }
+// Hinweise zur Leiste nur bei eingetragenen Leistenbeschwerden (KI-Tester 2026-12-24: Warnung trotz „keine Beschwerden“)
+const GROIN_CUE = { 'Nur so tief, wie die Leiste schmerzfrei bleibt': 'Nur so tief, wie es sich gut anfühlt', 'Schmerz in der Leiste höchstens 2/10': 'Kontrolliert absenken, nicht aufprallen' };
+function cuesOf(e) { const L = (e && e.cues) || []; return hasGroin() ? L : L.map(c => GROIN_CUE[c] || c).filter(c => !/leiste/i.test(c)); }
 function fieldsFor(t) { return t === 'w' ? [['kg', 'kg'], ['reps', 'Wdh']] : t === 'carry' ? [['kg', 'kg'], ['reps', 'm']] : t === 'iso' ? [['sec', 'Sek']] : t === 'bw' ? [['reps', 'Wdh']] : [['min', 'Min']]; }
 function hintFor(it, sid) {
   const t = it.type, b = baselineOf(it.ex), h = exHistory(it.ex, sid), last = h[h.length - 1], g = goalOf(it.ex);
@@ -3466,7 +3472,7 @@ function renderSheet() {
     // sonst steht „Rest überspringen“ direkt unter dem Titel statt ganz unten
     const live = liveSid() === sid, openG = live ? prepOpenIdx(s, wg(w)).filter(j => j !== SH.warm).length : 0;
     if (live && openG) h += `<button class="btn ghost" id="phaseEnd" data-g="${wg(w)}" style="margin:2px 0 6px">${wg(w) === 'w' ? 'Restliches Aufwärmen überspringen' : 'Restliche Reha überspringen'}</button>`;
-    h += `<ul class="cues">${ex.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
+    h += `<ul class="cues">${cuesOf(ex).map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
     if (wx === 'kneewall') {
       const kw = (s && s.kw) || {};
       h += `<div class="card pad"><div class="row-name">Knie-zur-Wand-Test</div><div class="cap">Abstand Zehen zur Wand, bei dem das Knie die Wand gerade noch berührt. Ziel: mindestens 10 cm pro Seite.</div><div class="setup-grid two"><div class="field"><label for="kwL">Links (cm)</label><input class="inp" id="kwL" inputmode="decimal" value="${kw.l != null ? esc(fmt(kw.l)) : ''}" placeholder="–"></div><div class="field"><label for="kwR">Rechts (cm)</label><input class="inp" id="kwR" inputmode="decimal" value="${kw.r != null ? esc(fmt(kw.r)) : ''}" placeholder="–"></div></div></div>`;
@@ -3489,7 +3495,7 @@ function renderSheet() {
     const EXX = exExtrasHTML(it);
     h += vsel;
     const hint = hintFor(it, sid);
-    let after = `<h2 style="margin-top:6px">So geht’s</h2><ul class="cues">${ex.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
+    let after = `<h2 style="margin-top:6px">So geht’s</h2><ul class="cues">${cuesOf(ex).map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
     const why = whyEx(it, key, SH.idx);
     if (why) after = `<div class="note why"><b>Warum im Plan:</b> ${esc(why)}</div>` + after;
     if (it.note) after += `<div class="note">${esc(String(it.note).replace('Ziele-Tab', 'Plan-Tab'))}</div>`;
@@ -3828,7 +3834,7 @@ function trRange(p) { const n = TR_P[p][1], to = today(); if (p === '365') { con
 const trDate = d => { const x = parseISO(d); return `${x.getDate()}. ${MON_S[x.getMonth()]}`; };
 const trHM = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} Std. ${m % 60} min` : `${m} min`; };
 function trFmt(m, v) { return m === 'min' ? trHM(v) : m === 'vol' ? fmt(Math.round(v), 0) + ' kg' : m === 'kcal' ? fmt(Math.round(v), 0) + ' kcal' : fmt(Math.round(v), 0) + ' Sätze'; }
-function trAxis(m, v) { if (m === 'hr') return Math.round(v) + ''; if (m === 'rest') return v >= 60 ? fmt(v / 60, v % 60 ? 1 : 0) + ' m' : Math.round(v) + ' s'; return m === 'min' ? (v >= 90 ? fmt(v / 60, 1) + ' h' : Math.round(v) + ' m') : m === 'vol' ? (v >= 1000 ? fmt(v / 1000, 1) + ' t' : Math.round(v) + '') : Math.round(v) + ''; }
+function trAxis(m, v) { if (m === 'hr') return Math.round(v) + ''; if (m === 'rest') return v >= 60 ? fmt(v / 60, v % 60 ? 1 : 0) + ' min' : Math.round(v) + ' s'; return m === 'min' ? (v >= 90 ? fmt(v / 60, 1) + ' h' : Math.round(v) + ' m') : m === 'vol' ? (v >= 1000 ? fmt(v / 1000, 1) + ' t' : Math.round(v) + '') : Math.round(v) + ''; }
 function trendData(p, m) {
   const { from, to } = trRange(p), ss = trSessions(from, to), buckets = [];
   if (p === '7' || p === '30') { for (let d = from; d <= to; d = addDays(d, 1)) { const x = parseISO(d); buckets.push({ a: d, b: d, l: p === '7' ? DOW_S[x.getDay()] : (x.getDate() % 5 === 1 ? String(x.getDate()) : '') }); } }
@@ -3918,7 +3924,7 @@ function statHTML(ex) {
     if (hh.length >= 2) { const vv = hh.slice(-12); h += `<h2>Verlauf</h2><div class="card pad"><div class="cap">${t === 'w' ? 'Bester Satz (geschätztes Maximum)' : 'Bester Satz'}</div>${lineSVG(vv.map(x => t === 'w' ? x.best.e : metricOf(x.best, t)), vv.map((x, i) => i === 0 || i === vv.length - 1 ? shortDate(x.date) : ''), v => fmt(v) + (t === 'iso' ? ' s' : t === 'bw' ? '' : ' kg'), false)}${b ? `<div class="cap">Start ${esc(exShow(b, t))} · Jetzt ${esc(exShow(hh[hh.length - 1].best, t))}</div>` : ''}</div>`; }
     h += `<h2>Letzte Trainings</h2><div class="card">${hh.slice(-8).reverse().map(x => `<div class="hist"><i class="pdot" style="background:var(--accent)"></i><div><div class="row-name" style="font-size:15px">${esc(shortDate(x.date))}</div><div class="cap">${esc(x.sets.map(s => exShow({ kg: num(s.kg), reps: num(s.reps), sec: num(s.sec) }, t)).join(' · '))}</div></div><span class="cap num">${x.sets.length} ${x.sets.length === 1 ? 'Satz' : 'Sätze'}</span></div>`).join('')}</div>`;
   } else h += `<div class="card empty">Noch keine Sätze mit dieser Übung. Sobald du sie trainierst, siehst du hier deinen Verlauf.</div>`;
-  if (e.cues && e.cues.length) h += `<h2>So geht's</h2><ul class="cues">${e.cues.map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
+  if (cuesOf(e).length) h += `<h2>So geht's</h2><ul class="cues">${cuesOf(e).map((c, i) => `<li><span>${i + 1}</span>${esc(c)}</li>`).join('')}</ul>`;
   return h;
 }
 function openLib() { SH.lib = true; SH.stat = null; SH.statFrom = null; SH.pick = false; SH.addMode = false; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
@@ -6178,7 +6184,7 @@ function bkItem(id, main, st, extra) {
   const [reps, rest] = main ? st.main : st.acc;
   if (t === 'iso') { o.type = 'iso'; o.reps = st.key === 'fit' ? '45–60' : '30–45'; o.rest = 60; o.rir = '–'; }
   else if (t === 'bw') { o.type = 'bw'; o.reps = /^[3-6]–/.test(reps) ? '6–10' : reps; o.rest = rest; }
-  else { o.reps = reps; o.rest = rest; }
+  else { o.type = t; o.reps = reps; o.rest = rest; }   // Art immer setzen, ohne sie fragte das Training Minuten ab (KI-Tester 2026-12-24)
   if ((TRACK[id] || {}).side) o.side = 1;
   if (main && o.sets > 4) o.sets = 4;
   return o;
@@ -6607,7 +6613,8 @@ $('#app').addEventListener('change', e => {
 });
 $('#sheet').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.wzd) { const w = +t.dataset.wzd; WZ.days = WZ.days.includes(w) ? WZ.days.filter(x => x !== w) : WZ.days.concat(w); renderWizard(); return; }
+  // siebter Tag: sagen warum statt still nichts zu tun (KI-Tester 2026-12-24)
+  if (t.dataset.wzd) { const w = +t.dataset.wzd; if (!WZ.days.includes(w) && WZ.days.length >= 6) { toast('Höchstens 6 Tage, ein Ruhetag pro Woche muss bleiben'); return; } WZ.days = WZ.days.includes(w) ? WZ.days.filter(x => x !== w) : WZ.days.concat(w); renderWizard(); return; }
   if (t.dataset.wzg) { WZ.goal = t.dataset.wzg; WZ.step = 1; renderWizard(); return; }
   if (t.dataset.wzx) { WZ.xp = +t.dataset.wzx; WZ.step = 2; renderWizard(); return; }
   if (t.dataset.wzm) { WZ.min = +t.dataset.wzm; renderWizard(); return; }
@@ -6625,7 +6632,7 @@ $('#sheet').addEventListener('click', e => {
 $('#shBot').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'wzBack') { if (WZ.step > 0) { WZ.step = WZ.step === 5 && wzNoEq() ? 3 : WZ.step - 1; renderWizard(); } return; }
-  if (t.id === 'wzNext') { if (WZ.step === 2 && (WZ.days.length < 2 || WZ.days.length > 6)) return; if (WZ.step === 6 && WZ.reha && !WZ.areas.length) return; WZ.step = WZ.step === 3 && wzNoEq() ? 5 : WZ.step + 1; if (WZ.step === 7) WZ.gen = 1; renderWizard(); $('#sheet').scrollTop = 0; return; }
+  if (t.id === 'wzNext') { if (WZ.step === 2 && (WZ.days.length < 2 || WZ.days.length > 6)) { toast(WZ.days.length < 2 ? 'Bitte mindestens 2 Tage wählen' : 'Höchstens 6 Tage'); return; } if (WZ.step === 6 && WZ.reha && !WZ.areas.length) return; WZ.step = WZ.step === 3 && wzNoEq() ? 5 : WZ.step + 1; if (WZ.step === 7) WZ.gen = 1; renderWizard(); $('#sheet').scrollTop = 0; return; }
   if (t.id === 'wzSave') { saveWizard(); return; }
 });
 $('#sheet').addEventListener('input', e => { if (e.target.id === 'ppQ') $('#ppList').innerHTML = planPickList(e.target.value); });
@@ -6705,7 +6712,8 @@ function weekPlanDays() {
 function streak() {
   let wk = monday(today()), n = 0;
   if (weekCount(wk) < weekNeed(wk)) wk = addDays(wk, -7);
-  for (let i = 0; i < 104; i++, wk = addDays(wk, -7)) { const c = weekCount(wk), need = weekNeed(wk); if (c >= need || (isDeloadWeek(wk) && c)) n++; else break; }
+  // Wochen ohne Soll (vor dem Planstart) beenden die Serie, sonst zeigte ein neues Konto „104 Wochen am Stück“ (KI-Tester 2026-12-24)
+  for (let i = 0; i < 104; i++, wk = addDays(wk, -7)) { const c = weekCount(wk), need = weekNeed(wk); if (need <= 0 && !c) break; if (c >= need || (isDeloadWeek(wk) && c)) n++; else break; }
   return n;
 }
 function deloadAdvice() {
@@ -10757,7 +10765,7 @@ function frame(now) {
   // phase + cue text
   const lb = spec.lb || ['Anspannen', 'Langsam zurück'];
   const phs = tl.ph === 'con' ? lb[0] : tl.ph === 'ecc' ? lb[1] : tl.ph === 'hold' ? (spec.mode === 'iso' ? lb[0] : 'Halten') : ST8.ph;
-  const cues = (EX[W.id] && EX[W.id].cues) || [];
+  const cues = cuesOf(EX[W.id]);
   const cue = spec.cueOf ? spec.cueOf(tl) : cues.length ? cues[(tl.rep >= 0 ? tl.rep : 0) % cues.length] : '';
   if (phs !== ST8.ph || cue !== ST8.cue) { ST8.ph = phs; ST8.cue = cue; MOUNT.phEl.textContent = phs || ''; MOUNT.cueEl.textContent = cue; MOUNT.phEl.style.display = phs ? '' : 'none'; }
   // camera
