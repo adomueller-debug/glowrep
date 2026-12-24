@@ -476,7 +476,9 @@ struct TabScreen: View {
                 guard n.t == "greet" else { return n }
                 // Ersatz-Training nur für heute: Tageskopf wie am Trainingstag, darunter „Nur heute, statt …“
                 if let tag = n.str("tag"), let pre = ["Nur heute: ", "Programm: "].first(where: { tag.hasPrefix($0) }) {
-                    let first = (n.str("text") ?? "").components(separatedBy: ". ").first ?? ""
+                    let text: String = n.str("text") ?? ""
+                    // „Urlaub bis Sonntag, 3. Januar.“ nicht am Punkt im Datum trennen
+                    let first: String = pre == "Programm: " ? (text.hasSuffix(".") ? String(text.dropLast()) : text) : (text.components(separatedBy: ". ").first ?? "")
                     var h = Self.dayHero(title: String(tag.dropFirst(pre.count)), meta: n.str("meta"), all: all, acts: altActs)
                     if h.raw["sub"] == nil, !first.isEmpty, pre == "Programm: " || first.hasPrefix("Nur heute") { h = h.with(["sub": first]) }
                     return h

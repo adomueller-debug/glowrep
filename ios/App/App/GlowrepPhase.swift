@@ -115,6 +115,7 @@ struct PhaseSheet: View {
     @State private var days: [PhaseDay] = []
     @State private var next = ""
     @State private var why = ""
+    @State private var replaces: String?   // andere Ausnahme, die beim Übernehmen wegfällt
     @State private var ready = false
     @State private var busy = false
 
@@ -279,6 +280,10 @@ struct PhaseSheet: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 Text("Dein Plan bleibt, wie er ist, und läuft ab \(next) weiter. Deine Serie bleibt.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let r = replaces {
+                    Label("Es geht nur eine Ausnahme zur Zeit. „\(r)“ fällt damit weg.", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                }
             }
         } else if !why.isEmpty {
             Text(why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -349,7 +354,8 @@ struct PhaseSheet: View {
                 return PhaseSport(id: k, name: n)
             }
         }
-        if let s = await PhaseState.load(engine), kind == nil || kind == s.kind {
+        let old = await PhaseState.load(engine)
+        if let s = old, kind == nil || kind == s.kind {
             picked = s.kind
             let start = Calendar.current.startOfDay(for: Date())
             from = Swift.max(start, GlowrepShared.date(s.from, time: "12:00") ?? start)
@@ -367,6 +373,7 @@ struct PhaseSheet: View {
                 if let p = plain.first(where: { $0.id == d.id }), p.what != d.what { edits[d.id] = d.what }
             }
         } else {
+            replaces = old?.label
             picked = kind ?? "urlaub"
             await defaults(picked)
         }
@@ -405,6 +412,22 @@ struct PhaseSheet: View {
     }
 }
 
+// MARK: - Beenden immer mit Rückfrage (Plan und Home): Das restliche Programm fällt weg
+
+struct PhaseEndDialog: ViewModifier {
+    @Binding var open: Bool
+    let end: () async -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Ausnahme beenden?", isPresented: $open, titleVisibility: .visible) {
+            Button("Beenden") { Task { await end() } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Dein Plan läuft sofort weiter. Was du schon trainiert hast, bleibt.")
+        }
+    }
+}
+
 // MARK: - Plan-Seite: leise Zeile ohne Ausnahme, Karte mit „Ändern“ und „Beenden“, wenn eine läuft oder geplant ist
 
 struct PhaseCard: View {
@@ -423,12 +446,7 @@ struct PhaseCard: View {
         .sheet(isPresented: $open) {
             PhaseSheet { await reload() }.environmentObject(engine)
         }
-        .confirmationDialog("\(state?.label ?? "") beenden?", isPresented: $ending, titleVisibility: .visible) {
-            Button("Beenden") { Task { _ = await engine.json("GW_PHASE.end()"); await reload() } }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("Dein Plan läuft sofort weiter. Was du schon trainiert hast, bleibt.")
-        }
+        .modifier(PhaseEndDialog(open: $ending) { _ = await engine.json("GW_PHASE.end()"); await reload() })
     }
 
     private func reload() async {

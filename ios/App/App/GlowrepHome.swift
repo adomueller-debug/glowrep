@@ -667,16 +667,18 @@ struct FeelCard: View {
         if show {
             HomeCard {
                 if let f = t.feel, !editing {
-                    HStack(spacing: 8) {
-                        Image(systemName: "face.smiling").symbolA11y("face.smiling").foregroundStyle(.secondary)
-                        Text("Befinden heute: ").foregroundColor(.secondary) + Text(f.title).fontWeight(.semibold)
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "face.smiling").symbolA11y("face.smiling").foregroundStyle(.secondary)
+                            Text("Befinden heute: ").foregroundColor(.secondary) + Text(f.title).fontWeight(.semibold)
+                            Spacer()
+                            Button("Ändern") { withAnimation(.snappy) { editing = true } }
+                                .font(.subheadline).tint(.secondary)
+                        }
                         if f == .sick {
                             Button("Krank eintragen") { sick = true }
-                                .font(.subheadline.weight(.semibold)).glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                                .font(.subheadline.weight(.semibold)).glowStyle(prominent: false).buttonBorderShape(.capsule)
                         }
-                        Button("Ändern") { withAnimation(.snappy) { editing = true } }
-                            .font(.subheadline).tint(.secondary)
                     }
                     .font(.subheadline)
                 } else {
@@ -1442,10 +1444,10 @@ final class HomeWeek: ObservableObject {
         need = Int(n(o["need"]) ?? Double(perWeek))
         // Pause auch für die Berechnung in Swift (Ziel, Tageskarte); kommt sie von einem anderen Gerät, neu rechnen
         let p = o["pause"] as? [String: Any]
-        let was = CoachPause.current?.from
+        let was = CoachPause.current
         CoachPause.mirror(p)
         paused = p != nil
-        if was != (p?["from"] as? String) { GlowrepCoach.shared.recompute() }
+        if was?.from != (p?["from"] as? String) || was?.why != (p?["why"] as? String) { GlowrepCoach.shared.recompute() }
     }
 
     // „Alltag anders?“ beenden, der Plan läuft weiter

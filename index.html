@@ -3870,7 +3870,7 @@ function renderProgress() {
   h += fold('pAna', 'Wochenanalyse', '', analysisHTML().replace('<h2>Analyse</h2>', ''));
   const kws = sessionsSorted().filter(([, s]) => s.kw && (s.kw.l != null || s.kw.r != null));
   if (kws.length) { const k = kws[kws.length - 1][1].kw; h += `<h2>Knie-zur-Wand</h2><div class="card pad" style="display:flex;gap:24px"><div><div class="cap">Links</div><div class="num" style="font-size:26px;font-weight:800;color:${k.l >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.l)} <span class="cap">cm</span></div></div><div><div class="cap">Rechts</div><div class="num" style="font-size:26px;font-weight:800;color:${k.r >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.r)} <span class="cap">cm</span></div></div><div class="cap" style="align-self:center">Ziel: mind. 10 cm pro Seite</div></div>`; }
-  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<button class="hist" data-wo="${esc(sid)}"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">${esc(dayName(s.day))} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? dayName(s.day) : '')}</span></button>`; }).join('')}</div>`);
+  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<button class="hist" data-wo="${esc(sid)}"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">${esc(dayName(s.day, s.date))} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? dayName(s.day, s.date) : '')}</span></button>`; }).join('')}</div>`);
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
   $('#app').innerHTML = h;
 }
@@ -4612,7 +4612,7 @@ function openWorkout(sid, fresh) {
     const t1 = ts.length ? Math.max(...ts) : null, hm = x => new Date(x).toTimeString().slice(0, 5);
     const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
-    const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day) : 'Training', focus: '', when: when2,
+    const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day, s.date) : 'Training', focus: '', when: when2,
       min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
       recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)
@@ -4636,7 +4636,7 @@ function openWorkout(sid, fresh) {
     h += `<div data-nat="summary" data-json="${esc(JSON.stringify(nat))}"></div>`;
   } else {
   if (fresh) h += `<div class="eyebrow" style="color:var(--good)">Training fertig${rec.length ? ' · neuer Rekord' : ''}</div>`;
-    h += `<h1 class="ex-name">${esc(DAYS[s.day] ? dayName(s.day) : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
+    h += `<h1 class="ex-name">${esc(DAYS[s.day] ? dayName(s.day, s.date) : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
     h += `<div class="stats wo-stats"><div class="card stat"><b class="num">${esc(trHM(r.min).replace(' Std. ', ' h ').replace(' min', ' min'))}</b><span>Gesamtzeit</span></div><div class="card stat"><b class="num">${fmt(Math.round(r.vol), 0)} kg</b><span>Volumen</span></div><div class="card stat"><b class="num">${fmt(r.kcal, 0)}</b><span>Kalorien</span></div></div>`;
     if (rec.length) h += `<div class="note wo-pr-note">🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}: ${esc(rec.map(x => `${EX[x.ex].n} ${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}`).join(', '))}</div>`;
   }
@@ -4718,7 +4718,7 @@ async function woShareImg(sid) {
   g.textBaseline = 'alphabetic';
   font(34, 700); g.fillStyle = '#FF7A3D'; g.fillText('GLOWREP', 80, 120);
   const dd = parseISO(s.date); font(34, 500); g.fillStyle = 'rgba(255,255,255,.6)'; g.textAlign = 'right'; g.fillText(`${WD[dd.getDay()]}, ${dd.getDate()}. ${MON[dd.getMonth()]}`, W - 80, 120); g.textAlign = 'left';
-  font(76, 800); g.fillStyle = '#fff'; const ttl = DAYS[s.day] ? dayName(s.day) : 'Training'; g.fillText(ttl.length > 22 ? ttl.slice(0, 21) + '…' : ttl, 80, 220);
+  font(76, 800); g.fillStyle = '#fff'; const ttl = DAYS[s.day] ? dayName(s.day, s.date) : 'Training'; g.fillText(ttl.length > 22 ? ttl.slice(0, 21) + '…' : ttl, 80, 220);
   font(36, 500); g.fillStyle = 'rgba(255,255,255,.65)'; g.fillText(rec.length ? `🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}` : 'Training geschafft', 80, 276);
   // Figur
   try { if (window.G3D && G3D.bodyMap) { const u = G3D.bodyMap(woLevels(s)); if (u) { const im = await loadImg(u), w = 900, h = w * im.height / im.width; g.save(); const y = 330; g.beginPath(); g.roundRect ? g.roundRect((W - w) / 2, y, w, h, 40) : g.rect((W - w) / 2, y, w, h); g.clip(); g.drawImage(im, (W - w) / 2, y, w, h); g.restore(); } } } catch (e) { }
@@ -6630,7 +6630,7 @@ function weekNeed(wk) {
   const mp = S.profile.myPlan, st = mp && !mp.legacy ? (mp.start || PLAN_START) : PLAN_START;
   if (addDays(wk, 6) < st) return 0;
   let off = 0; for (let i = 0; i < 7; i++) { const dt = addDays(wk, i);
-    if (phaseOn(dt)) { if (phasePlanDay(dt)) off++; if (phaseWhat(dt) === 'train') off--; }   // Ausnahme: ihr Programm zählt statt des Plans
+    if (phaseOn(dt)) { if (phaseSkips(phaseOn(dt), dt)) off++; }   // Ausnahme: Was in ihr ausfällt, lässt die Serie stehen, auch verpasste Tage ihres Programms
     else if (dayKeyFor(dt) in DAYS && (dt < st || pauseOn(dt))) off++; }
   return Math.max(0, perWeek() - off);
 }
@@ -7055,7 +7055,7 @@ function loggedDay(dt) {
   const exs = Object.keys(s.ex).filter(q => EX[q] && doneSets(s, q).length && q !== 'copen');
   let lt = 'Training';
   if (isFree(s.day)) lt = 'Freies Training';
-  else if (s.day in DAYS && Object.keys(DAYS).includes(s.day) && dayKeyFor(dt) === s.day) lt = dayName(s.day);
+  else if (s.day in DAYS && Object.keys(DAYS).includes(s.day) && dayKeyFor(dt) === s.day) lt = dayName(s.day, s.date);
   else { Object.defineProperty(DAYS, '__lg', { value: { wd: -1, items: exs.map(ex => ({ ex, type: (TRACK[ex] || {}).type || 'w' })) }, configurable: true, enumerable: false });
     try { const t = dayType('__lg'), e = dayEmph('__lg'); lt = t === 'Ganzkörper' && e ? t + ' · ' + e : t; } finally { delete DAYS.__lg; } }
   return { lt, n: exs.length, min: trSess(s).min || 0 };
@@ -7235,6 +7235,8 @@ const phaseSess = dt => { const s = S.sessions[sidFor(dt, FREE)]; return s && s.
 const phaseWhat = dt => { const s = phaseSess(dt); return !s || !s.today ? 'rest' : s.today.items.length ? 'train' : 'reha'; };
 const phaseWork = dt => dayLogged(dt) || Object.values(S.sessions).some(s => s && s.date === dt && (s.started || s.finished || Object.keys(s.warm || {}).length));
 const phasePlanDay = dt => defKey(dt) in DAYS;
+// Fällt an diesem Tag ein Plan-Training aus? Auch eines, das vorher hierher verschoben war (Archiv: off)
+const phaseSkips = (p, dt) => p.off ? p.off.includes(dt) : (((p.prev || {})[dt] || {}).o || defKey(dt)) in DAYS;
 const phaseDates = (a, b) => { const L = []; for (let d = a; d <= b && L.length < 400; d = addDays(d, 1)) L.push(d); return L; };
 // Tag mit Datum, wenn er weiter weg ist: „Sonntag“ / „Sonntag, 3. Januar“
 const phaseDay = dt => dt < addDays(today(), 7) ? WD[parseISO(dt).getDay()] : longDate(dt);
@@ -7290,7 +7292,7 @@ function phaseDrop() {
   if (last >= p.from) phaseKeep(p, last < p.to ? last : p.to);
   delete S.profile.phase; ovTidy();
 }
-function phaseKeep(p, to) { S.profile.phases = (S.profile.phases || []).concat([{ id: p.id, kind: p.kind, from: p.from, to }]).slice(-20); }
+function phaseKeep(p, to) { S.profile.phases = (S.profile.phases || []).concat([{ id: p.id, kind: p.kind, from: p.from, to, off: phaseDates(p.from, to).filter(d => phaseSkips(p, d)) }]).slice(-20); }
 // Beim Laden: Abgelaufenes ins Archiv, alte „Pause“ ohne Ende (bis 12/2026) wird zur Ausnahme
 function phaseTidy() {
   if (!S.syncSettled) return;   // erst der Stand vom Server, dann aufräumen
@@ -7315,9 +7317,9 @@ window.GW_PHASE = {
     const n = phaseNorm(p); if (!n) return false;
     phaseTidy(); phaseDrop();
     const q = { id: 'p' + Date.now().toString(36), kind: n.kind, from: n.from, to: n.to, train: n.train, min: n.min, reha: n.reha, sp: n.sp, prev: {} }, days = phasePlan(n);
-    const o = Object.assign({}, S.profile.ovr), m = Object.assign({}, S.profile.ovm);
+    const o = Object.assign({}, S.profile.ovr), m = Object.assign({}, S.profile.ovm), m0 = Object.assign({}, m);
     days.forEach(({ d }) => {
-      const a = o[d] && !isFree(o[d]) ? o[d] : null, b = m[d]; if (a || b) q.prev[d] = Object.assign({}, a ? { o: a } : {}, b ? { m: b } : {});
+      const a = o[d] && !isFree(o[d]) ? o[d] : null, b = m0[d]; if (a || b) q.prev[d] = Object.assign({}, a ? { o: a } : {}, b ? { m: b } : {});
       if (b && m[b]) { if (!phaseHas(q, b)) q.prev[b] = { m: d }; delete m[b]; } delete m[d];
     });
     S.profile.ovm = m; S.profile.phase = q;
@@ -8953,7 +8955,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
         const last = rest[rest.length - 1], first = rest.find(x => x.d >= addDays(today(), -30)) || rest[0], d = Math.round(last.bpm - first.bpm);
         h += `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">Ruhepuls</div><div class="pv">${first.d !== last.d ? `${d < 0 ? 'Gesunken' : d > 0 ? 'Gestiegen' : 'Gleich'} seit ${esc(shortDate(first.d))}${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}. ${d < 0 ? 'Gutes Zeichen für deine Ausdauer.' : ''}` : 'Heute'}</div></div><div class="num" style="font-weight:750;font-size:17px">${HEART} ${Math.round(last.bpm)}</div></div>`;
       }
-      h += list.map(([sid, s]) => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(s.date))} · ${esc(dayName(s.day))}</div><div class="pv">Ø <b>${s.hr.avg}</b> · Höchster <b>${s.hr.max}</b>${s.hr.kcal ? ` · <b>${s.hr.kcal}</b> kcal` : ''}</div></div><div class="hr-heart">${HEART}</div></div>`).join('');
+      h += list.map(([sid, s]) => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(s.date))} · ${esc(dayName(s.day, s.date))}</div><div class="pv">Ø <b>${s.hr.avg}</b> · Höchster <b>${s.hr.max}</b>${s.hr.kcal ? ` · <b>${s.hr.kcal}</b> kcal` : ''}</div></div><div class="hr-heart">${HEART}</div></div>`).join('');
       h += `</div>${list.length ? '' : '<div class="cap" style="margin:6px 4px 0">Trainiere mit deiner Apple Watch (Workout „Krafttraining“), dann siehst du hier deinen Puls pro Training und pro Übung.</div>'}`;
       const anchor = [...document.querySelectorAll('#app h2')].find(x => /Körpergewicht/.test(x.textContent));
       if (anchor) anchor.insertAdjacentHTML('beforebegin', h); else { const v = $('#app .view'); if (v) v.insertAdjacentHTML('beforeend', h); }

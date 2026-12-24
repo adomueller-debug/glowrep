@@ -68,9 +68,25 @@ test('vorher verschobenes Training: Verschiebung ist nach dem Beenden wieder da'
     GW_PHASE.start(${NO.replace("addDays(today(),6)", "addDays(today(),7)")}); const mid = dayKeyFor(a) + '|' + !!movedWith(b); GW_PHASE.end(); return { mid, same: o === J() }; })()`);
   assert.deepStrictEqual(r, { mid: 'R|false', same: true });
 });
-test('ausgesetzte Plan-Tage zählen nicht, Trainings der Ausnahme schon', async p => {
-  assert.strictEqual(await p.evaluate(`GW_PHASE.start(${P}); weekNeed(monday(today()))`), 2);
+test('ausgesetzte Plan-Tage und verpasste Trainings der Ausnahme zählen nicht: die Serie bleibt', async p => {
+  assert.strictEqual(await p.evaluate(`GW_PHASE.start(${P}); weekNeed(monday(today()))`), 0);
   assert.strictEqual(await p.evaluate(`GW_PHASE.start(${NO}); weekNeed(monday(today()))`), 0);
+});
+test('Training in die Ausnahme verschoben: zählt nicht als Soll, auch nach dem Ende', async p => {
+  const f = "(() => { const L = weekDates(0); return weekNeed(L[0]); })()";
+  await p.evaluate(() => { const L = weekDates(0); moveDay(L[0], L[3]); GW_PHASE.start({ kind: 'krank', from: L[2], to: L[6], train: 0, min: 30, reha: false, sp: null }); });
+  assert.strictEqual(await p.evaluate(f), 0);
+  await p.clock.setFixedTime(new Date('2026-12-27T10:00:00')); await p.evaluate(() => { hcClear(); GW_PHASE.end(); });
+  await p.clock.setFixedTime(new Date('2026-12-28T10:00:00')); assert.strictEqual(await p.evaluate(() => { hcClear(); return weekNeed('2026-12-21'); }), 1);
+});
+test('Training aus der Ausnahme heraus verschoben: zählt weiter', async p => {
+  assert.strictEqual(await p.evaluate(() => { const L = weekDates(0); moveDay(L[4], L[1]); GW_PHASE.start({ kind: 'krank', from: L[3], to: L[6], train: 0, min: 30, reha: false, sp: null }); return weekNeed(L[0]); }), 3);
+});
+test('Verschiebung ganz in der Ausnahme: beide Tage sind danach wieder verknüpft', async p => {
+  assert.deepStrictEqual(await p.evaluate(`(() => { const L = weekDates(0); moveDay(L[2], L[3]); GW_PHASE.start(${NO}); GW_PHASE.end(); return [movedWith(L[2]) === L[3], movedWith(L[3]) === L[2]]; })()`), [true, true]);
+});
+test('Verlauf: ein früheres freies Training heißt nicht wie das Programm von heute', async p => {
+  assert.ok(await p.evaluate(`(() => { const d = '2026-12-10', sid = sidFor(d, FREE); GW_PHASE.start({kind:'verletzt',from:today(),to:today(),train:0,min:30,reha:true,sp:null}); return dayName(FREE, d) === 'Freies Training' && dayName(FREE, today()) === 'Reha'; })()`));
 });
 test('Woche nur teilweise in der Ausnahme: nur Tage außerhalb zählen als Soll', async p => {
   const r = await p.evaluate(() => { const wk = monday(today()), L = weekDates(0), out = L.slice(0, 4).filter(d => dayKeyFor(d) in DAYS).length;

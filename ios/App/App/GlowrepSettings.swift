@@ -2717,7 +2717,7 @@ struct PlanWeekBoard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // Nie abschneiden (Jonas 2026-12-15): Trainingsart als Titel, Schwerpunkt („Arme & Schultern“) in die zweite Zeile,
                         // beide dürfen umbrechen statt mit „…“ zu enden
-                        Text(k == "Y" ? "Yoga" : day.lt.map { $0.components(separatedBy: " · ").first ?? $0 } ?? (k == "_F" ? day.title : head(k))).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text(slotTitle(day, k)).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         if let c = c {
                             Button { clash = day } label: {
                                 Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
@@ -2815,6 +2815,11 @@ struct PlanWeekBoard: View {
         if ok, let t, let to = days.first(where: { $0.id == t }) { drop(day, on: to) }
     }
 
+    private func slotTitle(_ day: PlanDay, _ k: String) -> String {
+        if k == "Y" { return "Yoga" }
+        if let lt = day.lt { return lt.components(separatedBy: " · ").first ?? lt }
+        return k == "_F" ? day.title : head(k)
+    }
     // „Oberkörper · Arme & Schultern“ → Titel „Oberkörper“, Rest steht in der Zeile darunter
     private func head(_ k: String) -> String {
         let t = planFocus.title(k)

@@ -121,7 +121,7 @@ final class NowState: ObservableObject {
           Object.keys(S.sessions).forEach(function(id){var s=S.sessions[id];if(s&&s.date===td&&s.finished&&(!fin||s.finished>S.sessions[fin].finished))fin=id;});
           var ses=null;
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
-            ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
+            ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day,s.date):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
               best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg',s:(function(){try{var b0=baselineOf(rec.ex),m=b0?metricOf(b0,rec.t):null;if(m==null){var h=exHistory(rec.ex);m=h.length?metricOf(h[0].best,rec.t):null;}return m;}catch(e){return null;}})()}:null};}
           // Gewicht geglättet (Gemini-Abgleich): Mittel der letzten 7 Tage bis zur letzten Messung, dazu der Schnitt 14 Tage davor
           var lastD=bw.length?bw[bw.length-1].d:null;
@@ -308,7 +308,7 @@ enum NowEngine {
         // „Alltag anders?“ (GlowrepPhase.swift): solange sie läuft, keine Studio-Fragen und kein „wartet noch“
         let away = train.phase?.active == true ? train.phase : nil
         let place = away == nil ? ask : nil
-        if let p = t?.pause, away?.today?.what ?? "rest" == "rest" {
+        if let p = t?.pause, away?.sport == nil, (away?.today?.what ?? "rest") == "rest" {
             let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
             return NowMoment(kind: .pause, label: away?.badge ?? "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
                              rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
@@ -583,6 +583,7 @@ struct NowHome: View {
     @State private var why = false         // Begründung des Coach-Satzes
     @State private var tourPlan: TourHint?   // „Plan anpassen lassen“ nach einer Tour
     @State private var adjust = false      // „Passt heute nicht?“
+    @State private var endAsk = false      // „Pause beenden“ fragt nach, es löscht das ganze Programm
     @State private var nightAsk = false    // Fragen zur Nacht ohne Uhr laufen gerade (an Stelle des Moments)
     @Environment(\.scenePhase) private var phase
 
@@ -624,6 +625,7 @@ struct NowHome: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .modifier(PhaseEndDialog(open: $endAsk) { await week.endPhase(engine); await train.load(engine, force: true) })
         .sheet(item: Binding(get: { suppTime.map { NowSuppSlot(time: $0) } }, set: { suppTime = $0?.time })) { slot in
             NowSuppSheet(time: slot.time, supps: supps).environmentObject(engine)
                 .presentationDetents([.medium])
@@ -809,7 +811,7 @@ struct NowHome: View {
                 await train.load(engine, force: true)   // zählt ab jetzt für müde Muskeln
             }
         case .pause:
-            Task { await week.endPhase(engine); await train.load(engine, force: true) }
+            endAsk = true
         case .back:
             engine.js("setDayAdj(0)")
             Task {
@@ -938,12 +940,14 @@ struct NowWeekBar: View {
         // (Jonas 2026-12-16: „1 von 3“ bei 4 Gym-Tagen, perWeek() aus dem Profil war veraltet)
         let need = week.days.filter { $0.train && !$0.pause }.count
         let done = week.days.filter { $0.train && !$0.pause && ($0.done || $0.act) }.count
+        let count: String = need == 0 ? "Kein Training geplant" : "\(done) von \(need) Trainings"
+        let all: String = need == 1 ? "1 Training geschafft" : "Alle \(need) Trainings"
         Button(action: open) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Deine Woche").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     Spacer(minLength: 12)
-                    Text(need == 0 ? "Kein Training geplant" : done >= need ? (need == 1 ? "1 Training geschafft" : "Alle \(need) Trainings") : "\(done) von \(need) Trainings")
+                    Text(need > 0 && done >= need ? all : count)
                         .font(.subheadline.weight(.semibold)).monospacedDigit()
                         .fixedSize()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)

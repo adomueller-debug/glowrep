@@ -53,7 +53,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
 - Blatt mit drei Fragen (Was ist los? Bis wann? Was machst du trotzdem?), darunter jeder Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (oberste Zeile), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
-- Programm ohne Geräte (30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht. Übliche Sportkurse ruhen in dieser Zeit.
+- Programm ohne Geräte (30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
 - Offen: Der abonnierte Kalender zeigt weiter die Plan-Termine.
