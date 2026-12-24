@@ -16,6 +16,8 @@ OUT="$ROOT/runs/$RUN"; mkdir -p "$OUT"
 export RUNNER_TEMP="${TMPDIR:-/tmp}/celado-tester"; mkdir -p "$RUNNER_TEMP"
 export GITHUB_RUN_ID=$RUN APP_ID=com.adomueller.glowrep BRIEF=${BRIEF:-AGENT_BRIEF.md} MODEL=${MODEL:-sonnet} BLOCK_HOSTS=""
 
+# Die Desktop-App-CLI liegt im Tester-Klon unter runs/bin (auch für Läufe aus einer Warteschlange ohne eigenes PATH)
+if [ -x "$ROOT/runs/bin/claude" ]; then export PATH="$ROOT/runs/bin:$PATH"; fi
 command -v claude >/dev/null || { echo "claude fehlt: npm install -g @anthropic-ai/claude-code, dann einmal claude starten und anmelden"; exit 1; }
 
 # AXe fest auf v2.2.0 (wie im Workflow), einmalig nach ~/.mobile-agent-testers/axe

@@ -46,6 +46,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Eingaben** (110, 145): „82,5,5“ abfangen, höchstens 500 kg und 100 Wdh., Anzeige mit Komma.
 - **Laufendes Training zählt erst nach dem Beenden** (118).
 
+- **Eingabe still ersetzt** (KI-Tester 2026-12-24): Zielgewicht „66,569,5“ wurde ohne Hinweis durch den Vorschlag ersetzt. Ungültige Werte nie verwerfen, sondern am Feld sagen, was erwartet wird.
+- **Download-Link tut in der App nichts** (KI-Tester 2026-12-24): `a.download` funktioniert in der WebView nicht. Dateien über die Brücke ans iOS-Teilen-Blatt geben.
+
 ## Datenverlust
 
 - **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.
@@ -64,4 +67,5 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **„Watch test“ rot** (Stand 2026-12-21): Der `iphone-build` auf GitHub kennt neue APIs wie `TabRole.prominent` nicht, vermutlich wegen eines älteren Xcode. Fehlermeldung lesen, bevor man den eigenen Code verdächtigt.
 - **Start-Absturz im Simulator** (106): ad-hoc signieren, sonst fehlen Health und Schlüsselbund.
 - **Kein Tippen im Simulator** (108): AXe auf v2.2.0 festgelegt.
+- **Lokaler Lauf: „claude fehlt“** (2026-12-24): `scripts/local/run.sh` nimmt jetzt selbst `runs/bin` in den PATH, auch aus einer Warteschlange.
 - **Befunde können falsch oder schon behoben sein:** erst Screenshot und aktuellen Code ansehen.

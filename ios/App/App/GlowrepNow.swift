@@ -393,7 +393,8 @@ enum NowEngine {
             let b = bed(now)
             if now >= b.wind.addingTimeInterval(-900) {
                 let early = h < 12
-                let next = early ? train.title : train.nextTitle
+                // nach Mitternacht schon trainiert: nicht „Heute wartet …“ (KI-Tester 2026-12-24)
+                let next = early ? (train.finished == nil ? train.title : nil) : train.nextTitle
                 let tomorrow = next.map { " \(early ? "Heute" : "Morgen") wartet \($0)." } ?? ""
                 if now < b.bed {
                     return NowMoment(kind: .bed, label: "Gute Nacht", lead: "Um \(CoachMath.clock(b.bed)) ins Bett.",

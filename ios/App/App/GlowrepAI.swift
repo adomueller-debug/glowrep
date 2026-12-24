@@ -105,11 +105,18 @@ enum CeladoAI {
             """)
             guard let r = try? await s.respond(to: text) else { return nil }
             let out = r.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !out.isEmpty, out.count <= text.count * 2, numbers(out) == numbers(text) else { return nil }
+            guard !out.isEmpty, out.count <= text.count * 2, numbers(out) == numbers(text), dayWords(out) == dayWords(text) else { return nil }
             return out
         }
         #endif
         return nil
+    }
+
+    // Wochentage und „morgen“ müssen gleich bleiben: die KI machte aus „am Freitag“ „Morgen ist wieder Montag“ (KI-Tester 2026-12-24)
+    static func dayWords(_ s: String) -> [String] {
+        let words = ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "morgen", "übermorgen", "heute", "gestern", "woche"]
+        let low = s.lowercased()
+        return words.filter { w in low.components(separatedBy: CharacterSet.letters.inverted).contains(w) }
     }
 
     static func numbers(_ s: String) -> [String] {

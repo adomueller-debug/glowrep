@@ -1073,7 +1073,7 @@ struct HealthSetup: View {
                     if !coach.found.contains("workouts") {
                         Text("Trainings: celado zählt Trainings, die Uhr oder andere Apps in den letzten 30 Tagen in Health gespeichert haben. Training, das du nur in celado einträgst, steht dort nicht.")
                     }
-                    Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. celado liest nur und schreibt nichts in Health. Alles wird auf dem iPhone gerechnet.")
+                    Text("Dazu Gewicht, Größe und Geburtsdatum für dein Profil. In Health schreibt celado nur deine Trainings und dein Gewicht. Alles wird auf dem iPhone gerechnet.")
                 }
             }
             Section {
@@ -3971,6 +3971,7 @@ struct GoalSheet: View {
     @State private var spanIdx = 1.0
     @State private var weight = ""
     @State private var touched = false
+    @State private var weightBad = false
     @State private var loaded = false
 
     private static let spans = ["7", "13", "26"]
@@ -4027,11 +4028,17 @@ struct GoalSheet: View {
                         TextField("–", text: $weight)
                             .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                             .font(.headline.monospacedDigit()).frame(maxWidth: 90)
-                            .onChange(of: weight) { _, _ in if loaded { touched = true } }
+                            .onChange(of: weight) { _, _ in if loaded { touched = true; weightBad = false } }
                         Text("kg").font(.headline).foregroundStyle(.secondary)
                     }
                     .padding(16)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    // Ungültige Eingabe nicht still verwerfen (KI-Tester 2026-12-24: „66,569,5“ wurde einfach ersetzt)
+                    if weightBad {
+                        Label("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, z. B. 72,5", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let again, !again.isEmpty {
                         Button { dismiss(); Task { try? await Task.sleep(nanoseconds: 400_000_000); engine.tap(again) } } label: {
                             Text("Alle Fragen neu beantworten").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
@@ -4075,7 +4082,11 @@ struct GoalSheet: View {
     }
 
     private func save() {
-        let w = ProfileEditor.num(weight).map { String($0) } ?? "null"
+        let t = weight.trimmingCharacters(in: .whitespaces)
+        let v = ProfileEditor.num(t)
+        if !t.isEmpty, v == nil || v! < 30 || v! > 250 { weightBad = true; return }
+        weightBad = false
+        let w = v.map { String($0) } ?? "null"
         Task {
             _ = await engine.json("GW_GOAL.set(\(jsString(goal)),\(jsString(Self.spans[Int(spanIdx)])),\(w))")
             dismiss()

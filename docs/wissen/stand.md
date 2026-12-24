@@ -47,8 +47,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Plan-Baukasten mit 7 Fragen oder im Gespräch (203). Bis 4 Tage Ganzkörper, Fachbegriffe nur aufklappbar (212).
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
-- Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87).
-- Beschwerden: 23 Bereiche mit Reha-Übungen (74).
+- Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
+- Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
@@ -78,4 +78,6 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 ## App Store und Daten
 
 - Konto löschen entfernt auch Gerätedaten; Datenschutz-Dateien für App, Widget und Uhr (61, 217).
+- `datenschutz.html` nennt jede iPhone-Erlaubnis (Standort, Kalender, Kalender-Abo, Mikrofon, Siri, Kamera, Apple Intelligence). Neue Erlaubnis = neuer Punkt in Abschnitt 3a.
+- Backup-Export in der App über das iOS-Teilen-Blatt (`shareFile` in GlowrepExtras), der Download-Link wirkt nur im Browser.
 - Offene Schritte: `ios/APP-STORE-VORBEREITUNG.md`.
