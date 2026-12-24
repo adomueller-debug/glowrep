@@ -7,7 +7,7 @@ import SwiftUI
 // Krafttraining zeigt die passende Station (Assets HomeGear), Ruhetag und Training ohne Geräte eine Skulptur des Bereichs
 // (Assets HomeBody), Sport ein Objekt (Assets HomeSport):
 // Schieferblau im hellen Modus, kühles Weiß im dunklen. Beim Öffnen läuft die Bewegung einmal, danach ist alles ruhig.
-// Nur das Bild in der Heute-Kachel dreht sich weiter (HomeSpin, Videos in HomeDreh).
+// Nur das Bild in der Heute-Kachel bewegt sich weiter (HomeSpin, Videos in HomeDreh).
 
 private enum HomeTile {
     static let radius: CGFloat = 26
@@ -228,7 +228,7 @@ struct HomeTodayTile: View {
     }
 }
 
-// Skulptur oder Objekt, gleitet beim Öffnen einmal herein und dreht sich dann
+// Skulptur oder Objekt, gleitet beim Öffnen einmal herein und bewegt sich dann passend
 private struct HomeTray: View {
     let picture: HomeTodayInfo.Picture
     @AppStorage(MuscleFigure.key) private var setting = "auto"
@@ -278,7 +278,7 @@ private struct HomeTray: View {
     }
 }
 
-// Das Bild dreht sich: kurzes Video in Schleife (HomeDreh/<Bildname>_l.mp4 und _d.mp4). Der Grund im Video ist genau
+// Das Bild zeigt die passende Bewegung: kurzes Video in Schleife (HomeDreh/<Bildname>_l.mp4 und _d.mp4). Der Grund im Video ist genau
 // HomeTile.tray, es braucht deshalb keine Transparenz. Ohne Video (oder im Stromsparmodus) bleibt das stehende Bild.
 private struct HomeSpin: UIViewRepresentable {
     static let ratio: CGFloat = 480.0 / 432.0
