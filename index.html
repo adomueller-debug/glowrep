@@ -1804,7 +1804,8 @@ function setSec(it) { return it.sets ? (exSec(it) - 75) / it.sets : 0; }
 const mins = sec => Math.max(1, Math.round(sec / 60));
 const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + ' min' : ''}`.trim() : m + ' min'; };
 function dayDur(key, date) {
-  const its = dayItems(key, date), P = PW(S.sessions[sidFor(date || curDate(), key)]);
+  // mit Tages-Anpassung, Satzzahl und Pausen wie im Training (itemFor); vorher blieb „Weniger Zeit“ bei der alten Dauer (KI-Tester 2026-12-24)
+  const dt = date || curDate(), its = dayItems(key, dt).map((x, i) => itemFor(key, i, dt) || x), P = PW(S.sessions[sidFor(date || curDate(), key)]);
   const warm = P.filter(w => wg(w) === 'w').reduce((a, w) => a + w.sec, 0);
   const reha = rehaIn(S.sessions[sidFor(date || curDate(), key)]) ? P.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
   const train = its.filter(it => it.ex !== 'copen').reduce((a, it) => a + exSec(it), 0);
@@ -7230,7 +7231,8 @@ window.GW_TPL = {
     if (['full', 'ul', 'ppl'].includes(focus)) { WZ.split = focus; WZ.bf = 'bal'; } else if (focus === 'lower' || focus === 'upper') { WZ.bf = focus; WZ.split = 'auto'; }
   },
   preview(focus, days) { this.setup(focus, days); const P = wizPlan(); return Object.values(P.days).map(d => ({ wd: d.wd, title: String(d.title || '').replace(/\s+[A-H1-9]$/, ''), n: d.items.length })); },
-  apply(focus, days) { if (!days || days.length < 1 || days.length > 6) return false; this.setup(focus, days); saveWizard(); return true; }
+  // Vorlage übernehmen: zurück zum Plan, ohne dass danach die Zielfragen aufgehen (KI-Tester 2026-12-24)
+  apply(focus, days) { if (!days || days.length < 1 || days.length > 6) return false; this.setup(focus, days); if (!S.profile.plan) PG.skipGA = 1; saveWizard(); return true; }
 };
 // Plan-Gespräch mit celado (Swift PlanChatSheet): dieselbe Baukasten-Logik wie der Assistent
 window.GW_BK = {

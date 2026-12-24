@@ -4645,7 +4645,9 @@ struct ExerciseLog: View {
         for (k, n) in all.enumerated() {
             // Überschrift „Puls bei dieser Übung“ steckt jetzt in der Karte selbst
             if n.t == "header", (n.str("text") ?? "").hasPrefix("Puls bei"), k + 1 < all.count, all[k + 1].t == "hrEx" { continue }
-            if let c = kind(n, k, all) { ex[c, default: []].append(n) } else { main.append(n) }
+            // Anleitung aus dem Live-Training: die Schritte direkt zeigen, nicht hinter einem zweiten Knopf (KI-Tester 2026-12-24)
+            let guideMode = engine.sheet?.bool("guide") == true
+            if let c = kind(n, k, all), !(guideMode && c == .guide) { ex[c, default: []].append(n) } else { main.append(n) }
         }
         return (main, ex)
     }
