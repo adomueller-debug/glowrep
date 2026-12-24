@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 // MARK: - Home-Kacheln (Jonas 2026-12-24: „Die Anordnung finde ich gut“)
@@ -6,6 +7,7 @@ import SwiftUI
 // Krafttraining zeigt die passende Station (Assets HomeGear), Ruhetag und Training ohne Geräte eine Skulptur des Bereichs
 // (Assets HomeBody), Sport ein Objekt (Assets HomeSport):
 // Schieferblau im hellen Modus, kühles Weiß im dunklen. Beim Öffnen läuft die Bewegung einmal, danach ist alles ruhig.
+// Nur das Bild in der Heute-Kachel dreht sich weiter (HomeSpin, Videos in HomeDreh).
 
 private enum HomeTile {
     static let radius: CGFloat = 26
@@ -226,27 +228,115 @@ struct HomeTodayTile: View {
     }
 }
 
-// Skulptur oder Objekt, gleitet beim Öffnen einmal herein
+// Skulptur oder Objekt, gleitet beim Öffnen einmal herein und dreht sich dann
 private struct HomeTray: View {
     let picture: HomeTodayInfo.Picture
+    @AppStorage(MuscleFigure.key) private var setting = "auto"
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var p: Double = 0
+    @State private var spinning: URL?      // dieses Video zeigt schon ein Bild
 
     var body: some View {
-        Group {
-            switch picture {
-            case .sculpture(let part):
-                HomeSculptureView(part: part)
-                    .offset(y: 14 * (1 - p))
-            case .object(let name):
-                Image(name).resizable().scaledToFit()
-                    .padding(.vertical, 10).padding(.horizontal, 12)
-                    .offset(x: -34 * (1 - p))
-                    .scaleEffect(0.94 + 0.06 * p)
+        let film: URL? = still ? nil : HomeSpin.url(name, dark: scheme == .dark)
+        let runs: Bool = film != nil && spinning == film
+        ZStack {
+            image.opacity(runs ? 0 : 1)
+            if let film {
+                HomeSpin(url: film) { spinning = film }
+                    .aspectRatio(HomeSpin.ratio, contentMode: .fit)
+                    .mask { Rectangle().padding(3).blur(radius: 3) }   // Rand läuft in die Schale aus
+                    .opacity(runs ? 1 : 0)
+                    .id(film)
             }
         }
+        .animation(.easeOut(duration: 0.25), value: runs)
+        .offset(x: slidesIn ? -34 * (1 - p) : 0, y: slidesIn ? 0 : 14 * (1 - p))
+        .scaleEffect(slidesIn ? 0.94 + 0.06 * p : 1)
         .opacity(p)
         .modifier(HomeEnter(p: $p, delay: 0.25))
         .accessibilityHidden(true)
+    }
+
+    private var slidesIn: Bool {
+        if case .object = picture { return true }
+        return false
+    }
+
+    private var name: String {
+        switch picture {
+        case .sculpture(let part): return part.image(MuscleFigure.resolve(setting))
+        case .object(let name): return name
+        }
+    }
+
+    @ViewBuilder private var image: some View {
+        switch picture {
+        case .sculpture(let part): HomeSculptureView(part: part)
+        case .object(let name): Image(name).resizable().scaledToFit().padding(.vertical, 10).padding(.horizontal, 12)
+        }
+    }
+}
+
+// Das Bild dreht sich: kurzes Video in Schleife (HomeDreh/<Bildname>_l.mp4 und _d.mp4). Der Grund im Video ist genau
+// HomeTile.tray, es braucht deshalb keine Transparenz. Ohne Video (oder im Stromsparmodus) bleibt das stehende Bild.
+private struct HomeSpin: UIViewRepresentable {
+    static let ratio: CGFloat = 480.0 / 432.0
+    let url: URL
+    let ready: () -> Void
+
+    static func url(_ name: String, dark: Bool) -> URL? {
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return nil }
+        return Bundle.main.url(forResource: name + (dark ? "_d" : "_l"), withExtension: "mp4", subdirectory: "HomeDreh")
+    }
+
+    func makeUIView(context: Context) -> HomeSpinView { HomeSpinView(url: url, ready: ready) }
+    func updateUIView(_ view: HomeSpinView, context: Context) {}
+    static func dismantleUIView(_ view: HomeSpinView, coordinator: ()) { view.stop() }
+}
+
+final class HomeSpinView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    private let player = AVQueuePlayer()
+    private var looper: AVPlayerLooper?
+    private var watch: NSKeyValueObservation?
+
+    init(url: URL, ready: @escaping () -> Void) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.preventsDisplaySleepDuringVideoPlayback = false   // sonst geht das iPhone auf Home nie in den Ruhezustand
+        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        guard let film = layer as? AVPlayerLayer else { return }
+        film.videoGravity = .resizeAspect
+        film.player = player
+        watch = film.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            DispatchQueue.main.async { ready() }
+        }
+        // iOS hält das Video im Hintergrund an
+        NotificationCenter.default.addObserver(self, selector: #selector(run), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) wird nicht benutzt") }
+
+    // Nicht mehr zu sehen (anderer Tab): anhalten, beim Zurückkommen weiterdrehen
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        run()
+    }
+
+    @objc private func run() {
+        if window == nil { player.pause() } else { player.play() }
+    }
+
+    func stop() {
+        watch = nil
+        player.pause()
+        looper?.disableLooping()
+        looper = nil
     }
 }
 
