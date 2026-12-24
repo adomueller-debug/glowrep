@@ -13,7 +13,7 @@ import FoundationModels
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, sportAsk, open, act, actDone, rest
+    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, sportAsk, open, act, actDone, rest, phase, back
 }
 
 struct NowMoment: Equatable {
@@ -305,12 +305,15 @@ enum NowEngine {
                              rest: "Seit \(m) \(m == 1 ? "Minute" : "Minuten"). Mach bei der nächsten Übung weiter.",
                              action: "Weiter trainieren", secondary: liveSecondary(ask, studioSaved: studioSaved, inStudio: inStudio))
         }
-        if let p = t?.pause {
+        // „Alltag anders?“ (GlowrepPhase.swift): solange sie läuft, keine Studio-Fragen und kein „wartet noch“
+        let away = train.phase?.active == true ? train.phase : nil
+        let place = away == nil ? ask : nil
+        if let p = t?.pause, away?.today?.what ?? "rest" == "rest" {
             let days = (Calendar.current.dateComponents([.day], from: GlowrepShared.date(p.from, time: "12:00") ?? now, to: now).day ?? 0) + 1
-            return NowMoment(kind: .pause, label: "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
+            return NowMoment(kind: .pause, label: away?.badge ?? "Pause", lead: (t?.headline).flatMap { $0.isEmpty ? nil : $0 } ?? "Du machst Pause.",
                              rest: t?.advice ?? "Erhol dich gut.", meta: days > 1 ? "Tag \(days) der Pause" : nil, action: "Pause beenden")
         }
-        if inStudio && planned {
+        if inStudio && planned && away == nil {
             let first = train.exercises.first.map { " Los geht es mit \($0.name)." } ?? ""
             return NowMoment(kind: .gym, label: "Im Studio", lead: studioName.map { "Willkommen bei \($0)." } ?? "Du bist im Studio.",
                              rest: "\(title) ist bereit." + first,
@@ -319,7 +322,7 @@ enum NowEngine {
         // Studio erkennen (Jonas 2026-12-20, Variante A): die Frage ist für einen Augenblick der Moment auf Home.
         // Eine frische Belohnung nach dem Training hat Vorrang, die Frage kommt danach.
         let rewardPending = state.session.map { !state.isSeen("r|" + $0.sid) } ?? false
-        switch rewardPending ? nil : ask {
+        switch rewardPending ? nil : place {
         case .studio(let name)?:
             return NowMoment(kind: .place, label: "Neuer Ort",
                              lead: name.map { "Bist du gerade bei \($0)?" } ?? "Bist du gerade im Studio?",
@@ -403,11 +406,18 @@ enum NowEngine {
             }
         }
         // Standort nie erlaubt: einmal an einem Trainingstag fragen, ob es ein Studio gibt
-        if case .permission? = ask, planned {
+        if case .permission? = place, planned {
             return NowMoment(kind: .place, label: "Studio", lead: "Trainierst du in einem Studio?",
                              rest: "celado kann es sich merken und dich dort mit deinem Training begrüßen.",
                              meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Standort erlauben",
                              links: ["Ich trainiere zu Hause"])
+        }
+        if let p = away, let m = phaseMoment(p, train: train, planned: planned) { return m }
+        // Erster Trainingstag nach Krankheit oder langer Pause: anbieten, nie von selbst senken
+        if planned, let days = train.back, train.adj == nil, !state.isSeen("back|" + GlowrepShared.day(now)) {
+            return NowMoment(kind: .back, label: "Willkommen zurück", lead: "Schön, dass du wieder da bist.",
+                             rest: "Dein letztes Krafttraining ist \(days) \(days == 1 ? "Tag" : "Tage") her. Fang ruhig leichter an: ein Satz weniger und etwas weniger Gewicht.",
+                             action: "Leichter anfangen", links: ["Wie geplant"])
         }
         // Supplemente übernehmen nie den Coach-Satz (Gemini-Abgleich, Jonas 2026-12-15): sie bleiben eine ruhige Zeile in „Dein Tag“
         if planned {
@@ -473,6 +483,25 @@ enum NowEngine {
         return NowMoment(kind: .rest, label: "Ruhetag", lead: "Heute ist Wachstumstag.", rest: rest)
     }
 
+    // Tag aus „Alltag anders?“. nil: Sportart, erledigt oder andere Momente übernehmen
+    static func phaseMoment(_ p: PhaseState, train: HomeTraining, planned: Bool) -> NowMoment? {
+        guard let d = p.today, train.finished == nil else { return nil }
+        if d.what == "train", planned {
+            return NowMoment(kind: .phase, label: p.badge, lead: "Heute \(d.min) Minuten ohne Geräte.",
+                             rest: (d.reha ? "Danach deine Reha. " : "") + "Das geht auch im Zimmer.",
+                             meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
+        }
+        if d.what == "reha" {
+            if p.rehaDone { return NowMoment(kind: .actDone, label: p.badge, lead: "Reha geschafft.", rest: "Für heute reicht das. Gönn dir den Rest des Tages.") }
+            if planned { return NowMoment(kind: .phase, label: p.badge, lead: "Heute nur deine Reha.", rest: "Ein paar Minuten reichen, das geht überall.", action: "Reha starten") }
+        }
+        guard d.what == "rest" else { return nil }
+        let open = train.acts.filter { !$0.done }
+        if !open.isEmpty { return NowMoment(kind: .act, label: p.badge, lead: "Heute \(and(open.map(\.name))).", rest: "Viel Spaß. Dein Training wartet, bis du wieder im Alltag bist.") }
+        if !train.acts.isEmpty { return nil }
+        return NowMoment(kind: .rest, label: p.badge, lead: "Heute ist frei.", rest: "Dein Plan läuft ab \(p.next) weiter, deine Serie bleibt.")
+    }
+
     // Der Tag als Liste: Supplemente je Uhrzeit, Training oder Sportart, Schlafengehen
     static func day(_ m: NowMoment, now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp], sports: [SportSession] = []) -> [NowDayRow] {
         var rows: [(String, NowDayRow)] = []
@@ -488,10 +517,13 @@ enum NowEngine {
         if train.dayKey != nil {
             let t = train.time ?? "–"
             var sub: String? = train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen"
-            if train.finished != nil { sub = "Erledigt" } else if train.started != nil { sub = "Läuft gerade" }
+            let p = train.phase?.active == true ? train.phase : nil
+            if p?.today?.what == "train", p?.today?.reha == true { sub = (sub.map { $0 + ", " } ?? "") + "danach Reha" }
+            let done = train.finished != nil || (p?.today?.what == "reha" && p?.rehaDone == true)
+            if done { sub = "Erledigt" } else if train.started != nil { sub = "Läuft gerade" }
             rows.append((train.time ?? "12:00", NowDayRow(id: "t", time: t, title: train.title ?? "Training", sub: sub,
-                                                       symbol: "dumbbell", done: train.finished != nil,
-                                                       current: [.live, .gym, .training, .tour, .open, .reward, .done].contains(m.kind))))
+                                                       symbol: p == nil ? "dumbbell" : p?.today?.what == "reha" ? "cross.case" : "figure.core.training", done: done,
+                                                       current: [.live, .gym, .training, .tour, .open, .reward, .done, .phase, .back].contains(m.kind))))
         }
         // Aufgezeichneter Sport mit Startzeit. Eine geplante Sportart und ihre Einheit sind eine Zeile.
         let done = sports.filter { $0.day == GlowrepShared.day(now) && $0.minutes >= 10 }
@@ -588,7 +620,7 @@ struct NowHome: View {
         .background {
             Color.clear.sheet(isPresented: $adjust) {
                 NowAdjustSheet(train: train, week: week).environmentObject(engine)
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -694,7 +726,7 @@ struct NowHome: View {
             if !m.asks, m.kind != .sport {
                 HStack(spacing: 18) {
                     Button("Warum?") { why = true }
-                    if [.training, .open, .gym].contains(m.kind), train.started == nil, train.finished == nil {
+                    if [.training, .open, .gym, .phase].contains(m.kind), train.started == nil, train.finished == nil {
                         Button("Passt heute nicht?") { adjust = true }
                     }
                 }
@@ -733,6 +765,8 @@ struct NowHome: View {
                                 } else if m.kind == .sleepAsk {
                                     CoachManual.later(GlowrepShared.day(Date()))
                                     coach.recompute()
+                                } else if m.kind == .back {
+                                    state.ack("back|" + GlowrepShared.day(Date()))
                                 } else if m.kind == .sportAsk {
                                     if let s = sports.newcomer { sports.decline(s.sport) }
                                 } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
@@ -775,7 +809,13 @@ struct NowHome: View {
                 await train.load(engine, force: true)   // zählt ab jetzt für müde Muskeln
             }
         case .pause:
-            Task { await week.setPause(nil, engine) }
+            Task { await week.endPhase(engine); await train.load(engine, force: true) }
+        case .back:
+            engine.js("setDayAdj(0)")
+            Task {
+                try? await Task.sleep(for: .milliseconds(250))
+                await train.load(engine, force: true)
+            }
         case .live:
             // „Weiter trainieren“ öffnet direkt das Training, nicht die Fitness-Übersicht (Jonas 2026-12-20)
             engine.js("(function(){try{liveOpen();}catch(e){}})()")
@@ -789,7 +829,7 @@ struct NowHome: View {
         case .week:
             state.ack("w|" + week.week)
             review = true
-        case .gym, .training, .open:
+        case .gym, .training, .open, .phase:
             // Home meint immer heute: war in Fitness ein anderer Tag gewählt, startete sonst dieser (KI-Tester 2026-12-23)
             engine.js("window.GW_SELECT&&GW_SELECT(today())")
             engine.show("today")
@@ -896,14 +936,14 @@ struct NowWeekBar: View {
     var body: some View {
         // Soll aus den Tagen der Leiste selbst (geplante Trainingstage ohne Pause), damit Zahl und Punkte zusammenpassen
         // (Jonas 2026-12-16: „1 von 3“ bei 4 Gym-Tagen, perWeek() aus dem Profil war veraltet)
-        let need = max(1, week.days.filter { $0.train && !$0.pause }.count)
+        let need = week.days.filter { $0.train && !$0.pause }.count
         let done = week.days.filter { $0.train && !$0.pause && ($0.done || $0.act) }.count
         Button(action: open) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Deine Woche").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     Spacer(minLength: 12)
-                    Text(done >= need ? "Alle \(need) Trainings" : "\(done) von \(need) Trainings")
+                    Text(need == 0 ? "Kein Training geplant" : done >= need ? (need == 1 ? "1 Training geschafft" : "Alle \(need) Trainings") : "\(done) von \(need) Trainings")
                         .font(.subheadline.weight(.semibold)).monospacedDigit()
                         .fixedSize()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -925,7 +965,7 @@ struct NowWeekBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Deine Woche: \(done) von \(need) Trainings erledigt")
+        .accessibilityLabel(need == 0 ? "Deine Woche: kein Training geplant" : "Deine Woche: \(done) von \(need) Trainings erledigt")
         .accessibilityHint("Öffnet die Woche im Plan")
     }
 }
@@ -1060,9 +1100,11 @@ struct NowAdjustSheet: View {
     @ObservedObject var week: HomeWeek
     @ObservedObject private var coach = GlowrepCoach.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var phaseOpen = false
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 option("timer", "Weniger Zeit", "Ein Satz weniger pro Übung, Pausen höchstens 75 Sekunden.", on: train.adj == 3) {
                     engine.js("setDayAdj(3)")
@@ -1072,25 +1114,40 @@ struct NowAdjustSheet: View {
                     coach.recompute()
                     engine.js("setDayAdj(0)")
                 }
-                option("calendar.badge.clock", "Auf morgen schieben", "Tauscht mit morgen, der Rest der Woche bleibt.", on: false) {
-                    engine.js("moveTomorrow()")
+                if train.phase == nil {
+                    option("calendar.badge.clock", "Auf morgen schieben", "Tauscht mit morgen, der Rest der Woche bleibt.", on: false) {
+                        engine.js("moveTomorrow()")
+                    }
                 }
+                row("calendar", train.phase == nil ? "Mehrere Tage anders" : "Programm ändern", "Urlaub, krank oder unterwegs: eigenes Programm für ein paar Tage.", on: false) { phaseOpen = true }
                 if train.adj != nil || train.eased {
                     Button("Doch wie geplant trainieren") { apply { engine.js(train.adj != nil ? "setDayAdj(null)" : "GW_ENDUR.unease()") } }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                Spacer(minLength: 0)
             }
             .padding(20)
+            }
             .background(Glow.bg.ignoresSafeArea())
+            .sheet(isPresented: $phaseOpen) {
+                PhaseSheet {
+                    await train.load(engine, force: true)
+                    await week.load(engine)
+                    dismiss()
+                }
+                .environmentObject(engine)
+            }
             .navigationTitle("Passt heute nicht?").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
         }
     }
 
     private func option(_ symbol: String, _ title: String, _ text: String, on: Bool, _ run: @escaping () -> Void) -> some View {
-        Button { apply(run) } label: {
+        row(symbol, title, text, on: on) { apply(run) }
+    }
+
+    private func row(_ symbol: String, _ title: String, _ text: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
             HStack(spacing: 12) {
                 Image(systemName: on ? "checkmark" : symbol).font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(on ? Glow.onInk : Glow.onSoft)
@@ -1782,7 +1839,7 @@ enum NowNotes {
             let js = """
             (function(){var out=[],c=calTimes();for(var i=0;i<3;i++){var d=addDays(today(),i),k=dayKeyFor(d);if(!(k in DAYS))continue;
               var wd=parseISO(d).getDay(),s=S.sessions[sidFor(d,k)];
-              out.push({d:d,title:dayName(k),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),n:dayItems(k,d).length,done:!!(s&&(s.started||s.finished))});}
+              out.push({d:d,title:dayName(k,d),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),n:dayItems(k,d).length,done:!!(s&&(s.started||s.finished))});}
               return out;})()
             """
             for x in await engine.json(js) as? [[String: Any]] ?? [] {

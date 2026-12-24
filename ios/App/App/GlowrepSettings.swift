@@ -1747,6 +1747,8 @@ struct PlanBoard: View {
         // Entwurf A (Jonas 2026-12-14): eine Hauptsache, die Woche. Ziel als schlanke Zeile darüber (aufklappbar),
         // Gewicht steckt im aufgeklappten Ziel, Reha unten bei den Trainings-Einstellungen.
         VStack(alignment: .leading, spacing: 12) {
+            // Urlaub, krank, unterwegs: eigenes Programm für ein paar Tage (GlowrepPhase.swift)
+            PhaseCard { await reload() }
             goalCard
             trainingsSection
             PlanWeekBoard(compact: true) { day in if let k = day.key { openTrain = TrainCard(["key": k, "wd": day.wd]) } }
@@ -2424,7 +2426,8 @@ struct PlanDay: Identifiable, Equatable {
     let moved: String?
     let acts: [String]
     let lt: String?        // erledigter Tag: was wirklich trainiert wurde (Web loggedDay)
-    var locked: Bool { past || logged }
+    let phase: Bool        // gehört zu „Alltag anders?“: geändert wird im Blatt, nicht durch Ziehen
+    var locked: Bool { past || logged || phase }
 
     init(_ o: [String: Any], base: Bool) {
         wd = (o["wd"] as? NSNumber)?.intValue ?? 0
@@ -2439,6 +2442,7 @@ struct PlanDay: Identifiable, Equatable {
         past = o["past"] as? Bool ?? false
         today = o["today"] as? Bool ?? false
         logged = o["logged"] as? Bool ?? false
+        phase = o["phase"] as? Bool ?? false
         moved = o["moved"] as? String
         acts = o["acts"] as? [String] ?? []
         lt = o["lt"] as? String
@@ -2585,6 +2589,7 @@ struct PlanWeekBoard: View {
     @State private var dragOff: CGSize = .zero
     @State private var frames: [String: CGRect] = [:]
     @State private var dragStart: CGPoint = .zero
+    @State private var phaseOpen = false         // Tag einer Ausnahme: öffnet „Alltag anders?“
     @State private var moveFor: PlanDay?          // Antippen: Blatt mit Uhrzeit, Tag-Kacheln, Nur diese/Jede Woche (Jonas 2026-12-16, Entwurf A)
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -2621,6 +2626,7 @@ struct PlanWeekBoard: View {
         } message: {
             if let a = ask { Text(base ? "\(label(a.from)) und \(label(a.to)) tauschen jede Woche die Tage." : "Tauschen: \(label(a.to)) rückt auf \(dayName(a.from)). Ersetzen: \(label(a.to)) fällt in dieser Woche aus.") }
         }
+        .background { Color.clear.sheet(isPresented: $phaseOpen) { PhaseSheet { await load() }.environmentObject(engine) } }
         .sheet(item: Binding(get: { timeFor }, set: { timeFor = $0 })) { d in
             TimeSheet(day: d, base: base) { hm in setTime(d, hm) }
                 .presentationDetents([.height(380)])
@@ -2711,7 +2717,7 @@ struct PlanWeekBoard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // Nie abschneiden (Jonas 2026-12-15): Trainingsart als Titel, Schwerpunkt („Arme & Schultern“) in die zweite Zeile,
                         // beide dürfen umbrechen statt mit „…“ zu enden
-                        Text(k == "Y" ? "Yoga" : day.lt.map { $0.components(separatedBy: " · ").first ?? $0 } ?? head(k)).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text(k == "Y" ? "Yoga" : day.lt.map { $0.components(separatedBy: " · ").first ?? $0 } ?? (k == "_F" ? day.title : head(k))).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         if let c = c {
                             Button { clash = day } label: {
                                 Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
@@ -2722,7 +2728,7 @@ struct PlanWeekBoard: View {
                             Text(meta(day)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         // große Schrift: Uhrzeit unter dem Namen statt daneben, damit der Name Platz hat
-                        if typeSize.isAccessibilitySize, !day.logged, !day.past, let t = day.time {
+                        if typeSize.isAccessibilitySize, !day.locked, let t = day.time {
                             Button { timeFor = day } label: {
                                 Text(t).font(.footnote.weight(.semibold).monospacedDigit())
                                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -2735,7 +2741,7 @@ struct PlanWeekBoard: View {
                     Spacer(minLength: 4)
                     if day.logged {
                         Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.white, .green)
-                    } else if let t = day.time, !day.past, !typeSize.isAccessibilitySize {
+                    } else if let t = day.time, !day.locked, !typeSize.isAccessibilitySize {
                         Button { timeFor = day } label: {
                             Text(t).font(.footnote.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 8).padding(.vertical, 5)
@@ -2756,9 +2762,9 @@ struct PlanWeekBoard: View {
                 .offset(dragID == day.id ? dragOff : .zero)
                 // Halten und ziehen als UIKit-Geste (HoldDrag): ab iOS 18 blockiert die SwiftUI-Geste sonst das Scrollen
                 .modifier(HoldDrag(began: { p in pickUp(day, p) }, changed: { p in dragTo(day, p) }, ended: { ok in release(day, ok) }))
-                .onTapGesture { if dragID == nil { if day.locked { if k != "Y" { open?(day) } } else { moveFor = day } } }
+                .onTapGesture { if dragID == nil { if day.phase { if !day.past { phaseOpen = true } } else if day.locked { if k != "Y" { open?(day) } } else { moveFor = day } } }
                 .accessibilityAction(named: "Verschieben") { if !day.locked { moveFor = day } }
-                .accessibilityAction(named: "Übungen ansehen") { if k != "Y" { open?(day) } }
+                .accessibilityAction(named: "Übungen ansehen") { if k != "Y", !day.phase { open?(day) } }
             } else {
                 // Ruhetag schmal und leise; die gestrichelte Ablagefläche erscheint erst beim Ziehen
                 HStack {

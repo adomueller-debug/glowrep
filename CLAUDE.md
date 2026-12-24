@@ -86,3 +86,8 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 - Haken an geplanten Sportarten: `actDone`/`actAny`/`actToggle` benutzen, nie `S.profile.actDone` direkt lesen. Von selbst gesetzte Haken (`GW_SPORT.sync`) stehen nur im localStorage, weil sie aus Health kommen. Tests: `node tests/sport.test.js`.
 - „Deine Sportarten“ (`GW_SPORTS`, `S.profile.sports`, Swift `SportPrefs`): Jede Ansicht zu einer Sportart fragt vorher `GW_SPORTS.on(key)` bzw. `SportPrefs.shared.on(key)`. Nie gewählt heißt alles an. Feste Wochentage stehen weiter in `S.profile.acts`, Saison und „nicht einplanen“ filtert `actsFor()`. Tests: `node tests/sportarten.test.js`.
 - Wochenvergleiche in Trends rechnen die Vorwoche nur bis zum selben Wochentag (`vb` in `TrendsPageData`), sonst steht montags immer „weniger“. Test: `node tests/trends-gewicht.test.js`.
+
+## Alltag anders? (Ausnahmen)
+
+- `GW_PHASE` (index.html, Swift `GlowrepPhase.swift`) ist die einzige Schnittstelle für Urlaub, unterwegs, krank, verletzt und Auszeit. Der Plan bleibt unberührt: Jeder Tag bekommt `ovr` und eine Session mit `s.today`, `s.wadd` und `s.phase`. Eine eigene „Pause“ daneben gibt es nicht mehr.
+- Ob ein Tag als Training oder Pause zählt, sagen nur `dayTrains(dt)` und `dayPauses(dt)`, nie `dayKeyFor(dt) in DAYS` allein. Tage einer Ausnahme verschiebt niemand (`phaseLock`). Reha für einen Tag prüft `rehaIn(s)`, nicht `rehaOn()`. Tests: `node tests/ausnahme.test.js`.

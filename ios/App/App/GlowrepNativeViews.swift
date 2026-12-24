@@ -475,10 +475,10 @@ struct TabScreen: View {
                 }
                 guard n.t == "greet" else { return n }
                 // Ersatz-Training nur für heute: Tageskopf wie am Trainingstag, darunter „Nur heute, statt …“
-                if let tag = n.str("tag"), tag.hasPrefix("Nur heute: ") {
+                if let tag = n.str("tag"), let pre = ["Nur heute: ", "Programm: "].first(where: { tag.hasPrefix($0) }) {
                     let first = (n.str("text") ?? "").components(separatedBy: ". ").first ?? ""
-                    var h = Self.dayHero(title: String(tag.dropFirst("Nur heute: ".count)), meta: n.str("meta"), all: all, acts: altActs)
-                    if h.raw["sub"] == nil, first.hasPrefix("Nur heute") { h = h.with(["sub": first]) }
+                    var h = Self.dayHero(title: String(tag.dropFirst(pre.count)), meta: n.str("meta"), all: all, acts: altActs)
+                    if h.raw["sub"] == nil, !first.isEmpty, pre == "Programm: " || first.hasPrefix("Nur heute") { h = h.with(["sub": first]) }
                     return h
                 }
                 if n.str("tag") == "Freies Training" {
@@ -554,6 +554,7 @@ struct TabScreen: View {
         switch t {
         case "Training verschoben": return (n, "Ruhetag", strip(text))
         case "Frei": return (n, "Ruhetag", "Der Tag wurde getauscht.")
+        case "Heute frei": return (n, "Ruhetag", strip(text))   // freier Tag aus „Alltag anders?“: „Urlaub bis Sonntag.“
         case "Training entfernt": return (n, "Ruhetag", "Das Training ist für diesen Tag entfernt.")
         case "Frei oder locker aktiv": return (n, "Ruhetag", text.isEmpty ? "Spaziergang, Rad oder Schwimmen, ganz nach Lust." : text)
         case "Rad oder Crosstrainer locker": return (n, t, text)

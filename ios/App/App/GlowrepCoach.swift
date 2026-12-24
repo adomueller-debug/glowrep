@@ -212,14 +212,14 @@ enum CoachFeel: Int, CaseIterable, Identifiable {
     }
 }
 
-// Pause: Spiegel von S.profile.pause aus der Web-App (dort zählt sie für die Serie), hier für Ziel und Tageskarte
+// Pause: Spiegel aus der Web-App (GW_PHASE.state().rest: krank, verletzt oder Auszeit ohne Training), hier für Ziel und Tageskarte
 struct CoachPause {
     let from: String
-    let why: String   // krank, verletzt, pause
+    let why: String   // krank, verletzt, auszeit
     static let key = "glowrep.pause"
     static var current: CoachPause? {
         guard let d = UserDefaults.standard.dictionary(forKey: key), let f = d["from"] as? String else { return nil }
-        return CoachPause(from: f, why: d["why"] as? String ?? "pause")
+        return CoachPause(from: f, why: d["why"] as? String ?? "auszeit")
     }
     static func mirror(_ o: [String: Any]?) {
         if let o = o, o["from"] is String { UserDefaults.standard.set(o, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
@@ -868,7 +868,7 @@ enum CoachMath {
             t.level = -1
             t.symbol = p.symbol
             t.headline = "Pause: \(p.title)"
-            t.advice = p.why == "krank" ? "Gute Besserung. Kein Trainingsziel, deine Serie bleibt. Ruh dich aus, trink viel und schlaf genug. Fühlst du dich wieder fit, beende die Pause."
+            t.advice = p.why == "krank" ? "Gute Besserung. Kein Trainingsziel, deine Serie bleibt. Ruh dich aus, trink viel und schlaf genug. Fühlst du dich wieder fit, beende sie einfach."
                 : p.why == "verletzt" ? "Schon die Stelle. Das Belastungsziel ruht, deine Serie bleibt. Reha-Übungen und Spaziergänge helfen, solange sie schmerzfrei gehen."
                 : "Eine Auszeit gehört dazu. Das Belastungsziel ruht, deine Serie bleibt. Leichte Bewegung tut trotzdem gut."
             t.strainTarget = 0...min(25, t.strainTarget?.upperBound ?? 25)
@@ -881,7 +881,7 @@ enum CoachMath {
         switch f {
         case .sick:
             t.level = -1; t.symbol = "cross.case.fill"; t.headline = "Heute: Pause"
-            t.advice = "Du fühlst dich krank. Lass das Training heute aus. Dauert es länger, starte eine Pause: Dann ruht das Ziel und deine Serie bleibt."
+            t.advice = "Du fühlst dich krank. Lass das Training heute aus. Dauert es länger, trag „Krank“ ein: Dann ruht das Ziel und deine Serie bleibt."
             t.strainTarget = 0...20
             t.targetNote = "Du fühlst dich krank, daher nur leichte Bewegung."
         case .tired:

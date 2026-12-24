@@ -59,7 +59,7 @@ test('Training gestartet oder mit Satz, Pause, Ausnahme, Wie geplant: kein Vorsc
     s.started = Date.now(); out.push(GW_ENDUR.today()); delete s.started;
     s.ex = { gobletsq: [{ kg: 20, reps: 8, d: 1 }] }; out.push(GW_ENDUR.today()); s.ex = {};
     S.profile.pause = { from: today(), why: 'krank' }; out.push(GW_ENDUR.today()); delete S.profile.pause;
-    window.phaseOn = () => ({ id: 1 }); out.push(GW_ENDUR.today()); delete window.phaseOn;
+    S.profile.phase = { id: 'p', kind: 'urlaub', from: today(), to: today() }; out.push(GW_ENDUR.today()); delete S.profile.phase;
     const back = !!GW_ENDUR.today(); GW_ENDUR.skip(); out.push(GW_ENDUR.today()); return { out, back };
   });
   assert.ok(r.back); assert.deepStrictEqual(r.out, [null, null, null, null, null]);
