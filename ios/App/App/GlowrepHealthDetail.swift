@@ -1258,6 +1258,7 @@ struct ScoreDetail: View {
                         }
                     }
                 }
+                if isToday { FactRows(topics: kind == .sleep ? [.sleep] : kind == .recovery ? [.recovery] : [.endurance, .daily]) }
                 MetricTrends(kind: kind, day: day)
                 Text(Self.method(kind)).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
             }

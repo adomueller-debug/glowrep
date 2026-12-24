@@ -157,6 +157,7 @@ struct LiveWorkout: View {
     @ObservedObject private var voice = VoiceLog.shared
     @State private var painOpen = false
     @State private var pad: PadTarget?      // Ziffernblock für den aktuellen Satz
+    @State private var restFact: Fact?     // „Gut zu wissen“ in der langen Satzpause (GlowrepFacts.swift)
     @State private var restOver = false     // Pausenzeit abgelaufen (Uhr zählt ins Minus weiter): Figur kommt zurück
     @Environment(\.wideLayout) private var wide
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -311,6 +312,24 @@ struct LiveWorkout: View {
         // auch auf schmalen iPhones (SE, 16e): dort brach die Zeit um und der Name wurde zu „Da-nac…“ (KI-Tester 2026-12-24)
         let big = typeSize >= .xxxLarge || UIScreen.main.bounds.width < 380
             || (data.model?.current?.name.count ?? 0) > 16   // lange Namen: Knöpfe darunter statt „Schräg-/bank-Br…“
+        VStack(alignment: .leading, spacing: 8) {
+            if let f = restFact, !restOver, let text = f.pause {
+                RestFact(text: text)
+                Divider()
+            }
+            restLine(t, big: big)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassCard(cornerRadius: 28)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .frame(maxWidth: 640)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func restLine(_ t: UINode, big: Bool) -> some View {
         let lay: AnyLayout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
         lay {
             HStack(spacing: 14) {
@@ -327,14 +346,17 @@ struct LiveWorkout: View {
             if !big { Spacer(minLength: 8) }
             RestButtons(node: t)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .glassCard(cornerRadius: 28)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .frame(maxWidth: 640)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-        .accessibilityElement(children: .contain)
+    }
+
+    // Nur in Pausen ab 60 Sekunden, je Übung höchstens einmal und nur, wo genug Platz ist: Die Leiste wird höher
+    // und darf Gewicht und Wiederholungen nicht verdecken (iPhone SE und mini, große Schrift: kein Fakt)
+    private func showFact() async {
+        guard restEnd > 0 else { restFact = nil; return }
+        guard (engine.timer?.num("total") ?? 0) >= 60, typeSize < .xxLarge, UIScreen.main.bounds.height >= 840 else { return }
+        try? await Task.sleep(for: .milliseconds(500))   // erst danach weiß das Modell, welche Übung als Nächstes dran ist
+        guard !Task.isCancelled, let it = data.model?.current, it.kind == "ex",
+              let f = FactStore.shared.pause(it.ex, name: it.name) else { return }
+        withAnimation(.smooth(duration: 0.35)) { restFact = f }
     }
 
     private var restEnd: Double { engine.timer?.num("end") ?? 0 }
@@ -414,6 +436,7 @@ struct LiveWorkout: View {
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.55), value: m.card)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.28), value: calm)
         .task(id: restEnd) { await watchRest() }
+        .task(id: restEnd > 0) { await showFact() }
     }
 
     // iPhone SE und große Schrift: niedrigere Figur, sonst liegen Wiederholungen und „+“ unter „Satz fertig“ (KI-Tester 2026-12-24)

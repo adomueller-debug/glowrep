@@ -592,6 +592,7 @@ struct TrainingTrendDetail: View {
                 .sensoryFeedback(.selection, trigger: sel)
 
                 if let t = tip { TrendTip(text: t) }
+                FactRows(topics: [.strength])
 
                 if !data.list.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -1509,6 +1510,7 @@ struct GoalWeightDetail: View {
                         }
                     }
                 }
+                FactRows(topics: [.food])
                 if !data.goals.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         HomeSectionTitle(text: "Kraftziele")

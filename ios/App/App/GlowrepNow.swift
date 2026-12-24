@@ -684,11 +684,25 @@ struct NowHome: View {
                 HomeWeekTile(week: week, phase: train.phase) { engine.show("setup") }
                 HomeGoalTile(weg: state.weg) { if state.weg == nil { engine.show("setup") } else { openTrend(.goal) } }
             }
+            HomeFactRow(context: factContext)
             HomeRows(rows: NowEngine.rows(m, today: today, now: Date(), train: train, supps: supps.items, sports: sessions.recent)) { r in
                 if r.id.hasPrefix("w"), let s = sessions.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
                 else if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { showToday() }
             }
         }
+    }
+
+    // Womit „Gut zu wissen“ den passenden Fakt aussucht und „Für dich heute“ füllt (bleibt auf dem Gerät)
+    private var factContext: FactContext {
+        let t = coach.today
+        var c = FactContext(day: FactStore.day)
+        if t?.night?.byDay != true { c.bed = NowEngine.bed(Date()).bed }
+        if train.dayKey != nil, train.finished == nil { c.training = train.title; c.time = train.shownTime }
+        c.next = train.nextTitle
+        if let n = t?.night, n.asleep >= 60 { c.shortNight = n.asleep < (t?.sleepNeed ?? 480) - 45 }
+        if let w = state.weg, w.weight { c.weight = w.value; c.losing = w.down }
+        if sports.configured { c.sports = Set(sports.picks.map(\.id)) }
+        return c
     }
 
     private func open(_ t: HomeTodayInfo) {
