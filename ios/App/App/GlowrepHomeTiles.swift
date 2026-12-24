@@ -3,15 +3,15 @@ import SwiftUI
 // MARK: - Home-Kacheln (Jonas 2026-12-24: „Die Anordnung finde ich gut“)
 // Unter dem Coach-Satz: Heute + Tagesform, Schlaf + Erholung + Belastung, Woche + Ziel, darunter Supplemente und Schlaf
 // als Zeilen. Jede Kachel zeigt eine Sache und öffnet genau ihr Ziel.
-// Krafttraining zeigt die Körperfigur mit den Muskeln des Tages (Assets HomeBody), Sport ein Objekt (Assets HomeSport):
-// dunkel im hellen Modus, hell im dunklen. Beim Öffnen läuft die Bewegung einmal, danach ist alles ruhig.
+// Krafttraining zeigt eine Skulptur des Bereichs, der dran ist (Assets HomeBody), Sport ein Objekt (Assets HomeSport):
+// Schieferblau im hellen Modus, kühles Weiß im dunklen. Beim Öffnen läuft die Bewegung einmal, danach ist alles ruhig.
 
 private enum HomeTile {
     static let radius: CGFloat = 26
     static let gap: CGFloat = 10
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let track = Color(uiColor: .tertiarySystemFill)
-    // Schale hinter Figur und Objekt
+    // Schale hinter Skulptur und Objekt
     static let tray = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.137, green: 0.137, blue: 0.149, alpha: 1)       // #232326
         : UIColor(red: 0.933, green: 0.941, blue: 0.953, alpha: 1) })    // #EEF0F3
@@ -33,55 +33,47 @@ enum HomeDuration {
 
 // MARK: - Was die Heute-Kachel zeigt
 
-// Welche Muskeln leuchten, von welcher Seite und wie nah
-struct HomeFigure: Equatable {
-    enum Focus { case upper, lower, full }
-    var back = false
-    var focus: Focus = .full
-    var glow: [String: Double] = [:]   // Gruppe (Assets hm_…) → 0…1
+// Welche Skulptur zu den Muskeln des Tages passt (Assets skulptur_<m|w>_<Name>)
+enum HomeSculpture: String, CaseIterable {
+    case ganz, brust, ruecken, schulter, arm, bauch, bein, beine
 
-    private static let front: Set<String> = ["chest", "bi", "abs", "quad"]
-    private static let rear: Set<String> = ["back", "erector", "glute", "ham", "calf"]
-    private static let legs: Set<String> = ["quad", "ham", "glute", "calf"]
-    // Für diese Flächen gibt es Masken
-    static let frontMasks = ["chest", "delt", "bi", "tri", "abs", "quad", "calf"]
-    static let backMasks = ["back", "delt", "tri", "erector", "glute", "ham", "calf"]
+    // Für die Frauenfigur gibt es nicht jeden Ausschnitt einzeln
+    func image(_ sex: String) -> String {
+        guard sex == "w" else { return "skulptur_m_\(rawValue)" }
+        switch self {
+        case .bauch: return "skulptur_w_brust"
+        case .bein: return "skulptur_w_beine"
+        default: return "skulptur_w_\(rawValue)"
+        }
+    }
 
-    // Ruhetag ohne müde Muskeln
-    static let calm = HomeFigure(back: true, focus: .upper)
-
-    // Training: Gewicht je Gruppe (Sätze, Hilfsmuskeln halb)
-    static func training(_ w: [String: Double]) -> HomeFigure {
-        guard let top = w.values.max(), top > 0 else { return HomeFigure(focus: .upper) }
-        var f = make(w, wholeFromFront: true)
-        // Hauptmuskeln kräftig, Helfer zart, Nebensachen gar nicht
-        f.glow = w.compactMapValues { (v: Double) -> Double? in v >= top * 0.45 ? 1 : v >= top * 0.2 ? 0.5 : nil }
-        return f
+    // Gewicht je Muskelgruppe: beim Training Sätze (Hilfsmuskeln halb), am Ruhetag, wie müde sie noch ist
+    static func pick(_ w: [String: Double]) -> HomeSculpture {
+        let all: Double = w.values.reduce(0, +)
+        guard all > 0 else { return .ganz }
+        func share(_ ids: [String]) -> Double {
+            let sum: Double = ids.reduce(0) { $0 + (w[$1] ?? 0) }
+            return sum / all
+        }
+        let legs = share(["quad", "ham", "glute", "calf"])
+        if legs > 0.7 { return share(["glute"]) >= 0.3 ? .beine : .bein }
+        if legs >= 0.25 { return .ganz }
+        if share(["bi", "tri"]) > 0.5 { return .arm }
+        if share(["delt"]) > 0.45 { return .schulter }
+        if share(["abs"]) > 0.5 { return .bauch }
+        return share(["back", "erector"]) > share(["chest"]) ? .ruecken : .brust
     }
 
     // Ruhetag: was sich noch erholt
-    static func recovering(_ groups: [MuscleGroupRecovery]) -> HomeFigure {
+    static func recovering(_ groups: [MuscleGroupRecovery]) -> HomeSculpture {
         var w: [String: Double] = [:]
         for g in groups where g.trained && g.level != .ready { w[g.id] = g.level == .fresh ? 0.75 : 0.45 }
-        guard !w.isEmpty else { return calm }
-        var f = make(w, wholeFromFront: false)
-        f.glow = w
-        return f
-    }
-
-    private static func make(_ w: [String: Double], wholeFromFront: Bool) -> HomeFigure {
-        func sum(_ s: Set<String>) -> Double { w.filter { s.contains($0.key) }.values.reduce(0, +) }
-        let all = max(0.001, w.values.reduce(0, +))
-        let low = sum(legs) / all
-        let focus: Focus = low > 0.7 ? .lower : low < 0.25 ? .upper : .full
-        // Beine zeigt eher die Vorderseite: hinten zählen drei Gruppen, vorn nur der Oberschenkel
-        let back = focus == .full && wholeFromFront ? false : sum(rear) > sum(front) * (focus == .lower ? 2 : 1)
-        return HomeFigure(back: back, focus: focus)
+        return pick(w)
     }
 }
 
 struct HomeTodayInfo: Equatable {
-    enum Picture: Equatable { case figure(HomeFigure), sport(String) }
+    enum Picture: Equatable { case sculpture(HomeSculpture), sport(String) }
     enum Goto: Equatable { case training, muscles, sport(SportSession) }
     var picture: Picture
     var title: String
@@ -108,7 +100,7 @@ struct HomeTodayInfo: Equatable {
                 info = [train.time.map { "\($0)\u{00A0}Uhr" }, train.minutes.map { HomeDuration.short($0) }]
                     .compactMap { $0 }.joined(separator: ", ")
             }
-            return HomeTodayInfo(picture: .figure(.training(train.muscles)), title: train.title ?? "Training", info: info, done: done, goto: .training)
+            return HomeTodayInfo(picture: .sculpture(.pick(train.muscles)), title: train.title ?? "Training", info: info, done: done, goto: .training)
         }
         if let i = train.acts.firstIndex(where: { !$0.done }) ?? train.acts.indices.first {
             let a = train.acts[i]
@@ -118,7 +110,7 @@ struct HomeTodayInfo: Equatable {
                                  goto: rec.map { HomeTodayInfo.Goto.sport($0) } ?? HomeTodayInfo.Goto.training, act: i, session: rec?.id)
         }
         let next = train.nextTitle ?? train.nextActs.first
-        return HomeTodayInfo(picture: .figure(.recovering(muscles)), title: train.phase?.active == true ? "Frei" : "Ruhetag",
+        return HomeTodayInfo(picture: .sculpture(.recovering(muscles)), title: train.phase?.active == true ? "Frei" : "Ruhetag",
                              info: next.map { "Morgen: \($0)" } ?? "Erholung", goto: .muscles)
     }
 }
@@ -219,7 +211,7 @@ struct HomeTodayTile: View {
     }
 }
 
-// Figur oder Objekt, gleitet beim Öffnen einmal herein
+// Skulptur oder Objekt, gleitet beim Öffnen einmal herein
 private struct HomeTray: View {
     let picture: HomeTodayInfo.Picture
     @State private var p: Double = 0
@@ -227,8 +219,8 @@ private struct HomeTray: View {
     var body: some View {
         Group {
             switch picture {
-            case .figure(let f):
-                HomeFigureView(figure: f)
+            case .sculpture(let part):
+                HomeSculptureView(part: part)
                     .offset(y: 14 * (1 - p))
             case .sport(let name):
                 Image(name).resizable().scaledToFit()
@@ -243,47 +235,32 @@ private struct HomeTray: View {
     }
 }
 
-// Körperfigur nah am Muskel: grauer Körper, darüber derselbe Körper in Blau, sichtbar nur auf den Muskeln des Tages
-struct HomeFigureView: View {
-    let figure: HomeFigure
+// Beim Öffnen streicht einmal ein Licht über die Skulptur
+struct HomeSculptureView: View {
+    let part: HomeSculpture
     @AppStorage(MuscleFigure.key) private var setting = "auto"
-    @State private var glow: Double = 0
-
-    // Ausschnitt im Bild (760 × 1240): oberer Rand, sichtbare Höhe, Mitte
-    private func window(_ sex: String) -> (top: CGFloat, height: CGFloat, mid: CGFloat) {
-        let w = sex == "w"
-        switch figure.focus {
-        case .upper: return w ? (115, 493, 365) : (30, 560, 380)
-        case .lower: return w ? (520, 640, 365) : (500, 640, 380)
-        case .full: return w ? (125, 704, 365) : (40, 800, 380)
-        }
-    }
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var light: Double = 0
 
     var body: some View {
-        let sex = MuscleFigure.resolve(setting)
-        let key = "\(sex)_\(figure.back ? "b" : "f")"
-        let masks = (figure.back ? HomeFigure.backMasks : HomeFigure.frontMasks).filter { figure.glow[$0] != nil }
-        let win = window(sex)
+        let name = part.image(MuscleFigure.resolve(setting))
+        Image(name).resizable().scaledToFit()
+            .overlay { if !still { shine.mask { Image(name).resizable().scaledToFit() } } }
+            .padding(.top, 10)
+            .padding(.bottom, part == .ganz ? 0 : 10)   // der ganze Körper ist angeschnitten und steht unten auf
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .modifier(HomeEnter(p: $light, delay: 0.7, duration: 1.3))
+    }
+
+    private var shine: some View {
         GeometryReader { g in
-            let k = g.size.height / win.height
-            let w = 760 * k, h = 1240 * k
-            ZStack {
-                Image("hb_\(key)").resizable()
-                Image("ht_\(key)").resizable()
-                    .mask {
-                        ZStack {
-                            ForEach(masks, id: \.self) { m in
-                                Image("hm_\(key)_\(m)").resizable().opacity(figure.glow[m] ?? 0)
-                            }
-                        }
-                    }
-                    .opacity(glow)
-            }
-            .frame(width: w, height: h)
-            .offset(x: g.size.width / 2 - win.mid * k, y: -win.top * k)
+            let w: CGFloat = g.size.width
+            LinearGradient(colors: [.white.opacity(0), .white.opacity(0.42), .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
+                .frame(width: w * 0.5, height: g.size.height * 1.5)
+                .rotationEffect(.degrees(18))
+                .offset(x: -w * 0.75 + w * 2 * CGFloat(light), y: -g.size.height * 0.25)
         }
-        .modifier(HomeEnter(p: $glow, delay: 0.75, duration: 0.8))
-        .animation(.smooth, value: figure)
+        .allowsHitTesting(false)
     }
 }
 

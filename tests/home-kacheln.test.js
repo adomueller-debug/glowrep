@@ -16,11 +16,18 @@ test('Trainingstag: Muskeln mit Gewicht und Dauer wie in Fitness', async p => {
   assert.ok(Object.keys(o.mus).length > 2 && Object.values(o.mus).every(v => v > 0), JSON.stringify(o.mus));
   assert.strictEqual(o.min, await p.evaluate(() => mins(dayDur(dayKeyFor(today()), today()).total)));
 });
-test('jeder gemeldete Muskel hat eine Fläche auf der Figur (außer Unterarme)', async p => {
+test('jeder gemeldete Muskel zählt bei der Skulptur mit, jede Skulptur hat beide Bilder', async p => {
+  const src = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHomeTiles.swift'), 'utf8');
+  const e = src.slice(src.indexOf('enum HomeSculpture')).split('// Ruhetag')[0], o = await load(p);
   const rec = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepMuscleRecovery.swift'), 'utf8');
-  const order = rec.slice(rec.indexOf('static let order')).split('\n    ]')[0], o = await load(p);
-  const miss = Object.keys(o.mus).filter(m => m !== 'fore' && !order.includes(`"${m}"`));
-  assert.deepStrictEqual(miss, []);
+  const order = rec.slice(rec.indexOf('static let order')).split('\n    ]')[0];
+  assert.deepStrictEqual(Object.keys(o.mus).filter(m => m !== 'fore' && !order.includes(`"${m}"`)), []);
+  const groups = [...order.matchAll(/\("([a-z]+)", "/g)].map(m => m[1]);
+  assert.ok(groups.length > 10);
+  assert.deepStrictEqual(groups.filter(g => !e.includes(`"${g}"`)), []);
+  const parts = e.match(/case (ganz.*)/)[1].split(', '), dir = path.resolve(__dirname, '../ios/App/App/Assets.xcassets/HomeBody');
+  const names = parts.map(n => 'm_' + n).concat(parts.filter(n => !['bauch', 'bein'].includes(n)).map(n => 'w_' + n));
+  names.forEach(n => ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${dir}/skulptur_${n}.imageset/skulptur_${n}_${m}.png`), n + m)));
 });
 test('„Weniger Zeit“ verkürzt die Dauer', async p => {
   const a = await load(p);

@@ -22,8 +22,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Schlaf ohne Uhr: Home fragt nur Uhr-Träger (3 gemessene Nächte in 30), die Schlaf-Detailseite bietet „Nacht nachtragen“ allen (`CoachManual.missing(anyone:)`).
 - Aufbau (Jonas 2026-12-24): Datum mit Woche oder Ausnahme, ein Coach-Satz, darunter Kacheln (`GlowrepHomeTiles.swift`): Heute + Tagesform, Schlaf + Erholung + Belastung, Woche + Ziel, dann Zeilen für Supplemente, weitere Einheiten und Schlaf. Ein Moment, ein Knopf; Fragen stehen direkt unter dem Satz, „Training starten“ unter „Heute“.
-- Heute-Kachel: Krafttraining zeigt die Körperfigur mit den Muskeln des Tages (keine Hanteln), Ruhetag die Muskeln, die sich erholen. Sport zeigt ein Objekt je Sportart (`HomeSport/sport_<key>`): dunkel im hellen Modus, hell im dunklen. Neue Sportart = neues Bildpaar, sonst Laufschuhe.
-- Figur: `HomeBody/hb_` Körper, `ht_` derselbe Körper in Blau, `hm_` Masken je Muskel (Alpha). Ausschnitt oben, unten oder ganz rechnet `HomeFigure`.
+- Heute-Kachel: Krafttraining zeigt eine Skulptur des Bereichs, der dran ist (keine Hanteln, keine farbigen Muskeln), Ruhetag den Bereich, der sich erholt. Sport zeigt ein Objekt je Sportart (`HomeSport/sport_<key>`): Schieferblau im hellen Modus, kühles Weiß im dunklen, wie die Skulpturen. Neue Sportart = neues Bildpaar, sonst Laufschuhe.
+- Skulpturen: `HomeBody/skulptur_<m|w>_<Bereich>`. Welche passt, rechnet `HomeSculpture.pick` aus den Sätzen je Muskelgruppe. Frauenfigur ohne eigenen Bauch und einzelnes Bein, `image(_:)` nimmt dafür Oberkörper und beide Beine.
 - Bewegung läuft beim Öffnen einmal (`HomeEnter`), danach ist Home ruhig; „Bewegung reduzieren“ zeigt sofort das Ende.
 - Moment und Werte-Pillen (`HomeHeadRow`) erscheinen nur noch als Kopf beim Scrollen.
 - Tagesform als Wort mit Skala (190), Schlaf ohne Uhr per drei Fragen (199), „Bist du im Studio?“ und Deine Orte (197, 210; Orte bleiben auf dem Gerät).
