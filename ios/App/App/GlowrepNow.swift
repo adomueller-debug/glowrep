@@ -7,7 +7,7 @@ import FoundationModels
 
 // MARK: - Home „Jetzt dran“ (Jonas 2026-12-15)
 // Home zeigt immer nur die eine Sache, die jetzt dran ist: ein Satz wie von einem Coach, ein Knopf,
-// darunter der Weg zum Ziel. Keine Energie-Prozente, keine Kachelwand.
+// darunter die Kacheln aus GlowrepHomeTiles.swift (Jonas 2026-12-24).
 // Vorrang: Pause > Training läuft > Im Studio > Belohnung > Woche geschafft > Sport geschafft > Bewegung erkannt
 //          > Abend/Nacht > Supplemente > müde Muskeln nach einer Tour > Training heute > Sportart > Ruhetag.
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
@@ -35,10 +35,11 @@ struct NowMoment: Equatable {
 
 struct NowWeg: Equatable {
     var frac: Double
-    var start: String
-    var now: String?
-    var goal: String
-    var note: String?
+    var value: Double          // große Zahl der Ziel-Kachel
+    var digits = 0
+    var unit: String
+    var sub: String            // Zeile darunter, z. B. „Ziel 78 kg“
+    var weight = false         // Gewichtsziel (sonst Kraft in Prozent oder Woche)
     var down = false           // Abnehmen: die Kurve fällt zum Ziel, Aufbau: sie steigt (Jonas 2026-12-15)
     var kurs: Int? = nil       // gegenüber dem Zielkurs: 1 voraus, 0 im Plan, -1 leicht hinterher
     var ahead = 0              // ganze Wochen voraus (ab 2)
@@ -80,7 +81,7 @@ struct NowTop: Equatable {
 // Eine Zeile im Faden „Dein Tag“
 struct NowDayRow: Identifiable, Equatable {
     let id: String
-    var time: String
+    var time: String?          // nil: keine feste Uhrzeit
     var title: String
     var sub: String?
     var symbol: String
@@ -93,6 +94,7 @@ struct NowDayRow: Identifiable, Equatable {
 @MainActor
 final class NowState: ObservableObject {
     @Published var weg: NowWeg?
+    @Published var weekLine: String?         // „Woche 4 von 12“ unter dem Datum
     @Published var session: NowSession?
     @Published var weekKg: Double?
     @Published var goal = ""
@@ -137,8 +139,7 @@ final class NowState: ObservableObject {
         goal = o["goal"] as? String ?? ""
         weekKg = n(o["wkKg"])
         let span = max(1, Int(n(o["span"]) ?? 13)), w = n(o["w"]).map { Int($0) }
-        let left = w.map { max(0, span - $0 + 1) }
-        let note: String? = left.map { $0 <= 0 ? nil : $0 == 1 ? "letzte Woche" : "noch \($0) Wochen" } ?? nil
+        weekLine = w.flatMap { $0 <= span ? "Woche \($0) von \(span)" : nil }
         // Kurs: wo du nach der verstrichenen Zeit stehen solltest (Plan-Start bis Ende der Wochen), ab der zweiten Woche
         func kurs(_ f: Double) -> (Int?, Int) {
             guard let el = n(o["el"]), el >= 7, f < 1 else { return (nil, 0) }
@@ -153,8 +154,8 @@ final class NowState: ObservableObject {
             let bn = (n7 >= 2 ? n(o["a7"]) : nil) ?? n(o["bn"]) ?? bs
             let f = min(1, max(0, (bs - bn) / (bs - bg)))
             let k = kurs(f)
-            var w = NowWeg(frac: f, start: Self.kg(bs), now: abs(bn - bs) >= 0.1 ? (n7 >= 2 ? "Ø " : "") + Self.kg(bn) : nil, goal: Self.kg(bg),
-                           note: f >= 1 ? "Ziel erreicht" : note, down: bg < bs)
+            var w = NowWeg(frac: f, value: bn, digits: 1, unit: "kg", sub: f >= 1 ? "Ziel erreicht" : "Ziel \(Self.kg(bg).replacingOccurrences(of: " ", with: "\u{00A0}"))",
+                           weight: true, down: bg < bs)
             w.kurs = k.0; w.ahead = k.1
             weg = w
             var why = n7 >= 2 ? "Im 7-Tage-Schnitt \(Self.kg(bn)), aus \(n7) Messungen. Einzelne Tage schwanken um 1 bis 2 kg." : "Letzte Messung \(Self.kg(bn))."
@@ -169,12 +170,12 @@ final class NowState: ObservableObject {
             // Frisches Konto ohne ein einziges Training zeigte „15 % geschafft“ (KI-Tester): ohne Training steht der Weg auf 0
             let fresh = (n(o["nf"]) ?? 0) < 1
             let f = fresh ? 0 : min(1, max(0, p))
-            var w = NowWeg(frac: f, start: "Start", now: nil, goal: "Ziel", note: note)
+            var w = NowWeg(frac: f, value: (f * 100).rounded(), unit: "%", sub: "zum Kraftziel")
             if !fresh { let k = kurs(f); w.kurs = k.0; w.ahead = k.1 }
             weg = w
             if !fresh { wegWhy = "Der Weg misst deine Kraft bei den Zielübungen: geschätztes Maximum aus deinen besten Sätzen, nicht der Tagesform." }
         } else if let w = w {
-            weg = NowWeg(frac: min(1, Double(w - 1) / Double(span)), start: "Woche 1", now: "Woche \(w)", goal: "Woche \(span)", note: note)
+            weg = NowWeg(frac: min(1, Double(w - 1) / Double(span)), value: Double(min(w, span)), unit: "von \(span)", sub: "Wochen im Plan")
         } else {
             weg = nil
         }
@@ -503,59 +504,49 @@ enum NowEngine {
         return NowMoment(kind: .rest, label: p.badge, lead: "Heute ist frei.", rest: "Dein Plan läuft ab \(p.next) weiter, deine Serie bleibt.")
     }
 
-    // Der Tag als Liste: Supplemente je Uhrzeit, Training oder Sportart, Schlafengehen
-    static func day(_ m: NowMoment, now: Date, t: CoachToday?, train: HomeTraining, supps: [HomeSupp], sports: [SportSession] = []) -> [NowDayRow] {
+    // Zeilen unter den Kacheln: Supplemente je Uhrzeit, weitere Einheiten, Schlafengehen.
+    // Was schon in der Heute-Kachel steht (`today`), kommt nicht noch einmal.
+    static func rows(_ m: NowMoment, today: HomeTodayInfo, now: Date, train: HomeTraining, supps: [HomeSupp], sports: [SportSession] = []) -> [NowDayRow] {
         var rows: [(String, NowDayRow)] = []
         let byTime = Dictionary(grouping: supps, by: \.time)
         for (time, xs) in byTime {
             let due = !xs.allSatisfy(\.taken) && dueSupps(xs, now: now).count > 0
-            let taken = xs.filter(\.taken).count
             rows.append((time, NowDayRow(id: "s" + time, time: time, title: xs.count == 1 ? xs[0].name : "\(xs.count) Supplemente",
-                                         sub: (xs.count > 1 && taken > 0 && taken < xs.count ? "\(taken) von \(xs.count) genommen · " : "")
-                                            + (xs.count == 1 ? (xs[0].dose.isEmpty ? "Antippen zum Abhaken" : xs[0].dose) : and(xs.map(\.name))),
-                                         symbol: "pills", done: xs.allSatisfy(\.taken), current: due)))
-        }
-        if train.dayKey != nil {
-            let t = train.time ?? "–"
-            var sub: String? = train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen"
-            let p = train.phase?.active == true ? train.phase : nil
-            if p?.today?.what == "train", p?.today?.reha == true { sub = (sub.map { $0 + ", " } ?? "") + "danach Reha" }
-            let done = train.finished != nil || (p?.today?.what == "reha" && p?.rehaDone == true)
-            if done { sub = "Erledigt" } else if train.started != nil { sub = "Läuft gerade" }
-            rows.append((train.time ?? "12:00", NowDayRow(id: "t", time: t, title: train.title ?? "Training", sub: sub,
-                                                       symbol: p == nil ? "dumbbell" : p?.today?.what == "reha" ? "cross.case" : "figure.core.training", done: done,
-                                                       current: [.live, .gym, .training, .tour, .open, .reward, .done, .phase, .back].contains(m.kind))))
+                                         sub: suppLine(xs), symbol: "pills", done: xs.allSatisfy(\.taken), current: due)))
         }
         // Aufgezeichneter Sport mit Startzeit. Eine geplante Sportart und ihre Einheit sind eine Zeile.
         let done = sports.filter { $0.day == GlowrepShared.day(now) && $0.minutes >= 10 }
-        for s in done {
+        for s in done where s.id != today.session {
             rows.append((CoachMath.clock(s.start), NowDayRow(id: "w" + s.id.uuidString, time: CoachMath.clock(s.start), title: s.title, sub: s.line,
                                                             symbol: s.symbol, done: true, current: m.sport?.id == s.id)))
         }
         var left = Dictionary(grouping: done, by: \.sport).mapValues(\.count)
         for (i, a) in train.acts.enumerated() {
             if a.done, a.sport != "andere", let n = left[a.sport], n > 0 { left[a.sport] = n - 1; continue }
-            // gespeicherte Uhrzeit zeigen und danach sortieren (KI-Tester 2026-12-24: stand immer „–“)
-            rows.append((a.time.map { $0 + ":\(i)" } ?? "12:0\(i)", NowDayRow(id: "a\(i)", time: a.time ?? "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
+            if i == today.act { continue }
+            // gespeicherte Uhrzeit zeigen und danach sortieren (KI-Tester 2026-12-24)
+            rows.append((a.time.map { $0 + ":\(i)" } ?? "12:0\(i)", NowDayRow(id: "a\(i)", time: a.time, title: a.name, sub: HomeDuration.text(a.minutes), symbol: a.symbol,
                                               done: a.done, current: m.kind == .act && !a.done)))
         }
+        // Nach Mitternacht steht der Schlaf oben, der Rest gehört zum neuen Tag
         let b = bed(now)
         let night = Calendar.current.component(.hour, from: now) < 5
-        // Nach Mitternacht steht der Schlaf oben, der Rest gehört zum neuen Tag
-        // Hinweis aus deinen Werten: wie lang die letzte Nacht war, im Vergleich zu heute
-        var bedSub = "\(CoachMath.hm(b.need)) Schlaf bis \(CoachMath.clock(b.wake))"
-        if !night, let n = t?.night, n.asleep >= 60 {
-            let diff = b.need - n.asleep
-            bedSub = "Letzte Nacht \(CoachMath.hm(n.asleep)). " + (diff >= 20 ? "Heute \(CoachMath.hm(b.need)) einplanen." : "Heute wieder \(CoachMath.hm(b.need)).")
-        }
+        // Schon über der Zeit: zeigen, was noch bleibt, statt einer Dauer, die nicht mehr stimmt
+        let late = now >= b.bed
+        let asleep = HomeDuration.text(Int(((late ? b.wake.timeIntervalSince(now) / 60 : b.need)).rounded()))
         rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
-                                        sub: bedSub, symbol: "moon",
-                                        done: false, current: m.night)))
-        if !night, m.night || m.kind == .rest, let next = train.nextTitle {
-            rows.append(("23:59:9", NowDayRow(id: "next", time: train.nextTime ?? "–", title: next,
-                                            sub: "Morgen", symbol: "arrow.forward", done: false, current: false)))
-        }
+                                                        sub: late ? "Noch \(asleep) bis \(CoachMath.clock(b.wake))" : "Damit du auf \(asleep) kommst",
+                                                        symbol: "moon", done: false, current: m.night)))
         return rows.sorted { pad($0.0) < pad($1.0) }.map(\.1)
+    }
+
+    // „Kreatin, Magnesium und 5 weitere“, angefangen „3 von 7 genommen“
+    static func suppLine(_ xs: [HomeSupp]) -> String {
+        if xs.count == 1 { return xs[0].dose.isEmpty ? "Antippen zum Abhaken" : xs[0].dose }
+        let taken = xs.filter(\.taken).count
+        if taken > 0, taken < xs.count { return "\(taken) von \(xs.count) genommen" }
+        let names = xs.map(\.name)
+        return names.count <= 3 ? and(names) : names.prefix(2).joined(separator: ", ") + " und \(names.count - 2) weitere"
     }
 
     private static func pad(_ t: String) -> String { t.count == 4 ? "0" + t : t }
@@ -577,7 +568,9 @@ struct NowHome: View {
     @ObservedObject private var studio = NowStudio.shared
     @ObservedObject private var sports = SportPrefs.shared
     @ObservedObject private var sessions = SportStore.shared
+    @StateObject private var muscles = MuscleRecoveryData()   // Ruhetag: was sich noch erholt
     @Environment(\.openSport) private var openSport
+    @Environment(\.openTrend) private var openTrend
     @ObservedObject private var phrase = NowPhrase.shared
     @ObservedObject private var theme = GlowTheme.shared
     @State private var review = false
@@ -601,6 +594,7 @@ struct NowHome: View {
                 .onAppear { onTop(NowTop(kind: m.kind, label: m.label, night: m.night)) }
                 .onChange(of: NowTop(kind: m.kind, label: m.label, night: m.night)) { _, v in onTop(v) }
         }
+        .task(id: "\(engine.ready)|\(train.finished != nil)|\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { if engine.ready { await muscles.load(engine) } }
         // Beim Öffnen einmal schauen, ob du im Studio bist (GlowrepPlaces.swift: Regeln, Zuhause, Datenschutz)
         .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
         .onChange(of: phase) { _, p in if p == .active { checkPlace() } }
@@ -635,7 +629,7 @@ struct NowHome: View {
         }
     }
 
-    // Aufbau wie ein Coach denkt: jetzt -> heute -> diese Woche -> Ziel (Gemini-Abgleich, Jonas 2026-12-15)
+    // Aufbau (Jonas 2026-12-24): Satz, dann Kacheln: heute und Tagesform, die drei Werte, Woche und Ziel, Zeilen
     @ViewBuilder private func content(_ m: NowMoment) -> some View {
         let color = m.night ? Color.indigo : theme.day
         VStack(alignment: .leading, spacing: 0) {
@@ -644,34 +638,14 @@ struct NowHome: View {
                     NowRewardView(session: s, color: color, kurs: m.rest.hasPrefix("Gut gemacht. ") ? String(m.rest.dropFirst(13)) : nil) { act(m) } close: { state.ack("r|" + s.sid) }
                 } else if m.kind == .sleepAsk, nightAsk {
                     // Ein Ding nach dem anderen: die drei Fragen stehen dort, wo sonst der Satz steht
-                    VStack(alignment: .leading, spacing: 0) {
-                        HomeHeadRow(label: m.label, color: color)
-                            .morphSource(MorphHead.home)
-                        NightAskFlow(day: GlowrepShared.day(Date())) { nightAsk = false }
-                            .padding(.top, 22)
-                    }
+                    NightAskFlow(day: GlowrepShared.day(Date())) { nightAsk = false }
                 } else {
-                    moment(m, color: color)
+                    moment(m)
                 }
             }
             .id(m.kind.rawValue)
             .transition(.opacity)
-            // Dein Tag: alles, was heute ansteht, als ruhiger Faden (Jonas 2026-12-15: Home wirkte zu leer)
-            if m.kind != .reward {
-                NowDayView(rows: NowEngine.day(m, now: Date(), t: coach.today, train: train, supps: supps.items, sports: sessions.recent), color: color) { r in
-                    if r.id.hasPrefix("w"), let s = sessions.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
-                    else if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { engine.show("today") }
-                }
-                .padding(.top, 30)
-            }
-            if !week.days.isEmpty, m.kind != .reward {
-                NowWeekBar(week: week) { engine.show("setup") }
-                    .padding(.top, 30)
-            }
-            if let w = state.weg, m.kind != .reward {
-                NowWegView(weg: w, color: color, big: false)
-                    .padding(.top, 30)
-            }
+            if m.kind != .reward { tiles(m).padding(.top, 22) }
         }
         .animation(.smooth(duration: 0.45), value: m.kind)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -683,13 +657,56 @@ struct NowHome: View {
         }
     }
 
-    @ViewBuilder private func moment(_ m: NowMoment, color: Color) -> some View {
+    // Fragen und Angebote werden direkt unter dem Satz beantwortet, alles andere startet unter „Heute“
+    private func answersFirst(_ m: NowMoment) -> Bool {
+        m.asks || [.sport, .week, .tour, .back].contains(m.kind)
+    }
+
+    @ViewBuilder private func tiles(_ m: NowMoment) -> some View {
+        let t = coach.today
+        let day = t?.carryDay ?? HealthDay.today
+        let today = HomeTodayInfo.make(train: train, muscles: muscles.groups, sports: sessions.recent, now: Date())
+        VStack(spacing: 10) {
+            HomeTileRow {
+                HomeTodayTile(info: today) { open(today) }
+                HomeFormTile(stufe: TagesStufe.from(t), color: theme.day) { why = true }
+            }
+            if !answersFirst(m), m.action != nil || m.secondary != nil { actions(m).padding(.vertical, 2) }
+            HomeTileRow(stackAt: .xxLarge) {
+                ForEach(CoachKind.allCases, id: \.self) { k in
+                    ScoreTile(kind: k, score: CompactHead.score(t, k), day: day, tone: theme.day)
+                }
+            }
+            HomeTileRow {
+                HomeWeekTile(week: week, phase: train.phase) { engine.show("setup") }
+                HomeGoalTile(weg: state.weg) { if state.weg == nil { engine.show("setup") } else { openTrend(.goal) } }
+            }
+            HomeRows(rows: NowEngine.rows(m, today: today, now: Date(), train: train, supps: supps.items, sports: sessions.recent)) { r in
+                if r.id.hasPrefix("w"), let s = sessions.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
+                else if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { showToday() }
+            }
+        }
+    }
+
+    private func open(_ t: HomeTodayInfo) {
+        switch t.goto {
+        case .training: showToday()
+        case .muscles: openTrend(.muscles)
+        case .sport(let s): openSport(s)
+        }
+    }
+
+    // Home meint immer heute: war in Fitness ein anderer Tag gewählt, startete sonst dieser (KI-Tester 2026-12-23)
+    private func showToday() {
+        engine.js("window.GW_SELECT&&GW_SELECT(today())")
+        engine.show("today")
+    }
+
+    @ViewBuilder private func moment(_ m: NowMoment) -> some View {
         let line = phrase.line(m)
+        // Uhrzeit, Dauer und Übungen stehen an Trainingstagen schon in der Heute-Kachel
+        let meta: String? = [.training, .gym, .phase].contains(m.kind) ? nil : m.meta
         VStack(alignment: .leading, spacing: 0) {
-            // Moment + Werte. Gezeichnet wird die Zeile in der Ebene über Home (HomeHeadRow): beim Scrollen wandert sie
-            // nach oben und bleibt dort als Kopf stehen (Jonas 2026-12-19). Hier steht nur der Platzhalter, der die Lage misst.
-            HomeHeadRow(label: m.label, color: color)
-                .morphSource(MorphHead.home)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
             Button { if m.kind == .sport { act(m) } else if !m.asks { why = true } } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
@@ -709,8 +726,8 @@ struct NowHome: View {
                     } label: { Label("Passt nicht", systemImage: "hand.thumbsdown") }
                 }
             }
-            .padding(.top, 18)
-            if let meta = m.meta {
+            .padding(.top, 10)
+            if let meta {
                 Text(meta).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
             }
             if !m.chips.isEmpty {
@@ -726,27 +743,14 @@ struct NowHome: View {
                 }
                 .padding(.top, 20)
             }
-            // Zwei leise Wege: Begründung ansehen, und widersprechen, wenn das Leben dazwischenkommt
-            if !m.asks, m.kind != .sport {
-                HStack(spacing: 18) {
-                    Button("Warum?") { why = true }
-                    if [.training, .open, .gym, .phase].contains(m.kind), train.started == nil, train.finished == nil {
-                        Button("Passt heute nicht?") { adjust = true }
-                    }
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                .buttonStyle(.plain)
-                .frame(minHeight: 44)
-                .padding(.top, 10)
-            }
-            // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
-            // Unter dem Satz, über dem Knopf (Jonas 2026-12-20). Die Begründung steckt hinter „Warum?“, keine eigene Karte.
-            // Auch nachts; Farbe immer die Tagesfarbe, nicht das Nacht-Indigo. Nicht bei der Studio-Frage.
-            if !m.asks, let st = TagesStufe.from(coach.today) {
-                TagesformBar(stufe: st, color: theme.day) { why = true }
-                    .padding(.top, 16)
-            }
-            Spacer(minLength: 24)
+            if answersFirst(m) { actions(m).padding(.top, 22) }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    // Hauptknopf und leise Wege darunter
+    @ViewBuilder private func actions(_ m: NowMoment) -> some View {
+        VStack(spacing: 0) {
             if let a = m.action {
                 Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
             } else if let h = m.tour {
@@ -792,6 +796,12 @@ struct NowHome: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
+            // Widersprechen, wenn das Leben dazwischenkommt
+            if [.training, .open, .gym, .phase].contains(m.kind), train.started == nil, train.finished == nil {
+                Button("Passt heute nicht?") { adjust = true }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
         }
     }
 
@@ -833,12 +843,8 @@ struct NowHome: View {
         case .week:
             state.ack("w|" + week.week)
             review = true
-        case .gym, .training, .open, .phase:
-            // Home meint immer heute: war in Fitness ein anderer Tag gewählt, startete sonst dieser (KI-Tester 2026-12-23)
-            engine.js("window.GW_SELECT&&GW_SELECT(today())")
-            engine.show("today")
         default:
-            engine.show("today")
+            showToday()
         }
     }
 
@@ -929,50 +935,6 @@ struct NowSpark: Shape {
         p.addQuadCurve(to: CGPoint(x: c.x, y: c.y - R), control: CGPoint(x: c.x - k, y: c.y - k))
         p.closeSubpath()
         return p
-    }
-}
-
-// Die Woche als Takt in einer Zeile: erledigt, heute, offen, Ruhetag. Antippen öffnet die Plan-Woche.
-struct NowWeekBar: View {
-    @ObservedObject var week: HomeWeek
-    var open: () -> Void = {}
-
-    var body: some View {
-        // Soll aus den Tagen der Leiste selbst (geplante Trainingstage ohne Pause), damit Zahl und Punkte zusammenpassen
-        // (Jonas 2026-12-16: „1 von 3“ bei 4 Gym-Tagen, perWeek() aus dem Profil war veraltet)
-        let need = week.days.filter { $0.train && !$0.pause }.count
-        let done = week.days.filter { $0.train && !$0.pause && ($0.done || $0.act) }.count
-        let count: String = need == 0 ? "Kein Training geplant" : "\(done) von \(need) Trainings"
-        let all: String = need == 1 ? "1 Training geschafft" : "Alle \(need) Trainings"
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Deine Woche").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    Spacer(minLength: 12)
-                    Text(need > 0 && done >= need ? all : count)
-                        .font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .fixedSize()
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-                HStack(spacing: 0) {
-                    ForEach(week.days) { d in
-                        VStack(spacing: 6) {
-                            Text(d.label).font(.caption2.weight(d.today ? .bold : .regular))
-                                .foregroundStyle(d.today ? Color.primary : Color.secondary)
-                                .fixedSize()
-                            WeekDayDot(d: d)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(need == 0 ? "Deine Woche: kein Training geplant" : "Deine Woche: \(done) von \(need) Trainings erledigt")
-        .accessibilityHint("Öffnet die Woche im Plan")
     }
 }
 
@@ -1196,78 +1158,6 @@ struct NowPrimaryStyle: ButtonStyle {
     }
 }
 
-// MARK: - Dein Tag: ein senkrechter Faden mit Punkten, erledigt gefüllt, jetzt in der Tagesfarbe
-
-struct NowDayView: View {
-    let rows: [NowDayRow]
-    let color: Color
-    var onTap: (NowDayRow) -> Void = { _ in }
-    @ScaledMetric(relativeTo: .subheadline) private var timeW: CGFloat = 44
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Dein Tag").font(.subheadline.weight(.semibold))
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                    // Jede Zeile führt zu ihrem Ziel (Jonas 2026-12-15): Supplemente abhaken, Training öffnen, Schlaf ansehen
-                    if r.id == "bed" {
-                        CoachLink(kind: CoachKind.sleep) { row(r, i) }.buttonStyle(.plain)
-                    } else {
-                        Button { onTap(r) } label: { row(r, i) }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .animation(.smooth, value: rows)
-    }
-
-    private func row(_ r: NowDayRow, _ i: Int) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(r.time)
-                .font(.subheadline.weight(r.current ? .semibold : .regular)).monospacedDigit()
-                .foregroundStyle(r.current ? Color.primary : Color.secondary)
-                .lineLimit(1).fixedSize()
-                .frame(minWidth: timeW, alignment: .leading)
-            VStack(spacing: 0) {
-                dot(r).frame(width: 14, height: 20)
-                if i < rows.count - 1 {
-                    Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.title)
-                    .font(.body.weight(r.current ? .semibold : .regular))
-                    .foregroundStyle(r.done ? Color.secondary : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let sub = r.sub {
-                    Text(sub).font(.footnote).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.bottom, i < rows.count - 1 ? 16 : 0)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").symbolA11y("chevron.right")
-                .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                .padding(.top, 3)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(r.time == "–" ? "" : r.time + ", ")\(r.title)\(r.sub.map { ", " + $0 } ?? "")\(r.done ? ", erledigt" : r.current ? ", jetzt" : "")")
-        .accessibilityAddTraits(.isButton)
-    }
-
-    @ViewBuilder private func dot(_ r: NowDayRow) -> some View {
-        if r.done {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Glow.ink)
-        } else if r.current {
-            Circle().fill(color).frame(width: 11, height: 11)
-                .background(Circle().fill(color.opacity(0.22)).frame(width: 19, height: 19))
-        } else {
-            Circle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1.5).frame(width: 10, height: 10)
-        }
-    }
-}
-
 struct NowSuppSlot: Identifiable { let time: String; var id: String { time } }
 
 // Supplemente einer Uhrzeit abhaken (ersetzt die Supplement-Karte auf Home)
@@ -1337,75 +1227,6 @@ struct NowWegCurve: Shape {
         p.move(to: c[0])
         p.addCurve(to: c[3], control1: c[1], control2: c[2])
         return p
-    }
-}
-
-// Funke, der beim Öffnen auf der Kurve bis „heute“ gleitet
-private struct NowGlide: View, Animatable {
-    var t: Double
-    let size: CGSize
-    let color: Color
-    var down = false
-    var animatableData: Double { get { t } set { t = newValue } }
-    var body: some View {
-        NowSpark().fill(color).frame(width: 15, height: 15)
-            .position(NowWegCurve.point(t, in: size, down: down))
-    }
-}
-
-struct NowWegView: View {
-    let weg: NowWeg
-    let color: Color
-    var big = false
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var t: Double = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Dein Weg").font(.subheadline.weight(.semibold))
-                Spacer(minLength: 12)
-                // Kurs zuerst, Restzeit nur, wenn Platz ist (nie umbrechen)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        if let k = weg.kursText { Text(k).fontWeight(.semibold) }
-                        if weg.kursText != nil, weg.note != nil { Text("·").foregroundStyle(.secondary) }
-                        if let n = weg.note { Text(n).foregroundStyle(.secondary) }
-                    }
-                    if let k = weg.kursText { Text(k).fontWeight(.semibold) } else if let n = weg.note { Text(n).foregroundStyle(.secondary) }
-                }
-                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
-            }
-            GeometryReader { g in
-                let s = g.size
-                ZStack(alignment: .topLeading) {
-                    let dn = weg.down
-                    NowWegCurve(down: dn).trim(from: max(0, t - 0.01), to: 1)
-                        .stroke(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 6]))
-                    NowWegCurve(down: dn).trim(from: 0, to: t)
-                        .stroke(Glow.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    Circle().fill(Glow.ink).frame(width: 7, height: 7).position(NowWegCurve.point(0, in: s, down: dn))
-                    Circle().stroke(Glow.ink, lineWidth: 2).frame(width: 12, height: 12).position(NowWegCurve.point(1, in: s, down: dn))
-                    NowGlide(t: t, size: s, color: color, down: dn)
-                }
-            }
-            .frame(height: big ? 110 : 60)
-            HStack {
-                Text(weg.start)
-                Spacer()
-                if let n = weg.now { Text(n).fontWeight(.semibold).foregroundStyle(.primary) }
-                Spacer()
-                Text(weg.goal)
-            }
-            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.8)   // „70,5 kg“ nie umbrechen
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Dein Weg: \(Int((weg.frac * 100).rounded())) Prozent geschafft" + (weg.kursText.map { ", \($0)" } ?? "") + (weg.note.map { ", \($0)" } ?? ""))
-        .onAppear {
-            if still { t = weg.frac } else { withAnimation(.easeInOut(duration: 1.2).delay(0.35)) { t = weg.frac } }
-        }
-        .onChange(of: weg.frac) { _, f in withAnimation(.smooth(duration: 0.8)) { t = f } }
     }
 }
 
@@ -1630,7 +1451,7 @@ final class NowPhrase: ObservableObject {
     // Gespeichert: [erster Satz, Rest, Zahlen der Vorlage]; beim Zeigen kommen die aktuellen Zahlen hinein.
     @Published private(set) var lines: [String: [String]]
     private var busy: Set<String> = []
-    private static let key = "glowrep.now.ai2"
+    private static let key = "glowrep.now.ai3"
     nonisolated static let offKey = "glowrep.now.aiOff"
 
     private init() {
@@ -1751,12 +1572,13 @@ final class NowPhrase: ObservableObject {
         let known = numbers(m.lead + " " + m.rest + " " + (m.meta ?? ""))
         let extra = numbers(lead + " " + rest).subtracting(known)
         if !extra.isEmpty { return "neue Zahl " + extra.sorted().joined(separator: ", ") }
-        // Beim Tausch müssen die Tage stimmen: genau dieselben wie in der Vorlage
-        if m.kind == .tour {
-            let words = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag", "gestern", "heute", "morgen"]
-            let src = (m.lead + " " + m.rest).lowercased(), out = (lead + " " + rest).lowercased()
-            if let w = words.first(where: { src.contains($0.lowercased()) != out.contains($0.lowercased()) }) { return "anderer Tag: \(w)" }
-        }
+        // Keine erfundenen Zeitangaben: das Modell machte aus einem Ruhetag „Ende der Woche.“ (Jonas 2026-12-24)
+        let days = ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "gestern", "morgen"]
+        let spans = ["woche", "monat", "wochenende", "abend", "mittag", "nacht", "stunde", "minute"]
+        let src = (m.lead + " " + m.rest + " " + (m.meta ?? "")).lowercased(), out = (lead + " " + rest).lowercased()
+        if let w = (days + spans).first(where: { out.contains($0) && !src.contains($0) }) { return "neue Zeitangabe: \(w)" }
+        // Beim Tausch müssen die Tage genau dieselben sein wie in der Vorlage
+        if m.kind == .tour, let w = (days + ["heute"]).first(where: { src.contains($0) != out.contains($0) }) { return "anderer Tag: \(w)" }
         return nil
     }
 
@@ -1930,41 +1752,3 @@ enum TagesStufe: Int, CaseIterable {
         d.set(next, forKey: nextKey)
     }
 }
-
-// Wort + vier ruhige Segmente, nur die aktive Stufe in der Tagesfarbe. Antippen öffnet „Warum?“.
-struct TagesformBar: View {
-    let stufe: TagesStufe
-    let color: Color
-    var open: () -> Void = {}
-
-    var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Tagesform").font(.subheadline).foregroundStyle(.secondary).fixedSize()
-                    Text(stufe.word).font(.subheadline.weight(.semibold)).fixedSize()
-                    Spacer(minLength: 0)
-                }
-                HStack(spacing: 6) {
-                    ForEach(TagesStufe.allCases, id: \.rawValue) { s in
-                        VStack(spacing: 5) {
-                            Capsule().fill(s == stufe ? color : Color(.systemGray5)).frame(height: 6)
-                            Text(s.word).font(.caption2.weight(s == stufe ? .semibold : .regular))
-                                .foregroundStyle(s == stufe ? Color.primary : Color.secondary)
-                                .lineLimit(1).fixedSize()
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .animation(.smooth, value: stufe)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Tagesform: \(stufe.word)")
-        .accessibilityHint("Zeigt, was die Tagesform hebt und senkt")
-    }
-}
-
-

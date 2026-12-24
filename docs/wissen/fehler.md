@@ -58,6 +58,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Verletzungshinweise ohne Beschwerden** (KI-Tester 2026-12-24): Übungshinweise immer über `cuesOf()` zeigen, das Leisten-Hinweise nur bei eingetragener Leiste lässt.
 
 - **Dauer passt nicht zur Anpassung** (KI-Tester 2026-12-24): `dayDur` rechnete mit `dayItems` statt `itemFor` und übersah „Weniger Zeit“. Für Zahlen, die der Nutzer sieht, immer `itemFor` nehmen.
+- **Erfundene Zeitangabe im Coach-Satz** (2026-12-24: „Ende der Woche.“ am Ruhetag): Die Apple-KI formuliert um und dichtet dazu. `NowPhrase.problem` verwirft jetzt neue Tage und Zeiträume bei jedem Moment, nicht nur neue Zahlen.
+- **„300 min“ und „–“ als Uhrzeit** (2026-12-24): Dauern über `HomeDuration` ausgeben, fehlende Uhrzeit weglassen.
 
 ## Datenverlust
 

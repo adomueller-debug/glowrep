@@ -2,9 +2,7 @@ import SwiftUI
 import UIKit
 import Charts
 
-// Startseite „Home“: oben die Energiekurve des Tages (hell im Light Mode, dunkel im Dark Mode), darunter
-// Schlaf, Erholung und Belastung als drei Kacheln mit Balken (statt Ringen, Jonas 2026-12-09), dann die Tageskarte
-// mit Empfehlung, das geplante Training, Körperwerte der Nacht und Insights. Rechnen: GlowrepCoach.swift.
+// Startseite „Home“: Datum, Coach-Satz (GlowrepNow.swift) und Kacheln (GlowrepHomeTiles.swift). Rechnen: GlowrepCoach.swift.
 // Dazu der runde Initialen-Button oben rechts, der zu den Einstellungen führt.
 
 enum CoachKind: String, Hashable, CaseIterable {
@@ -254,7 +252,7 @@ struct HomeScreen: View {
                             if v != scrolled { scrolled = v }
                         }
                     // „Jetzt dran“ (Jonas 2026-12-15): oben die eine Sache, die jetzt dran ist, als Satz mit Knopf,
-                    // darunter „Dein Tag“ und der Weg zum Ziel. Neuer Besuch = neue id, damit die Animationen wieder laufen.
+                    // darunter die Kacheln (GlowrepHomeTiles.swift). Neuer Besuch = neue id, damit die Animationen wieder laufen.
                     // Hinweis nur, wenn ein Training heute oder morgen mit einem Kalendertermin kollidiert (Jonas 2026-12-16)
                     ClashBanner()
                     NowHome(train: train, supps: supps, week: week, state: now, ready: homeReady) { v in top = v }
@@ -271,7 +269,7 @@ struct HomeScreen: View {
                     }
                     if week.showCheck { SundayCheckCard(week: week) }
                     if week.showReview { WeekReviewCard(week: week) }
-                    // Supplemente stehen in „Dein Tag“ und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
+                    // Supplemente stehen als Zeile unter den Kacheln und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
                     } else if coach.today == nil && !coach.loading {
@@ -281,14 +279,18 @@ struct HomeScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 90)   // die schwebende Tab-Leiste verdeckt sonst die letzte Karte (KI-Tester)
             }
+            .morphScroll([MorphHead.home])
             .readableWidth()
             // Beim Scrollen wird aus Datum und Strichen ein schmaler Kopf mit Marke, Moment und Strichen (Jonas 2026-12-15, Bild 2)
             // Statt eingeblendeter Leiste wird die Zeile mit Moment und Werten selbst zum Kopf (Jonas 2026-12-19)
             .overlay(alignment: .top) {
                 if let top {
-                    MorphLayer(head: MorphHead.home, mode: .approach(48), pin: 2) { p in
+                    MorphLayer(head: MorphHead.home, mode: .fromRest(48), pin: 2) { p in
+                        // Oben stehen Datum und Woche; erst beim Scrollen werden daraus Moment und Werte
                         HomeHeadRow(label: top.label, color: top.night ? Color.indigo : theme.day, p: p)
                             .padding(.vertical, 8 * p)
+                            .opacity(min(1, p * 2))
+                            .accessibilityHidden(p < 0.5)
                     }
                 }
             }
@@ -303,6 +305,7 @@ struct HomeScreen: View {
                 ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
             }
             .modifier(SportPages())
+            .modifier(HomeTrendPages())
             .environment(\.openCoach, wide ? { (k: CoachKind) in wideKind = k; wideDay = nil } : nil)
             .sheet(isPresented: $calendar) {
                 HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in
@@ -350,15 +353,17 @@ struct HomeScreen: View {
     // 0 oben, 1 sobald Datum und Striche unter dem Rand verschwunden sind
     private var collapse: CGFloat { min(1, max(0, (scrolled - 4) / 48)) }
 
-    // Kopf: nur Datum (Kalender) und Einstellungen. Die Begrüßung steckt im Moment („Guten Morgen“, „Gute Nacht“).
+    // Kopf: Datum (Kalender), darunter die Woche im Plan oder die laufende Ausnahme, rechts die Einstellungen
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            HStack(spacing: 6) {
-                DayDot(size: 7)
+            VStack(alignment: .leading, spacing: 2) {
                 // Große Schrift: lieber „14. Dez.“ ganz als „Montag, 14. D…“ abgeschnitten (KI-Tester)
                 ViewThatFits(in: .horizontal) {
-                    DateChevron(text: dateLine) { calendar = true }.fixedSize()
-                    DateChevron(text: dateShort) { calendar = true }.fixedSize()
+                    DateChevron(text: dateLine, font: .headline, tint: .primary) { calendar = true }.fixedSize()
+                    DateChevron(text: dateShort, font: .headline, tint: .primary) { calendar = true }.fixedSize()
+                }
+                if let sub = train.phase?.active == true ? train.phase?.badge : now.weekLine {
+                    Text(sub).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .layoutPriority(1)
@@ -367,6 +372,7 @@ struct HomeScreen: View {
         }
         .padding(.top, 2)
         .padding(.horizontal, 4)
+        .background(alignment: .top) { Color.clear.frame(height: 32).morphSource(MorphHead.home) }
     }
 }
 
@@ -377,59 +383,6 @@ struct HomeCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-}
-
-// Eine der drei Kacheln unter der Energiekurve: Name, Wert in Prozent (farbig), kleine Zeile, Balken.
-// Belastung zeigt den Zielbereich als helles Stück im Balken. Kalibriert die Erholung noch, steht „–“.
-struct ScoreTile: View {
-    let kind: CoachKind
-    let score: CoachScore?
-    var band: ClosedRange<Int>? = nil
-    var empty = ""   // Zeile, wenn es keinen Wert gibt (z. B. „Noch keine Daten“)
-
-    static func color(_ kind: CoachKind) -> Color { CoachColors.colors(kind, nil).last ?? Glow.ink }
-
-    var body: some View {
-        let c = Self.color(kind)
-        let v = score?.value
-        // Ohne Wert stand nur „–“ ohne Erklärung (KI-Tester aylin, renate): leere Kachel sagt, warum
-        let sub = score?.sub ?? empty
-        VStack(alignment: .leading, spacing: 2) {
-            Text(kind.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(v.map(String.init) ?? "–")
-                    .scaledFont(size: 24, weight: .bold, design: .rounded).monospacedDigit()
-                    .contentTransition(.numericText(value: Double(v ?? 0)))
-                    .animation(.snappy, value: v)
-                if v != nil { Text("%").font(.footnote.weight(.bold)) }
-            }
-            .foregroundStyle(v == nil ? Color.secondary : c)
-            .padding(.top, 2)
-            Text(sub.isEmpty ? " " : sub)
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            GeometryReader { geo in
-                let w = geo.size.width
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                    if let b = band {
-                        Capsule().fill(c.opacity(0.22))
-                            .frame(width: w * CGFloat(max(0, min(100, b.upperBound) - b.lowerBound)) / 100)
-                            .offset(x: w * CGFloat(b.lowerBound) / 100)
-                    }
-                    if let v = v {
-                        Capsule().fill(c).frame(width: max(5, w * CGFloat(min(100, max(0, v))) / 100))
-                    }
-                }
-            }
-            .frame(height: 5)
-            .padding(.top, 8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12).padding(.vertical, 11)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -570,13 +523,14 @@ final class HomeTraining: ObservableObject {
     @Published var dayKey: String?
     @Published var title: String?
     @Published var exercises: [HomeExercise] = []
+    @Published var muscles: [String: Double] = [:]   // Muskelgruppen des Trainings heute (Sätze, Hilfsmuskeln halb)
+    @Published var minutes: Int?        // geschätzte Dauer, wie in Fitness
     @Published var time: String?        // geplante Uhrzeit aus den Kalender-Einstellungen
     @Published var started: Date?
     @Published var finished: Date?
     // Training morgen (für die Abend-Karte „Bereit machen fürs Bett“)
     @Published var nextKey: String?
     @Published var nextTitle: String?
-    @Published var nextTime: String?
     @Published var nextActs: [String] = []   // eigene Sportarten morgen (Yoga, Padel …)
     @Published var adj: Int?            // übernommene Tages-Anpassung (0 leichter, 2 steigern)
     @Published var tour: TourHint?      // müde Muskeln nach einer Tour: Vorschlag für heute (GlowrepTour.swift)
@@ -598,8 +552,11 @@ final class HomeTraining: ObservableObject {
           var cd=today(),k=dayKeyFor(cd),d=DAYS[k],c=calTimes(),wd=new Date(cd+'T12:00').getDay(),s=d?S.sessions[sidFor(cd,k)]:null;
           var tm=parseISO(cd);tm.setDate(tm.getDate()+1);var td=iso(tm),tk=dayKeyFor(td),tD=DAYS[tk],twd=tm.getDay();
           var items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps,a:i.adj?1:0};}):[];
-          var da=d?dayAdj(cd,k):null;
-          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
+          var da=d?dayAdj(cd,k):null,mus={};
+          if(d)dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).forEach(function(i){
+            var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;
+            [[pm[0],1],[pm[1],.5]].forEach(function(q){(q[0]||[]).forEach(function(g){mus[g]=(mus[g]||0)+q[1]*(+i.sets||1);});});});
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,mus:mus,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
@@ -622,6 +579,14 @@ final class HomeTraining: ObservableObject {
             HomeExercise(name: $0["n"] as? String ?? "", dose: $0["d"] as? String ?? "", cut: ($0["a"] as? NSNumber)?.intValue == 1)
         }
         adj = (o["adj"] as? NSNumber)?.intValue
+        minutes = (o["min"] as? NSNumber)?.intValue
+        let raw = (o["mus"] as? [String: NSNumber] ?? [:]).mapValues(\.doubleValue)
+        var groups: [String: Double] = [:]
+        for (id, _, keys) in MuscleRecoveryData.order {
+            let v = keys.compactMap { raw[$0] }.max() ?? 0
+            if v > 0 { groups[id] = v }
+        }
+        muscles = groups
         var list = (o["acts"] as? [[String: Any]] ?? []).map {
             HomeAct(name: $0["n"] as? String ?? "Sport", sport: $0["sp"] as? String ?? "", minutes: ($0["min"] as? NSNumber)?.intValue ?? 60,
                     intensity: ($0["int"] as? NSNumber)?.intValue ?? 1, done: ($0["done"] as? Bool) ?? false, time: $0["t"] as? String)
@@ -638,7 +603,6 @@ final class HomeTraining: ObservableObject {
         let n = o["next"] as? [String: Any]
         nextKey = n?["key"] as? String
         nextTitle = n?["title"] as? String
-        nextTime = n?["time"] as? String
     }
 }
 
@@ -730,37 +694,6 @@ struct WeekPlanDay: Identifiable {
     var id: String { date }
     // im Plan: Training gemacht, geplanter Ruhe-/Yogatag, Pause oder eigene Sportart statt Training
     var inPlan: Bool { !train || done || pause || act }
-}
-
-// Ein Tag der Woche als Punkt (auch auf Home in der Wochenleiste)
-struct WeekDayDot: View {
-    let d: WeekPlanDay
-    @ObservedObject private var theme = GlowTheme.shared
-
-    var body: some View {
-        let size: CGFloat = 22
-        ZStack {
-            if d.pause {
-                Circle().fill(Color(uiColor: .tertiarySystemFill))
-                Image(systemName: "pause.fill").symbolA11y("pause.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
-            } else if d.train && (d.done || d.act) {
-                Circle().fill(Glow.ink)
-                Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Glow.onInk)
-            } else if !d.train {
-                // Ruhetag, Yoga oder eigene Sportart: gehört zum Plan, zählt wie erledigt
-                Circle().fill(Glow.ink.opacity(d.act ? 0.3 : d.future ? 0.06 : 0.14))
-                Image(systemName: d.yoga ? "figure.yoga" : d.sport.map { HomeAct(name: "", sport: $0, minutes: 0, intensity: 1, done: false).symbol } ?? "moon.fill").accessibilityHidden(true).font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
-            } else {
-                // Geplantes Training: Ring mit Hantel, damit man es nicht für einen leeren Tag hält (Jonas 2026-12-16)
-                Circle().strokeBorder(Glow.ink.opacity(d.future || d.today ? 0.45 : 0.2), style: StrokeStyle(lineWidth: 1.5, dash: d.future || d.today ? [] : [2, 3]))
-                Image(systemName: "dumbbell.fill").accessibilityHidden(true).font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Glow.ink.opacity(d.future || d.today ? 0.75 : 0.35))
-            }
-        }
-        .frame(width: size, height: size)
-        .overlay { if d.today { Circle().stroke(theme.day, lineWidth: 2).padding(-3) } }
-        .accessibilityLabel(d.label + (d.pause ? ", Pause" : d.train ? (d.done || d.act ? ", Training erledigt" : ", Training geplant") : d.yoga || d.sport != nil ? (d.act || d.done ? ", Sport erledigt" : ", Sport geplant") : ", Ruhetag"))
-    }
 }
 
 // MARK: - Erst erklären, dann fragen (Apple Health)
@@ -865,7 +798,7 @@ struct ScorePills: View {
     }
 }
 
-// Zeile auf Home: Pulszeichen + Moment links, die drei Werte rechts. Platzhalter in der Seite und Kopf beim Scrollen.
+// Kopf von Home beim Scrollen: Pulszeichen + Moment links, die drei Werte rechts.
 // Passt es nicht in eine Zeile (lange Überschrift, große Schrift), rücken die Pillen darunter.
 struct HomeHeadRow: View {
     let label: String
@@ -885,7 +818,6 @@ struct HomeHeadRow: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            // rechter Rand der Pillen bündig mit dem Profil-Knopf darüber (Jonas 2026-12-19, Bild 1)
             HStack(spacing: 10) { mark; Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6).padding(.trailing, 4) }
             VStack(alignment: .leading, spacing: 10) { mark; ScorePills(t: coach.today, spacing: 6) }
         }
@@ -932,7 +864,6 @@ final class MorphHead: ObservableObject {
 }
 
 enum MorphMode {
-    case approach(CGFloat)   // verwandelt sich auf den letzten n pt, bevor es oben ankommt (Home)
     case fromRest(CGFloat)   // steht schon oben: verwandelt sich auf den ersten n pt Scrollweg (Titel)
 }
 
@@ -991,13 +922,12 @@ struct MorphLayer<Content: View>: View {
         let y = f.minY - origin.y
         let p: CGFloat = {
             switch mode {
-            case .approach(let d): return Self.ease((pin + d - y) / d)
             case .fromRest(let d): return Self.ease((head.offset ?? ((head.rest ?? f.minY) - f.minY)) / d)
             }
         }()
         let top = max(pin, y)
-        // Glasfläche: bei Home erst kurz vor dem Ankommen, beim Titel sofort, sobald Inhalt darunter rutscht
-        let glass: CGFloat = { if case .approach = mode { return Self.ease((p - 0.35) / 0.65) }; return Self.ease(p * 4) }()
+        // Glasfläche sofort, sobald Inhalt darunter rutscht
+        let glass: CGFloat = Self.ease(p * 4)
         ZStack(alignment: .topLeading) {
             if f != .zero && !(liveAtRest && p <= 0.001) {
                 content(p)

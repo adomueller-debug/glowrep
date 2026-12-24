@@ -793,6 +793,7 @@ struct HealthCalendar: View {
 struct DateChevron: View {
     let text: String
     var font: Font = .footnote.weight(.semibold)
+    var tint: Color = .secondary
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -801,7 +802,7 @@ struct DateChevron: View {
                 Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption2.weight(.bold))
             }
             .font(font)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(tint)
             .tapArea(12)
         }
         .buttonStyle(.plain)

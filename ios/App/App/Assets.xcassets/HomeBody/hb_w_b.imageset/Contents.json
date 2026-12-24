@@ -1,0 +1,24 @@
+{
+  "images": [
+    {
+      "filename": "hb_w_b_l.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "hb_w_b_d.png",
+      "idiom": "universal",
+      "scale": "2x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
