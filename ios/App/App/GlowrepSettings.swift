@@ -683,6 +683,16 @@ struct ProfileEditor: View {
         .frame(maxWidth: .infinity)
     }
 
+    // Zielgewicht, Zeitraum und Tempo passen nicht zusammen (KI-Tester 2026-12-24: 8 kg in 3 Monaten bei „ca. 0,5 %“)
+    private var paceHint: String? {
+        guard let now = Self.num(weight), let to = Self.num(goalWeight), let weeks = Double(span), let r = Double(rate),
+              now > to, weeks > 0, r > 0 else { return nil }
+        let need: Double = (now - to) / weeks, pace: Double = now * r / 100
+        guard need > pace * 1.2 else { return nil }
+        func one(_ v: Double) -> String { Self.fmt((v * 10).rounded() / 10) }
+        return "Für \(one(to))\u{00A0}kg in diesem Zeitraum wären etwa \(one(need))\u{00A0}kg pro Woche nötig. Dein Tempo bringt etwa \(one(pace))\u{00A0}kg."
+    }
+
     private var goalCard: some View {
         GlowCard("Ziel", symbol: "target", color: .orange) {
             VStack(spacing: 0) {
@@ -692,6 +702,11 @@ struct ProfileEditor: View {
                 if goal == "fat" || goal == "recomp" {
                     Divider()
                     picker("Tempo beim Abnehmen", $rate, "rate")
+                    if let paceHint {
+                        Text(paceHint).font(.footnote).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
+                    }
                 }
             }
         }

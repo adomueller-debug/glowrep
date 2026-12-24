@@ -5350,7 +5350,7 @@ struct PlanGraph: View {
             }
             .chartYScale(domain: -0.08...1.15)
             .chartYAxis(.hidden)
-            .chartXScale(domain: 0...Double(weeks))
+            .chartXScale(domain: 0...Double(weeks), range: .plotDimension(startPadding: 6, endPadding: 10))   // Endpunkt nicht am Rand abschneiden
             // VoiceOver las die Achsen-Namen („3 Basis to Werte“, KI-Tester). Stattdessen ein Satz zum Verlauf.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(node.str("title") ?? "Erwarteter Verlauf")

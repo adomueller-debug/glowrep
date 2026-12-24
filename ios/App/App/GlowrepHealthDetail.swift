@@ -902,6 +902,11 @@ struct SleepPlanCard: View {
                     }
                     NightBar(wind: t.wind, bed: t.bed, wake: t.wake)
                         .frame(height: 34)
+                    // Tagschlaf: sagen, wo die Zeiten zur Schicht passen (KI-Tester 2026-12-24)
+                    if coach.today?.night?.byDay == true {
+                        Text("Du hast tagsüber geschlafen. Stell unter „Zeiten anpassen“ ein, wann du aufstehst, dann passt die Schlafenszeit zu deiner Schicht.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     Divider()
                     DisclosureGroup(isExpanded: $editing) {
                         VStack(alignment: .leading, spacing: 12) {

@@ -5414,7 +5414,7 @@ function nativeUIStart(post) {
     if (prog) o.prog = (parseFloat(prog.style.width) || 0) / 100;
     if (has(e, 'warm-h')) { o.phase = e.dataset.toggle || ''; o.open = e.getAttribute('aria-expanded') === 'true'; if (e.dataset.sw) o.sw = e.dataset.sw === '1'; }
     if (e.querySelector('.chev') || has(e, 'srow')) o.chev = true;
-    if (act) o.act = act;
+    if (act && !e.disabled) o.act = act;
     if (e.getAttribute('aria-expanded') != null) o.expanded = e.getAttribute('aria-expanded') === 'true';
     if (has(e, 'late')) o.tint = 'warn';
     if (e.getAttribute('role') === 'radio') o.sel = e.getAttribute('aria-checked') === 'true';
@@ -7142,7 +7142,7 @@ const MV = {};
 function openMove(mode) {
   const d = curDate(), key = curDayKey(); MV.mode = mode; MV.d = d;
   SH.warm = null; SH.idx = null; SH.pick = false; stopAnim();
-  const row = (attr, val, t, meta, dis) => `<button class="row mv-r" ${attr}="${esc(val)}" ${dis ? 'disabled' : ''}><span class="row-txt"><div class="row-name">${esc(t)}</div><div class="row-meta">${esc(meta)}</div></span>${CHEV_R}</button>`;
+  const row = (attr, val, t, meta, dis) => `<button class="row mv-r" ${attr}="${esc(val)}" ${dis ? 'disabled' : ''}><span class="row-txt"><div class="row-name">${esc(t)}</div><div class="row-meta">${esc(meta)}</div></span>${dis ? '' : CHEV_R}</button>`;
   const from = d > today() ? today() : addDays(d, 1);
   const days = []; for (let x = from; days.length < 10; x = addDays(x, 1)) if (x !== d) days.push(x);
   let h = `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">${esc(longDate(d))}</span><span style="width:44px"></span></div>`;

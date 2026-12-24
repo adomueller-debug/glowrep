@@ -197,10 +197,32 @@ struct TrendTip: View {
     }
 }
 
+private struct TrendBarTitle: ViewModifier {
+    let title: String
+    let header: Bool
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *), header {
+            content
+                .onScrollGeometryChange(for: Bool.self) { g in g.contentOffset.y + g.contentInsets.top > 44 } action: { _, v in
+                    withAnimation(.easeOut(duration: 0.2)) { shown = v }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Text(title).font(.headline).opacity(shown ? 1 : 0).accessibilityHidden(!shown)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 // Auch für das Fitnessalter (GlowrepHealthIdeas.swift), daher nicht privat
 extension View {
-    func trendPage(_ title: String) -> some View {
-        self
+    // header: die Seite zeigt den Titel selbst groß. Dann erscheint er oben erst beim Scrollen, sonst stand er doppelt da (KI-Tester 2026-12-24)
+    func trendPage(_ title: String, header: Bool = true) -> some View {
+        modifier(TrendBarTitle(title: title, header: header))
             .readableWidth()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(title)
@@ -1112,7 +1134,7 @@ struct ExerciseProgressDetail: View {
         }
         .task(id: engine.ready) { if engine.ready { await data.load(engine, ex: ex) } }
         .onChange(of: mode) { sel = nil }
-        .trendPage(data.name.isEmpty ? name : data.name)
+        .trendPage(data.name.isEmpty ? name : data.name, header: false)
     }
 
     private static func nearest(_ pts: [Pt], _ sel: Date?) -> Pt? {
