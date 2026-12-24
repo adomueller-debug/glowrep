@@ -2,7 +2,7 @@
 
 Trainings-Tracker als Web-App: https://adomueller-debug.github.io/glowrep/
 
-Diese Dateien werden automatisch aus dem Gymbuch-Projekt gebaut (web/build-web.sh).
+`index.html` wird direkt in diesem Repo bearbeitet. Regeln und Projektwissen: [CLAUDE.md](CLAUDE.md).
 
 ## iOS-App
 

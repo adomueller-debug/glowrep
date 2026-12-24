@@ -411,7 +411,10 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     }
 
     private func attach(_ host: StageContainer) {
+        host.thaw()
         if webView.superview !== host {
+            // Die alte Fläche behält ein Standbild: die fertige Karte fliegt sonst mit leerer Figur weg
+            (webView.superview as? StageContainer)?.freeze(webView)
             webView.removeFromSuperview()
             webView.frame = host.bounds
             webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -502,9 +505,22 @@ struct StageView: UIViewRepresentable {
 // Dafür werden die Wisch-Gesten der umgebenden Liste/des Sheets kurz ausgeschaltet (sonst scrollt die Seite mit).
 final class StageContainer: UIView, UIGestureRecognizerDelegate {
     private var paused: [UIGestureRecognizer] = []
-    var exercise = ""
+    var exercise = "" { didSet { if exercise != oldValue { thaw() } } }
     var active = true
     var level = 0
+    private var still: UIView?
+
+    // Standbild der Figur, wenn sie an eine andere Fläche geht
+    func freeze(_ figure: UIView) {
+        thaw()
+        guard window != nil, let s = figure.snapshotView(afterScreenUpdates: false) else { return }
+        s.frame = bounds
+        s.isUserInteractionEnabled = false
+        insertSubview(s, at: 0)
+        still = s
+    }
+
+    func thaw() { still?.removeFromSuperview(); still = nil }
 
     // Figur holen, solange die Fläche sichtbar ist, sonst abgeben
     func sync() {

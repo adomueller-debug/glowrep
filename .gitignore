@@ -17,3 +17,6 @@ www/
 # Python-Zwischendateien
 __pycache__/
 *.pyc
+
+# Eigene Sensor-Aufnahmen: bleiben auf dem Mac, das Repo ist öffentlich
+/bewegungsdaten/

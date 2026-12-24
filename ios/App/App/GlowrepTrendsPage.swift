@@ -32,6 +32,8 @@ final class TrendsPageData: ObservableObject {
     @Published var weightGoal: Double?
     @Published var records: [TrendsRecord] = []
     @Published var gain: (name: String, kg: Double, pts: [Double])?   // stärkster Anstieg im Zeitraum (Gewicht)
+    @Published var volume: [VolumeWeek] = []         // bewegtes Gewicht der letzten 4 Wochen, die laufende zuletzt
+    @Published var volumeBefore = 0.0                 // Vorwoche bis zum selben Wochentag
     @Published var loaded = false
 
     var strengthPct: Double? {
@@ -60,11 +62,13 @@ final class TrendsPageData: ObservableObject {
             if(wk===monday(td)){var so=0;for(var j=0;j<7;j++){var q=addDays(wk,j);if(q<=td&&(dayKeyFor(q) in DAYS)&&!pauseOn(q))so++;}need=Math.min(need,Math.max(so,c));}
             dn+=Math.min(c,need);nd+=need;}
           var ws=[];for(var k=3;k>=0;k--){var a=addDays(monday(td),-7*k);ws.push([weekCount(a),weekNeed(a)]);}
+          var vol=function(a,b){return trSessions(a,b).reduce(function(x,y){return x+trSess(y[1]).vol;},0);},vw=[];
+          for(var q3=3;q3>=0;q3--){var vm=addDays(monday(td),-7*q3);vw.push([vm,vol(vm,addDays(vm,6))]);}
           var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}),b0=null,b1=null;
           bw.forEach(function(x){if(x.d<=from)b0=+x.kg;b1=+x.kg;});if(b0==null){var f=bw.find(function(x){return x.d>=from;});b0=f?+f.kg:null;}
           var rc=recordsList().filter(function(r){return r.date>=from&&r.date<=to&&EX[r.ex];}).sort(function(a,b){return a.date<b.date?1:-1;}).filter(function(r,i,a){return a.findIndex(function(q){return q.ex===r.ex;})===i;}).slice(0,3)
             .map(function(r){return {ex:r.ex,n:EX[r.ex].n,v:r.v,d:r.d,u:r.t==='iso'?'s':r.t==='bw'?'Wdh.':'kg',day:r.date};});
-          return JSON.stringify({n:all.length,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,b0:b0,b1:b1,goal:bwGoalVal(),rc:rc,gn:gn});
+          return JSON.stringify({n:all.length,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,vw:vw,vb:vol(addDays(monday(td),-7),addDays(td,-7)),b0:b0,b1:b1,goal:bwGoalVal(),rc:rc,gn:gn});
         }catch(e){return '';}})(\(jsString(String(days))))
         """
         guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
@@ -80,6 +84,11 @@ final class TrendsPageData: ObservableObject {
         done = Int(n(o["dn"]) ?? 0)
         need = Int(n(o["nd"]) ?? 0)
         weeks = (o["ws"] as? [[Any]] ?? []).map { (Int(n($0.first) ?? 0), Int(n($0.count > 1 ? $0[1] : nil) ?? 0)) }
+        volume = (o["vw"] as? [[Any]] ?? []).compactMap { a in
+            guard let day = a.first as? String, let kg = n(a.count > 1 ? a[1] : nil) else { return nil }
+            return VolumeWeek(id: day, kg: kg)
+        }
+        volumeBefore = n(o["vb"]) ?? 0
         weightStart = n(o["b0"]); weightNow = n(o["b1"]); weightGoal = n(o["goal"])
         records = (o["rc"] as? [[String: Any]] ?? []).enumerated().map { i, r in
             TrendsRecord(id: "\(r["ex"] as? String ?? "")-\(i)", name: r["n"] as? String ?? "", value: n(r["v"]) ?? 0,
@@ -129,6 +138,10 @@ struct TrendsPage: View {
                 let notes = TrendsNoticed.build(data: data, today: coach.today, days: days)
                 if data.sessions >= 2 && !notes.isEmpty { TrendsNoticedCard(items: notes).padding(.top, 18) }
                 if data.sessions >= 2 || !data.loaded { carousel.padding(.top, 18) }
+                // Nur mit Gewichten im Zeitraum: reine Körpergewicht-Pläne hätten hier lauter Nullen
+                if data.volume.contains(where: { $0.kg > 0 }) {
+                    VolumeCard(weeks: data.volume, before: data.volumeBefore).padding(.top, 18)
+                }
                 overview.padding(.top, 18)
                 if !data.records.isEmpty { bests.padding(.top, 26) }
             }
