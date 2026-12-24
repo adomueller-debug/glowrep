@@ -1,0 +1,24 @@
+{
+  "images": [
+    {
+      "filename": "geraet_kurzhanteln_l.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "geraet_kurzhanteln_d.png",
+      "idiom": "universal",
+      "scale": "2x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

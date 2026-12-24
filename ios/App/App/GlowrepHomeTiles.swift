@@ -3,7 +3,8 @@ import SwiftUI
 // MARK: - Home-Kacheln (Jonas 2026-12-24: „Die Anordnung finde ich gut“)
 // Unter dem Coach-Satz: Heute + Tagesform, Schlaf + Erholung + Belastung, Woche + Ziel, darunter Supplemente und Schlaf
 // als Zeilen. Jede Kachel zeigt eine Sache und öffnet genau ihr Ziel.
-// Krafttraining zeigt eine Skulptur des Bereichs, der dran ist (Assets HomeBody), Sport ein Objekt (Assets HomeSport):
+// Krafttraining zeigt die passende Station (Assets HomeGear), Ruhetag und Training ohne Geräte eine Skulptur des Bereichs
+// (Assets HomeBody), Sport ein Objekt (Assets HomeSport):
 // Schieferblau im hellen Modus, kühles Weiß im dunklen. Beim Öffnen läuft die Bewegung einmal, danach ist alles ruhig.
 
 private enum HomeTile {
@@ -47,6 +48,19 @@ enum HomeSculpture: String, CaseIterable {
         }
     }
 
+    // Station für denselben Bereich (Assets geraet_<Name>)
+    var gear: String {
+        switch self {
+        case .ganz: return "geraet_rack"
+        case .brust: return "geraet_bank"
+        case .ruecken: return "geraet_latzug"
+        case .schulter: return "geraet_kurzhanteln"
+        case .arm: return "geraet_szstange"
+        case .bauch: return "geraet_bauchrad"
+        case .bein, .beine: return "geraet_beinpresse"
+        }
+    }
+
     // Gewicht je Muskelgruppe: beim Training Sätze (Hilfsmuskeln halb), am Ruhetag, wie müde sie noch ist
     static func pick(_ w: [String: Double]) -> HomeSculpture {
         let all: Double = w.values.reduce(0, +)
@@ -73,7 +87,7 @@ enum HomeSculpture: String, CaseIterable {
 }
 
 struct HomeTodayInfo: Equatable {
-    enum Picture: Equatable { case sculpture(HomeSculpture), sport(String) }
+    enum Picture: Equatable { case sculpture(HomeSculpture), object(String) }
     enum Goto: Equatable { case training, muscles, sport(SportSession) }
     var picture: Picture
     var title: String
@@ -100,13 +114,14 @@ struct HomeTodayInfo: Equatable {
                 info = [train.time.map { "\($0)\u{00A0}Uhr" }, train.minutes.map { HomeDuration.short($0) }]
                     .compactMap { $0 }.joined(separator: ", ")
             }
-            return HomeTodayInfo(picture: .sculpture(.pick(train.muscles)), title: train.title ?? "Training", info: info, done: done, goto: .training)
+            let part = HomeSculpture.pick(train.muscles)
+            return HomeTodayInfo(picture: train.gear ? .object(part.gear) : .sculpture(part), title: train.title ?? "Training", info: info, done: done, goto: .training)
         }
         if let i = train.acts.firstIndex(where: { !$0.done }) ?? train.acts.indices.first {
             let a = train.acts[i]
             let rec = a.done ? sports.first { $0.sport == a.sport && $0.day == GlowrepShared.day(now) } : nil
             let plan = a.time.map { "\($0)\u{00A0}Uhr, \(HomeDuration.text(a.minutes))" } ?? "\(HomeDuration.text(a.minutes)) geplant"
-            return HomeTodayInfo(picture: .sport(image(a.sport)), title: a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
+            return HomeTodayInfo(picture: .object(image(a.sport)), title: a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
                                  goto: rec.map { HomeTodayInfo.Goto.sport($0) } ?? HomeTodayInfo.Goto.training, act: i, session: rec?.id)
         }
         let next = train.nextTitle ?? train.nextActs.first
@@ -222,7 +237,7 @@ private struct HomeTray: View {
             case .sculpture(let part):
                 HomeSculptureView(part: part)
                     .offset(y: 14 * (1 - p))
-            case .sport(let name):
+            case .object(let name):
                 Image(name).resizable().scaledToFit()
                     .padding(.vertical, 10).padding(.horizontal, 12)
                     .offset(x: -34 * (1 - p))
