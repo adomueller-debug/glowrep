@@ -13,7 +13,7 @@ import FoundationModels
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, open, act, actDone, rest
+    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, sportAsk, open, act, actDone, rest
 }
 
 struct NowMoment: Equatable {
@@ -29,6 +29,7 @@ struct NowMoment: Equatable {
     var sport: SportSession? = nil   // aufgezeichnete Einheit: der Knopf öffnet sie
     var links: [String] = []   // leise Antworten unter dem Knopf (Studio-Frage: „Nein“, „Hier wohne ich“)
     var night = false
+    var asks: Bool { [.place, .sleepAsk, .sportAsk].contains(kind) }   // Frage: kein „Warum?“, keine KI-Fassung
     var key: String { kind.rawValue + "|" + lead + "|" + rest }
 }
 
@@ -235,11 +236,19 @@ enum NowEngine {
     static func sport(_ list: [SportSession], now: Date, state: NowState) -> SportSession? {
         list.filter {
             $0.name != "Gehen" && $0.end > now.addingTimeInterval(-3 * 3600) && $0.end <= now
-                && $0.minutes >= 10 && SportGate.on($0.sport) && !state.isSeen(sportID($0))
+                && $0.minutes >= 10 && SportPrefs.shared.on($0.sport) && !sportSeen($0, state)
         }.max { $0.end < $1.end }
     }
 
-    static func sportID(_ s: SportSession) -> String { "sp|" + s.id.uuidString }
+    // Mit Zeiten statt Kennung: kommt derselbe Lauf später noch aus einer zweiten App, erscheint er nicht erneut
+    static func sportID(_ s: SportSession) -> String { "sp|\(Int(s.start.timeIntervalSince1970))|\(Int(s.end.timeIntervalSince1970))" }
+    static func sportSeen(_ s: SportSession, _ state: NowState) -> Bool {
+        state.seen.contains { x in
+            let p = x.split(separator: "|")
+            guard p.count == 3, p[0] == "sp", let a = Double(p[1]), let b = Double(p[2]) else { return false }
+            return min(b, s.end.timeIntervalSince1970) - max(a, s.start.timeIntervalSince1970) > 0
+        }
+    }
 
     // „10,2 km in 1:00 h, Puls im Schnitt 148.“ Was fehlt, fällt weg
     static func sportLine(_ s: SportSession) -> String {
@@ -255,6 +264,7 @@ enum NowEngine {
         (t?.workouts ?? []).filter {
             $0.name == "Gehen" && $0.end > now.addingTimeInterval(-3 * 3600)
                 && $0.end.timeIntervalSince($0.start) >= 600 && !state.isSeen(walkID($0))
+                && SportPrefs.shared.on("spazieren")
         }.max { $0.end < $1.end }
     }
 
@@ -352,6 +362,14 @@ enum NowEngine {
         if let s = sport(sports, now: now, state: state) {
             return NowMoment(kind: .sport, label: "Geschafft", lead: "\(s.title) geschafft.", rest: sportLine(s),
                              action: "\(s.title) ansehen", sport: s, links: ["Weiter"])
+        }
+        // Neue Sportart aufgezeichnet, die nicht in „Deine Sportarten“ steht: einmal fragen (GlowrepSportPrefs.swift)
+        if let s = SportPrefs.shared.newcomer {
+            let cal = Calendar.current, name = SportPrefs.shared.name(s.sport)
+            let when = cal.isDateInToday(s.start) ? "Heute" : "Gestern"
+            return NowMoment(kind: .sportAsk, label: "Neue Sportart", lead: "\(name) ist neu dabei.",
+                             rest: "\(when) \(Int(s.minutes.rounded())) Minuten. Soll celado \(name) ab jetzt mitplanen?",
+                             action: "Ja, dazunehmen", links: ["Nein danke"])
         }
         if let w = walk(t, now: now, state: state) {
             let mins = Int(w.end.timeIntervalSince(w.start) / 60)
@@ -483,7 +501,7 @@ enum NowEngine {
         }
         var left = Dictionary(grouping: done, by: \.sport).mapValues(\.count)
         for (i, a) in train.acts.enumerated() {
-            if a.done, let n = left[a.sport], n > 0 { left[a.sport] = n - 1; continue }
+            if a.done, a.sport != "andere", let n = left[a.sport], n > 0 { left[a.sport] = n - 1; continue }
             rows.append(("12:0\(i)", NowDayRow(id: "a\(i)", time: "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
                                               done: a.done, current: m.kind == .act && !a.done)))
         }
@@ -523,7 +541,8 @@ struct NowHome: View {
     var ready = true            // erst zeigen, wenn Plan und Health geladen sind: sonst wechselt der Satz sichtbar
     var onTop: (NowTop) -> Void = { _ in }
     @ObservedObject private var studio = NowStudio.shared
-    @ObservedObject private var sport = SportStore.shared
+    @ObservedObject private var sports = SportPrefs.shared
+    @ObservedObject private var sessions = SportStore.shared
     @Environment(\.openSport) private var openSport
     @ObservedObject private var phrase = NowPhrase.shared
     @ObservedObject private var theme = GlowTheme.shared
@@ -539,7 +558,7 @@ struct NowHome: View {
         TimelineView(.everyMinute) { ctx in
             let m = NowEngine.pick(now: ctx.date, t: coach.today, train: train, supps: supps.items, week: week,
                                    state: state, inStudio: studio.inside, studioSaved: studio.saved,
-                                   studioName: studio.insideName, ask: studio.ask, sports: sport.recent)
+                                   studioName: studio.insideName, ask: studio.ask, sports: sessions.recent)
             Group {
                 if ready { content(m) } else { Color.clear.frame(height: max(minHeight, 320)) }
             }
@@ -603,8 +622,8 @@ struct NowHome: View {
             .transition(.opacity)
             // Dein Tag: alles, was heute ansteht, als ruhiger Faden (Jonas 2026-12-15: Home wirkte zu leer)
             if m.kind != .reward {
-                NowDayView(rows: NowEngine.day(m, now: Date(), t: coach.today, train: train, supps: supps.items, sports: sport.recent), color: color) { r in
-                    if r.id.hasPrefix("w"), let s = sport.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
+                NowDayView(rows: NowEngine.day(m, now: Date(), t: coach.today, train: train, supps: supps.items, sports: sessions.recent), color: color) { r in
+                    if r.id.hasPrefix("w"), let s = sessions.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
                     else if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { engine.show("today") }
                 }
                 .padding(.top, 30)
@@ -636,13 +655,13 @@ struct NowHome: View {
             HomeHeadRow(label: m.label, color: color)
                 .morphSource(MorphHead.home)
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
-            Button { if m.kind == .sport { act(m) } else if m.kind != .place, m.kind != .sleepAsk { why = true } } label: {
+            Button { if m.kind == .sport { act(m) } else if !m.asks { why = true } } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             // Bei Ort- und Schlaf-Frage tut der Satz nichts: dann auch kein Knopf für VoiceOver
-            .accessibilityRemoveTraits(m.kind == .place || m.kind == .sleepAsk ? .isButton : [])
-            .accessibilityHint(m.kind == .place || m.kind == .sleepAsk || m.kind == .sport ? "" : "Zeigt, worauf der Satz beruht")
+            .accessibilityRemoveTraits(m.asks ? .isButton : [])
+            .accessibilityHint(m.asks || m.kind == .sport ? "" : "Zeigt, worauf der Satz beruht")
             // KI-Satz (Funken): lange drücken zum Neu-Formulieren oder für eine Rückmeldung (Apple-Richtlinie: Retry + Feedback)
             .contextMenu {
                 if line.2 {
@@ -672,7 +691,7 @@ struct NowHome: View {
                 .padding(.top, 20)
             }
             // Zwei leise Wege: Begründung ansehen, und widersprechen, wenn das Leben dazwischenkommt
-            if m.kind != .place, m.kind != .sleepAsk, m.kind != .sport {
+            if !m.asks, m.kind != .sport {
                 HStack(spacing: 18) {
                     Button("Warum?") { why = true }
                     if [.training, .open, .gym].contains(m.kind), train.started == nil, train.finished == nil {
@@ -687,7 +706,7 @@ struct NowHome: View {
             // Tagesform als ein Wort mit vier Stufen (Jonas 2026-12-19, Idee aus Apples Health-App, eigener Stil).
             // Unter dem Satz, über dem Knopf (Jonas 2026-12-20). Die Begründung steckt hinter „Warum?“, keine eigene Karte.
             // Auch nachts; Farbe immer die Tagesfarbe, nicht das Nacht-Indigo. Nicht bei der Studio-Frage.
-            if m.kind != .place, m.kind != .sleepAsk, let st = TagesStufe.from(coach.today) {
+            if !m.asks, let st = TagesStufe.from(coach.today) {
                 TagesformBar(stufe: st, color: theme.day) { why = true }
                     .padding(.top, 16)
             }
@@ -714,6 +733,8 @@ struct NowHome: View {
                                 } else if m.kind == .sleepAsk {
                                     CoachManual.later(GlowrepShared.day(Date()))
                                     coach.recompute()
+                                } else if m.kind == .sportAsk {
+                                    if let s = sports.newcomer { sports.decline(s.sport) }
                                 } else if i == 0 { studio.answerNo() } else { studio.answerHome() }
                             }
                         }
@@ -747,6 +768,12 @@ struct NowHome: View {
             studio.answerYes()
         case .sleepAsk:
             withAnimation(.snappy) { nightAsk = true }
+        case .sportAsk:
+            guard let s = sports.newcomer else { return }
+            Task {
+                await sports.run("add(\(jsString(s.sport)))", engine)
+                await train.load(engine, force: true)   // zählt ab jetzt für müde Muskeln
+            }
         case .pause:
             Task { await week.setPause(nil, engine) }
         case .live:
@@ -1602,7 +1629,7 @@ final class NowPhrase: ObservableObject {
 
     func refine(_ m: NowMoment) async {
         let k = id(m)
-        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, m.kind != .place, m.kind != .sleepAsk, m.kind != .sport else { return }
+        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, !m.asks, m.kind != .sport else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         #if canImport(FoundationModels)

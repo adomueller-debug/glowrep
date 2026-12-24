@@ -106,17 +106,19 @@ final class SportDetailModel: ObservableObject {
                     }
                 }
                 let raw = points, meters = s.meters, ski = s.downhill
-                drawn = await Task.detached(priority: .userInitiated) { Self.draw(raw, meters: meters, ski: ski, segments: segments) }.value
+                // Kilometerzeiten nur, wo sie etwas sagen (nicht bei Fußball, Schwimmen, Rudern)
+                let km = ["joggen", "spazieren", "wandern", "rad", "ski"].contains(s.sport)
+                drawn = await Task.detached(priority: .userInitiated) { Self.draw(raw, meters: meters, ski: ski, kilometers: km, segments: segments) }.value
             }
         } catch { print("celado Sport: Route", error) }
     }
 
-    nonisolated private static func draw(_ raw: [SportPoint], meters: Double?, ski: Bool, segments: [SportSplit]) -> Drawn {
+    nonisolated private static func draw(_ raw: [SportPoint], meters: Double?, ski: Bool, kilometers: Bool, segments: [SportSplit]) -> Drawn {
         var d = Drawn()
         // Ski: die Strecke in Health zählt nur Abfahrten, die Route auch den Lift: deshalb nicht angleichen
         let p = SportMath.measured(raw, total: ski ? nil : meters)
         d.path = SportMath.thin(p, 500).map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-        guard ski else { d.splits = SportMath.kilometers(p); return d }
+        guard ski else { d.splits = kilometers ? SportMath.kilometers(p) : []; return d }
         let runs = SportMath.descents(p), alt = SportMath.smooth(p)
         // Abschnitte ohne Tempo sagen weniger als die aus der Route berechneten Abfahrten
         d.splits = segments.isEmpty || (!runs.isEmpty && segments.allSatisfy { $0.topSpeed == nil }) ? runs : segments

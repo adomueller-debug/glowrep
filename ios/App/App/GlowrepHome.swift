@@ -540,7 +540,8 @@ struct HomeAct: Identifiable {
     let minutes: Int
     let intensity: Int   // 1 locker, 2 intensiv, 3 High Intensity
     let done: Bool
-    var symbol: String {
+    var symbol: String { Self.icon(sport) }
+    static func icon(_ sport: String) -> String {
         switch sport {
         case "padel", "tennis": return "tennis.racket"
         case "fussball": return "figure.soccer"
@@ -584,6 +585,7 @@ final class HomeTraining: ObservableObject {
     func load(_ engine: GlowrepEngine, force: Bool = false) async {
         guard force || Date().timeIntervalSince(loadedAt) > 20 else { return }
         loadedAt = Date()
+        await SportPrefs.shared.load(engine)
         await TourBridge.push(engine)
         let hint = TourHint(await engine.json("GW_ENDUR.today()") as? [String: Any])
         if hint != tour { tour = hint }

@@ -45,6 +45,21 @@ test('nichts davon im Profil oder in den Trainings (die gehen auf den Server)', 
   const r = await p.evaluate(() => { const b = JSON.stringify([S.profile, S.sessions]); GW_SPORT.sync([run()]); return [b === JSON.stringify([S.profile, S.sessions]), JSON.stringify(Object.assign({}, localStorage)).includes('GEHEIM')]; });
   assert.deepStrictEqual(r, [true, false]);
 });
+test('unbekannter Sport hakt eine eigene Sportart nicht ab', async p => {
+  const r = await p.evaluate(() => { S.profile.acts = [{ id: 'a3', sp: 'andere', n: 'Surfen', min: 60, int: 1, d: today() }]; return [GW_SPORT.sync([run({ sp: 'andere' })]), actDone(today(), 'a3')]; });
+  assert.deepStrictEqual(r, [0, false]);
+});
+test('Zeiten der eigenen Trainings: Start bis Ende, sonst erster bis letzter Satz, ohne Sätze nichts', async p => {
+  const r = await p.evaluate(() => {
+    const T = Date.now(), H = 36e5, s = (d, o) => Object.assign(sess(sidFor(d, 'A'), 'A', d, true), o), one = ts => ({ gobletsq: ts.map(t => ({ kg: 20, reps: 8, d: 1, ts: t })) });
+    s(today(), { started: T - 2 * H, finished: T - H, ex: one([T - 1.9 * H]) });
+    s(addDays(today(), -1), { ex: one([T - 26 * H, T - 25 * H]) });
+    s(addDays(today(), -2), { started: T - 50 * H });
+    s(addDays(today(), -3), { started: T - 74 * H, finished: T - 10 * H, ex: one([T - 74 * H, T - 73 * H]) });
+    return GW_SPORT.own().map(x => x.map(t => Math.round((T - t) / H))).sort((a, b) => a[0] - b[0]);
+  });
+  assert.deepStrictEqual(r, [[2, 1], [26, 25], [74, 73]]);
+});
 test('kaputter Speicher stört nicht', async p => {
   const r = await p.evaluate(() => { localStorage.setItem('glowrep.sport.auto', '{x'); return [actDone(today(), 'a1'), GW_SPORT.sync([run()]), GW_SPORT.sync(null)]; });
   assert.deepStrictEqual(r, [false, 1, 0]);

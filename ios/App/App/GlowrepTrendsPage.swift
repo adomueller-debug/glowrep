@@ -157,7 +157,7 @@ struct TrendsPage: View {
             }
             .presentationDetents([.medium])
         }
-        .task(id: "\(days)-\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { sport = await SportStore.shared.period(days).filter { SportGate.on($0.sport) } }
+        .task(id: "\(days)-\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { sport = await SportStore.shared.period(days).filter { SportPrefs.shared.on($0.sport) } }
         .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
             if engine.ready {
                 await data.load(engine, days: days); await muscles.load(engine); await week.load(engine)

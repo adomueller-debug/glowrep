@@ -2772,7 +2772,7 @@ struct WeekView: View {
         let f = planFocus.focus(tag: d.str("tag"), rest: d.bool("rest")).0
         let sel = b.id == center, today = b.id == todayDay
         // Ruhetag mit aufgezeichnetem Sport zählt als erledigt, ein Spaziergang nicht
-        let sported = sport.recent.contains { $0.day == b.id && $0.sport != "spazieren" }
+        let sported = sport.recent.contains { $0.day == b.id && $0.sport != "spazieren" && $0.minutes >= 10 }
         return Button { select(b.id) } label: {
             VStack(spacing: 5) {
                 // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)

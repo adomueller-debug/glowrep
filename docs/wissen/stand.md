@@ -31,6 +31,13 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - „Heute was anderes trainieren“: gilt nur heute, der Plan bleibt unverändert (218, 219).
 - Bestwert-Karte mit Konfetti (179), Live-Aktivität im Sperrbildschirm (83).
 
+## Sportarten
+
+- „Deine Sportarten“ in den Einstellungen und bei der ersten Einrichtung („Was machst du außer Fitnessstudio?“): übliche Tage, Dauer, Saison, einplanen, für müde Muskeln zählen. Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan, aufgezeichnete Einheiten bleiben sichtbar.
+- Taucht eine neue Sportart in Apple Health auf, fragt Home einmal. Nachtragen geht immer unter „Deine Sportarten“.
+- „Deine Apps und Uhren“ zeigt, welche Quellen in den letzten 30 Tagen wirklich Daten nach Apple Health geschrieben haben. App-Namen anderer Anbieter stehen nur dort.
+- Offen: Der abonnierte Kalender (Supabase-Funktion) beachtet Saison und „nicht einplanen“ noch nicht.
+
 ## Trends
 
 - Zeitraum für die ganze Seite; oben eine Antwort als Satz mit Kraft, Rhythmus, Vergleich (127). Darunter Liste mit Detailseiten (82).

@@ -4029,6 +4029,7 @@ const GA_Q = [
   { k: 'exp', q: 'Wie lange trainierst du schon regelmäßig?', o: [['1', 'Unter 1 Jahr'], ['2', '1–3 Jahre'], ['3', 'Über 3 Jahre']], when: () => !S.profile.exp || !!S.profile.plan },
   { k: 'pain', get q() { return `Wie fühlt sich ${rehaLegacy() ? 'die Leiste' : rehaPlace()} beim Training gerade an?`; }, o: [['0', 'Meist 0–2 von 10'], ['3', 'Oft 3–4 von 10'], ['5', '5 oder mehr']], when: () => rehaOn() },
   { k: 'rate', q: 'Wie schnell willst du abnehmen?', o: [['0.25', 'Entspannt, ca. 0,25 % pro Woche'], ['0.5', 'Normal, ca. 0,5 % pro Woche'], ['0.75', 'Zügig, ca. 0,75 % pro Woche']], when: a => a.goal === 'fat' || a.goal === 'recomp' },
+  { k: 'sports', q: 'Was machst du außer Fitnessstudio?', sports: 1, when: a => PG.on && (!S.profile.sports || !!a.sports) },
   { k: 'bw', q: 'Was wiegst du aktuell?', input: 'kg' },
   { k: 'name', q: 'Wie dürfen wir dich nennen?', text: 1 },
   { k: 'times', q: 'Wann trainierst du meistens?', times: 1 },
@@ -4082,6 +4083,8 @@ function gaReadExtra(q) {
 }
 function gaExtraHTML(q) {
   const a = GA.a;
+  if (q.sports) { const L = a.sports || [], more = a.spMore || L.some(k => !SPORT_TOP.includes(k));
+    return `<p class="cap" style="font-size:15px;margin:0">celado zeigt dir nur, was du auswählst. Du kannst es jederzeit ändern.</p><div class="sp-grid" role="group" aria-label="Sportarten">${(more ? SPORT_PICK : SPORT_TOP).map(k => `<button class="sp" data-gasp="${k}" aria-pressed="${L.includes(k)}"><span aria-hidden="true">${SPORT[k][2]}</span><b>${SPORT[k][1]}</b></button>`).join('')}${more ? '' : '<button class="sp" data-gasp="+" aria-pressed="false"><span aria-hidden="true">➕</span><b>Weitere</b></button>'}</div><div class="opts"><button class="opt" data-gasp="-" aria-pressed="false">Nur Fitnessstudio</button></div>`; }
   if (q.text) return `<div class="field"><input class="inp" id="gaName" autocomplete="given-name" style="height:60px;font-size:24px" value="${esc(a.name || '')}" placeholder="Vorname" aria-label="Vorname"></div><div class="cap">Für die Begrüßung auf der Trainingsseite. Leer lassen geht auch.</div>`;
   if (q.times) return `<div class="setup-grid two" style="margin-top:4px"><div class="field"><label for="gaWk">Mo–Fr</label><input class="inp" type="time" id="gaWk" value="${esc(a.wk)}"></div><div class="field"><label for="gaWe">Sa/So</label><input class="inp" type="time" id="gaWe" value="${esc(a.we)}"></div></div><div class="cap">Daraus macht die App deine Kalendertermine. Du kannst die Zeiten später unter Plan › Kalender ändern.</div>`;
   if (q.supps) return `<div class="chips ga-chips">${suppChoices().map(x => `<button class="chip-t" data-gasupp="${esc(x.id)}" aria-pressed="${a.supps.includes(x.id)}">${esc(x.n)}</button>`).join('')}</div><div class="field" style="max-width:180px"><label for="gaST">Uhrzeit</label><input class="inp" type="time" id="gaST" value="${esc(a.sT || '20:00')}"></div><div class="cap">Die App erinnert dich auf der Trainingsseite daran. Dosis und weitere Zeiten kannst du unter Plan › Supplements ergänzen.</div>`;
@@ -4099,10 +4102,10 @@ function renderGA() {
     const q = steps[GA.step];
     // Kein Etikett „Einrichtung“/„Ziel-Assistent“ über der Frage: sagte Neulingen nichts (KI-Tester 13.12.), Schritt x von y steht im Kopf
     h += `<h1 class="ex-name">${esc(q.q)}</h1>`;
-    if (q.text || q.times || q.supps || q.cal) h += gaExtraHTML(q);
+    if (q.text || q.times || q.supps || q.cal || q.sports) h += gaExtraHTML(q);
     else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" data-unit="kg" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
     else h += `<div class="opts">${q.o.map(([v, l]) => `<button class="opt" data-ga="${v}" aria-pressed="${GA.a[q.k] === v}">${esc(l)}</button>`).join('')}</div>`;
-    bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal ? '' : (GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
+    bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal || (q.sports && (GA.a.sports || []).length) ? '' : (!q.sports && GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
   } else {
     const a = GA.a, bwg = bwGoalFrom(a);
     const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' };
@@ -4163,7 +4166,7 @@ function calEvents() {
     lines.push('', 'Sätze abhaken in celado.');
     out.push({ k, wd: +wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `celado · ${dayName(k)}`, desc: lines.join('\n'), mn });
   }
-  actList().filter(a => actWeekly(a) && (!a.to || a.to >= today())).forEach(a => {
+  actList().filter(a => actWeekly(a) && (!a.to || a.to >= today()) && sportPlanned(a.sp, today())).forEach(a => {
     const d = new Date(t0); d.setDate(t0.getDate() + ((a.wd - t0.getDay() + 7) % 7)); if (a.from && iso(d) < a.from) d.setDate(d.getDate() + 7);
     const hm = calT('a:' + a.id) || (a.wd === 0 || a.wd === 6 ? T.we : T.wk), mn = clamp(Math.round(+a.min || 60), 5, 600), end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
     out.push({ k: null, act: a.id, lbl: actName(a), wd: a.wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `${actIc(a)} ${actName(a)}`, desc: `${actName(a)} · ${actDur(a)} · ${INT[a.int] ? INT[a.int][0] : ''}\n\nIn celado abhaken.`, mn });
@@ -5834,6 +5837,9 @@ $('#sheet').addEventListener('click', e => {
   if (t.id === 'shClose') { hideSheet(); return; }
   if (t.id === 'phaseEnd') { const g = t.dataset.g, key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.pend = Object.assign({}, s.pend, { [g]: 1 }); s.updated = Date.now(); persist('session', sid); renderToday(); liveSig = ''; liveTick(); flowNext(key, g); return; }
   if (t.dataset.gasupp) { const id = t.dataset.gasupp, L = GA.a.supps; gaReadExtra(gaSteps()[GA.step]); GA.a.supps = L.includes(id) ? L.filter(x => x !== id) : L.concat(id); renderGA(); return; }
+  if (t.dataset.gasp) { const k = t.dataset.gasp, L = GA.a.sports || [];
+    if (k === '+') GA.a.spMore = 1; else if (k === '-') { GA.a.sports = []; GW_SPORTS.choose([]); GA.step++; $('#sheet').scrollTop = 0; } else GA.a.sports = L.includes(k) ? L.filter(x => x !== k) : L.concat(k);
+    renderGA(); return; }
   if (t.id === 'gaCal') { calSubscribe(); return; }
   if (t.id === 'calExport' && $('#sheet').contains(t)) { exportCalendar(); return; }
   if (t.dataset.ga) { const q = gaSteps()[GA.step]; GA.a[q.k] = t.dataset.ga; GA.step++; renderGA(); $('#sheet').scrollTop = 0; return; }
@@ -5890,7 +5896,7 @@ $('#shBot').addEventListener('click', e => {
   if (t.id === 'preSwap') { const i = +t.dataset.i; if (t.dataset.k === 'warm') GW.wswap(i); else GW.swap(i); return; }
   if (t.id === 'preDel') { const i = +t.dataset.i, k = t.dataset.k; hideSheet(); GW.rm(k === 'warm' ? 'warm' : 'ex', i); return; }
   if (t.id === 'gaBack') { if (GA.step > 0) { GA.step--; renderGA(); } return; }
-  if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast(v == null ? 'Bitte dein Gewicht in kg eintragen' : 'Bitte ein Gewicht zwischen 30 und 250 kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
+  if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.sports) { if (!(GA.a.sports || []).length) return; GW_SPORTS.choose(GA.a.sports); GA.step++; renderGA(); return; } if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast(v == null ? 'Bitte dein Gewicht in kg eintragen' : 'Bitte ein Gewicht zwischen 30 und 250 kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
   if (t.id === 'gaSave') {
     const a = GA.a; const before = overall().pct;
     S.profile.plan = { goal: a.goal, span: a.span, exp: a.exp, pain: a.pain, rate: a.rate, date: today() };
@@ -6742,9 +6748,56 @@ const INT = { 1: ['Locker', 'Du kannst dich dabei gut unterhalten. Zum Beispiel 
 const CHK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const actList = () => Array.isArray(S.profile.acts) ? S.profile.acts.filter(a => a && SPORT[a.sp]) : [];
 const actWeekly = a => a.wd != null;
+/* ---------- Deine Sportarten (Jonas 2026-12-24): jeder wählt selbst, die App zeigt, fragt und plant nur das ----------
+   S.profile.sports = { rad: {}, ski: { s: [12, 3], plan: 0, leg: 0 } }: s = Saison in Monaten, plan 0 = übliche Tage nicht im Plan,
+   leg 0 = zählt nicht für müde Muskeln. Fehlt das Feld, wurde noch nie gewählt: dann ist alles an. Übliche Tage stehen in S.profile.acts. */
+const SPORT_TOP = ['rad', 'joggen', 'schwimmen', 'ski', 'wandern', 'rudern', 'yoga'];
+const SPORT_PICK = SPORT_TOP.concat(SPORTS.map(x => x[0]).filter(k => k !== 'andere' && !SPORT_TOP.includes(k)));
+const sportKey = k => k === 'langlauf' ? 'ski' : k;
+const sportSet = k => (S.profile.sports || {})[sportKey(k)];
+const sportOn = k => !S.profile.sports || sportKey(k) === 'andere' || !!sportSet(k);
+const sportCounts = k => sportOn(k) && (sportSet(k) || {}).leg !== 0;
+function sportPlanned(k, dt) {
+  const c = sportSet(k); if (!c) return true;
+  if (c.plan === 0 && dt >= today()) return false; if (!Array.isArray(c.s)) return true;
+  const m = +dt.slice(5, 7), [a, b] = c.s; return a <= b ? m >= a && m <= b : m >= a || m <= b;
+}
+const sportDays = k => actList().filter(a => a.sp === k && actWeekly(a) && (!a.to || a.to >= today()));
+// Übliche Tage beenden: Vergangenes bleibt im Verlauf
+function sportStop(L, f) { return L.filter(a => !(f(a) && actWeekly(a) && (!a.from || a.from >= today()))).map(a => f(a) && actWeekly(a) && (!a.to || a.to >= today()) ? Object.assign({}, a, { to: addDays(today(), -1) }) : a); }
+function sportSave(sp, acts) {
+  S.profile.sports = sp; if (acts) { S.profile.acts = acts; if (!acts.length) delete S.profile.acts; }
+  persist('profile'); hcClear(); try { rerender(); } catch (e) { }
+}
+// Erste Änderung ohne Auswahl: Sportarten mit festen Tagen gelten als gewählt
+const sportStart = () => dclone(S.profile.sports || Object.fromEntries(SPORT_PICK.filter(k => sportDays(k).length).map(k => [k, {}])));
+window.GW_SPORTS = {
+  on: sportOn,
+  list() { return SPORT_PICK.filter(k => k in sportStart()); },
+  get() {
+    const P = sportStart();
+    return { conf: !!S.profile.sports, all: SPORT_PICK.map(k => ({ k, n: SPORT[k][1] })), sel: this.list().map(k => ({ k, n: SPORT[k][1], s: P[k].s || null, plan: P[k].plan !== 0, leg: P[k].leg !== 0, mus: !!END_MUS[k],
+      days: sportDays(k).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd)).map(a => ({ id: a.id, wd: a.wd, min: +a.min || 60, int: +a.int || 1 })) })) };
+  },
+  choose(keys) {
+    const old = sportStart(), sp = {}; (keys || []).forEach(k => { if (SPORT_PICK.includes(k)) sp[k] = old[k] || {}; });
+    sportSave(sp, sportStop(actList(), a => a.sp !== 'andere' && !sp[a.sp])); return true;
+  },
+  add(k) { if (!SPORT_PICK.includes(k)) return false; const sp = sportStart(); sp[k] = sp[k] || {}; sportSave(sp); return true; },
+  remove(k) { const sp = sportStart(); delete sp[k]; sportSave(sp, sportStop(actList(), a => a.sp === k)); return true; },
+  day(k, wd) {
+    if (!SPORT_PICK.includes(k) || !(wd >= 0 && wd <= 6)) return false;
+    const sp = sportStart(), hit = sportDays(k).some(a => a.wd === wd); sp[k] = sp[k] || {};
+    const L = hit ? sportStop(actList(), a => a.sp === k && a.wd === wd) : actList().concat({ id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), sp: k, min: SPORT[k][3], int: SPORT[k][4], wd, from: today() });
+    sportSave(sp, L); return true;
+  },
+  tune(id, min, int) { sportSave(sportStart(), actList().map(a => a.id === id ? Object.assign({}, a, { min: clamp(Math.round(min), 5, 600), int: clamp(Math.round(int), 1, 3) }) : a)); return true; },
+  season(k, a, b) { const sp = sportStart(); if (!sp[k]) return false; if (a >= 1 && a <= 12 && b >= 1 && b <= 12) sp[k].s = [a, b]; else delete sp[k].s; sportSave(sp); return true; },
+  flag(k, f, on) { const sp = sportStart(); if (!sp[k] || !['plan', 'leg'].includes(f)) return false; if (on) delete sp[k][f]; else sp[k][f] = 0; sportSave(sp); return true; }
+};
 function actsFor(dt) {
   const wd = parseISO(dt).getDay();
-  return actList().filter(a => actWeekly(a) ? a.wd === wd && (!a.from || dt >= a.from) && (!a.to || dt <= a.to) && !(a.skip || []).includes(dt) : a.d === dt);
+  return actList().filter(a => actWeekly(a) ? a.wd === wd && sportPlanned(a.sp, dt) && (!a.from || dt >= a.from) && (!a.to || dt <= a.to) && !(a.skip || []).includes(dt) : a.d === dt);
 }
 const actName = a => a.sp === 'andere' ? (a.n || 'Aktivität') : SPORT[a.sp][1];
 const actIc = a => SPORT[a.sp][2];
@@ -6768,9 +6821,20 @@ function actToggle(dt, id) {
   return !was;
 }
 window.GW_SPORT = {
+  // Zeiten der eigenen Trainings [von, bis]: dieselbe Einheit aus einer anderen App zählt dann nicht noch einmal
+  own() {
+    const out = [];
+    Object.values(S.sessions).forEach(s => {
+      const ts = []; if (s && s.ex) Object.keys(s.ex).forEach(k => doneSets(s, k).forEach(x => { if (x.ts) ts.push(x.ts); }));
+      if (!ts.length) return;
+      const a = Math.min(+s.started || Infinity, ...ts), z = Math.max(...ts), f = +s.finished || 0;
+      out.push([a, f > z && f - z < 72e5 ? f : z]);   // am nächsten Tag beendet: letzter Satz zählt
+    });
+    return out;
+  },
   // Einheiten { id, d, sp, min }: je Einheit höchstens eine offene Aktivität gleicher Sportart am selben Tag. Liefert die Zahl neuer Haken.
   sync(list) {
-    let n = 0; const by = {}; (list || []).forEach(e => { if (e && e.d && e.sp) { const k = e.d + '|' + e.sp; by[k] = (by[k] || 0) + 1; } });
+    let n = 0; const by = {}; (list || []).forEach(e => { if (e && e.d && e.sp && e.sp !== 'andere') { const k = e.d + '|' + e.sp; by[k] = (by[k] || 0) + 1; } });
     Object.keys(by).forEach(k => {
       const [d, sp] = k.split('|'), A = actAuto(), same = actsFor(d).filter(a => a.sp === sp);
       let free = by[k] - same.filter(a => actDone(d, a.id) || (A.off[d] || {})[a.id]).length;
@@ -6843,6 +6907,7 @@ function saveAct() {
   } else if (!actWeekly(old) && a.wk) { delete old.d; Object.assign(old, base, { wd: parseISO(dt).getDay(), from: dt }); }
   else { Object.assign(old, base); if (old.sp !== 'andere') delete old.n; }
   if (a.t) { const c = S.profile.cal = Object.assign({}, S.profile.cal); c.t = Object.assign({}, c.t, { ['a:' + tid]: a.t }); }
+  if (S.profile.sports && (a.wk || a.mode === 'plan') && a.sp !== 'andere' && !sportSet(a.sp)) S.profile.sports = Object.assign({}, S.profile.sports, { [a.sp]: {} });
   hideSheet(); actsSave(L, a.id ? 'Gespeichert' : `${a.sp === 'andere' ? a.n : SPORT[a.sp][1]} eingetragen${a.wk || a.mode === 'plan' ? ', jede Woche' : ''}`);
 }
 function delAct(scope) {
@@ -7138,7 +7203,7 @@ window.GW_TODAY = {
 /* ---------- Touren und andere Ausdauer aus Apple Health (Jonas 2026-12-24) ----------
    Die Einheiten kommen vom iPhone und bleiben nur im Speicher (Gesundheitsdaten, S.profile geht auf den Server).
    Sie zählen wie Kraftsätze in recContrib. Spec: docs/superpowers/specs/2026-12-24-touren-kraftplan-design.md */
-const END = { list: [] };
+const END = { all: [], get list() { return this.all.filter(e => sportCounts(e.sp)); } };   // nur gewählte Sportarten
 const END_MUS = {
   rad: { quad: 1, glute: .8, ham: .5, calf: .5 }, joggen: { calf: 1, quad: .8, ham: .7, glute: .6 },
   wandern: { quad: .7, glute: .6, calf: .6 }, spazieren: { quad: .7, glute: .6, calf: .6 },
@@ -7220,8 +7285,8 @@ function endEase(h) {
 const endDone = () => { SH.draft = {}; persist('profile'); hcClear(); try { renderToday(); } catch (e) { } };
 window.GW_ENDUR = {
   set(list) {
-    END.list = (list || []).filter(e => e && END_MUS[e.sp] && e.min >= (e.sp === 'spazieren' ? 60 : 20)).map(e => ({ id: String(e.id), sp: e.sp, end: +e.end, min: +e.min, load: e.load == null ? null : +e.load, easy: !!e.easy }));
-    hcClear(); return END.list.length;
+    END.all = (list || []).filter(e => e && END_MUS[e.sp] && e.min >= (e.sp === 'spazieren' ? 60 : 20)).map(e => ({ id: String(e.id), sp: e.sp, end: +e.end, min: +e.min, load: e.load == null ? null : +e.load, easy: !!e.easy }));
+    hcClear(); return END.all.length;
   },
   today() { if (localStorage.getItem(END_SKIP) === today()) return null; const h = endHint(today()); return h ? endText(h) : null; },
   // Heute steht schon die leichtere Version

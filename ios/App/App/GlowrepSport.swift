@@ -22,17 +22,12 @@ struct SportSession: Identifiable, Hashable {
     var day: String            // Starttag
 }
 
-// Einzige Prüfstelle für „Deine Sportarten“: nicht gewählt = kein Moment auf Home, keine Trends-Zeile.
-// Aufgezeichnetes bleibt unter „Gemacht“. Bis es die Einstellung gibt, ist alles an.
-enum SportGate {
-    static func on(_ sport: String) -> Bool { true }
-}
-
 @MainActor
 final class SportStore: ObservableObject {
     static let shared = SportStore()
     @Published private(set) var recent: [SportSession] = []   // 30 Tage, neueste zuerst
     let store = HKHealthStore()
+    private var own: [DateInterval] = []
 
     // Zusätzliche Leserechte (Strecke und Route), siehe GlowrepCoach.readTypes
     nonisolated static var readTypes: Set<HKObjectType> {
@@ -52,14 +47,25 @@ final class SportStore: ObservableObject {
         let q = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: from, end: to, options: .strictStartDate))],
                                         sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 1000)
         guard let found = try? await q.result(for: store) else { return [] }
-        let own = found.filter(Self.isOwn)
-        // Krafttraining, das die Trainings-App der Uhr parallel zu celado aufgezeichnet hat, steht schon als Training da
-        let other = found.filter { w in
-            guard !Self.isOwn(w) else { return false }
-            guard [.traditionalStrengthTraining, .functionalStrengthTraining, .coreTraining].contains(w.workoutActivityType) else { return true }
-            return !own.contains { min($0.endDate, w.endDate).timeIntervalSince(max($0.startDate, w.startDate)) >= w.endDate.timeIntervalSince(w.startDate) / 2 }
+        let saved = found.filter(Self.isOwn).map { DateInterval(start: $0.startDate, end: $0.endDate) }
+        return Self.dedupe(Self.withoutOwn(found.filter { !Self.isOwn($0) }.map(Self.session), own + saved))
+    }
+
+    // Zeiten der Trainings in celado. Nötig neben Apple Health: läuft eine andere App mit, speichert celado dort kein eigenes.
+    func setOwn(_ list: [DateInterval]) {
+        guard list != own else { return }
+        own = list
+        let l = Self.withoutOwn(recent, list)
+        if l != recent { recent = l }
+    }
+
+    // Krafttraining, das eine andere App parallel zu celado aufgezeichnet hat, steht schon als Training da
+    nonisolated static func withoutOwn(_ s: [SportSession], _ own: [DateInterval]) -> [SportSession] {
+        s.filter { x in
+            guard ["Kraft", "Core", "Training", "HIIT"].contains(x.name) else { return true }
+            let half = x.end.timeIntervalSince(x.start) / 2
+            return !own.contains { min($0.end, x.end).timeIntervalSince(max($0.start, x.start)) >= max(1, half) }
         }
-        return Self.dedupe(other.map(Self.session))
     }
 
     nonisolated private static func isOwn(_ w: HKWorkout) -> Bool {
