@@ -57,6 +57,13 @@ test('jede Sportart hat ein Bild in hell und dunkel', async p => {
   const all = await p.evaluate(() => Array.isArray(SPORTS) ? SPORTS.map(x => x.k || x.id || x[0]) : Object.keys(SPORTS));
   assert.deepStrictEqual(all.filter(k => !known.includes(k)).sort(), ['andere', 'spazieren']);
 });
+test('jedes Dreh-Video gibt es hell und dunkel und gehört zu einem Bild', async () => {
+  const app = path.resolve(__dirname, '../ios/App/App'), files = fs.readdirSync(`${app}/HomeDreh`);
+  const names = [...new Set(files.map(f => f.replace(/_[ld]\.mp4$/, '')))];
+  assert.ok(names.length > 0);
+  assert.deepStrictEqual(files.slice().sort(), names.flatMap(n => [`${n}_d.mp4`, `${n}_l.mp4`]).sort());
+  names.forEach(n => assert.ok(['HomeBody', 'HomeGear', 'HomeSport'].some(d => fs.existsSync(`${app}/Assets.xcassets/${d}/${n}.imageset`)), n));
+});
 
 (async () => {
   const b = await chromium.launch(); let fail = 0;
