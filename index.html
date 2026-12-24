@@ -4157,11 +4157,30 @@ function calT(id) { const c = S.profile.cal || {}; return (c.t && /^\d\d:\d\d$/.
 function icsEsc(t) { return String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 function icsFold(l) { const out = []; let cur = ''; for (const ch of l) { if (new TextEncoder().encode(cur + ch).length > 73) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); }
 function icsDT(d, hm) { const [h, m] = hm.split(':').map(Number); return iso(d).replace(/-/g, '') + 'T' + String(h).padStart(2, '0') + String(m).padStart(2, '0') + '00'; }
+// „Alltag anders?“: Tage der Ausnahme mit diesem Wochentag, an denen der wöchentliche Termin ausfällt
+const calSkips = wd => { const p = S.profile.phase; return p ? phaseDates(p.from, p.to).filter(d => parseISO(d).getDay() === wd) : []; };
+// Erster Termin ab heute, der nicht in die Ausnahme fällt
+function calFirst(wd, from) {
+  const d = parseISO(today()); d.setDate(d.getDate() + ((wd - d.getDay() + 7) % 7)); if (from && iso(d) < from) d.setDate(d.getDate() + 7);
+  while (phaseHas(S.profile.phase, iso(d))) d.setDate(d.getDate() + 7);
+  return d;
+}
+// Programm der Ausnahme: ganztägig, weil es dort keine festen Uhrzeiten gibt; freie Tage bleiben leer
+function calPhase() {
+  const p = S.profile.phase; if (!p) return [];
+  return phaseDates(p.from, p.to).filter(d => phaseSess(d)).map(d => {
+    const s = phaseSess(d), n = dayName(FREE, d), dur = dayDur(FREE, d), L = [`${n}, ca. ${fmtMin(dur.total)}`, ''];
+    dayItems(FREE, d).forEach((it, i) => { const e = EX[it.ex]; if (e) L.push(`${i + 1}. ${e.n}: ${it.sets} × ${it.reps}${it.type === 'iso' ? ' s' : ''}${it.side ? ' pro Seite' : ''}`); });
+    const R = (s.wadd || []).filter(w => EX[w.ex]); if (R.length) L.push(...(dayItems(FREE, d).length ? ['', 'Reha:'] : []), ...R.map(w => `${EX[w.ex].n}${w.dose ? ': ' + w.dose : ''}`));
+    L.push('', 'Abhaken in celado.');
+    return { d, start: d.replace(/-/g, ''), end: addDays(d, 1).replace(/-/g, ''), title: `celado · ${n}`, desc: L.join('\n') };
+  });
+}
 function calEvents() {
-  const T = calTimes(), out = [], t0 = parseISO(today());
+  const T = calTimes(), out = [];
   for (const [wd, k] of Object.entries(WD_MAP)) {
     const D = DAYS[k]; if (!D || !D.items) continue;
-    const d = new Date(t0); d.setDate(t0.getDate() + ((+wd - t0.getDay() + 7) % 7));
+    const d = calFirst(+wd);
     const hm = calT('k:' + k) || (+wd === 0 || +wd === 6 ? T.we : T.wk), dur = dayDur(k), mn = Math.max(15, Math.round(dur.total / 60 / 5) * 5);
     const end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
     const lines = [dayName(k), `Dauer ca. ${fmtMin(dur.total)} (Aufwärmen ${fmtMin(dur.warm)}${dur.reha ? `, Reha ${fmtMin(dur.reha)}` : ''}, Training ${fmtMin(dur.train)})`, ''];
@@ -4170,7 +4189,7 @@ function calEvents() {
     out.push({ k, wd: +wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `celado · ${dayName(k)}`, desc: lines.join('\n'), mn });
   }
   actList().filter(a => actWeekly(a) && (!a.to || a.to >= today()) && sportPlanned(a.sp, today())).forEach(a => {
-    const d = new Date(t0); d.setDate(t0.getDate() + ((a.wd - t0.getDay() + 7) % 7)); if (a.from && iso(d) < a.from) d.setDate(d.getDate() + 7);
+    const d = calFirst(a.wd, a.from);
     const hm = calT('a:' + a.id) || (a.wd === 0 || a.wd === 6 ? T.we : T.wk), mn = clamp(Math.round(+a.min || 60), 5, 600), end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
     out.push({ k: null, act: a.id, lbl: actName(a), wd: a.wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `${actIc(a)} ${actName(a)}`, desc: `${actName(a)} · ${actDur(a)} · ${INT[a.int] ? INT[a.int][0] : ''}\n\nIn celado abhaken.`, mn });
   });
@@ -4179,7 +4198,8 @@ function calEvents() {
 function buildICS() {
   const now = new Date(), st = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//celado//Trainingsplan//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:celado Training'];
-  calEvents().forEach(e => { L.push('BEGIN:VEVENT', `UID:glowrep-${(DB.uid || 'local').slice(0, 16)}-${e.act ? 'act-' + e.act : 'tag-' + e.k}@glowrep`, `DTSTAMP:${st}`, `DTSTART:${e.start}`, `DTEND:${e.end}`, `RRULE:FREQ=WEEKLY;BYDAY=${BY[e.wd]}`, `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Training', 'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT'); });
+  calEvents().forEach(e => { L.push('BEGIN:VEVENT', `UID:glowrep-${(DB.uid || 'local').slice(0, 16)}-${e.act ? 'act-' + e.act : 'tag-' + e.k}@glowrep`, `DTSTAMP:${st}`, `DTSTART:${e.start}`, `DTEND:${e.end}`, `RRULE:FREQ=WEEKLY;BYDAY=${BY[e.wd]}`, ...calSkips(e.wd).map(d => `EXDATE:${d.replace(/-/g, '')}${e.start.slice(8)}`), `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Training', 'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT'); });
+  calPhase().forEach(e => L.push('BEGIN:VEVENT', `UID:glowrep-${(DB.uid || 'local').slice(0, 16)}-ph-${e.start}@glowrep`, `DTSTAMP:${st}`, `DTSTART;VALUE=DATE:${e.start}`, `DTEND;VALUE=DATE:${e.end}`, 'TRANSP:TRANSPARENT', `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`, 'END:VEVENT'));
   L.push('END:VCALENDAR');
   return L.map(icsFold).join('\r\n') + '\r\n';
 }

@@ -156,6 +156,34 @@ test('Ski abgehakt zählt nicht als Training der Ausnahme; freie Tage sind Pause
   assert.deepStrictEqual(r, [true, false, 2, true, false, true]);
 });
 
+// Kalender-Abo: buildICS in Termine zerlegen
+const ICS = `(() => buildICS().replace(/\\r\\n /g, '').split('BEGIN:VEVENT').slice(1).map(e => { const g = k => (e.match(new RegExp('^' + k + '[^:\\\\r\\\\n]*:(.*)$', 'm')) || [])[1]; return { uid: g('UID').split('-').slice(2).join('-').split('@')[0], start: g('DTSTART'), end: g('DTEND'), sum: g('SUMMARY'), desc: g('DESCRIPTION'), rule: g('RRULE') || '', ex: (e.match(/^EXDATE:(.*)$/gm) || []).map(x => x.trim().slice(7)), alarm: /VALARM/.test(e) }; }))()`;
+test('Kalender ohne Ausnahme: nur die wöchentlichen Termine, nichts ausgenommen', async p => {
+  const L = await p.evaluate(ICS); assert.strictEqual(L.length, 4); assert.ok(L.every(e => e.rule && !e.ex.length && e.alarm));
+});
+test('Kalender in der Ausnahme: Plan-Termine und Kurse fallen aus, das Programm steht ganztägig da', async p => {
+  const L = await p.evaluate(`(() => { S.profile.acts = [{ id: 'y', sp: 'yoga', min: 60, int: 1, wd: 4, from: '2026-01-01' }]; GW_PHASE.start(${P}); return ${ICS}; })()`);
+  const W = L.filter(e => e.rule), D = L.filter(e => !e.rule);
+  assert.deepStrictEqual(W.map(e => [e.uid, e.start, e.ex.join()]), [
+    ['tag-A', '20261228T163000', '20261221T163000'], ['tag-B', '20261230T163000', '20261223T163000'], ['act-y', '20261231T163000', '20261224T163000'],
+    ['tag-C', '20270101T163000', '20261225T163000'], ['tag-D', '20270103T110000', '20261227T110000']]);
+  const prog = await p.evaluate(() => GW_PHASE.state().days.filter(d => d.what !== 'rest').map(d => [d.d.replace(/-/g, ''), d.what]));
+  assert.deepStrictEqual(D.map(e => [e.start, /Ganzkörper ohne Geräte/.test(e.sum) ? 'train' : 'reha']), prog);
+  assert.ok(D.every(e => !e.alarm && e.desc.length > 20)); assert.strictEqual(D[0].end, '20261222');
+  assert.strictEqual(new Set(L.map(e => e.uid)).size, L.length);
+});
+test('Kalender: eine geplante Ausnahme nimmt nur ihre Tage aus, nach dem Beenden ist alles wie vorher', async p => {
+  const r = await p.evaluate(`(() => { GW_PHASE.start({kind:'krank',from:addDays(today(),7),to:addDays(today(),9),train:0,min:30,reha:false,sp:null}); const a = ${ICS}; GW_PHASE.end(); return [a, ${ICS}]; })()`);
+  assert.deepStrictEqual(r[0].map(e => [e.uid, e.start.slice(0, 8), e.ex.join()]), [['tag-A', '20261221', '20261228T163000'], ['tag-B', '20261223', '20261230T163000'], ['tag-C', '20261225', ''], ['tag-D', '20261227', '']]);
+  assert.ok(r[1].length === 4 && r[1].every(e => !e.ex.length));
+});
+test('Kalender wird neu hochgeladen, wenn die Ausnahme beginnt, länger wird oder endet', async p => {
+  const n = await p.evaluate(`(async () => { const up = []; window.GB_CONFIG = { url: 'https://x.test' }; S.profile.cal = { token: 'a'.repeat(28), on: 1 };
+    DB.db = { doc: () => ({ set: async d => { if (d.ics) up.push(d.ics); } }) }; DB.ready = true; DB.readonly = false; const s = async () => { await syncCalDoc(); return up.length; }, st = n => GW_PHASE.start({kind:'krank',from:today(),to:addDays(today(),n),train:0,min:30,reha:false,sp:null});
+    const r = [await s(), await s()]; st(2); r.push(await s(), await s()); st(4); r.push(await s()); GW_PHASE.end(); r.push(await s()); return r; })()`);
+  assert.deepStrictEqual(n, [1, 1, 2, 2, 3, 4]);
+});
+
 (async () => {
   const b = await chromium.launch();
   let fail = 0;

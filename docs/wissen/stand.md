@@ -56,7 +56,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Programm ohne Geräte (30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
-- Offen: Der abonnierte Kalender zeigt weiter die Plan-Termine.
+- Abonnierter Kalender: Plan-Termine und Kurse fallen an den Tagen der Ausnahme aus (`EXDATE`), ihr Programm steht ganztägig da (`calPhase()`). Die Termine erzeugt `buildICS()` in der App, die Supabase-Funktion liefert sie nur aus.
 
 ## Apple-KI, Siri, Kamera
 
