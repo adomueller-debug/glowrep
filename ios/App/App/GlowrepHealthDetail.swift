@@ -873,6 +873,7 @@ enum SleepPlan {
 }
 
 struct SleepPlanCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(SleepPlan.wakeKey) private var wake = 420
     @AppStorage(SleepPlan.windKey) private var wind = 30
@@ -891,7 +892,9 @@ struct SleepPlanCard: View {
             HomeSectionTitle(text: "Schlafplan für heute Nacht")
             HomeCard {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 0) {
+                    // Große Schrift: Zeiten als Zeilen untereinander, sonst brachen Etikett und Uhrzeit (KI-Tester 2026-12-24)
+                    let cols: AnyLayout = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+                    cols {
                         column("Abschalten", t.wind, symbol: "sparkles")
                         column("Schlafenszeit", t.bed, symbol: "bed.double.fill")
                         column("Aufwachen", t.wake, symbol: "alarm.fill")
@@ -936,14 +939,24 @@ struct SleepPlanCard: View {
         Task { await SleepPlan.schedule(on: remind, wind: t.wind, bed: t.bed) }
     }
 
-    private func column(_ label: String, _ d: Date, symbol: String) -> some View {
-        VStack(spacing: 3) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(CoachMath.clock(d)).font(.title2.bold()).monospacedDigit()
-                .contentTransition(.numericText())
-                .animation(.snappy, value: d)
+    @ViewBuilder private func column(_ label: String, _ d: Date, symbol: String) -> some View {
+        let time = Text(CoachMath.clock(d)).font(.title2.bold()).monospacedDigit()
+            .contentTransition(.numericText())
+            .animation(.snappy, value: d)
+        if typeSize >= .xxxLarge {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                time.fixedSize()
+            }
+        } else {
+            VStack(spacing: 3) {
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                time
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
     }
 }
 

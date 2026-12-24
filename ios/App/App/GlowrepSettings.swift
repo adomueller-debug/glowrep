@@ -482,6 +482,7 @@ struct SettingLabel: View {
 struct ProfileEditor: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(GlowrepUser.key) private var name = ""
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @ObservedObject private var coach = GlowrepCoach.shared
@@ -626,8 +627,10 @@ struct ProfileEditor: View {
     }
 
     private var bodyCard: some View {
-        GlowCard("Körper", symbol: "figure.stand", color: .blue) {
-            HStack(alignment: .top, spacing: 10) {
+        // Große Schrift: Alter, Gewicht, Ziel untereinander, sonst wurde „62,5“ zu „6…“ (KI-Tester 2026-12-24)
+        let row: AnyLayout = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return GlowCard("Körper", symbol: "figure.stand", color: .blue) {
+            row {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Alter").font(.caption).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
