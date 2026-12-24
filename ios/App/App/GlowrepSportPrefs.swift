@@ -128,11 +128,11 @@ struct SportsPage: View {
             Section {
                 ForEach(prefs.picks) { p in
                     NavigationLink { SportDetailSettings(id: p.id) } label: {
-                        SportRow(id: p.id, title: p.name, sub: p.sub)
+                        SportPickRow(id: p.id, title: p.name, sub: p.sub)
                     }
                 }
                 Button { picking = true } label: {
-                    SportRow(id: nil, title: prefs.configured ? "Auswahl ändern" : "Sportarten auswählen", sub: nil)
+                    SportPickRow(id: nil, title: prefs.configured ? "Auswahl ändern" : "Sportarten auswählen", sub: nil)
                 }
                 .foregroundStyle(Glow.ink)
             } footer: {
@@ -144,7 +144,7 @@ struct SportsPage: View {
                 Section("In Apple Health gefunden") {
                     ForEach(found) { f in
                         HStack(spacing: 12) {
-                            SportRow(id: f.id, title: f.name, sub: "\(f.count)-mal in 30 Tagen")
+                            SportPickRow(id: f.id, title: f.name, sub: "\(f.count)-mal in 30 Tagen")
                             Spacer(minLength: 4)
                             Button("Dazu") { Task { await prefs.run("add(\(jsString(f.id)))", engine) } }
                                 .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
@@ -175,7 +175,7 @@ struct SportsPage: View {
     }
 }
 
-private struct SportRow: View {
+private struct SportPickRow: View {
     let id: String?
     let title: String
     let sub: String?
