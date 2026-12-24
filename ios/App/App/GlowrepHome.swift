@@ -524,6 +524,7 @@ final class HomeTraining: ObservableObject {
     @Published var title: String?
     @Published var exercises: [HomeExercise] = []
     @Published var muscles: [String: Double] = [:]   // Muskelgruppen des Trainings heute (Sätze, Hilfsmuskeln halb)
+    @Published var gear = false         // mindestens die halbe Einheit mit Gewicht oder Gerät
     @Published var minutes: Int?        // geschätzte Dauer, wie in Fitness
     @Published var time: String?        // geplante Uhrzeit aus den Kalender-Einstellungen
     @Published var started: Date?
@@ -552,11 +553,11 @@ final class HomeTraining: ObservableObject {
           var cd=today(),k=dayKeyFor(cd),d=DAYS[k],c=calTimes(),wd=new Date(cd+'T12:00').getDay(),s=d?S.sessions[sidFor(cd,k)]:null;
           var tm=parseISO(cd);tm.setDate(tm.getDate()+1);var td=iso(tm),tk=dayKeyFor(td),tD=DAYS[tk],twd=tm.getDay();
           var items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps,a:i.adj?1:0};}):[];
-          var da=d?dayAdj(cd,k):null,mus={};
+          var da=d?dayAdj(cd,k):null,mus={},gn=0,gw=0;
           if(d)dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).forEach(function(i){
-            var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;
+            var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;gn++;if((i.type||VT[i.ex]||'w')==='w')gw++;
             [[pm[0],1],[pm[1],.5]].forEach(function(q){(q[0]||[]).forEach(function(g){mus[g]=(mus[g]||0)+q[1]*(+i.sets||1);});});});
-          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,mus:mus,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
@@ -587,6 +588,7 @@ final class HomeTraining: ObservableObject {
             if v > 0 { groups[id] = v }
         }
         muscles = groups
+        gear = o["gear"] as? Bool ?? false
         var list = (o["acts"] as? [[String: Any]] ?? []).map {
             HomeAct(name: $0["n"] as? String ?? "Sport", sport: $0["sp"] as? String ?? "", minutes: ($0["min"] as? NSNumber)?.intValue ?? 60,
                     intensity: ($0["int"] as? NSNumber)?.intValue ?? 1, done: ($0["done"] as? Bool) ?? false, time: $0["t"] as? String)

@@ -29,6 +29,15 @@ test('jeder gemeldete Muskel zählt bei der Skulptur mit, jede Skulptur hat beid
   const names = parts.map(n => 'm_' + n).concat(parts.filter(n => !['bauch', 'bein'].includes(n)).map(n => 'w_' + n));
   names.forEach(n => ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${dir}/skulptur_${n}.imageset/skulptur_${n}_${m}.png`), n + m)));
 });
+test('Station nur bei Training mit Gewichten, jede Station hat beide Bilder', async p => {
+  assert.strictEqual((await load(p)).gear, true);
+  await p.evaluate(() => { const f = itemFor; window.itemFor = itemFor = (...a) => { const i = f(...a); return i && i.type !== 'cardio' ? Object.assign({}, i, { type: 'bw' }) : i; }; });
+  assert.strictEqual((await load(p)).gear, false);
+  const src = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHomeTiles.swift'), 'utf8'), dir = path.resolve(__dirname, '../ios/App/App/Assets.xcassets/HomeGear');
+  const names = [...src.matchAll(/"(geraet_[a-z]+)"/g)].map(m => m[1]);
+  assert.strictEqual(names.length, 7);
+  names.forEach(n => ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${dir}/${n}.imageset/${n}_${m}.png`), n + m)));
+});
 test('„Weniger Zeit“ verkürzt die Dauer', async p => {
   const a = await load(p);
   await p.evaluate(() => setDayAdj(3));
@@ -38,7 +47,7 @@ test('„Weniger Zeit“ verkürzt die Dauer', async p => {
 test('Ruhetag: keine Muskeln, keine Dauer', async p => {
   await p.evaluate(() => { S.profile.ovr = { [today()]: '' }; const f = dayKeyFor; window.dayKeyFor = dayKeyFor = d => d === today() ? null : f(d); hcClear(); });
   const o = await load(p);
-  assert.deepStrictEqual([o.key, o.mus, o.min], [null, {}, null]);
+  assert.deepStrictEqual([o.key, o.mus, o.min, o.gear], [null, {}, null, false]);
 });
 test('jede Sportart hat ein Bild in hell und dunkel', async p => {
   const tiles = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHomeTiles.swift'), 'utf8');
