@@ -123,7 +123,7 @@ struct HomeTodayInfo: Equatable {
             let a = train.acts[i]
             let rec = a.done ? sports.first { $0.sport == a.sport && $0.day == GlowrepShared.day(now) } : nil
             let plan = a.time.map { "\($0)\u{00A0}Uhr, \(HomeDuration.text(a.minutes))" } ?? "\(HomeDuration.text(a.minutes)) geplant"
-            return HomeTodayInfo(picture: .object(image(a.sport)), title: a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
+            return HomeTodayInfo(picture: .object(image(a.sport)), title: a.name == "Ski" ? "Ski fahren" : a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
                                  goto: rec.map { HomeTodayInfo.Goto.sport($0) } ?? HomeTodayInfo.Goto.training, act: i, session: rec?.id)
         }
         let next = train.nextTitle ?? train.nextActs.first
@@ -279,15 +279,14 @@ private struct HomeTray: View {
 }
 
 // Das Bild zeigt die passende Bewegung: kurzes Video in Schleife (HomeDreh/<Bildname>_l.mp4 und _d.mp4). Der Grund im Video ist genau
-// HomeTile.tray, es braucht deshalb keine Transparenz. Ohne Video (oder im Stromsparmodus) bleibt das stehende Bild.
+// HomeTile.tray, es braucht deshalb keine Transparenz. Läuft auch im Stromsparmodus (Jonas 2026-12-24). Ohne Video bleibt das stehende Bild.
 private struct HomeSpin: UIViewRepresentable {
     static let ratio: CGFloat = 480.0 / 432.0
     let url: URL
     let ready: () -> Void
 
     static func url(_ name: String, dark: Bool) -> URL? {
-        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return nil }
-        return Bundle.main.url(forResource: name + (dark ? "_d" : "_l"), withExtension: "mp4", subdirectory: "HomeDreh")
+        Bundle.main.url(forResource: name + (dark ? "_d" : "_l"), withExtension: "mp4", subdirectory: "HomeDreh")
     }
 
     func makeUIView(context: Context) -> HomeSpinView { HomeSpinView(url: url, ready: ready) }

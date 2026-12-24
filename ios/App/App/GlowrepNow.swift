@@ -98,6 +98,7 @@ final class NowState: ObservableObject {
     @Published var session: NowSession?
     @Published var weekKg: Double?
     @Published var goal = ""
+    @Published var whyNight = false        // „Warum?“ zum Abendsatz: zuerst die Schlaf-Tipps
     @Published var wegWhy: String?            // Einordnung fürs „Warum?“: Gewicht im 7-Tage-Schnitt und was fürs Ziel passt
     @Published private(set) var seen: [String]
 
@@ -402,7 +403,7 @@ enum NowEngine {
                 if now < b.bed {
                     return NowMoment(kind: .bed, label: "Gute Nacht", lead: "Um \(CoachMath.clock(b.bed)) ins Bett.",
                                      rest: "Dann schläfst du \(CoachMath.hm(b.need)) bis \(CoachMath.clock(b.wake))." + tomorrow,
-                                     meta: "Licht dimmen, Handy weg, Zimmer kühl.", night: true)
+                                     meta: "Zimmer auf \(SleepTips.room), Licht dimmen, Handy weg.", night: true)
                 }
                 let left = b.wake.timeIntervalSince(now) / 60
                 return NowMoment(kind: .night, label: "Gute Nacht", lead: "Zeit zu schlafen.",
@@ -671,7 +672,7 @@ struct NowHome: View {
         VStack(spacing: 10) {
             HomeTileRow {
                 HomeTodayTile(info: today) { open(today) }
-                HomeFormTile(stufe: TagesStufe.from(t), color: theme.day) { why = true }
+                HomeFormTile(stufe: TagesStufe.from(t), color: theme.day) { state.whyNight = false; why = true }
             }
             if !answersFirst(m), m.action != nil || m.secondary != nil { actions(m).padding(.vertical, 2) }
             HomeTileRow(stackAt: .xxLarge) {
@@ -710,7 +711,7 @@ struct NowHome: View {
         let meta: String? = [.training, .gym, .phase].contains(m.kind) ? nil : m.meta
         VStack(alignment: .leading, spacing: 0) {
             // Antippen zeigt, worauf der Satz beruht (Gemini-Abgleich: kein Blackbox-Satz)
-            Button { if m.kind == .sport { act(m) } else if !m.asks { why = true } } label: {
+            Button { if m.kind == .sport { act(m) } else if !m.asks { state.whyNight = m.night; why = true } } label: {
                 NowSentence(lead: line.0, rest: line.1).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1031,6 +1032,11 @@ struct NowWhySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if state.whyNight {
+                        Text("Gut einschlafen").font(.title3.weight(.semibold))
+                        list(SleepTips.all.map { Row(id: $0.title, symbol: $0.symbol, title: $0.title, text: $0.text) })
+                        Divider()
+                    }
                     if let st = TagesStufe.from(coach.today) {
                         Text("Tagesform: \(st.word)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     }
@@ -1067,22 +1073,7 @@ struct NowWhySheet: View {
                         .padding(.horizontal, 14)
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(rows) { r in
-                            HStack(alignment: .top, spacing: 12) {
-                                Image(systemName: r.symbol).font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(Glow.onSoft)
-                                    .frame(width: 32, height: 32).background(Glow.soft, in: Circle())
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(r.title).font(.subheadline.weight(.semibold))
-                                    Text(r.text).font(.subheadline).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
+                    list(rows)
                     Text("celado leitet den Satz mit festen Regeln aus diesen Werten ab. Die Apple-KI formuliert ihn höchstens um und erfindet keine Zahlen.")
                         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1094,6 +1085,45 @@ struct NowWhySheet: View {
         }
         .task { await muscles.load(engine) }
     }
+
+    private func list(_ items: [Row]) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(items) { r in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: r.symbol).font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Glow.onSoft)
+                        .frame(width: 32, height: 32).background(Glow.soft, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.title).font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(r.text).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+// MARK: - Schlaf-Tipps am Abend (Jonas 2026-12-24: konkret statt „Zimmer kühl“). Quellen: docs/wissen/stand.md
+struct SleepTips {
+    let title: String
+    let symbol: String
+    let text: String
+
+    static let room = "16 bis 18\u{00A0}°C"
+    static let all: [SleepTips] = [
+        SleepTips(title: "Zimmer: \(room)", symbol: "thermometer.medium",
+                  text: "Zum Einschlafen sinkt deine Körpertemperatur, ein kühles Zimmer hilft dabei. Frierst du, sind auch 20\u{00A0}°C in Ordnung. Unter 16\u{00A0}°C droht Schimmel, über 25\u{00A0}°C wird der Schlaf messbar schlechter."),
+        SleepTips(title: "Licht: 3 Stunden vorher dimmen", symbol: "lightbulb",
+                  text: "Helles Licht am Abend hält wach. Nachts sollte es im Zimmer so dunkel wie möglich sein."),
+        SleepTips(title: "Handy: nicht mit ins Bett", symbol: "iphone",
+                  text: "In einer Umfrage unter 45.000 Studierenden ging jede Stunde Bildschirm im Bett mit etwa 24 Minuten weniger Schlaf einher."),
+        SleepTips(title: "Dusche: warm, 1 bis 2 Stunden vorher", symbol: "shower",
+                  text: "Danach kühlt der Körper schneller ab. In Studien schliefen Menschen so im Schnitt etwa 10 Minuten schneller ein.")
+    ]
 }
 
 // MARK: - Passt heute nicht? Widerspruch mit einem Tipp, der Plan baut sich sofort um
