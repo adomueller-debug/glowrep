@@ -1,0 +1,58 @@
+// Tests Home-Kacheln: der JS-Ausdruck aus HomeTraining.load (GlowrepHome.swift) liefert Muskeln und Dauer von heute.
+// Start: node tests/home-kacheln.test.js
+const path = require('path');
+const fs = require('fs');
+const { chromium } = require('playwright');
+const assert = require('assert');
+const src = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHome.swift'), 'utf8');
+const js = src.slice(src.indexOf('final class HomeTraining')).match(/let js = """\n([\s\S]*?)\n\s*"""/)[1];
+const load = p => p.evaluate(x => JSON.parse(eval(x)), js);
+const T = [];
+const test = (name, fn) => T.push([name, fn]);
+
+test('Trainingstag: Muskeln mit Gewicht und Dauer wie in Fitness', async p => {
+  const o = await load(p);
+  assert.ok(o.key, 'Trainingstag');
+  assert.ok(Object.keys(o.mus).length > 2 && Object.values(o.mus).every(v => v > 0), JSON.stringify(o.mus));
+  assert.strictEqual(o.min, await p.evaluate(() => mins(dayDur(dayKeyFor(today()), today()).total)));
+});
+test('jeder gemeldete Muskel hat eine Fläche auf der Figur (außer Unterarme)', async p => {
+  const rec = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepMuscleRecovery.swift'), 'utf8');
+  const order = rec.slice(rec.indexOf('static let order')).split('\n    ]')[0], o = await load(p);
+  const miss = Object.keys(o.mus).filter(m => m !== 'fore' && !order.includes(`"${m}"`));
+  assert.deepStrictEqual(miss, []);
+});
+test('„Weniger Zeit“ verkürzt die Dauer', async p => {
+  const a = await load(p);
+  await p.evaluate(() => setDayAdj(3));
+  const b = await load(p);
+  assert.ok(b.min < a.min, `${a.min} -> ${b.min}`);
+});
+test('Ruhetag: keine Muskeln, keine Dauer', async p => {
+  await p.evaluate(() => { S.profile.ovr = { [today()]: '' }; const f = dayKeyFor; window.dayKeyFor = dayKeyFor = d => d === today() ? null : f(d); hcClear(); });
+  const o = await load(p);
+  assert.deepStrictEqual([o.key, o.mus, o.min], [null, {}, null]);
+});
+test('jede Sportart hat ein Bild in hell und dunkel', async p => {
+  const tiles = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHomeTiles.swift'), 'utf8');
+  const known = tiles.slice(tiles.indexOf('let known')).split(']')[0].match(/"([a-z0-9]+)"/g).map(x => x.slice(1, -1));
+  const dir = path.resolve(__dirname, '../ios/App/App/Assets.xcassets/HomeSport');
+  known.forEach(k => ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${dir}/sport_${k}.imageset/sport_${k}_${m}.png`), k + m)));
+  const all = await p.evaluate(() => Array.isArray(SPORTS) ? SPORTS.map(x => x.k || x.id || x[0]) : Object.keys(SPORTS));
+  assert.deepStrictEqual(all.filter(k => !known.includes(k)).sort(), ['andere', 'spazieren']);
+});
+
+(async () => {
+  const b = await chromium.launch(); let fail = 0;
+  for (const [name, fn] of T) {
+    const p = await b.newPage();
+    await p.route(/^https?:/, r => r.abort());
+    await p.clock.setFixedTime(new Date('2026-12-21T10:00:00'));
+    await p.goto('file://' + path.resolve(__dirname, '../index.html'));
+    await p.waitForFunction(() => typeof renderToday === 'function' && window.GW_ENDUR);
+    await p.evaluate(() => { localStorage.clear(); S.sessions = {}; S.profile.ovr = {}; hcClear(); });
+    try { await fn(p); console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, '\n     ', e.message.split('\n').slice(0, 4).join(' | ')); }
+    await p.close();
+  }
+  await b.close(); console.log(`${T.length - fail}/${T.length} bestanden`); process.exit(fail ? 1 : 0);
+})();

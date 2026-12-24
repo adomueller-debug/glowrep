@@ -5541,7 +5541,7 @@ struct GlowrepTour: View {
         Slide(title: "Willkommen bei celado", text: "Vier Bereiche: Home für deinen Tag, Fitness für dein Training, Trends für deine Entwicklung und Plan für Ziele und Trainingsplan.", art: 0),
         // Texte und Bilder passen zur App seit Dezember 2026 (Jonas 2026-12-15): Home „Dein Tag“, Training mit „Satz fertig“,
         // Trends als Satz, Plan mit Ziel-Zeile und Woche
-        Slide(title: "Dein Tag auf einen Blick", text: "Oben stehen Schlaf, Erholung und Belastung aus Apple Health. Darunter dein Tag: Training, Supplements und wann du ins Bett solltest.", art: 1),
+        Slide(title: "Dein Tag auf einen Blick", text: "Oben sagt dir ein Satz, was heute dran ist. Darunter Training, Tagesform, Schlaf, Erholung und Belastung, dazu Supplements und wann du ins Bett solltest.", art: 1),
         Slide(title: "Sätze in Sekunden", text: "Gewicht mit − und + anpassen, „Satz fertig“ tippen, die Pause läuft als Ring von selbst.", art: 2),
         Slide(title: "Fortschritt sehen", text: "Trends sagt dir in einem Satz, ob du stärker wirst. Rhythmus und Vergleich wischst du daneben an.", art: 3),
         Slide(title: "Dein Plan, deine Ziele", text: "Unter Plan steht oben dein Ziel, darunter deine Woche. Tippe ein Training an, um es zu verschieben.", art: 4),
