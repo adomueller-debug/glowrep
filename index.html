@@ -3064,6 +3064,14 @@ function baselineOf(ex) {
   const b = h[0].best; return Object.assign({ src: 'first', date: h[0].date }, b);
 }
 const metricOf = (b, t) => !b ? null : (t === 'w' || t === 'carry') ? b.kg : t === 'iso' ? b.sec : t === 'bw' ? b.reps : null;
+// Werte genau so, wie goalFrac sie vergleicht (vorher zeigte Trends „40 / 40 kg“ bei 0 %, weil die Anzeige rohe kg nahm)
+function goalVals(ex) {
+  const t = TRACK[ex].type, g = goalOf(ex); if (g == null) return null;
+  const R = t === 'w' ? planRepsOf(ex) : null, mv = b => t === 'w' ? kgAt(b, R) : metricOf(b, t);
+  const base = mv(baselineOf(ex)); if (base == null) return null;
+  const h = exHistory(ex), cur = h.length ? Math.max(base, ...h.map(x => mv(x.best) || 0)) : base;
+  return { base: Math.round(base * 2) / 2, cur: Math.round(cur * 2) / 2, goal: g };
+}
 function goalFrac(ex) {
   const t = TRACK[ex].type, g = goalOf(ex); if (g == null) return null;
   const R = t === 'w' ? planRepsOf(ex) : null, mv = b => t === 'w' ? kgAt(b, R) : metricOf(b, t);
@@ -4117,7 +4125,7 @@ function renderGA() {
     if (q.text || q.times || q.supps || q.cal || q.sports) h += gaExtraHTML(q);
     else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" data-unit="kg" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
     else h += `<div class="opts">${q.o.map(([v, l]) => `<button class="opt" data-ga="${v}" aria-pressed="${GA.a[q.k] === v}">${esc(l)}</button>`).join('')}</div>`;
-    bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal || (q.sports && (GA.a.sports || []).length) ? '' : (!q.sports && GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
+    bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 && !(typeof PG !== 'undefined' && PG.on) ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal || (q.sports && (GA.a.sports || []).length) ? '' : (!q.sports && GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
   } else {
     const a = GA.a, bwg = bwGoalFrom(a);
     const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' };
@@ -5927,7 +5935,8 @@ $('#shBot').addEventListener('click', e => {
   if (t.id === 'shClose2') { hideSheet(); return; }
   if (t.id === 'preSwap') { const i = +t.dataset.i; if (t.dataset.k === 'warm') GW.wswap(i); else GW.swap(i); return; }
   if (t.id === 'preDel') { const i = +t.dataset.i, k = t.dataset.k; hideSheet(); GW.rm(k === 'warm' ? 'warm' : 'ex', i); return; }
-  if (t.id === 'gaBack') { if (GA.step > 0) { GA.step--; renderGA(); } return; }
+  // Ersteinrichtung: von der ersten Zielfrage zurück zur letzten Plan-Frage (KI-Tester 2026-12-24: „Zurück“ war gesperrt)
+  if (t.id === 'gaBack') { if (GA.step > 0) { GA.step--; renderGA(); } else if (PG.on && pgFirstRun()) { PG.on = 0; WZ.step = 6; renderWizard(); $('#sheet').scrollTop = 0; } return; }
   if (t.id === 'gaNext') { const q = gaSteps()[GA.step]; if (q.sports) { if (!(GA.a.sports || []).length) return; GW_SPORTS.choose(GA.a.sports); GA.step++; renderGA(); return; } if (q.text || q.times || q.supps || q.cal) { gaReadExtra(q); GA.step++; renderGA(); return; } if (q.input) { const v = num($('#gaIn').value); if (v == null || v < 30 || v > 250) { toast(v == null ? 'Bitte dein Gewicht in kg eintragen' : 'Bitte ein Gewicht zwischen 30 und 250 kg eintragen'); return; } GA.a[q.k] = v; } else if (!GA.a[q.k]) return; GA.step++; renderGA(); return; }
   if (t.id === 'gaSave') {
     const a = GA.a; const before = overall().pct;

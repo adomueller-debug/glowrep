@@ -157,9 +157,11 @@ struct TrendHeader: View {
 struct TrendDelta: View {
     let text: String
     let up: Bool?
+    var dir: Bool?? = nil   // eigene Pfeilrichtung, wenn „gut“ nicht „mehr“ heißt (Gewicht beim Abnehmen)
     var body: some View {
+        let a: Bool? = dir ?? up
         HStack(spacing: 3) {
-            Image(systemName: up == true ? "arrow.up.right" : up == false ? "arrow.down.right" : "arrow.right").symbolA11y(up == true ? "arrow.up.right" : up == false ? "arrow.down.right" : "arrow.right")
+            Image(systemName: a == true ? "arrow.up.right" : a == false ? "arrow.down.right" : "arrow.right").symbolA11y(a == true ? "arrow.up.right" : a == false ? "arrow.down.right" : "arrow.right")
             Text(text)
         }
         .font(.caption.weight(.bold))
@@ -1379,6 +1381,7 @@ struct GoalRow: Identifiable {
 final class GoalData: ObservableObject {
     @Published var weights: [(Date, Double)] = []
     @Published var bwGoal: Double?
+    @Published var bwStart: Double?
     @Published var goals: [GoalRow] = []
     @Published var overall: Double?
     @Published var loaded = false
@@ -1386,9 +1389,9 @@ final class GoalData: ObservableObject {
     func load(_ engine: GlowrepEngine) async {
         let js = """
         (function(){try{var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).map(function(x){return [x.d,+x.kg];});
-          var g=[];Object.keys(TRACK).forEach(function(ex){var f=goalFrac(ex);if(f==null||!EX[ex])return;var t=TRACK[ex].type,h=exHistory(ex),base=metricOf(baselineOf(ex),t),cur=base;
-            h.forEach(function(x){var v=metricOf(x.best,t)||0;if(v>cur)cur=v;});g.push([ex,EX[ex].n,base,cur,goalOf(ex),t==='iso'?'s':t==='bw'?'Wdh.':'kg',f]);});
-          g.sort(function(a,b){return b[6]-a[6];});return JSON.stringify({bw:bw,goal:bwGoalVal(),g:g,ov:overall().pct});}catch(e){return '';}})()
+          var g=[];Object.keys(TRACK).forEach(function(ex){var f=goalFrac(ex),v=goalVals(ex);if(f==null||!v||!EX[ex])return;var t=TRACK[ex].type;
+            g.push([ex,EX[ex].n,v.base,v.cur,v.goal,t==='iso'?'s':t==='bw'?'Wdh.':'kg',f]);});
+          g.sort(function(a,b){return b[6]-a[6];});return JSON.stringify({bw:bw,goal:bwGoalVal(),start:num(S.profile.bwStart),g:g,ov:overall().pct});}catch(e){return '';}})()
         """
         guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { loaded = true; return }
@@ -1398,6 +1401,7 @@ final class GoalData: ObservableObject {
             return (date, kg)
         }
         bwGoal = n(o["goal"])
+        bwStart = n(o["start"])
         overall = n(o["ov"])
         goals = (o["g"] as? [[Any]] ?? []).map { a in
             GoalRow(id: a.first as? String ?? "", name: a.count > 1 ? a[1] as? String ?? "" : "",
@@ -1412,6 +1416,7 @@ struct GoalWeightDetail: View {
     @EnvironmentObject var engine: GlowrepEngine
     @StateObject private var data = GoalData()
     @State private var days = 90
+    @State private var addWeight = false     // Blatt „Messung eintragen“ (KI-Tester 2026-12-24: Seite bat ums Eintragen, hatte aber keinen Knopf)
 
     var body: some View {
         let since = days == 0 ? Date.distantPast : (Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date())
@@ -1440,10 +1445,13 @@ struct GoalWeightDetail: View {
                             Spacer()
                             if let f = first, let l = last, pts.count >= 2 {
                                 let d = l.1 - f.1
-                                let wantDown = (data.bwGoal ?? f.1) < f.1
+                                let ref = data.bwStart ?? f.1
+                                let wantDown = (data.bwGoal ?? ref) < ref
                                 let dt: String = TrendFmt.signed(d, TrendFmt.num(abs(d)) + " kg")
                                 let good: Bool? = abs(d) < 0.1 ? nil : ((d < 0) == wantDown)
-                                TrendDelta(text: dt, up: good)
+                                // Pfeil zeigt die Richtung, die Farbe ob das zum Ziel passt (vorher Pfeil hoch beim Abnehmen)
+                                let dir: Bool? = abs(d) < 0.1 ? nil : d > 0
+                                TrendDelta(text: dt, up: good, dir: dir)
                             }
                         }
                         if pts.count >= 2 {
@@ -1458,15 +1466,22 @@ struct GoalWeightDetail: View {
                                 }
                             }
                             .chartYScale(domain: .automatic(includesZero: false))
-                            .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15)); AxisValueLabel() } }
+                            .chartYAxis { AxisMarks(position: .trailing) { v in AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15)); AxisValueLabel { if let kg = v.as(Double.self) { Text(ProfileEditor.fmt(kg)) } } } }
+                            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisGridLine().foregroundStyle(Color.secondary.opacity(0.1)); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }
                             .frame(height: 170)
                         } else {
-                            Text("Trag dein Gewicht ein oder verbinde eine Waage mit Apple Health, dann siehst du hier deine Kurve.")
+                            Text(pts.isEmpty ? "Trag dein Gewicht ein oder verbinde eine Waage mit Apple Health, dann siehst du hier deine Kurve." : "Ab zwei Messungen siehst du hier deine Kurve.")
                                 .font(.footnote).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        Button { addWeight = true } label: {
+                            Label("Gewicht eintragen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.regular)
                         Divider()
                         HStack(spacing: 0) {
-                            TrendStat(value: first.map { "\(ProfileEditor.fmt($0.1)) kg" } ?? "–", label: "Start")
+                            // Start wie im Plan und auf Home: Gewicht beim Planstart, nicht die erste Messung im Zeitraum
+                            TrendStat(value: (data.bwStart ?? first?.1).map { "\(ProfileEditor.fmt($0)) kg" } ?? "–", label: "Start")
                             TrendStat(value: perWeek, label: "pro Woche")
                             TrendStat(value: data.bwGoal.map { "\(ProfileEditor.fmt($0)) kg" } ?? "–", label: "Ziel")
                         }
@@ -1505,12 +1520,23 @@ struct GoalWeightDetail: View {
         }
         .readableWidth()
         .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
+        .sheet(isPresented: $addWeight) {
+            WeightEntrySheet(start: data.weights.last?.1 ?? data.bwStart) { day, kg in
+                Task {
+                    await GlowrepHealth.shared.addManualWeight(engine, day: day, kilograms: kg)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    await data.load(engine)
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .trendPage("Ziel & Gewicht")
     }
 
+    // erst ab 3 Messungen über mindestens 10 Tage, sonst stand die Änderung von 2 Tagen als „pro Woche“ da
     private static func perWeek(_ pts: [(Date, Double)]) -> String {
-        guard pts.count >= 2, let f = pts.first, let l = pts.last else { return "–" }
-        let w = max(1.0, l.0.timeIntervalSince(f.0) / (7 * 86400))
+        guard pts.count >= 3, let f = pts.first, let l = pts.last, l.0.timeIntervalSince(f.0) >= 10 * 86400 else { return "–" }
+        let w = l.0.timeIntervalSince(f.0) / (7 * 86400)
         let d = (l.1 - f.1) / w
         return TrendFmt.signed(d, TrendFmt.num(abs(d)) + " kg")
     }
