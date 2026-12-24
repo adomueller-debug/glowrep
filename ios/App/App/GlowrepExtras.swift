@@ -44,6 +44,17 @@ enum GlowrepExtras {
             vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: 60, width: 1, height: 1)
             top.present(vc, animated: true)
             return true
+        // Backup als Datei teilen (Dateien, AirDrop, Mail). Der Download-Link der Web-App tat in der App nichts (KI-Tester 2026-12-24)
+        case "shareFile":
+            guard let name = body["name"] as? String, let text = body["data"] as? String, let top = topController() else { return false }
+            let safe = name.replacingOccurrences(of: "/", with: "-")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe.isEmpty ? "celado-backup.json" : safe)
+            do { try Data(text.utf8).write(to: url, options: .atomic) } catch { return false }
+            let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            vc.popoverPresentationController?.sourceView = top.view
+            vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+            top.present(vc, animated: true)
+            return true
         // Apple Watch (GlowrepWatch.swift)
         case "watchCtx": return GlowrepWatchLink.shared.sendContext(body["ctx"] as? String ?? "")
         case "watchTake": return GlowrepWatchLink.shared.pending()

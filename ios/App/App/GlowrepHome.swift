@@ -778,7 +778,7 @@ struct HealthPrimer: View {
                     row("bed.double.fill", "Schlaf", "wie lange und wie ruhig du geschlafen hast")
                     row("waveform.path.ecg", "HRV und Ruhepuls", "wie gut dein Körper sich erholt hat")
                     row("heart.fill", "Puls, Schritte, Trainings", "wie viel du heute schon geleistet hast")
-                    row("lock.fill", "Bleibt auf dem iPhone", "celado liest nur, schreibt nichts und schickt keine Gesundheitsdaten weg")
+                    row("lock.fill", "Bleibt auf dem iPhone", "celado speichert nur deine Trainings und dein Gewicht in Health und schickt keine Gesundheitsdaten weg")
                 }
                 Button { Task { await coach.requestAccess() } } label: {
                     Text("Weiter").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)

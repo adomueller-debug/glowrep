@@ -2522,6 +2522,8 @@ function askIdeas(tab) {
   const by = { home: [week, log, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: [rec, ex(top), log, year], setup: [bw, month, ex(top)] };
   return (by[tab] || [ex(top), month, bw, rec]).filter(Boolean);
 }
+// Übungen mit tiefer oder schneller Kniebeugung (Kniebeuge, Ausfallschritt, Sprünge, Beinstrecker)
+function kneeHeavy(id) { const n = normQ(id + ' ' + ((EX[id] && EX[id].n) || '')); return /squat|lunge|kniebeug|ausfall|sprung|jump|hops?\b|step ?up|aufsteig|legext|beinstreck|pistol|sissy|hackenschmidt|split|burpee|wallball|thruster/.test(n) && !/wallsit|wandsitz|kneewall|woodchop|holzhack/.test(n); }
 function pickList(q) {
   if (SH.prepAdd && SH.addMode) return prepPickList(q);
   const add = !!SH.addMode || !!SH.lib, base = add ? null : dayItems(SH.day)[SH.idx].ex, cur = add ? null : itemFor(SH.day, SH.idx, curDate()).ex;
@@ -2540,9 +2542,13 @@ function pickList(q) {
   if (cat === 'sim' && !nq && !add) {
     const keep = new Set([cur, base]), bf = FAM_OF[base];
     const sim = famCollapse(all.filter(id => simScore(base, id) > 0 || id === cur), keep).concat(bf == null ? [] : all.filter(id => FAM_OF[id] === bf && id !== base && id !== cur)).filter((x, i, A) => A.indexOf(x) === i);
-    const top = sim.filter(id => simScore(base, id) >= 3 || id === cur).sort(byName), more = sim.filter(id => !top.includes(id)).sort(byName);
-    h += `<div class="pick-g">Gleiche Bewegung</div>` + top.map(row).join('');
+    // Kniebeschwerden eingetragen: knielastige Übungen nicht oben vorschlagen, sondern getrennt und benannt (KI-Tester 2026-12-24)
+    const kneeBad = rehaOn() && rehaAreas().some(a => a === 'knee' || a === 'patella'), heavy = id => kneeBad && id !== cur && kneeHeavy(id);
+    const top = sim.filter(id => (simScore(base, id) >= 3 || id === cur) && !heavy(id)).sort(byName), more = sim.filter(id => !top.includes(id) && !heavy(id)).sort(byName), kh = sim.filter(heavy).sort(byName);
+    if (kneeBad && kh.length) h += `<div class="cap" style="padding:2px 4px 8px">Du hast Kniebeschwerden eingetragen. Übungen, die das Knie stark beugen, stehen deshalb unten.</div>`;
+    if (top.length) h += `<div class="pick-g">Gleiche Bewegung</div>` + top.map(row).join('');
     if (more.length) h += `<div class="pick-g">Gleicher Hauptmuskel</div>` + more.map(row).join('');
+    if (kh.length) h += `<div class="pick-g">Belastet das Knie stärker</div>` + kh.map(row).join('');
     h += `<button class="btn ghost pick-all" data-pcat="all">Alle Übungen anzeigen</button>`;
     return h;
   }
@@ -3935,7 +3941,10 @@ function renderSetup() {
 /* ---------- backup ---------- */
 async function exportBackup() {
   const data = JSON.stringify({ app: 'gymbuch', v: 1, exported: new Date().toISOString(), sessions: S.sessions, baselines: S.baselines, profile: S.profile }, null, 1);
-  const fn = `glowrep-backup-${today()}.json`;
+  const fn = `celado-backup-${today()}.json`;
+  // iPhone-App: iOS-Teilen-Blatt mit der Datei (der Download-Link unten bewirkt in der App nichts)
+  const W = window.webkit && window.webkit.messageHandlers;
+  if (W && W.glowrepAsk) { try { if (await W.glowrepAsk.postMessage({ type: 'extra', action: 'shareFile', name: fn, data })) return; } catch (e) { } toast('Export hat nicht geklappt'); return; }
   try {
     const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
     if (dl) { const r = await dl.save({ filename: fn, data }); if (r && r.status === 'saved') toast('Backup gespeichert'); return; }
@@ -7556,7 +7565,16 @@ function impLine(l) {
   return { sets, reps, unit, name };
 }
 function impText(text) {
-  const lines = String(text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  // Komma-Listen („Montag: Kniebeuge 3x8, Bankdrücken 3x10“) in einzelne Zeilen teilen; Dezimal-Kommas („2,5 kg“) bleiben (KI-Tester 2026-12-24: 0 Übungen erkannt)
+  const lines = [];
+  String(text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).forEach(l => {
+    const parts = l.split(/(?<!\d),|,(?!\d)|;/).map(x => x.trim()).filter(Boolean);
+    if (parts.length < 2) { lines.push(l); return; }
+    const c = parts[0].indexOf(':');
+    if (c > 0 && c < parts[0].length - 1) { lines.push(parts[0].slice(0, c + 1)); parts[0] = parts[0].slice(c + 1).trim(); }
+    else if (c < 0) { const m = parts[0].match(/^(\S+)\s+(.+)$/); if (m && IMP_WD.some(([re]) => re.test(normQ(m[1])))) { lines.push(m[1] + ':'); parts[0] = m[2]; } }
+    parts.forEach(x => lines.push(x));
+  });
   const days = []; let cur = null;
   const head = (title, wd) => { cur = { title: title.slice(0, 40), wd, items: [] }; days.push(cur); };
   lines.forEach(l => {
