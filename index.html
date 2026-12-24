@@ -3376,6 +3376,22 @@ function carryKg(s, sid, it, j, kg) {
     const el = document.querySelector(`#sheet .set[data-set="${k}"] input[data-f="kg"]`); if (el && document.activeElement !== el && SH.idx != null && itemFor(SH.day, SH.idx, curDate()).ex === it.ex) el.value = fmt(kg, 2);
   }
 }
+// Startgewicht fürs allererste Mal, geschätzt aus Körpergewicht und Erfahrung (Jonas 2026-12-24). Bewusst vorsichtig:
+// Anteil vom Körpergewicht je Muskelgruppe, mal Gerät (Kurzhantel = pro Hand), mal Erfahrung. Ohne Körpergewicht nichts.
+const START_G = { 'Beine': .5, 'Po & Beinbeuger': .5, 'Brust': .4, 'Rücken': .4, 'Schultern': .3, 'Arme': .25, 'Waden': .5, 'Rumpf': .15 };
+const START_EQ = { 'Langhantel': 1, 'Trap Bar': 1, 'Multipresse': .9, 'Maschine': 1, 'Kabel': .6, 'Kurzhantel': .3, 'Kettlebell': .4, 'SZ-Stange': .8, 'Landmine': .5, 'Hantelscheibe': .3 };
+function startKg(ex) {
+  const t = TRACK[ex]; if (!t || t.type !== 'w' || !EX[ex]) return null;
+  const bw = num(bwNow()) || num(S.profile.bwStart); if (!bw) return null;
+  const g = START_G[groupOf(ex)], e = START_EQ[eqOf(ex)]; if (g == null || e == null) return null;
+  const xp = { '1': 1, '2': 1.35, '3': 1.7 }[String(S.profile.exp || (S.profile.plan || {}).exp || '1')] || 1;
+  const iso = /fly|raise|ext|curl|kickback|pushdown|pullover|reverse|rear|facepull|shrug/.test(ex + ' ' + normQ(EX[ex].n)) ? .7 : 1;
+  const press = ex === 'legpress' ? 1.6 : 1;
+  let kg = bw * g * e * xp * iso * press;
+  const inc = incOf(ex, t.inc) || 2.5; kg = Math.max(inc, Math.round(kg / inc) * inc);
+  if (/^(Langhantel|Trap Bar)$/.test(eqOf(ex))) kg = Math.max(20, kg);
+  return kg;
+}
 function prefill0(it, sid, i) {
   const s = S.sessions[sid];
   const k = it.ex + ':' + i; if (SH.draft[k]) return SH.draft[k];
@@ -3384,7 +3400,7 @@ function prefill0(it, sid, i) {
   const prevToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d).pop() : null;
   if (last) { const a = last.all.filter(x => x && x.d); const src = a[i] || prevToday || a[a.length - 1]; v = Object.assign({}, src); v.d = 0; delete v.rir; if (!prevToday && it.type === 'w' && v.kg != null && painState(sid) === 'red') v.kg = Math.max(0, roundTo(v.kg * .8, incOf(it.ex, it.inc))); }
   else if (prevToday) v = Object.assign({}, prevToday);
-  else { const b = baselineOf(it.ex); if (b) v = { kg: b.kg, reps: b.reps, sec: b.sec }; }
+  else { const b = baselineOf(it.ex); if (b) v = { kg: b.kg, reps: b.reps, sec: b.sec }; else if (it.type === 'w') { const k0 = startKg(it.ex); if (k0 != null) v = { kg: k0 }; } }
   // Gewicht von heute zählt mehr als das vom letzten Mal: wer im ersten Satz mehr oder weniger nimmt, bekommt das auch in den nächsten (Jonas 2026-12-08)
   const kgToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d && !x.w && x.kg != null).pop() : null;
   if (kgToday && v.kg != null) v.kg = kgToday.kg;
@@ -4989,8 +5005,7 @@ const GW = window.GW = {
   warmOn(on) { const L = GW.sel(); if (!L) return; L.s.noWarm = on ? 0 : 1; if (!on) S.open.w = false; GW.touch(L); },
   // „Aufwärmen erledigt“: Teil abschließen, Dauer bleibt stehen
   endWarm() { const L = GW.live(); if (!L) return; const s = L.s; s.pend = Object.assign({}, s.pend, { w: 1 });
-    // Jonas 2026-12-08: „Aufwärmen erledigt“ hakt auch die noch offenen Aufwärmübungen ab
-    const now = Date.now(); s.warm = Object.assign({}, s.warm); PW(s).forEach(w => { if (wg(w) === 'w' && !warmSkipped(s, w) && !s.warm[w.ex]) s.warm[w.ex] = now; });
+    // Jonas 2026-12-24: „Restliches Aufwärmen überspringen“ zählt die offenen Übungen als nicht gemacht (vorher abgehakt, Entscheidung 12-08 ersetzt)
     if (s.focus && s.focus.startsWith('w:')) delete s.focus; s.ph = Object.assign({}, s.ph); if (!s.ph.w) s.ph.w = Date.now(); GW.touch(L); },
   // Wert eines Satzes ändern (k = Feld-Nummer)
   val(i, j, k, v) {

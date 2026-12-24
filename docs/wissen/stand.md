@@ -25,7 +25,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Fitness und Live-Training
 
-- Ohne Verlauf schlägt der Satz die untere Wiederholungszahl aus dem Plan vor (`prefill0`); Startgewichte gibt es noch nicht.
+- Ohne Verlauf schlägt der Satz die untere Wiederholungszahl aus dem Plan vor und ein vorsichtiges Startgewicht aus Körpergewicht, Muskelgruppe, Gerät und Erfahrung (`startKg`, Jonas 2026-12-24; Kurzhantel = pro Hand).
+- „Restliches Aufwärmen überspringen“ zählt offene Aufwärmübungen als nicht gemacht (Jonas 2026-12-24).
 - Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Pause schwebt unten (146).
 - Sätze mit − / +, löschen per Wischen, Supersatz per Menü (207, 208). Nur der erste Satz kann Aufwärmsatz sein (126).
 - Freies Training startet leer (182, 183). Übungen vor dem Start tauschen und entfernen (195).
