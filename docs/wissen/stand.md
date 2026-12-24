@@ -40,6 +40,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Trends
 
+- „Ziel & Gewicht“: Start ist überall `S.profile.bwStart` (Plan, Home, Trends). „pro Woche“ erst ab 3 Messungen über 10 Tage. Knopf „Gewicht eintragen“ direkt auf der Seite. Kraftziele zeigen die Werte aus `goalVals()`, genau wie `goalFrac()` rechnet.
 - Zeitraum für die ganze Seite; oben eine Antwort als Satz mit Kraft, Rhythmus, Vergleich (127). Darunter Liste mit Detailseiten (82).
 - Fitnessalter, „Aufgefallen“, Muskel-Erholung mit Figur (80, 190).
 

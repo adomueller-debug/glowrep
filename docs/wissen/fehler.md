@@ -48,6 +48,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 - **Eingabe still ersetzt** (KI-Tester 2026-12-24): Zielgewicht „66,569,5“ wurde ohne Hinweis durch den Vorschlag ersetzt. Ungültige Werte nie verwerfen, sondern am Feld sagen, was erwartet wird.
 - **Download-Link tut in der App nichts** (KI-Tester 2026-12-24): `a.download` funktioniert in der WebView nicht. Dateien über die Brücke ans iOS-Teilen-Blatt geben.
+- **Pfeil hoch beim Abnehmen** (KI-Tester 2026-12-24): `TrendDelta` zeigte mit dem Pfeil „gut“ statt der Richtung. Bei Werten, wo weniger gut ist, `dir:` mitgeben: Pfeil = Richtung, Farbe = gut oder schlecht.
+- **Zwei Startgewichte** (KI-Tester 2026-12-24): Trends nahm die erste Messung im Zeitraum, Plan `bwStart`. Ein Wert, eine Quelle.
 
 ## Datenverlust
 
