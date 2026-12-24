@@ -52,6 +52,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 ## Sportarten
 
 - „Deine Sportarten“ in den Einstellungen und bei der ersten Einrichtung („Was machst du außer Fitnessstudio?“): übliche Tage, Dauer, Saison, einplanen, für müde Muskeln zählen. Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan, aufgezeichnete Einheiten bleiben sichtbar.
+- Muskel-Erholung und Trainingsvorschläge zählen Einheiten aus Apple Health und von Hand abgehakten Sport der letzten 4 Tage (`endHand()`, Dauer und Intensität aus dem Eintrag). Steht dieselbe Sportart am selben Tag in Apple Health, zählt nur die Aufzeichnung. Alle Sportarten außer Yoga, Tischtennis und „Andere“ haben Muskeln (`END_MUS`). `actDone` merkt den Zeitpunkt des Hakens (alte Haken: 1). Der Erholungswert in Prozent kommt weiter nur aus Schlaf und Puls.
 - Taucht eine neue Sportart in Apple Health auf, fragt Home einmal. Nachtragen geht immer unter „Deine Sportarten“.
 - „Deine Apps und Uhren“ zeigt, welche Quellen in den letzten 30 Tagen wirklich Daten nach Apple Health geschrieben haben. App-Namen anderer Anbieter stehen nur dort.
 - Offen: Der abonnierte Kalender (Supabase-Funktion) beachtet Saison und „nicht einplanen“ noch nicht.
@@ -67,6 +68,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 ## Plan
 
 - Plan-Baukasten mit 7 Fragen oder im Gespräch (203). Bis 4 Tage Ganzkörper, Fachbegriffe nur aufklappbar (212).
+- Trainingsdauer 20, 30, 45, 60 oder 75+ Minuten, auch bei „Heute was anderes“. 20 Minuten baut `bkShort()`: 3 bis 4 Übungen, kurze Pausen, 4 Minuten Aufwärmen ohne Mobilisation.
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
 - Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
@@ -74,7 +76,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
 - Blatt mit drei Fragen (Was ist los? Bis wann? Was machst du trotzdem?), darunter jeder Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (oberste Zeile), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
-- Programm ohne Geräte (30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
+- Programm ohne Geräte (20, 30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
 - Abonnierter Kalender: Plan-Termine und Kurse fallen an den Tagen der Ausnahme aus (`EXDATE`), ihr Programm steht ganztägig da (`calPhase()`). Die Termine erzeugt `buildICS()` in der App, die Supabase-Funktion liefert sie nur aus.

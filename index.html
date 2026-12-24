@@ -1772,10 +1772,11 @@ const rehaLegacy = () => rehaOn() && !Array.isArray(S.profile.rehaAreas);
 const hasGroin = () => rehaOn() && rehaAreas().includes('groin');
 function rehaPlace() { const a = rehaAreas(); return a.length === 1 ? REHA[a[0]].p : 'die betroffene Stelle'; }
 function buildPrep() {
-  const L = [], w = S.profile.warm || 'erg', leg = rehaLegacy();
+  const L = [], w = S.profile.warm || 'erg', leg = rehaLegacy(), short = +(S.profile.bk || {}).min === 20;
   if (w === 'sets') L.push({ ex: 'warmsets', dose: '2 leichte Sätze: ca. 50 % × 10, dann 70 % × 5', g: 'w', sec: 150 });
-  else if (w !== 'none' && EX[w]) L.push({ ex: w, dose: '5–10 min locker', g: 'w', sec: 420 });
-  if (S.profile.mob !== false || leg) MOBI.forEach(m => L.push(Object.assign({ g: leg ? 'r' : 'w' }, m)));
+  // 20-Minuten-Plan: 4 Minuten Aufwärmen, ohne Mobilisation, sonst wären die 20 Minuten nicht zu schaffen (Jonas 2026-12-24)
+  else if (w !== 'none' && EX[w]) L.push({ ex: w, dose: short ? '4 min locker' : '5–10 min locker', g: 'w', sec: short ? 240 : 420 });
+  if (S.profile.mob !== false && !short || leg) MOBI.forEach(m => L.push(Object.assign({ g: leg ? 'r' : 'w' }, m)));
   if (leg) L.push({ ex: 'kneewall', dose: '10 pro Seite + Test', g: 'r', sec: 70 }, { ex: 'squeeze', dose: '3 × 5 s, ca. 70 %', g: 'r', sec: 45 });
   else if (rehaOn()) { const lv = rehaLvl(), A = rehaAreas(), cap = A.length > 1 ? 3 : 5; A.forEach(a => REHA[a].items.filter(it => it.st.includes(lv) && EX[it.ex]).slice(0, cap).forEach(it => { const o = L.find(x => x.ex === it.ex); if (o) { if (o.g === 'w') { o.g = 'r'; o.dose = it.dose; o.sec = it.sec; o.area = a; } return; } L.push({ ex: it.ex, dose: it.dose, g: 'r', sec: it.sec, area: a }); })); }
   WARM.length = 0; WARM.push(...L);
@@ -6287,8 +6288,20 @@ function bkPerWeek(days) {
   const G = ['Brust', 'Rücken', 'Schultern', 'Beine', 'Po & Beinbeuger'].map(g => m[g] || 0).filter(x => x > 0);
   return G.length ? Math.round(G.reduce((x, y) => x + y, 0) / G.length) : null;
 }
+// 20 Minuten (Jonas 2026-12-24): 3 bis 4 Übungen, kurze Pausen, Ergänzungen im Supersatz. Gemessen wie im Training (exSec), dazu 4 Minuten Aufwärmen
+function bkShort(items, a) {
+  const L = items.slice(0, 4), max = a.goal === 'strength' ? 90 : 60, t = () => L.reduce((x, it) => x + exSec(it), 0) / 60;
+  L.forEach(it => { it.rest = Math.min(it.rest || 0, max); it.sets = Math.min(it.sets, 3); });
+  for (let k = L.length - 1; t() > 15 && k >= 0; k--) L[k].sets = 2;
+  if (t() > 15 && a.ss !== false && L.length === 4) { L[2].ss = L[3].ss = 'S'; L[2].rest = 0; }
+  if (t() > 16 && L.length > 3) { const x = L.pop(); if (x.ss) { delete L[2].ss; L[2].rest = max; } }
+  // Kraftausdauer: auch mit drei Übungen zwei im Wechsel
+  if (a.goal === 'fit' && a.ss !== false && L.length === 3) { L[1].ss = L[2].ss = 'S'; L[1].rest = 0; }
+  return L;
+}
 // Zeitprobe: erst Supersätze (Ergänzungen paarweise), dann hinten kürzen, dann Sätze runter; bei viel Zeit mehr Sätze
 function bkFit(items, a, st) {
+  if (+a.min === 20) return bkShort(items, a);
   const budget = Math.max(20, (+a.min || 60) - 8), circuit = a.goal === 'fit', d = { items };
     const pair = () => { for (let j = 2; j + 1 < d.items.length; j += 2) { if (d.items[j].ss || d.items[j + 1].ss) continue; const l = String.fromCharCode(83 + (j >> 1) % 7); d.items[j].ss = l; d.items[j + 1].ss = l; d.items[j].rest = 0; } };
     if (circuit) pair();
@@ -6304,7 +6317,7 @@ const TODAY_G = [['chest', 'Brust', '', ['hpush', 'ipush']], ['back', 'Rücken',
   ['arms', 'Arme', 'Bizeps, Trizeps', ['bi', 'tri']], ['legs', 'Beine', 'Oberschenkel, Waden', ['squat', 'lunge', 'hcurl', 'quadx', 'calf']],
   ['glutes', 'Po', '', ['glute', 'hinge', 'abd']], ['core', 'Bauch', '', ['core']], ['full', 'Ganzer Körper', '', null]];
 function bkToday(groups, min, a) {
-  a = Object.assign({}, a || GW_BK.get(), { min: [30, 45, 60, 75].includes(+min) ? +min : 60 });
+  a = Object.assign({}, a || GW_BK.get(), { min: [20, 30, 45, 60, 75].includes(+min) ? +min : 60 });
   const G = TODAY_G.filter(g => (groups || []).includes(g[0])); if (!G.length) return null;
   const st = bkStyle(a); st.key = a.goal;
   const exp = +a.exp || 2, cap = (exp <= 2 || a.goal === 'fit' ? 6 : 7) + (a.min >= 75 && exp >= 2 ? 1 : 0);
@@ -6328,7 +6341,7 @@ const BK_XP = [['1', 'Ganz neu', 'Noch nie mit Gewichten trainiert'], ['2', 'Ein
 const BK_PLACES = [['gym', 'Fitnessstudio', 'Geräte, Kabelzug, Hanteln'], ['homedb', 'Zuhause mit Hanteln', 'Kurzhanteln oder Kettlebell'], ['homebw', 'Zuhause ohne Geräte', 'Nur dein Körpergewicht'], ['out', 'Draußen', 'Park, Klimmzugstange, Bank']];
 const BK_EQS = [['free', 'Freie Gewichte', 'Kurz- und Langhantel'], ['machine', 'Maschinen', 'Geführt, leicht zu lernen'], ['cable', 'Kabelzug', 'Gleichmäßiger Zug'], ['kb', 'Kettlebell', 'Schwungvoll, ganzer Körper'], ['bw', 'Eigengewicht', 'Liegestütze, Klimmzüge'], ['any', 'Egal, misch es', 'celado wählt passend aus']];
 const BK_FOCI = [['bal', 'Alles gleich', 'Ausgewogen für den ganzen Körper'], ['lower', 'Beine und Po', 'Mehr Sätze für Beine und Po'], ['upper', 'Oberkörper', 'Brust, Rücken, Schultern'], ['arms', 'Arme und Schultern', 'Mehr Sätze für Bizeps, Trizeps und Schultern'], ['core', 'Bauch und Rücken', 'Stabiler Rumpf']];
-const BK_MINS = [[30, '30 Min'], [45, '45 Min'], [60, '60 Min'], [75, '75+ Min']];
+const BK_MINS = [[20, '20'], [30, '30'], [45, '45'], [60, '60'], [75, '75+']];
 const BK2GA = { muscle: 'muscle', strength: 'strength', fat: 'recomp', fit: 'fit', health: 'health' };
 const BK_IC = (d) => `<span class="row-ic"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#5B7AA0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`;
 const BK_ICONS = {
@@ -6374,7 +6387,8 @@ function bkWhy(B) {
   else if (a.goal === 'fit') out.push('Kraftausdauer im Zirkel: viele Wiederholungen, kurze Pausen, je zwei Übungen im Wechsel.');
   else if (a.goal === 'health') out.push('Alle großen Muskeln mit 10–15 Wiederholungen, ohne bis an die Grenze zu gehen.');
   else out.push(`${st.reps} Wiederholungen mit 1–2 Wiederholungen Reserve bringen den meisten Muskelzuwachs.`);
-  out.push(B.split === 'full' ? `Ganzkörper: jeder Muskel kommt ${n}-mal pro Woche dran.` : 'Jeder Muskel kommt 2-mal pro Woche dran, jedes Training bleibt kürzer.');
+  if (+B.a.min === 20) out.push('20 Minuten: wenige große Übungen mit kurzen Pausen. Die großen Muskeln kommen zuerst, kleine nicht jede Woche.');
+  else out.push(B.split === 'full' ? `Ganzkörper: jeder Muskel kommt ${n}-mal pro Woche dran.` : 'Jeder Muskel kommt 2-mal pro Woche dran, jedes Training bleibt kürzer.');
   if (a.goal !== 'fit' && B.days.some(d => d.items.some(it => it.ss))) out.push(`Damit alles in ${a.min} Minuten passt, laufen einige Übungen als Supersatz.`);
   return out.join(' ');
 }
@@ -6382,7 +6396,7 @@ function bkWhy(B) {
 const BK_TYPES = [['Hypertrophie', 'Muskelaufbau: 6–15 Wiederholungen, kurz vor der Grenze, 10–20 Sätze pro Muskel und Woche.'], ['Maximalkraft', 'Stärker werden: 1–6 schwere Wiederholungen, lange Pausen, Technik zuerst.'], ['Kraftausdauer', 'Länger durchhalten: 15–25 Wiederholungen, kurze Pausen, oft im Zirkel.'], ['Gesundheitstraining', 'Alle großen Muskeln, 10–15 Wiederholungen mit Reserve, schont Gelenke.']];
 function bkInfo(B) {
   const st = B.style, a = B.a, ex = B.days.reduce((t, d) => t + d.items.length, 0) / Math.max(1, B.days.length);
-  return { term: st.term, rows: [['Trainingsart', st.term], ['Wiederholungen', `${st.reps} pro Satz, ${st.rir} Wiederholungen Reserve`], ['Pause', st.rest >= 60 && st.rest % 60 === 0 ? `${st.rest / 60} Min bei Grundübungen` : `${st.rest} s bei Grundübungen`], ['Sätze pro Muskel', st.perWeek ? `${st.perWeek} pro Woche` : '–'], ['Häufigkeit', `jeder Muskel ${B.split === 'full' ? B.days.length : 2}-mal pro Woche`], ['Übungen', `ca. ${Math.round(ex)} pro Training`]],
+  return { term: st.term, rows: [['Trainingsart', st.term], ['Wiederholungen', `${st.reps} pro Satz, ${st.rir} Wiederholungen Reserve`], ['Pause', st.rest >= 60 && st.rest % 60 === 0 ? `${st.rest / 60} Min bei Grundübungen` : `${st.rest} s bei Grundübungen`], ['Sätze pro Muskel', st.perWeek ? `${st.perWeek} pro Woche` : '–'], ['Häufigkeit', +B.a.min === 20 ? 'große Muskeln zuerst' : `jeder Muskel ${B.split === 'full' ? B.days.length : 2}-mal pro Woche`], ['Übungen', `ca. ${Math.round(ex)} pro Training`]],
     types: BK_TYPES.map(([t, d]) => ({ t, d, on: t === String(st.term).split(' ')[0] })), src: 'Grundlage: Empfehlungen des American College of Sports Medicine (2026) zu Krafttraining.' };
 }
 function bkInfoHTML(B) {
@@ -6431,8 +6445,8 @@ function renderWizard() {
   } else if (WZ.step === 2) {
     const B = bkBuild(wzAnswers()), avg = B.days.length ? Math.round(B.days.reduce((x, d) => x + d.items.length, 0) / B.days.length) : 0;
     h += `<h1 class="ex-name">Wann trainierst du?</h1><p class="cap" style="font-size:15px;margin:0">Wähle 2 bis 6 Tage. Du kannst sie später jederzeit ändern.</p><div class="opts wz-days">${WD_ORDER.map(w => `<button class="opt" data-wzd="${w}" aria-pressed="${WZ.days.includes(w)}">${WD[w]}</button>`).join('')}</div>`;
-    h += `<div class="row-name" style="margin-top:6px">Wie lange pro Training?</div><div class="seg" style="grid-template-columns:repeat(4,1fr)">${BK_MINS.map(([v, t]) => `<button data-wzm="${v}" aria-pressed="${WZ.min === v}"><b>${t}</b></button>`).join('')}</div>`;
-    if (WZ.days.length >= 2 && WZ.days.length <= 6 && avg) h += `<div class="hint"><div>Bei ${WZ.min} Minuten passen etwa ${avg} Übungen samt Aufwärmen. Jeder Muskel kommt mindestens 2-mal pro Woche dran.</div></div>`;
+    h += `<div class="row-name" style="margin-top:6px">Wie viele Minuten pro Training?</div><div class="seg" style="grid-template-columns:repeat(5,1fr)">${BK_MINS.map(([v, t]) => `<button data-wzm="${v}" aria-pressed="${WZ.min === v}"><b>${t}</b></button>`).join('')}</div>`;
+    if (WZ.days.length >= 2 && WZ.days.length <= 6 && avg) h += `<div class="hint"><div>Bei ${WZ.min} Minuten passen etwa ${avg} Übungen samt Aufwärmen. ${WZ.min === 20 ? 'Kurze Pausen, die großen Muskeln zuerst.' : 'Jeder Muskel kommt mindestens 2-mal pro Woche dran.'}</div></div>`;
     if (WZ.days.length < 2 || WZ.days.length > 6) off();
   } else if (WZ.step === 3) {
     h += `<h1 class="ex-name">Wo trainierst du?</h1><div class="opts">${BK_PLACES.map(opt('wzp', WZ.place, 1)).join('')}</div>`;
@@ -6949,7 +6963,7 @@ function actAutoSet(dt, id, on) {
 }
 function actToggle(dt, id) {
   const was = actDone(dt, id), m = S.profile.actDone = Object.assign({}, S.profile.actDone), day = m[dt] = Object.assign({}, m[dt]);
-  if (was) { delete day[id]; if ((actAuto().on[dt] || {})[id]) actAutoSet(dt, id, false); } else day[id] = 1;
+  if (was) { delete day[id]; if ((actAuto().on[dt] || {})[id]) actAutoSet(dt, id, false); } else day[id] = Date.now();   // Zeitpunkt für die Muskel-Erholung (endHand), ältere Haken sind 1
   if (!Object.keys(day).length) delete m[dt];
   return !was;
 }
@@ -7317,7 +7331,7 @@ window.GW_TODAY = {
     const m = +((S.profile.bk || {}).min);
     const own = !!t && isFree(key) && !phaseSess(d);   // Programm einer Ausnahme gehört GW_PHASE
     return { can: !t && plan && !logged && !needsSetup(), active: own, undo: own && !logged,
-      title: t ? t.title : '', from: t ? t.from : plan ? dayName(key) : '', min: [30, 45, 60, 75].includes(m) ? m : 60 };
+      title: t ? t.title : '', from: t ? t.from : plan ? dayName(key) : '', min: [20, 30, 45, 60, 75].includes(m) ? m : 60 };
   },
   preview(groups, min) {
     const t = bkToday(groups, min); if (!t) return { ok: false, why: 'Wähle mindestens eine Muskelgruppe.' };
@@ -7354,7 +7368,7 @@ const PHASE_SLOTS = [
   [['firehydrant', 'cossack'], ['cossack', 'firehydrant']], [['mountain', 'legraise', 'bicycle'], ['bicycle', 'mountain', 'hollow', 'legraise']]];
 function phaseItems(date, min) {
   const adv = (+GW_BK.get().exp || 2) > 2 ? 1 : 0, long = +min >= 45, n = Math.round(parseISO(date).getTime() / 864e5);   // gleicher Tag = gleiches Training
-  const L = PHASE_SLOTS.slice(0, long ? 7 : 5).map((x, i) => {
+  const L = PHASE_SLOTS.slice(0, long ? 7 : +min === 20 ? 4 : 5).map((x, i) => {
     const C = x[adv], ex = C[(n + i) % C.length], iso = TRACK[ex].type === 'iso', o = { ex, sets: 3, reps: iso ? '30–45' : ex === 'airsquat' ? '15–20' : adv ? '10–15' : '8–12', rir: iso ? '–' : '1–2', type: iso ? 'iso' : 'bw', rest: 45 };
     if (TRACK[ex].side) o.side = 1; return o;
   });
@@ -7387,7 +7401,7 @@ function phaseNorm(p) {
   if (!p || !PHASE_KIND[p.kind] || !/^\d{4}-\d\d-\d\d$/.test(p.from || '') || !/^\d{4}-\d\d-\d\d$/.test(p.to || '')) return null;
   if (p.from < today() || p.to < p.from || p.to > addDays(p.from, PHASE_MAX - 1)) return null;
   const from = p.from === today() && phaseWork(today()) ? addDays(today(), 1) : p.from; if (p.to < from) return null;
-  return { kind: p.kind, from, to: p.to, train: clamp(Math.round(+p.train || 0), 0, 7), min: +p.min >= 45 ? 45 : 30, reha: !!p.reha && phaseReha().length > 0, sp: SPORT[p.sp] ? p.sp : null, days: p.days || {} };
+  return { kind: p.kind, from, to: p.to, train: clamp(Math.round(+p.train || 0), 0, 7), min: +p.min >= 45 ? 45 : +p.min === 20 ? 20 : 30, reha: !!p.reha && phaseReha().length > 0, sp: SPORT[p.sp] ? p.sp : null, days: p.days || {} };
 }
 // Trainings pro Kalenderwoche verteilen: zuerst auf Plan-Tage, sonst mit möglichst viel Abstand
 function phasePlan(p) {
@@ -7481,21 +7495,46 @@ window.GW_PHASE = {
 /* ---------- Touren und andere Ausdauer aus Apple Health (Jonas 2026-12-24) ----------
    Die Einheiten kommen vom iPhone und bleiben nur im Speicher (Gesundheitsdaten, S.profile geht auf den Server).
    Sie zählen wie Kraftsätze in recContrib. Spec: docs/superpowers/specs/2026-12-24-touren-kraftplan-design.md */
-const END = { all: [], get list() { return this.all.filter(e => sportCounts(e.sp)); } };   // nur gewählte Sportarten
+const END = { all: [], get list() { return this.all.concat(endHand()).filter(e => sportCounts(e.sp)); } };   // nur gewählte Sportarten
 const END_MUS = {
   rad: { quad: 1, glute: .8, ham: .5, calf: .5 }, joggen: { calf: 1, quad: .8, ham: .7, glute: .6 },
   wandern: { quad: .7, glute: .6, calf: .6 }, spazieren: { quad: .7, glute: .6, calf: .6 },
   ski: { quad: 1, glute: .7, ham: .4, calf: .3 }, langlauf: { quad: 1, glute: .7, ham: .4, calf: .3 },
-  schwimmen: { lat: 1, delt: .7, upback: .6, tri: .4 }, rudern: { lat: .8, upback: .8, quad: .8, glute: .6 }
+  schwimmen: { lat: 1, delt: .7, upback: .6, tri: .4 }, rudern: { lat: .8, upback: .8, quad: .8, glute: .6 },
+  // Weitere Sportarten, seit von Hand Abgehaktes zählt (Jonas 2026-12-24). Yoga, Tischtennis und „Andere“ ermüden keine Muskeln messbar
+  fussball: { quad: 1, ham: .8, calf: .8, glute: .6 }, handball: { quad: .8, calf: .7, delt: .7, glute: .5 }, basketball: { quad: 1, calf: .9, glute: .6 },
+  volleyball: { quad: .8, calf: .7, delt: .7 }, hockey: { quad: 1, glute: .7, ham: .6 }, tennis: { quad: .7, calf: .7, delt: .6 }, padel: { quad: .7, calf: .7, delt: .5 },
+  badminton: { quad: .8, calf: .8, delt: .5 }, klettern: { lat: 1, upback: .7, bi: .8 }, kampfsport: { quad: .7, delt: .8, calf: .5 }, tanzen: { quad: .6, calf: .7 }, hiit: { quad: 1, glute: .7, delt: .5 }
 };
-const END_FAC = { rad: .8, joggen: 1.3, schwimmen: .9, rudern: 1.1, langlauf: 1.2, wandern: .6, ski: .5, spazieren: .2 };   // Härte je Minute, wenn der Puls fehlt
+const END_FAC = { rad: .8, joggen: 1.3, schwimmen: .9, rudern: 1.1, langlauf: 1.2, wandern: .6, ski: .5, spazieren: .2,
+  fussball: 1, handball: 1.1, basketball: 1, volleyball: .6, hockey: 1, tennis: .7, padel: .7, badminton: .8, klettern: .7, kampfsport: 1, tanzen: .5, hiit: 1.4 };   // Härte je Minute, wenn der Puls fehlt
 const END_WORD = { rad: 'Rad', joggen: 'Laufen', wandern: 'Wandern', spazieren: 'Gehen', ski: 'Ski', langlauf: 'Langlauf', schwimmen: 'Schwimmen', rudern: 'Rudern' };
-const END_NAME = { quad: 'Oberschenkel', glute: 'Po', ham: 'Beinbeuger', calf: 'Waden', lat: 'Rücken', upback: 'Oberer Rücken', delt: 'Schultern', tri: 'Trizeps' };
+const endWord = sp => END_WORD[sp] || SPORT[sp][1];
+const END_NAME = { bi: 'Bizeps', quad: 'Oberschenkel', glute: 'Po', ham: 'Beinbeuger', calf: 'Waden', lat: 'Rücken', upback: 'Oberer Rücken', delt: 'Schultern', tri: 'Trizeps' };
 const END_LEAD = { Beine: 'Deine Beine sind', Po: 'Dein Po ist', Waden: 'Deine Waden sind', 'Rücken': 'Dein Rücken ist', Schultern: 'Deine Schultern sind', Arme: 'Deine Arme sind' };
 const END_FRESH = .5, END_OK = .3;
 // Sätze-Äquivalente einer Einheit
-const endSets = e => Math.min(10, (e.load != null ? e.load : e.min * END_FAC[e.sp]) * (e.easy ? .5 : 1) / 30);
+const endSets = e => Math.min(10, (e.load != null ? e.load : e.min * END_FAC[e.sp]) * (e.easy ? .5 : e.hard ? 1.3 : 1) / 30);
 const endHours = k => SMALL_MUS.includes(k) ? 48 : 72;
+// Von Hand abgehakter Sport der letzten 4 Tage (Jonas 2026-12-24): Dauer und Intensität aus dem Eintrag. Steht dieselbe Sportart
+// an dem Tag schon aus Apple Health da, zählt nur die Aufzeichnung.
+const END_LIGHT = 'glowrep.endur.light';   // „War locker“ für von Hand Abgehaktes, nur auf dem iPhone
+const endLight = () => { try { return JSON.parse(localStorage.getItem(END_LIGHT)) || []; } catch (e) { return []; } };
+function endHand() {
+  const out = [], td = today(), light = endLight(), same = sp => sp === 'langlauf' ? 'ski' : sp;
+  for (let i = 0; i <= 4; i++) {
+    const d = addDays(td, -i), D = (S.profile.actDone || {})[d]; if (!D) continue;
+    actsFor(d).forEach(a => {
+      const v = D[a.id], min = +a.min || 60; if (!v || !END_MUS[a.sp] || min < (a.sp === 'spazieren' ? 60 : 20)) return;
+      if (END.all.some(e => same(e.sp) === a.sp && iso(new Date(e.end)) === d)) return;
+      // Zeitpunkt: am selben Tag abgehakt = dann, sonst geplante Uhrzeit plus Dauer, sonst abends
+      const t = v > 1e12 && iso(new Date(v)) === d ? v : new Date(d + 'T' + (calT('a:' + a.id) || '18:00')).getTime() + (calT('a:' + a.id) ? min * 6e4 : 0);
+      const id = 'hand:' + d + ':' + a.id;
+      out.push({ id, sp: a.sp, end: Math.min(t, Date.now()), min, load: null, easy: +a.int === 1 || light.includes(id), hard: +a.int === 3 });
+    });
+  }
+  return out;
+}
 function endurContrib(C, now, only) {
   END.list.forEach(e => {
     if (e.end > now || now - e.end > 4 * 864e5 || (only && e.id !== only)) return;
@@ -7549,8 +7588,9 @@ function endText(h) {
   const own = dayName(h.key, h.d), to = h.to ? endDay(h.to, h.d) : '', other = h.to ? dayName(h.kb, h.to) : '';
   let t = Date.now(); for (let i = 0; i < 48 && h.m.some(k => recAt(recContrib(t)[k], t) > END_OK); i++) t += 2 * 36e5;
   const ud = iso(new Date(t));
-  return { mode: h.mode, ids: h.ids, lead: (END_LEAD[reg] || 'Deine Muskeln sind') + ' noch müde.',
-    rest: `${when} ${endDur(e.min)} ${END_WORD[e.sp]}. ` + (h.to ? (own === other ? `Heute lieber das Training von ${to === 'morgen' ? to : WD[parseISO(h.to).getDay()]}.` : `Heute lieber ${other}, ${own} ${to}.`) : `Mach heute die Übungen für ${reg} etwas leichter.`),
+  const hand = h.ids.filter(i => i.startsWith('hand:')).map(i => END.list.find(x => x.id === i)).filter(Boolean).map(x => { const d = iso(new Date(x.end)); return { n: `${SPORT[x.sp][1]}, ${d === td ? 'heute' : d === addDays(td, -1) ? 'gestern' : WD[parseISO(d).getDay()]}`, sub: `${endDur(x.min)}, von Hand abgehakt` }; });
+  return { mode: h.mode, ids: h.ids, hand, lead: (END_LEAD[reg] || 'Deine Muskeln sind') + ' noch müde.',
+    rest: `${when} ${endDur(e.min)} ${endWord(e.sp)}. ` + (h.to ? (own === other ? `Heute lieber das Training von ${to === 'morgen' ? to : WD[parseISO(h.to).getDay()]}.` : `Heute lieber ${other}, ${own} ${to}.`) : `Mach heute die Übungen für ${reg} etwas leichter.`),
     btn: h.to ? (to === 'morgen' ? 'Mit morgen tauschen' : `Mit ${WD[parseISO(h.to).getDay()]} tauschen`) : '', ease: reg + ' leichter',
     until: ((END_LEAD[reg] || 'Deine Muskeln sind').replace(/ sind$/, ' brauchen').replace(/ ist$/, ' braucht')) + ' noch bis etwa ' + (ud === td ? 'heute Abend' : ud === addDays(td, 1) ? 'morgen' : WD[parseISO(ud).getDay()]) + ' Erholung.' };
 }
@@ -7573,6 +7613,7 @@ window.GW_ENDUR = {
   ease() { const h = endHint(today()); if (!h) return false; endEase(h); endDone(); return true; },
   unease() { if (!S.profile.legAdj) return false; S.profile.legAdj = Object.assign({}, S.profile.legAdj); delete S.profile.legAdj[today()]; if (!Object.keys(S.profile.legAdj).length) delete S.profile.legAdj; localStorage.setItem(END_SKIP, today()); endDone(); return true; },
   skip() { localStorage.setItem(END_SKIP, today()); return true; },
+  light(ids) { localStorage.setItem(END_LIGHT, JSON.stringify([...new Set(endLight().concat((ids || []).filter(i => String(i).startsWith('hand:'))))].slice(-50))); hcClear(); return true; },
   // Die nächsten 7 Tage ordnen: dieselben Regeln der Reihe nach, von Hand verschobene Tage bleiben
   adjust() {
     const td = today(), before = endSnap(), used = {}, kind = {}, from = {};

@@ -17,7 +17,7 @@ enum TodayAlt {
         TodayGroup(id: "shoulders", label: "Schultern", sub: ""), TodayGroup(id: "arms", label: "Arme", sub: "Bizeps, Trizeps"),
         TodayGroup(id: "legs", label: "Beine", sub: "Oberschenkel, Waden"), TodayGroup(id: "glutes", label: "Po", sub: ""),
         TodayGroup(id: "core", label: "Bauch", sub: ""), TodayGroup(id: "full", label: "Ganzer Körper", sub: "")]
-    static let minutes = [30, 45, 60, 75]
+    static let minutes = [20, 30, 45, 60, 75]
 
     static func js(_ groups: [String], _ min: Int) -> String {
         "[" + groups.map { jsString($0) }.joined(separator: ",") + "],\(min)"
@@ -167,9 +167,9 @@ struct TodayAltSheet: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 ForEach(TodayAlt.groups) { g in tile(g) }
             }
-            Text("Wie viel Zeit hast du?").font(.headline).padding(.top, 8)
+            Text("Wie viele Minuten hast du?").font(.headline).padding(.top, 8)
             Picker("Zeit", selection: $min) {
-                ForEach(TodayAlt.minutes, id: \.self) { m in Text(m == 75 ? "75+ Min" : "\(m) Min").tag(m) }
+                ForEach(TodayAlt.minutes, id: \.self) { m in Text(m == 75 ? "75+" : "\(m)").tag(m).accessibilityLabel(m == 75 ? "75 Minuten oder mehr" : "\(m) Minuten") }
             }
             .pickerStyle(.segmented)
             Text("Vorbelegt mit deiner üblichen Zeit.").font(.footnote).foregroundStyle(.secondary)
@@ -275,6 +275,7 @@ enum TodayWords {
         if let m = t.range(of: #"(\d{2,3})\s*(min|minuten)"#, options: .regularExpression), let n = Int(t[m].prefix { $0.isNumber }) {
             return TodayAlt.minutes.min { abs($0 - n) < abs($1 - n) }
         }
+        if t.contains("viertelstunde") || t.contains("viertel stunde"), !t.contains("dreiviertel") { return 20 }
         if t.contains("halbe stunde") { return 30 }
         if t.contains("dreiviertel stunde") { return 45 }
         if t.contains("stunde") { return 60 }
@@ -319,7 +320,7 @@ enum TodayWords {
             let lists = [
                 (name: "absicht", desc: "Was die Person will", from: ["Frage zu meinen Daten", "Heute ein anderes Training machen"], max: 1),
                 (name: "gruppen", desc: "Muskelgruppen für heute, nur wenn genannt", from: TodayAlt.groups.map(\.label), max: 7),
-                (name: "minuten", desc: "Zeit für das Training, nur wenn genannt", from: ["30", "45", "60", "75"], max: 1)]
+                (name: "minuten", desc: "Zeit für das Training, nur wenn genannt", from: ["20", "30", "45", "60", "75"], max: 1)]
             do {
                 let c = try await CeladoAI.choose(session, prompt: s, lists: lists)
                 guard c.lists["absicht"]?.first == "Heute ein anderes Training machen" else { return nil }
