@@ -431,10 +431,9 @@ struct SportDayList: View {
     let day: String
     @ObservedObject private var store = SportStore.shared
     @Environment(\.openSport) private var openSport
-    @State private var old: [SportSession] = []     // Tage vor den geladenen 30
 
     var body: some View {
-        let list = (store.recent.filter { $0.day == day } + old.filter { o in o.day == day && !store.recent.contains { $0.id == o.id } }).sorted { $0.start < $1.start }
+        let list = store.day(day)
         VStack(alignment: .leading, spacing: 8) {
             if !list.isEmpty {
                 HomeSectionTitle(text: "Gemacht")
@@ -447,11 +446,7 @@ struct SportDayList: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
         }
-        .task(id: day) {
-            old = []
-            guard day < CoachMath.addDays(GlowrepShared.day(Date()), -29), let from = GlowrepShared.date(day, time: "00:00") else { return }
-            old = await store.sessions(from: from, to: from.addingTimeInterval(86400))
-        }
+        .task(id: day) { await store.loadDay(day) }
     }
 }
 

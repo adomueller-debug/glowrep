@@ -369,6 +369,7 @@ struct TabScreen: View {
     let tabID: String
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
+    @ObservedObject private var sport = SportStore.shared   // „Gemacht“ auf Fitness
     // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
     @State private var pinWeek = false
     // Titel, der beim Scrollen fließend zum schmalen Kopf wird (Jonas 2026-12-19), und Unterkante dieses Kopfs
@@ -424,7 +425,14 @@ struct TabScreen: View {
             var heroActs: [[String: Any]] = []
             // Heute spontan anderes Training (Jonas 2026-12-21): leise Zeilen im Tageskopf statt Knöpfen
             var altActs: [[String: Any]] = []
+            // Was oben unter „Gemacht“ steht, steht unten nicht noch einmal (Jonas 2026-12-24)
+            let planned: [UINode] = NodePrune.collect(all) { $0.t == "row" && $0.has("sp") }
+            let day: String? = NodePrune.find(all) { $0.t == "week" }?.list("days").first { $0.bool("sel") }?.str("date")
+            let recorded: Set<String> = sport.recorded(planned, day: day)
+            let allRecorded: Bool = !planned.isEmpty && recorded.count == planned.count
             let pruned = NodePrune.prune(all) { n in
+                if n.has("sp"), let a = n.str("act"), recorded.contains(a) { return true }
+                if allRecorded, n.t == "header", n.str("text") == "Weitere Sportarten" { return true }
                 if n.t == "button", let l = n.str("label"), l == "Heute was anderes trainieren" {
                     altActs.append(["label": l, "act": n.str("act") ?? "", "sheet": "todayAlt", "sf": "shuffle"]); return true
                 }

@@ -5576,6 +5576,8 @@ function nativeUIStart(post) {
       return row(e, id(e));
     }
     if (has(e, 'swp')) { const r = e.querySelector('.row'); const n = r.tagName === 'BUTTON' ? row(r, id(r)) : rowFromDiv(r); if (e.dataset.swp != null && !e.closest('.prep')) n.mv = 't:' + e.dataset.swp; n.swipe = e.dataset.swpw != null ? [{ label: 'Tauschen', act: 'swpw:' + e.dataset.swpw + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swpw:' + e.dataset.swpw + ':l', sf: 'trash', role: 'destructive' }] : [{ label: 'Tauschen', act: 'swp:' + e.dataset.swp + ':r', sf: 'arrow.left.arrow.right', edge: 'lead' }, { label: 'Entfernen', act: 'swp:' + e.dataset.swp + ':l', sf: 'trash', role: 'destructive' }]; return n; }
+    // Geplante Sportart: eine Zeile mit Kreis wie jede andere, nicht Zeile plus Knopf „… erledigt“ (Jonas 2026-12-24)
+    if (has(e, 'act-r')) { const n = row(e, id(e.querySelector('.act-b'))); n.sp = e.dataset.sp || ''; return n; }
     if (has(e, 'row') || has(e, 'srow') || has(e, 'supp-r') || has(e, 'hist') || has(e, 'pick-r')) return rowFromDiv(e);
     if (has(e, 'card') && !e.querySelector(':scope > .row, :scope > .prow, :scope > .srow, :scope > button.row, :scope > button.add-row, :scope > button.srow, :scope > .supp-h, :scope > .supp-l, :scope > .hist, :scope > .swp, :scope > .setup-row, :scope > .pick-r, :scope > .warm-h, :scope > .ssg, :scope > .supp-ed, :scope > .sswp, :scope > .opts') && !has(e, 'list') && !has(e, 'stat')) {
       const items = nodes(e, ctx);
@@ -7000,7 +7002,7 @@ function actLine(ac, when) {
 }
 function actSection(d) {
   const ac = actsFor(d);
-  const rows = ac.map(a => `<div class="act-r"><button class="act-b" data-actedit="${esc(a.id)}"><span class="act-ic" aria-hidden="true">${actIc(a)}</span><span class="row-txt"><span class="row-name">${esc(actName(a))}</span><span class="row-meta">${calT('a:' + a.id) ? calT('a:' + a.id) + ' · ' : ''}${actDur(a)} · ${intPill(a.int)}${actWeekly(a) ? ' · jede Woche' : ''}</span></span></button><button class="check ${actDone(d, a.id) ? 'on' : ''}" data-actdone="${esc(a.id)}" aria-label="${esc(actName(a))} erledigt">${CHK}</button></div>`).join('');
+  const rows = ac.map(a => `<div class="act-r" data-sp="${esc(a.sp)}"><button class="act-b" data-actedit="${esc(a.id)}"><span class="act-ic" aria-hidden="true">${actIc(a)}</span><span class="row-txt"><span class="row-name">${esc(actName(a))}</span><span class="row-meta">${calT('a:' + a.id) ? calT('a:' + a.id) + ' · ' : ''}${actDur(a)} · ${intPill(a.int)}${actWeekly(a) ? ' · jede Woche' : ''}</span></span></button><button class="check ${actDone(d, a.id) ? 'on' : ''}" data-actdone="${esc(a.id)}" aria-label="${esc(actName(a))} erledigt">${CHK}</button></div>`).join('');
   return `<h2>${ac.length ? 'Weitere Sportarten' : 'Andere Sportart'}</h2><div class="card list act-l">${rows}<button class="add-row" id="actAdd"><span class="add-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="add-t">Sportart eintragen${ac.length ? '' : '<small>Fußball, Padel, Joggen, Rad … mit Dauer und Intensität</small>'}</span></button></div>`;
 }
 function dayDelBtn(key) { return `<button class="btn ghost bad-t" id="dayDel">${key === 'Y' ? 'Yoga' : 'Training'} von diesem Tag entfernen</button>`; }

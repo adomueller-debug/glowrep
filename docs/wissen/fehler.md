@@ -66,6 +66,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Weiß auf Weiß im Dunkelmodus** (KI-Tester 2026-12-24): `Glow.soft` ist im Dunkeln fast weiß. Darauf immer `Glow.onSoft`, nie `Glow.ink`.
 - **Rat klingt wie Tatsache** (KI-Tester 2026-12-24: „ein Satz weniger“, Plan blieb gleich): Als erledigt nur formulieren, was `dayAdj` wirklich gesetzt hat, sonst Rat plus Knopf.
 - **Restzeit zu lang** (KI-Tester 2026-12-24): `dayLeft`/`dayDur` zählten entfernte und getauschte Übungen und das abgeschaltete Aufwärmen mit.
+- **Leerer Kreis und Haken in einer Zeile** (2026-12-24, „Ski erledigt“): `nativeUIStart` kannte `.act-r` nicht und machte aus dem Haken-Knopf eine eigene Zeile. Neue Web-Zeilen mit zwei Knöpfen in `node()` als eine `row` mit `check`/`checkAct` übersetzen, nie dem Rückfall überlassen.
 - **Zahl vor dem alten Wert** (KI-Tester 2026-12-24: „66,569,5“): Zahlenfelder mit Vorgabe bekommen `.selectsAllOnFocus()`. Fehlerhinweis über das Feld, nicht darunter (Tastatur).
 - **Erfundene Zeitangabe im Coach-Satz** (2026-12-24: „Ende der Woche.“ am Ruhetag): Die Apple-KI formuliert um und dichtet dazu. `NowPhrase.problem` verwirft jetzt neue Tage und Zeiträume bei jedem Moment, nicht nur neue Zahlen.
 - **„300 min“ und „–“ als Uhrzeit** (2026-12-24): Dauern über `HomeDuration` ausgeben, fehlende Uhrzeit weglassen.
