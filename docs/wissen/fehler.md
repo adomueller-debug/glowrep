@@ -35,6 +35,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Leeres Balkendiagramm** (82): Zahl auf der x-Achse mit `.ratio`-Breite ergibt 0 px. Kategorie-Achse nutzen.
 - **Sehr große Schrift** (110, 116, 117): Schrift ist auf AX3 begrenzt (`accessibility3`); Kacheln dann untereinander.
 - **Nur Farbe als Unterschied** (110, 124, 143): Symbol oder Form dazu.
+- **3D-Figur zugestellt und zu nah** (KI-Tester 2026-12-24): Die Web-Fläche hatte Knöpfe, Hinweise und Muskelbilder für 36 vh, im Live-Training sind es 120–190 pt. Kamera und Beiwerk nach der Flächenhöhe richten (`ST8.small`), auch bei 343 × 120 ansehen.
+- **Durchscheinender Ziffernblock** (250): Eingabeflächen über Inhalt immer deckend.
+- **Neue Karte, alte Scroll-Position** (KI-Tester 2026-12-24): beim Kartenwechsel nach oben scrollen (`ScrollToNow`).
 - **Alte Teile blieben stehen** (157, 181, 201): zwei Trainingssichten, doppelte Karten. Beim Umbau alle Einstiege suchen und das Alte löschen.
 
 ## Inhalt und Zahlen

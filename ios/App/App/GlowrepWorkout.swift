@@ -166,7 +166,7 @@ struct LiveWorkout: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if let m = data.model {
                         // Satz-Faden (Jonas 2026-12-14, Entwurf „ein Ding nach dem anderen“): ein Strich pro Satz
-                        SetThread(model: m)
+                        SetThread(model: m).id(ScrollToNow.top)
                         // Pause steht NICHT mehr hier im Fluss: sie schob die Sätze nach unten, man tippte daneben
                         // (KI-Tester Nachttest 2026-12-15). Sie schwebt jetzt unten an der Stelle von „Satz fertig“.
                         nowCard(m)
@@ -214,6 +214,7 @@ struct LiveWorkout: View {
             }
             .scrollDisabled(drag.active)
             .scrollDismissesKeyboard(.interactively)
+            .modifier(ScrollToNow(card: data.model?.card ?? 0))
             .overlay { DragGhost(drag: drag) }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(data.model?.title ?? "Training")

@@ -21,6 +21,21 @@ extension AnyTransition {
     }
 }
 
+// Neue Übung: nach oben, sonst blieb die Seite gescrollt und die Figur war angeschnitten (KI-Tester 2026-12-24)
+struct ScrollToNow: ViewModifier {
+    static let top = "lw-top"
+    let card: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.onChange(of: card) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { proxy.scrollTo(Self.top, anchor: .top) }
+            }
+        }
+    }
+}
+
 // MARK: - Ziffernblock
 
 struct PadTarget: Equatable {
