@@ -1,6 +1,6 @@
 # Stand der App: Funktionen und Entscheidungen
 
-Vor jeder Aufgabe lesen. Beschreibt, was heute gilt (Stand 2026-12-21), nicht den Weg dorthin. Zahlen in Klammern sind PRs.
+Vor jeder Aufgabe lesen. Beschreibt, was heute gilt (Stand 2026-12-24), nicht den Weg dorthin. Zahlen in Klammern sind PRs.
 Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen früheren Entwurf nie wiederherstellen.
 
 ## Grundsätze
@@ -49,6 +49,14 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
 - Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87).
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74).
+
+## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
+
+- Blatt mit drei Fragen (Was ist los? Bis wann? Was machst du trotzdem?), darunter jeder Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (oberste Zeile), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
+- Programm ohne Geräte (30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
+- Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
+- Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
+- Offen: Der abonnierte Kalender zeigt weiter die Plan-Termine.
 
 ## Apple-KI, Siri, Kamera
 

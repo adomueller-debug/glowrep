@@ -235,6 +235,7 @@ struct AskTurn: Identifiable {
     var direct: String?   // Vorschlag angetippt: Daten holt die App selbst
     var today: TodayPreview? = nil   // Vorschlag „Training nur für heute“ (Jonas 2026-12-21)
     var todayDone = false
+    var phase: String? = nil         // „Alltag anders?“: erkannter Anlass (GlowrepPhase.swift)
 }
 
 final class AskChatBox { var raw: AnyObject? }
@@ -251,6 +252,7 @@ struct AskSheet: View {
     @State private var busy = false
     @State private var box = AskChatBox()
     @State private var todayThumbs: [String: UIImage] = [:]
+    @State private var phaseKind: PhaseKind?
     @FocusState private var focus: Bool
 
     // Vorschläge aus den eigenen Daten (askIdeas): eine Übung, die du wirklich trainierst, Gewicht nur mit Messungen
@@ -289,6 +291,7 @@ struct AskSheet: View {
                 }
             }
             .background(Glow.bg.ignoresSafeArea())
+            .sheet(item: $phaseKind) { k in PhaseSheet(kind: k.id).environmentObject(engine) }
             .navigationTitle("Frag celado")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -381,6 +384,12 @@ struct AskSheet: View {
                     .animation(.smooth(duration: 0.2), value: t.a)
             }
             if t.done, let p = t.today { todayCard(t, p) }
+            if let k = t.phase {
+                Button { phaseKind = PhaseKind.of(k) } label: {
+                    Text("Zeitraum wählen").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 30)
+                }
+                .glowStyle(prominent: true)
+            }
             if t.done && t.series.count >= 2 {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(t.seriesName).font(.subheadline.weight(.semibold))
@@ -452,6 +461,17 @@ struct AskSheet: View {
             turns[i].today = nil
             turns[i].a = "Das hat gerade nicht geklappt. Schau auf der Fitness-Seite, ob heute schon ein Training läuft."
         }
+    }
+
+    // „Ich bin ab Montag im Urlaub“: Blatt mit passendem Anlass öffnen, gespeichert wird erst dort mit „Übernehmen“
+    private func answerPhase(_ q: String, _ kind: String) {
+        var t = AskTurn(q: q)
+        t.a = kind == "krank" ? "Gute Besserung. Sag mir kurz, bis wann, dann ruht dein Training und deine Serie bleibt."
+            : "Klar. Sag mir kurz, bis wann und was du trotzdem machst, dann passe ich die Tage an."
+        t.phase = kind
+        t.done = true
+        withAnimation(.smooth) { turns.append(t) }
+        phaseKind = PhaseKind.of(kind)
     }
 
     // „Heute lieber Brust und Rücken, 45 Minuten“: Training nur für heute statt einer Datenfrage
@@ -529,6 +549,7 @@ struct AskSheet: View {
         busy = true
         defer { busy = false }
         if !again { question = "" }
+        if direct == nil && !again, let k = PhaseWords.kind(q) { answerPhase(q, k); return }
         if direct == nil && !again, let r = await todayRequest(q) { await answerToday(q, r); return }
         data.newTurn()
         var t = AskTurn(q: q, direct: direct ?? prev?.direct)

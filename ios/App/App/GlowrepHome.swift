@@ -579,6 +579,8 @@ final class HomeTraining: ObservableObject {
     @Published var nextActs: [String] = []   // eigene Sportarten morgen (Yoga, Padel …)
     @Published var adj: Int?            // übernommene Tages-Anpassung (0 leichter, 2 steigern)
     @Published var tour: TourHint?      // müde Muskeln nach einer Tour: Vorschlag für heute (GlowrepTour.swift)
+    @Published var phase: PhaseState?   // „Alltag anders?“: Urlaub, krank … (GlowrepPhase.swift)
+    @Published var back: Int?           // erster Trainingstag danach: Tage ohne Krafttraining, dann leichter anfangen anbieten
     @Published var eased = false        // deshalb schon leichter gestellt
     private var loadedAt = Date.distantPast
 
@@ -596,9 +598,9 @@ final class HomeTraining: ObservableObject {
           var tm=parseISO(cd);tm.setDate(tm.getDate()+1);var td=iso(tm),tk=dayKeyFor(td),tD=DAYS[tk],twd=tm.getDay();
           var items=d?dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).filter(function(i){return i&&i.type!=='cardio'&&EX[i.ex];}).map(function(i){return {n:EX[i.ex].n,d:i.sets+' × '+i.reps,a:i.adj?1:0};}):[];
           var da=d?dayAdj(cd,k):null;
-          return JSON.stringify({key:d?k:null,title:d?dayName(k):null,items:items,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
-            next:tD?{key:tk,title:dayName(tk),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
+            next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
             nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
             acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id)};})});
@@ -612,7 +614,9 @@ final class HomeTraining: ObservableObject {
         if let n = (o["name"] as? String)?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != GlowrepUser.name {
             UserDefaults.standard.set(n, forKey: GlowrepUser.key)
         }
-        time = o["time"] as? String
+        phase = PhaseState(o["phase"])
+        back = ((o["back"] as? [String: Any])?["days"] as? NSNumber)?.intValue
+        time = phase?.active == true ? nil : o["time"] as? String   // Programm der Ausnahme hat keine feste Uhrzeit
         exercises = (o["items"] as? [[String: Any]] ?? []).map {
             HomeExercise(name: $0["n"] as? String ?? "", dose: $0["d"] as? String ?? "", cut: ($0["a"] as? NSNumber)?.intValue == 1)
         }
@@ -637,23 +641,6 @@ final class HomeTraining: ObservableObject {
     }
 }
 
-// Pause mit Grund starten (zählt für die Serie, das Ziel ruht)
-struct PauseMenu: View {
-    @ObservedObject var week: HomeWeek
-    var label = "Pause"
-    @EnvironmentObject var engine: GlowrepEngine
-    var body: some View {
-        Menu {
-            Button { Task { await week.setPause("krank", engine) } } label: { Label("Krank", systemImage: "cross.case") }
-            Button { Task { await week.setPause("verletzt", engine) } } label: { Label("Verletzt", systemImage: "bandage") }
-            Button { Task { await week.setPause("pause", engine) } } label: { Label("Auszeit", systemImage: "leaf") }
-        } label: {
-            Label(label, systemImage: "pause.circle").font(.subheadline.weight(.semibold))
-        }
-        .glowStyle(prominent: false).buttonBorderShape(.capsule)
-    }
-}
-
 // MARK: - Befinden mit einem Tipp (Jonas 2026-12-09)
 // Erscheint, wenn die Werte auffällig sind (Erholung niedrig/vorläufig/kalibriert, kurze Nacht, Infekt-Zeichen),
 // oder immer bzw. nie, je nach Einstellung. Die Antwort fließt in Empfehlung und Ziel (CoachMath.adjust).
@@ -663,6 +650,7 @@ struct FeelCard: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(CoachFeel.askKey) private var ask = "off"
     @State private var editing = false
+    @State private var sick = false      // Blatt „Alltag anders?“ mit „Krank“
     @EnvironmentObject var engine: GlowrepEngine
 
     private var offValues: Bool {
@@ -679,13 +667,18 @@ struct FeelCard: View {
         if show {
             HomeCard {
                 if let f = t.feel, !editing {
-                    HStack(spacing: 8) {
-                        Image(systemName: "face.smiling").symbolA11y("face.smiling").foregroundStyle(.secondary)
-                        Text("Befinden heute: ").foregroundColor(.secondary) + Text(f.title).fontWeight(.semibold)
-                        Spacer()
-                        if f == .sick { PauseMenu(week: week, label: "Pause").controlSize(.small) }
-                        Button("Ändern") { withAnimation(.snappy) { editing = true } }
-                            .font(.subheadline).tint(.secondary)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "face.smiling").symbolA11y("face.smiling").foregroundStyle(.secondary)
+                            Text("Befinden heute: ").foregroundColor(.secondary) + Text(f.title).fontWeight(.semibold)
+                            Spacer()
+                            Button("Ändern") { withAnimation(.snappy) { editing = true } }
+                                .font(.subheadline).tint(.secondary)
+                        }
+                        if f == .sick {
+                            Button("Krank eintragen") { sick = true }
+                                .font(.subheadline.weight(.semibold)).glowStyle(prominent: false).buttonBorderShape(.capsule)
+                        }
                     }
                     .font(.subheadline)
                 } else {
@@ -708,6 +701,7 @@ struct FeelCard: View {
                 }
             }
             .sensoryFeedback(.selection, trigger: t.feel?.rawValue)
+            .sheet(isPresented: $sick) { PhaseSheet(kind: "krank") { await week.load(engine) }.environmentObject(engine) }
         }
     }
 
@@ -1416,7 +1410,7 @@ final class HomeWeek: ObservableObject {
           var a4=rangeStats(addDays(rw,-28),rw),n4=sessionsSorted().some(function(x){return x[1].date<addDays(rw,-21);});
           return {wd:wd,wk:wk,c:c||null,reha:rehaOn(),groin:hasGroin(),bw:bwNow(),rw:rw,hid:hid,label:weekLabel(rw),
             cur:[cur.trainings,cur.sets,cur.vol],prev:[prev.trainings,prev.sets,prev.vol],pw:perWeek(),st:streak(),
-            a4:n4?[a4.trainings/4,a4.sets/4,a4.vol/4]:null,days:weekPlanDays(),need:weekNeed(wk),pause:S.profile.pause||null,
+            a4:n4?[a4.trainings/4,a4.sets/4,a4.vol/4]:null,days:weekPlanDays(),need:weekNeed(wk),pause:(function(){var p=GW_PHASE.state();return p&&p.rest?{from:p.from,why:p.kind}:null;})(),
             top:top?[EX[top.ex].n,top.d,top.t==='iso'?'s':top.t==='bw'?'Wdh.':'kg']:null};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
@@ -1450,19 +1444,15 @@ final class HomeWeek: ObservableObject {
         need = Int(n(o["need"]) ?? Double(perWeek))
         // Pause auch für die Berechnung in Swift (Ziel, Tageskarte); kommt sie von einem anderen Gerät, neu rechnen
         let p = o["pause"] as? [String: Any]
-        let was = CoachPause.current?.from
+        let was = CoachPause.current
         CoachPause.mirror(p)
         paused = p != nil
-        if was != (p?["from"] as? String) { GlowrepCoach.shared.recompute() }
+        if was?.from != (p?["from"] as? String) || was?.why != (p?["why"] as? String) { GlowrepCoach.shared.recompute() }
     }
 
-    // Pause starten oder beenden (zählt in der Web-App für die Serie, in Swift für Ziel und Tageskarte)
-    func setPause(_ why: String?, _ engine: GlowrepEngine) async {
-        if let w = why { engine.js("pauseStart(\(jsString(w)))") } else { engine.js("pauseEnd()") }
-        CoachPause.mirror(why.map { ["from": CoachPause.current?.from ?? GlowrepShared.day(Date()), "why": $0] })
-        paused = why != nil
-        GlowrepCoach.shared.recompute()
-        try? await Task.sleep(for: .milliseconds(300))
+    // „Alltag anders?“ beenden, der Plan läuft weiter
+    func endPhase(_ engine: GlowrepEngine) async {
+        _ = await engine.json("GW_PHASE.end()")
         await load(engine)
     }
 

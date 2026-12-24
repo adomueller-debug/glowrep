@@ -1806,14 +1806,14 @@ const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 
 function dayDur(key, date) {
   const its = dayItems(key, date), P = PW(S.sessions[sidFor(date || curDate(), key)]);
   const warm = P.filter(w => wg(w) === 'w').reduce((a, w) => a + w.sec, 0);
-  const reha = rehaOn() ? P.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
+  const reha = rehaIn(S.sessions[sidFor(date || curDate(), key)]) ? P.filter(w => wg(w) === 'r').reduce((a, w) => a + w.sec, 0) + its.filter(it => it.ex === 'copen').reduce((a, it) => a + exSec(it), 0) : 0;
   const train = its.filter(it => it.ex !== 'copen').reduce((a, it) => a + exSec(it), 0);
   return { warm, reha, train, total: warm + reha + train };
 }
 function dayLeft(key, s) {
   if (!s) return null;
   let left = 0, any = false;
-  PW(s).forEach(w => { if (wg(w) === 'r' && !rehaOn()) return; if (warmSkipped(s, w) || phaseEnded(s, wg(w))) return; if (s.warm && s.warm[w.ex]) any = true; else left += w.sec; });
+  PW(s).forEach(w => { if (wg(w) === 'r' && !rehaIn(s)) return; if (warmSkipped(s, w) || phaseEnded(s, wg(w))) return; if (s.warm && s.warm[w.ex]) any = true; else left += w.sec; });
   dayItems(key, s.date).forEach((it, i) => { if (it.ex === 'copen' && (!rehaOn() || phaseEnded(s, 'r'))) return; const ns = slotVal(s.nset, key, i); if (ns > 0) it = Object.assign({}, it, { sets: ns }); const n = doneSets(s, it.ex).length; if (n) any = true; left += n >= it.sets ? 0 : exSec(it) - n * setSec(it); });
   return any ? left : null;
 }
@@ -3108,7 +3108,7 @@ function goalWeek(dISO) {
   return { w: diff + 1, span: +pl.span || 0 };
 }
 const sidFor = (date, day) => `s-${date}-${day}`;
-const dayTag = k => isFree(k) ? (freeToday(curDate()) ? 'Nur heute: ' + freeToday(curDate()).title : 'Freies Training') : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
+const dayTag = k => isFree(k) ? (freeToday(curDate()) ? (phaseSess(curDate()) ? 'Programm: ' : 'Nur heute: ') + freeToday(curDate()).title : 'Freies Training') : 'Tag ' + k;   // intern (Kopf-Etikett, SwiftUI liest den Buchstaben); sichtbar: dayName
 // Tagesname = Art des Trainings, ohne Buchstaben (Jonas 2026-12-14): „Ganzkörper A“ -> „Ganzkörper“, „Tag 1“/leer -> berechnet
 // (Push, Pull, Oberkörper, Beine, Ganzkörper …). Gleiche Namen bekommen den Schwerpunkt dazu: „Ganzkörper · Beine“.
 const DN_G = ['Rücken', 'Brust', 'Schultern', 'Arme', 'Beine'];
@@ -3287,7 +3287,7 @@ function renderToday() {
     const extra = rehaEx.map(({ it, i }) => { const n = s ? doneSets(s, it.ex).length : 0; return { done: n >= it.sets, html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(it, i, s, sid)}</div>` }; });
     h += prepCard('w', s, []);
     const firstTime = items.some(it => it.ex !== 'copen' && it.type !== 'cardio' && !baselineOf(it.ex) && !exHistory(it.ex, sid).length);
-    h += items.length ? `<h2>Training</h2>${trainHint(firstTime, ssHint(key, d, s))}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${isFree(key) ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
+    if (!(s && s.phase && !items.length)) h += items.length ? `<h2>Training</h2>${trainHint(firstTime, ssHint(key, d, s))}<div class="card list">${groupSS(dayOrder(key, d, s).map(i => { const it = items[i]; return it.ex === 'copen' || isSkipped(s, i) ? null : { i, ss: ssOf(key, d, s, i, items), html: `<div class="swp" data-swp="${i}">${SWP_BG}${exRow(itemFor(key, i, d), i, s, sid)}</div>` }; }).filter(Boolean))}${ADD_ROW}</div>${skipCount(s) ? `<button class="btn ghost" id="unskip">${skipCount(s)} entfernte ${skipCount(s) === 1 ? 'Übung' : 'Übungen'} wiederherstellen</button>` : ''}` : `<div class="card pad cap" style="font-size:14px">${isFree(key) ? 'Noch leer. Füge Übungen hinzu, sobald du weißt, was du machst. Aufwärmen und Reha gehen genauso.' : 'Für diesen Tag sind noch keine Übungen im Plan. Füge sie im Tab „Plan“ unter „Mein Trainingsplan“ hinzu oder nur für heute:'}</div><div class="card list">${ADD_ROW}</div>`;
     // Aufwärmen und Reha spontan dazunehmen: im freien Training und während eines Trainings
     if (isFree(key) || (s && s.started && !s.finished && d === today())) h += PREP_ADD;
     if (rehaIn(s)) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
@@ -3297,10 +3297,10 @@ function renderToday() {
     h += moveCard(d);
     if (movedWith(d)) h += `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>`;
     else if (freeToday(d)) { if (isToday && GW_TODAY.state().undo) h += `<button class="btn ghost" id="todayUndo">Doch das geplante Training machen</button>`; }
-    else if ((S.profile.ovr || {})[d]) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
+    else if ((S.profile.ovr || {})[d] && !phaseOn(d)) h += `<button class="btn ghost" data-ovr="">Zurück zum Plan für diesen Tag</button>`;
     // Heute spontan was anderes: nur in der iPhone-App (das Auswahl-Blatt ist nativ), Web bleibt wie es ist
     if (isToday && (window.GLOWREP_SWIFTUI || window.GW_TODAY_BTN) && GW_TODAY.state().can) h += `<button class="btn ghost" id="todayAlt">Heute was anderes trainieren</button>`;
-    h += moveBtn(d) + dayDelBtn(key);
+    if (!phaseOn(d)) h += moveBtn(d) + dayDelBtn(key);
   } else if (key === 'Y') {
     const sid = sidFor(d, 'Y'), s = S.sessions[sid];
     h += `<div class="card rest"><div class="row-name" style="font-size:19px">Yogakurs, 60 min</div><p>Mobilität, Hüftbeuger, Brustwirbelsäule. Weite Grätschen und tiefe Ausfallschritte gerade nur bis Schmerz 2/10.</p><button class="btn ${s && s.yoga ? 'sec' : 'pri'}" id="yogaDone">${s && s.yoga ? 'Erledigt ✓' : 'Als erledigt markieren'}</button></div>`;
@@ -3309,6 +3309,9 @@ function renderToday() {
     const p = movedWith(d), kp = dayKeyFor(p);
     h += `<div class="card rest"><div class="row-name" style="font-size:19px">${isTrainKey(kp) ? 'Training verschoben' : 'Frei'}</div><p>${isTrainKey(kp) ? `${esc(dayLabel(kp))} ist jetzt ${esc(relWhen(p))}.` : ''} Der Tag ist frei.</p>${pullBtn(d)}</div>`;
     h += actSection(d) + `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>`;
+  } else if (isRemoved(d) && phaseOn(d)) {
+    if (isToday && !needsSetup()) h += FREE_GO;
+    h += `<div class="card rest"><div class="row-name" style="font-size:19px">Heute frei</div><p>${esc(phaseUntil(phaseOn(d)))}.</p></div>` + actSection(d);
   } else if (isRemoved(d)) {
     const ac = actsFor(d);
     if (isToday && !needsSetup()) h += FREE_GO;
@@ -3328,7 +3331,7 @@ function renderToday() {
 }
 function nextTraining() {
   const n = new Date();
-  for (let i = 1; i <= 7; i++) { const d = new Date(n); d.setDate(n.getDate() + i); const k = dayKeyFor(iso(d)); if (k in DAYS) return `${WD[d.getDay()]} · ${dayName(k)}`; }
+  for (let i = 1; i <= 7; i++) { const d = new Date(n); d.setDate(n.getDate() + i); const k = dayKeyFor(iso(d)); if (k in DAYS) return `${WD[d.getDay()]} · ${dayName(k, iso(d))}`; }
   return '';
 }
 
@@ -3867,7 +3870,7 @@ function renderProgress() {
   h += fold('pAna', 'Wochenanalyse', '', analysisHTML().replace('<h2>Analyse</h2>', ''));
   const kws = sessionsSorted().filter(([, s]) => s.kw && (s.kw.l != null || s.kw.r != null));
   if (kws.length) { const k = kws[kws.length - 1][1].kw; h += `<h2>Knie-zur-Wand</h2><div class="card pad" style="display:flex;gap:24px"><div><div class="cap">Links</div><div class="num" style="font-size:26px;font-weight:800;color:${k.l >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.l)} <span class="cap">cm</span></div></div><div><div class="cap">Rechts</div><div class="num" style="font-size:26px;font-weight:800;color:${k.r >= 10 ? 'var(--good)' : 'var(--ink)'}">${fmt(k.r)} <span class="cap">cm</span></div></div><div class="cap" style="align-self:center">Ziel: mind. 10 cm pro Seite</div></div>`; }
-  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<button class="hist" data-wo="${esc(sid)}"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">${esc(dayName(s.day))} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? dayName(s.day) : '')}</span></button>`; }).join('')}</div>`);
+  if (ss.length) h += fold('pHist', 'Verlauf', ss.length, `<div class="card">${ss.slice().reverse().slice(0, 20).map(([sid, s]) => { const n = Object.keys(s.ex || {}).reduce((a, k) => a + doneSets(s, k).length, 0); const c = s.pain == null ? 'var(--ink3)' : s.pain <= 2 ? 'var(--good)' : s.pain <= 4 ? 'var(--warn)' : 'var(--bad)'; return `<button class="hist" data-wo="${esc(sid)}"><i class="pdot" style="background:${c}"></i><div><div class="row-name" style="font-size:15px">${esc(dayName(s.day, s.date))} · ${esc(shortDate(s.date))}</div><div class="cap">${n} Sätze${s.pain != null ? ' · Schmerz ' + s.pain + '/10' : ''}</div></div><span class="cap num">${esc(DAYS[s.day] ? dayName(s.day, s.date) : '')}</span></button>`; }).join('')}</div>`);
   h += `<div class="sync" id="sync">${esc(syncText())}</div></div>`;
   $('#app').innerHTML = h;
 }
@@ -4320,7 +4323,7 @@ function headHTML(d, key, ov) {
   const when = isToday ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : d === addDays(today(), -1) ? 'Gestern' : 'Am ' + WD[wd];
   const s = S.sessions[sidFor(d, key)];
   const ac = actsFor(d), acN = ac.map(actName).join(' + ');
-  const line = isFree(key) ? (s && s.finished ? pick(MOT.done) : s && s.today ? `Nur heute, statt ${s.today.from}. ${pick(MOT.t)}` : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
+  const line = isFree(key) ? (s && s.finished ? pick(MOT.done) : s && s.phase && phaseOn(d) ? `${phaseUntil(phaseOn(d))}.` : s && s.today ? `Nur heute, statt ${s.today.from}. ${pick(MOT.t)}` : 'Dein Training, deine Reihenfolge. Füge hinzu, was du machst.') : key in DAYS ? (s && s.finished ? pick(MOT.done) : `${dayFocus(key, when)} ${pick(MOT.t)}`) : key === 'Y' ? pick(MOT.y) : ac.length ? actLine(ac, when) : (isToday && restLine()) || pick(MOT.r);
   const tag = key in DAYS ? dayTag(key) : key === 'Y' ? 'Yoga' : ac.length ? acN : wd === 2 && legacy() && !isRemoved(d) ? 'Aktiv erholen' : 'Ruhetag';
   const meta = (key in DAYS ? 'ca. ' + fmtMin(dayDur(key).total) : key === 'Y' ? 'Kurs · 60 min' : ac.length ? fmtMin(ac.reduce((x, a) => x + (+a.min || 0), 0) * 60) + ' · ' + INT[Math.max(...ac.map(a => +a.int || 1))][0] : '8.000+ Schritte') + ((key in DAYS || key === 'Y') && ac.length ? ' · + ' + acN : '');
   return `<div class="hdr-top"><div class="hdr-txt"><div class="eyebrow">${esc(longDate(d))}</div><h1 class="hdr-date">${esc(when)}</h1></div><button id="goRing" aria-label="Zielfortschritt">${ring(ov.pct, 44, 4.5, 'ring-mini', !ov.pct ? '<span class="num" style="font-size:10px;color:var(--ink3)">Ziel</span>' : `<span class="num">${Math.round(ov.pct * 100)}</span>`)}</button></div><div class="hdr2"><h1>${hi}${nm ? ', ' + esc(nm) : ''}</h1><p class="greet-m">${esc(line)}</p><div class="daytag"><span class="dt-k ${key in DAYS || ac.length ? 'tr' : ''}">${tag}</span><span class="dt-m">${meta}</span></div></div>`;
@@ -4609,7 +4612,7 @@ function openWorkout(sid, fresh) {
     const t1 = ts.length ? Math.max(...ts) : null, hm = x => new Date(x).toTimeString().slice(0, 5);
     const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
-    const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day) : 'Training', focus: '', when: when2,
+    const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day, s.date) : 'Training', focus: '', when: when2,
       min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
       recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)
@@ -4633,7 +4636,7 @@ function openWorkout(sid, fresh) {
     h += `<div data-nat="summary" data-json="${esc(JSON.stringify(nat))}"></div>`;
   } else {
   if (fresh) h += `<div class="eyebrow" style="color:var(--good)">Training fertig${rec.length ? ' · neuer Rekord' : ''}</div>`;
-    h += `<h1 class="ex-name">${esc(DAYS[s.day] ? dayName(s.day) : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
+    h += `<h1 class="ex-name">${esc(DAYS[s.day] ? dayName(s.day, s.date) : 'Training')}</h1><div class="cap wo-when">${esc(when)}</div>`;
     h += `<div class="stats wo-stats"><div class="card stat"><b class="num">${esc(trHM(r.min).replace(' Std. ', ' h ').replace(' min', ' min'))}</b><span>Gesamtzeit</span></div><div class="card stat"><b class="num">${fmt(Math.round(r.vol), 0)} kg</b><span>Volumen</span></div><div class="card stat"><b class="num">${fmt(r.kcal, 0)}</b><span>Kalorien</span></div></div>`;
     if (rec.length) h += `<div class="note wo-pr-note">🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}: ${esc(rec.map(x => `${EX[x.ex].n} ${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}`).join(', '))}</div>`;
   }
@@ -4715,7 +4718,7 @@ async function woShareImg(sid) {
   g.textBaseline = 'alphabetic';
   font(34, 700); g.fillStyle = '#FF7A3D'; g.fillText('GLOWREP', 80, 120);
   const dd = parseISO(s.date); font(34, 500); g.fillStyle = 'rgba(255,255,255,.6)'; g.textAlign = 'right'; g.fillText(`${WD[dd.getDay()]}, ${dd.getDate()}. ${MON[dd.getMonth()]}`, W - 80, 120); g.textAlign = 'left';
-  font(76, 800); g.fillStyle = '#fff'; const ttl = DAYS[s.day] ? dayName(s.day) : 'Training'; g.fillText(ttl.length > 22 ? ttl.slice(0, 21) + '…' : ttl, 80, 220);
+  font(76, 800); g.fillStyle = '#fff'; const ttl = DAYS[s.day] ? dayName(s.day, s.date) : 'Training'; g.fillText(ttl.length > 22 ? ttl.slice(0, 21) + '…' : ttl, 80, 220);
   font(36, 500); g.fillStyle = 'rgba(255,255,255,.65)'; g.fillText(rec.length ? `🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}` : 'Training geschafft', 80, 276);
   // Figur
   try { if (window.G3D && G3D.bodyMap) { const u = G3D.bodyMap(woLevels(s)); if (u) { const im = await loadImg(u), w = 900, h = w * im.height / im.width; g.save(); const y = 330; g.beginPath(); g.roundRect ? g.roundRect((W - w) / 2, y, w, h, 40) : g.rect((W - w) / 2, y, w, h); g.clip(); g.drawImage(im, (W - w) / 2, y, w, h); g.restore(); } } } catch (e) { }
@@ -5158,10 +5161,10 @@ function liveEnd() {
   // Freies Training ohne einen Satz: ganz verwerfen, auch die darin hinzugefügten Übungen. Sonst stand beim nächsten
   // „Freies Training“ am selben Tag die alte Liste schon drin (Jonas 2026-12-19). Rückgängig holt alles zurück.
   const FREE_KEYS = ['add', 'wadd', 'sw', 'ord', 'ss', 'skip', 'wskip', 'focus', 'at', 'nset', 'ph', 'pend', 'ex', 'warm', 'today'];
-  const kept = {}; if (isFree(s.day)) FREE_KEYS.forEach(k => { if (k in s) { kept[k] = s[k]; delete s[k]; } });
+  const kept = {}; if (isFree(s.day) && !s.phase) FREE_KEYS.forEach(k => { if (k in s) { kept[k] = s[k]; delete s[k]; } });
   persist('session', L.sid);
-  const ovr = S.profile.ovr || {}, freeDay = isFree(ovr[s.date]) && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
-  if (freeDay) { S.profile.ovr = Object.assign({}, ovr); delete S.profile.ovr[s.date]; persist('profile'); }
+  const ovr = S.profile.ovr || {}, freeDay = isFree(ovr[s.date]) && !s.phase && !(s.add && s.add.length) && !(s.wadd && s.wadd.length);
+  if (freeDay) { S.profile.ovr = Object.assign({}, ovr); if (phaseOn(s.date)) S.profile.ovr[s.date] = 'R'; else delete S.profile.ovr[s.date]; persist('profile'); }
   hideSheetIfOpen(); renderToday(); liveSig = ''; liveTick();
   toast('Training beendet', 'Rückgängig', () => { const x = S.sessions[L.sid]; if (!x || x.finished) return; x.started = was; Object.assign(x, kept); if (freeDay) { S.profile.ovr = Object.assign({}, S.profile.ovr, { [x.date]: ovr[s.date] }); persist('profile'); } x.updated = Date.now(); persist('session', L.sid); renderToday(); liveSig = ''; liveTick(); });
 }
@@ -6619,33 +6622,29 @@ function weekCount(wk) {
 // Ruhetage sowieso. Die Serie reißt also nicht, weil man auf seinen Körper hört (Jonas 2026-12-09)
 function pauseList() { const L = (S.profile.pauses || []).slice(); if (S.profile.pause) L.push(S.profile.pause); return L; }
 function pauseOn(dt) { return pauseList().some(p => p && p.from && dt >= p.from && (!p.to || dt <= p.to)); }
-function pauseStart(why) {
-  if (!S.profile.pause) S.profile.pause = { from: today(), why: why || 'pause' }; else S.profile.pause.why = why || S.profile.pause.why;
-  persist('profile'); try { renderToday(); } catch (e) { }
-}
-function pauseEnd() {
-  const p = S.profile.pause; if (!p) return; const y = addDays(today(), -1);
-  if (y >= p.from) S.profile.pauses = (S.profile.pauses || []).concat([{ from: p.from, to: y, why: p.why }]).slice(-20);
-  delete S.profile.pause; persist('profile'); try { renderToday(); } catch (e) { }
-}
+// Kurzwege für „Pause“ (Frag celado, Siri): eine Ausnahme über 3 Tage
+function pauseStart(why) { const kind = PHASE_KIND[why] ? why : 'auszeit'; return GW_PHASE.start(Object.assign({ kind, from: today(), to: addDays(today(), 2) }, GW_PHASE.defaults(kind))); }
+function pauseEnd() { return GW_PHASE.end(); }
 function weekNeed(wk) {
   // Trainingstage vor dem Planstart zählen nicht als verpasst (neues Konto am Mittwoch: „1 von 14“, KI-Tester 2026-12-23)
   const mp = S.profile.myPlan, st = mp && !mp.legacy ? (mp.start || PLAN_START) : PLAN_START;
   if (addDays(wk, 6) < st) return 0;
-  let off = 0; for (let i = 0; i < 7; i++) { const dt = addDays(wk, i); if (dayKeyFor(dt) in DAYS && (dt < st || pauseOn(dt))) off++; }
+  let off = 0; for (let i = 0; i < 7; i++) { const dt = addDays(wk, i);
+    if (phaseOn(dt)) { if (phaseSkips(phaseOn(dt), dt)) off++; }   // Ausnahme: Was in ihr ausfällt, lässt die Serie stehen, auch verpasste Tage ihres Programms
+    else if (dayKeyFor(dt) in DAYS && (dt < st || pauseOn(dt))) off++; }
   return Math.max(0, perWeek() - off);
 }
 // Tage dieser Woche für Home („Dein Rhythmus“): geplant, erledigt, Ruhetag, Pause
 function weekPlanDays() {
   const td = today();
   return weekDates(0).map(dt => {
-    const k = dayKeyFor(dt), train = k in DAYS;
+    const k = dayKeyFor(dt), ph = !!phaseOn(dt), train = ph ? phaseWhat(dt) === 'train' : k in DAYS;
     const lv = liveSid();
     const done = Object.entries(S.sessions).some(([id, x]) => id !== lv && x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length)));
-    const act = actAny(dt);
+    const act = actAny(dt) && !(ph && train);   // Ski ersetzt das Training der Ausnahme nicht
     // eingetragene Sportart (Yoga, Padel …) an dem Tag: kein Ruhetag, sondern diese Einheit
     const sp = actsFor(dt).map(a => a.sp);
-    return { d: WD[parseISO(dt).getDay()].slice(0, 2), dt, train, yoga: k === 'Y' || (!train && sp[0] === 'yoga'), done, act, sp: sp[0] || null, pause: pauseOn(dt), today: dt === td, future: dt > td };
+    return { d: WD[parseISO(dt).getDay()].slice(0, 2), dt, train, yoga: k === 'Y' || (!train && sp[0] === 'yoga'), done, act, sp: sp[0] || null, pause: dayPauses(dt), today: dt === td, future: dt > td };
   });
 }
 function streak() {
@@ -6797,7 +6796,7 @@ window.GW_SPORTS = {
 };
 function actsFor(dt) {
   const wd = parseISO(dt).getDay();
-  return actList().filter(a => actWeekly(a) ? a.wd === wd && sportPlanned(a.sp, dt) && (!a.from || dt >= a.from) && (!a.to || dt <= a.to) && !(a.skip || []).includes(dt) : a.d === dt);
+  return actList().filter(a => actWeekly(a) ? a.wd === wd && !phaseOn(dt) && sportPlanned(a.sp, dt) && (!a.from || dt >= a.from) && (!a.to || dt <= a.to) && !(a.skip || []).includes(dt) : a.d === dt);
 }
 const actName = a => a.sp === 'andere' ? (a.n || 'Aktivität') : SPORT[a.sp][1];
 const actIc = a => SPORT[a.sp][2];
@@ -6969,8 +6968,11 @@ function ovTidy() {
   if (!Object.keys(o).length) delete S.profile.ovr;
   if (!Object.keys(m).length) delete S.profile.ovm;
 }
+// Tage einer Ausnahme gehören ihrem Programm, geändert werden sie im Blatt „Alltag anders?“
+function phaseLock(...L) { if (!L.some(d => phaseHas(S.profile.phase, d))) return false; toast(`Diese Tage gehören zu „${PHASE_KIND[S.profile.phase.kind][0]}“. Ändern kannst du sie auf der Plan-Seite.`); return true; }
 // a <-> b: what was planned on a goes to b and the other way round
 function moveDay(a, b, msg) {
+  if (phaseLock(a, b)) return;
   const ka = dayKeyFor(a), kb = dayKeyFor(b);
   const back = { o: S.profile.ovr ? Object.assign({}, S.profile.ovr) : null, m: S.profile.ovm ? Object.assign({}, S.profile.ovm) : null };
   const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
@@ -6981,9 +6983,10 @@ function moveDay(a, b, msg) {
   if (msg) toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); renderToday(); });
 }
 // „Passt heute nicht“ auf Home: heutiges Training mit morgen tauschen, der Rest der Woche bleibt
-function moveTomorrow() { const td = today(); if (!(dayKeyFor(td) in DAYS)) return false; moveDay(td, addDays(td, 1), 'Training auf morgen verschoben'); return true; }
+function moveTomorrow() { const td = today(); if (!(dayKeyFor(td) in DAYS)) return false; if (phaseLock(td, addDays(td, 1))) return false; moveDay(td, addDays(td, 1), 'Training auf morgen verschoben'); return true; }
 // only this day gets plan day k (extra training, nothing else changes)
 function setDayKey(d, k) {
+  if (phaseLock(d)) return;
   const back = S.profile.ovr ? Object.assign({}, S.profile.ovr) : null;
   const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
   if (m[d]) { delete m[m[d]]; delete m[d]; }
@@ -7052,7 +7055,7 @@ function loggedDay(dt) {
   const exs = Object.keys(s.ex).filter(q => EX[q] && doneSets(s, q).length && q !== 'copen');
   let lt = 'Training';
   if (isFree(s.day)) lt = 'Freies Training';
-  else if (s.day in DAYS && Object.keys(DAYS).includes(s.day) && dayKeyFor(dt) === s.day) lt = dayName(s.day);
+  else if (s.day in DAYS && Object.keys(DAYS).includes(s.day) && dayKeyFor(dt) === s.day) lt = dayName(s.day, s.date);
   else { Object.defineProperty(DAYS, '__lg', { value: { wd: -1, items: exs.map(ex => ({ ex, type: (TRACK[ex] || {}).type || 'w' })) }, configurable: true, enumerable: false });
     try { const t = dayType('__lg'), e = dayEmph('__lg'); lt = t === 'Ganzkörper' && e ? t + ' · ' + e : t; } finally { delete DAYS.__lg; } }
   return { lt, n: exs.length, min: trSess(s).min || 0 };
@@ -7068,7 +7071,7 @@ window.GW_PLAN = {
   },
   _day(dt, k, td, p) { const tr = isTrainKey(k);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k, dt) : '', n: tr && k !== 'Y' ? dayItems(k, dt).length : 0,
-        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) };
+        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) };
   },
   // fester Wochenplan (jede Woche)
   base() {
@@ -7078,6 +7081,7 @@ window.GW_PLAN = {
   },
   // nur diese Woche: a -> b. mode 'swap' (Ziel-Training rückt auf a) oder 'replace' (Ziel-Training fällt aus)
   move(a, b, mode, quiet) {
+    if (phaseLock(a, b)) return false;
     const ka = dayKeyFor(a), kb = dayKeyFor(b);
     if (mode === 'replace' && isTrainKey(kb)) {
       const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
@@ -7176,7 +7180,8 @@ window.GW_TODAY = {
   state() {
     const d = today(), key = dayKeyFor(d), t = freeToday(d), logged = dayLogged(d), plan = key in DAYS && !isFree(key);
     const m = +((S.profile.bk || {}).min);
-    return { can: !t && plan && !logged && !needsSetup(), active: !!t && isFree(key), undo: !!t && isFree(key) && !logged,
+    const own = !!t && isFree(key) && !phaseSess(d);   // Programm einer Ausnahme gehört GW_PHASE
+    return { can: !t && plan && !logged && !needsSetup(), active: own, undo: own && !logged,
       title: t ? t.title : '', from: t ? t.from : plan ? dayName(key) : '', min: [30, 45, 60, 75].includes(m) ? m : 60 };
   },
   preview(groups, min) {
@@ -7198,6 +7203,144 @@ window.GW_TODAY = {
     S.profile.ovr = Object.assign({}, S.profile.ovr); delete S.profile.ovr[d]; if (!Object.keys(S.profile.ovr).length) delete S.profile.ovr; persist('profile');
     const sid = sidFor(d, FREE); delete S.sessions[sid]; persist('session', sid);
     S.selDate = d; hcClear(); renderToday(); return true;
+  }
+};
+/* ---------- Alltag anders? Urlaub, unterwegs, krank, verletzt, Auszeit (Jonas 2026-12-24) ----------
+   Für einen Zeitraum gilt ein eigenes Programm, der Plan (DAYS, myPlan) bleibt unberührt. Jeder Tag ist ein „Heute anders“:
+   ovr = FREE + Session mit s.today (Training und/oder Reha, s.phase = id) oder ovr = 'R' (frei). Höchstens eine laufende oder geplante.
+   S.profile.phase = { id, kind, from, to, train (pro Woche), min, reha, sp, prev: { Tag: { o: ovr, m: ovm } } }, Vergangenes in S.profile.phases. */
+const PHASE_KIND = { urlaub: ['Urlaub', 2, 1], reise: ['Unterwegs', 2, 1], krank: ['Krank', 0, 0], verletzt: ['Verletzt', 0, 1], auszeit: ['Auszeit', 0, 1] };   // Name, Trainings pro Woche, Reha
+const PHASE_MAX = 28;
+// Ohne Geräte: je Platz Übungen zum Abwechseln, [Einsteiger, Geübte]
+const PHASE_SLOTS = [
+  [['kneepush', 'inclinepush'], ['pushup', 'inclinepush', 'declinepush']], [['airsquat'], ['airsquat']],
+  [['crunch', 'plank', 'situp', 'revcrunch'], ['situp', 'plank', 'crunch', 'revcrunch']], [['superman', 'ytw'], ['superman', 'ytw']],
+  [['donkeykick', 'glutebridge1', 'frogpump'], ['glutebridge1', 'frogpump', 'donkeykick']],
+  [['firehydrant', 'cossack'], ['cossack', 'firehydrant']], [['mountain', 'legraise', 'bicycle'], ['bicycle', 'mountain', 'hollow', 'legraise']]];
+function phaseItems(date, min) {
+  const adv = (+GW_BK.get().exp || 2) > 2 ? 1 : 0, long = +min >= 45, n = Math.round(parseISO(date).getTime() / 864e5);   // gleicher Tag = gleiches Training
+  const L = PHASE_SLOTS.slice(0, long ? 7 : 5).map((x, i) => {
+    const C = x[adv], ex = C[(n + i) % C.length], iso = TRACK[ex].type === 'iso', o = { ex, sets: 3, reps: iso ? '30–45' : ex === 'airsquat' ? '15–20' : adv ? '10–15' : '8–12', rir: iso ? '–' : '1–2', type: iso ? 'iso' : 'bw', rest: 45 };
+    if (TRACK[ex].side) o.side = 1; return o;
+  });
+  for (let k = L.length - 1; k >= 0 && bkMinutes(L) > min - 4; k--) L[k].sets = 2;
+  return L;
+}
+const phaseHas = (p, dt) => !!p && dt >= p.from && dt <= p.to;
+const phaseOn = dt => phaseHas(S.profile.phase, dt) ? S.profile.phase : (S.profile.phases || []).find(p => phaseHas(p, dt)) || null;
+// Zählt dieser Tag als Training bzw. als Pause? Einzige Stelle für Woche, Rhythmus und Trends
+const dayTrains = dt => phaseOn(dt) ? phaseWhat(dt) === 'train' : dayKeyFor(dt) in DAYS && !pauseOn(dt);
+const dayPauses = dt => pauseOn(dt) || !!phaseOn(dt) && phaseWhat(dt) !== 'train';
+const phaseSess = dt => { const s = S.sessions[sidFor(dt, FREE)]; return s && s.phase ? s : null; };
+const phaseWhat = dt => { const s = phaseSess(dt); return !s || !s.today ? 'rest' : s.today.items.length ? 'train' : 'reha'; };
+const phaseWork = dt => dayLogged(dt) || Object.values(S.sessions).some(s => s && s.date === dt && (s.started || s.finished || Object.keys(s.warm || {}).length));
+const phasePlanDay = dt => defKey(dt) in DAYS;
+// Fällt an diesem Tag ein Plan-Training aus? Auch eines, das vorher hierher verschoben war (Archiv: off)
+const phaseSkips = (p, dt) => p.off ? p.off.includes(dt) : (((p.prev || {})[dt] || {}).o || defKey(dt)) in DAYS;
+const phaseDates = (a, b) => { const L = []; for (let d = a; d <= b && L.length < 400; d = addDays(d, 1)) L.push(d); return L; };
+// Tag mit Datum, wenn er weiter weg ist: „Sonntag“ / „Sonntag, 3. Januar“
+const phaseDay = dt => dt < addDays(today(), 7) ? WD[parseISO(dt).getDay()] : longDate(dt);
+const phaseUntil = p => `${PHASE_KIND[p.kind][0]} bis ${p.to === today() ? 'heute' : phaseDay(p.to)}`;
+// Reha-Übungen aus dem Profil, auch wenn Reha im Alltag gerade aus ist
+function phaseReha() {
+  const was = S.profile.reha, off = !rehaOn(); if (off && !(S.profile.rehaAreas || []).length) return [];
+  try { if (off) { S.profile.reha = true; buildPrep(); } return WARM.filter(w => wg(w) === 'r' && EX[w.ex]).map(w => ({ ex: w.ex, g: 'r', dose: w.dose, sec: w.sec })); }
+  finally { if (off) { if (was == null) delete S.profile.reha; else S.profile.reha = was; buildPrep(); } }
+}
+// Eingabe prüfen; heute schon trainiert: die Ausnahme beginnt morgen
+function phaseNorm(p) {
+  if (!p || !PHASE_KIND[p.kind] || !/^\d{4}-\d\d-\d\d$/.test(p.from || '') || !/^\d{4}-\d\d-\d\d$/.test(p.to || '')) return null;
+  if (p.from < today() || p.to < p.from || p.to > addDays(p.from, PHASE_MAX - 1)) return null;
+  const from = p.from === today() && phaseWork(today()) ? addDays(today(), 1) : p.from; if (p.to < from) return null;
+  return { kind: p.kind, from, to: p.to, train: clamp(Math.round(+p.train || 0), 0, 7), min: +p.min >= 45 ? 45 : 30, reha: !!p.reha && phaseReha().length > 0, sp: SPORT[p.sp] ? p.sp : null, days: p.days || {} };
+}
+// Trainings pro Kalenderwoche verteilen: zuerst auf Plan-Tage, sonst mit möglichst viel Abstand
+function phasePlan(p) {
+  const all = phaseDates(p.from, p.to), hit = [], gap = d => hit.length ? Math.min(...hit.map(h => Math.abs(parseISO(h) - parseISO(d)))) : Infinity;
+  const W = {}; all.forEach(d => (W[monday(d)] = W[monday(d)] || []).push(d));
+  Object.values(W).forEach(L => {
+    for (let n = Math.min(L.length, Math.ceil(p.train * L.length / 7)); n > 0; n--) {
+      const left = L.filter(d => !hit.includes(d)), plan = left.filter(phasePlanDay);
+      hit.push((plan.length ? plan : left).reduce((a, d) => gap(d) > gap(a) ? d : a));
+    }
+  });
+  return all.map(d => ({ d, what: ['train', 'reha', 'rest'].includes(p.days[d]) && (p.days[d] !== 'reha' || p.reha) ? p.days[d] : hit.includes(d) ? 'train' : p.reha && phasePlanDay(d) ? 'reha' : 'rest' }));
+}
+const phaseRow = (p, d, what) => ({ d, what, reha: what === 'reha' || what === 'train' && !!p.reha, min: what === 'train' ? p.min : 0, sp: p.sp, spn: p.sp ? SPORT[p.sp][1] : '' });
+function phasePut(p, d, what) {
+  const sid = sidFor(d, FREE);
+  S.profile.ovr = Object.assign({}, S.profile.ovr, { [d]: what === 'rest' ? 'R' : FREE });
+  if (what === 'rest') { if (S.sessions[sid]) { delete S.sessions[sid]; persist('session', sid); } return; }
+  const s = S.sessions[sid] = { type: 'session', date: d, day: FREE, ex: {}, warm: {}, created: Date.now(), updated: Date.now(), phase: p.id };
+  s.today = { title: what === 'train' ? 'Ganzkörper ohne Geräte' : 'Reha', from: phasePlanDay(d) ? dayName(defKey(d)) : '', min: what === 'train' ? p.min : 0, items: what === 'train' ? phaseItems(d, p.min) : [] };
+  const R = p.reha ? phaseReha() : []; if (R.length) s.wadd = R;
+  persist('session', sid);
+}
+// Ausnahme zurücknehmen: Tage mit Training bleiben, alle anderen ab heute zeigen wieder den Plan
+function phaseDrop() {
+  const p = S.profile.phase; if (!p) return;
+  const td = today(), last = td >= p.from && phaseWork(td) ? td : addDays(td, -1), o = Object.assign({}, S.profile.ovr), m = Object.assign({}, S.profile.ovm), prev = p.prev || {};
+  phaseDates(p.from, p.to).forEach(d => {
+    if (d <= last) return;
+    const sid = sidFor(d, FREE), s = S.sessions[sid]; if (s && s.phase && phaseWork(d)) return;
+    if (s && s.phase) { delete S.sessions[sid]; persist('session', sid); }
+    delete o[d];
+  });
+  Object.keys(prev).forEach(d => { if (d <= last || o[d] === FREE) return; if (prev[d].o) o[d] = prev[d].o; if (prev[d].m) m[d] = prev[d].m; });
+  S.profile.ovr = o; S.profile.ovm = m;
+  const acts = actList().filter(a => !(a.ph === p.id && a.d > last)); if (acts.length) S.profile.acts = acts; else delete S.profile.acts;
+  if (last >= p.from) phaseKeep(p, last < p.to ? last : p.to);
+  delete S.profile.phase; ovTidy();
+}
+function phaseKeep(p, to) { S.profile.phases = (S.profile.phases || []).concat([{ id: p.id, kind: p.kind, from: p.from, to, off: phaseDates(p.from, to).filter(d => phaseSkips(p, d)) }]).slice(-20); }
+// Beim Laden: Abgelaufenes ins Archiv, alte „Pause“ ohne Ende (bis 12/2026) wird zur Ausnahme
+function phaseTidy() {
+  if (!S.syncSettled) return;   // erst der Stand vom Server, dann aufräumen
+  const p = S.profile.phase, td = today(), q = S.profile.pause;
+  if (p && p.to < td) { phaseKeep(p, p.to); delete S.profile.phase; persist('profile'); }
+  if (q) {
+    if (q.from < td) S.profile.pauses = (S.profile.pauses || []).concat([{ from: q.from, to: addDays(td, -1), why: q.why }]).slice(-20);
+    delete S.profile.pause; persist('profile');
+    if (!S.profile.phase) GW_PHASE.start(Object.assign({ kind: PHASE_KIND[q.why] ? q.why : 'auszeit', from: td, to: addDays(td, 3) }, GW_PHASE.defaults(PHASE_KIND[q.why] ? q.why : 'auszeit')));
+  }
+}
+const phaseDone = () => { ovTidy(); persist('profile'); hcClear(); try { rerender(); } catch (e) { } dataChanged(); };
+window.GW_PHASE = {
+  // hasReha: gibt es eingerichtete Reha-Übungen; sports: wählbare Sportarten
+  info() { const L = GW_SPORTS.list(); return { hasReha: phaseReha().length > 0, sports: (L.length ? L : SPORT_TOP).map(k => ({ k, n: SPORT[k][1] })) }; },
+  defaults(kind) { const k = PHASE_KIND[kind] || PHASE_KIND.urlaub; return { train: k[1], min: 30, reha: !!k[2] && (kind === 'verletzt' || rehaOn()) && phaseReha().length > 0, sp: null }; },
+  preview(p) {
+    const n = phaseNorm(p); if (!n) return { ok: false, why: p && p.to > addDays(p.from, PHASE_MAX - 1) ? 'Höchstens 4 Wochen am Stück.' : 'Heute hast du schon trainiert. Wähle ein Ende ab morgen.', days: [] };
+    return { ok: true, next: phaseDay(addDays(n.to, 1)), days: phasePlan(n).map(x => phaseRow(n, x.d, x.what)) };
+  },
+  start(p) {
+    const n = phaseNorm(p); if (!n) return false;
+    phaseTidy(); phaseDrop();
+    const q = { id: 'p' + Date.now().toString(36), kind: n.kind, from: n.from, to: n.to, train: n.train, min: n.min, reha: n.reha, sp: n.sp, prev: {} }, days = phasePlan(n);
+    const o = Object.assign({}, S.profile.ovr), m = Object.assign({}, S.profile.ovm), m0 = Object.assign({}, m);
+    days.forEach(({ d }) => {
+      const a = o[d] && !isFree(o[d]) ? o[d] : null, b = m0[d]; if (a || b) q.prev[d] = Object.assign({}, a ? { o: a } : {}, b ? { m: b } : {});
+      if (b && m[b]) { if (!phaseHas(q, b)) q.prev[b] = { m: d }; delete m[b]; } delete m[d];
+    });
+    S.profile.ovm = m; S.profile.phase = q;
+    days.forEach(x => phasePut(q, x.d, x.what));
+    if (q.sp) S.profile.acts = actList().concat(days.filter(({ d }) => !actList().some(a => a.d === d && a.sp === q.sp)).map(({ d }) => ({ id: q.id + d.slice(5).replace('-', ''), sp: q.sp, min: SPORT[q.sp][3], int: SPORT[q.sp][4], d, ph: q.id })));
+    phaseDone(); return true;
+  },
+  day(d, what) { const p = S.profile.phase; if (!phaseHas(p, d) || d < today() || phaseWork(d) || !['train', 'reha', 'rest'].includes(what)) return false; phasePut(p, d, what); phaseDone(); return true; },
+  end() { if (!S.profile.phase) return false; phaseDrop(); phaseDone(); return true; },
+  state() {
+    phaseTidy(); const p = S.profile.phase, td = today(); if (!p || p.to < td) return null;
+    const act = phaseHas(p, td), row = d => phaseRow(p, d, phaseWhat(d));
+    return { active: act, planned: !act, kind: p.kind, label: PHASE_KIND[p.kind][0], until: phaseUntil(p), next: phaseDay(addDays(p.to, 1)), from: p.from, to: p.to, left: phaseDates(act ? td : p.from, p.to).length, train: p.train, min: p.min, reha: p.reha, sp: p.sp, spn: p.sp ? SPORT[p.sp][1] : '',
+      rest: act && (p.kind === 'krank' || !p.train && ['verletzt', 'auszeit'].includes(p.kind)), today: act ? row(td) : null, rehaDone: act && (s => !!s && (s.wadd || []).length > 0 && s.wadd.every(w => (s.warm || {})[w.ex]))(phaseSess(td)), days: phaseDates(p.from, p.to).map(row) };
+  },
+  // Erster Plan-Trainingstag danach: leichter anfangen? Nur nach Krankheit oder 7 Tagen ohne Krafttraining
+  back() {
+    phaseTidy(); const td = today(), k = dayKeyFor(td), p = (S.profile.phases || []).slice(-1)[0];
+    if (!p || S.profile.phase || p.to >= td || p.to < addDays(td, -14) || !(k in DAYS) || isFree(k) || dayAdj(td, k) || phaseWork(td)) return null;
+    const L = sessionsSorted().filter(([, s]) => s.date < td && Object.keys(s.ex || {}).some(q => doneSets(s, q).length)).map(([, s]) => s.date), last = L[L.length - 1]; if (!last || last > p.to) return null;
+    const days = Math.round((parseISO(td) - parseISO(last)) / 864e5); return days >= 7 || p.kind === 'krank' ? { days, easy: true } : null;
   }
 };
 /* ---------- Touren und andere Ausdauer aus Apple Health (Jonas 2026-12-24) ----------
@@ -7241,7 +7384,7 @@ const endDay = (dt, day) => dt === addDays(day, 1) ? 'morgen' : 'am ' + WD[parse
 // Vorschlag für einen Tag: Tausch, sonst leichter, sonst nichts
 function endHint(dt, used) {
   const key = endPlan(dt); if (!key || !END.list.length) return null;
-  if (S.profile.pause || (typeof phaseOn === 'function' && phaseOn(dt)) || dayAdj(dt, key) || (S.profile.legAdj || {})[dt]) return null;
+  if (S.profile.pause || phaseOn(dt) || dayAdj(dt, key) || (S.profile.legAdj || {})[dt]) return null;
   const at = endAt(dt), C = recContrib(at), C0 = recContrib(at, true), main = {};
   dayItems(key, dt).forEach(it => { if (it.type === 'cardio' || it.ex === 'copen') return; const pm = musOf(it.ex); if (pm) pm[0].forEach(k => { main[k] = 1; }); });
   const m = Object.keys(main).filter(k => recAt(C[k], at) > END_FRESH && recAt(C0[k], at) <= END_FRESH);
@@ -8812,7 +8955,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
         const last = rest[rest.length - 1], first = rest.find(x => x.d >= addDays(today(), -30)) || rest[0], d = Math.round(last.bpm - first.bpm);
         h += `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">Ruhepuls</div><div class="pv">${first.d !== last.d ? `${d < 0 ? 'Gesunken' : d > 0 ? 'Gestiegen' : 'Gleich'} seit ${esc(shortDate(first.d))}${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}. ${d < 0 ? 'Gutes Zeichen für deine Ausdauer.' : ''}` : 'Heute'}</div></div><div class="num" style="font-weight:750;font-size:17px">${HEART} ${Math.round(last.bpm)}</div></div>`;
       }
-      h += list.map(([sid, s]) => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(s.date))} · ${esc(dayName(s.day))}</div><div class="pv">Ø <b>${s.hr.avg}</b> · Höchster <b>${s.hr.max}</b>${s.hr.kcal ? ` · <b>${s.hr.kcal}</b> kcal` : ''}</div></div><div class="hr-heart">${HEART}</div></div>`).join('');
+      h += list.map(([sid, s]) => `<div class="prow" style="grid-template-columns:1fr auto"><div><div class="row-name" style="font-size:15px">${esc(shortDate(s.date))} · ${esc(dayName(s.day, s.date))}</div><div class="pv">Ø <b>${s.hr.avg}</b> · Höchster <b>${s.hr.max}</b>${s.hr.kcal ? ` · <b>${s.hr.kcal}</b> kcal` : ''}</div></div><div class="hr-heart">${HEART}</div></div>`).join('');
       h += `</div>${list.length ? '' : '<div class="cap" style="margin:6px 4px 0">Trainiere mit deiner Apple Watch (Workout „Krafttraining“), dann siehst du hier deinen Puls pro Training und pro Übung.</div>'}`;
       const anchor = [...document.querySelectorAll('#app h2')].find(x => /Körpergewicht/.test(x.textContent));
       if (anchor) anchor.insertAdjacentHTML('beforebegin', h); else { const v = $('#app .view'); if (v) v.insertAdjacentHTML('beforeend', h); }
