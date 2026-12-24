@@ -79,9 +79,9 @@ struct SetPad: View {
     var body: some View {
         GeometryReader { g in
             // Kleine iPhones: Tasten schrumpfen, damit alles ohne Scrollen passt
-            let h = max(40, min(60, (g.size.height - 270) / 5))
+            let h = max(40, min(60, (g.size.height - 284) / 5))
             ZStack(alignment: .bottom) {
-                Glow.bg.opacity(0.88).ignoresSafeArea()
+                Color.black.opacity(0.35).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { close(changed, false) }
                     .accessibilityHidden(true)
@@ -91,8 +91,18 @@ struct SetPad: View {
                     mainKey(h)
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, 14)
                 .padding(.bottom, 8)
                 .frame(maxWidth: 480)
+                // Deckende Fläche: durch den halb durchsichtigen Grund schien der Text zwischen den Tasten durch (KI-Tester 2026-12-24).
+                // Ein Tipp zwischen zwei Tasten schließt den Block nicht.
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous)
+                        .fill(Glow.bg)
+                        .ignoresSafeArea(edges: .bottom)
+                        .onTapGesture { }
+                        .accessibilityHidden(true)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -121,8 +131,7 @@ struct SetPad: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: .black.opacity(0.1), radius: 16, y: 6)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private func valueTile(_ i: Int) -> some View {
