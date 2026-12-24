@@ -3393,6 +3393,8 @@ function prefill0(it, sid, i) {
   if (da && (da.lvl === 0 || da.lvl === 2) && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
   if (!da && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last && s && legAdjFor(s.date, s.day, it)) v.kg = Math.max(0, roundTo(v.kg * .9, incOf(it.ex, it.inc)));
   if (it.type === 'cardio' && v.min == null) v.min = num(it.reps);
+  // Erstes Mal ohne Verlauf: Wiederholungen aus dem Plan vorschlagen (untere Grenze), sonst startete „+“ bei 1 (KI-Tester 2026-12-24)
+  if ((it.type === 'w' || it.type === 'bw') && v.reps == null) { const m = String(it.reps || '').match(/\d+/); if (m && !/\b(s|sek|min)\b/i.test(String(it.reps))) v.reps = +m[0]; }
   v.d = 0; v.pre = 1;
   SH.draft[k] = v; return v;
 }

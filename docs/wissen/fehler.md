@@ -52,6 +52,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Pfeil hoch beim Abnehmen** (KI-Tester 2026-12-24): `TrendDelta` zeigte mit dem Pfeil „gut“ statt der Richtung. Bei Werten, wo weniger gut ist, `dir:` mitgeben: Pfeil = Richtung, Farbe = gut oder schlecht.
 - **Zwei Startgewichte** (KI-Tester 2026-12-24): Trends nahm die erste Messung im Zeitraum, Plan `bwStart`. Ein Wert, eine Quelle.
 
+- **Größte Schrift schneidet Zahlen ab** (KI-Tester 2026-12-24: Profilgewicht „6…“, Pausenzeit, Schlafplan): Zeilen mit mehreren Werten ab `.xxxLarge` per `AnyLayout` untereinander stellen.
+
 ## Datenverlust
 
 - **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.
