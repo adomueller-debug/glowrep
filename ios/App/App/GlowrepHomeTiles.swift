@@ -9,7 +9,7 @@ import SwiftUI
 // Schieferblau im hellen Modus, kühles Weiß im dunklen. Beim Öffnen läuft die Bewegung einmal, danach ist alles ruhig.
 // Nur das Bild in der Heute-Kachel bewegt sich weiter (HomeSpin, Videos in HomeDreh).
 
-private enum HomeTile {
+enum HomeTile {
     static let radius: CGFloat = 26
     static let gap: CGFloat = 10
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
