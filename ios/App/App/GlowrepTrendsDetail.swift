@@ -1522,7 +1522,7 @@ struct GoalWeightDetail: View {
             .padding(.bottom, 30)
         }
         .readableWidth()
-        .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
+        .task(id: "\(engine.ready)|\(engine.dataRev)") { if engine.ready { await data.load(engine) } }
         .sheet(isPresented: $addWeight) {
             WeightEntrySheet(start: data.weights.last?.1 ?? data.bwStart) { day, kg in
                 Task {

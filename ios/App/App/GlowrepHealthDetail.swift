@@ -925,6 +925,7 @@ struct SleepPlanCard: View {
                         .padding(.top, 10)
                     } label: {
                         Text("Zeiten anpassen").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
                     .tint(.secondary)
                 }
@@ -1190,10 +1191,12 @@ struct ScoreDetail: View {
                                 .background(Glow.soft, in: Capsule())
                                 .fixedSize()
                             if CoachManual.get(day) != nil {
-                                Button("Ändern") { editNight = true }
-                                    .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
-                                    .fixedSize()
-                                    .frame(minHeight: 44)
+                                Button { editNight = true } label: {
+                                    Text("Ändern").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
+                                        .fixedSize()
+                                        .frame(minHeight: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     } else if kind != .strain, CoachManual.missing(base: coach.base ?? CoachRaw(), day: day, skippedToo: true, anyone: true) {

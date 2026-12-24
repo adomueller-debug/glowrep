@@ -127,7 +127,7 @@ final class MuscleRecoveryData: ObservableObject {
         if fit.count == cats.count { return "Alles erholt: ein Ganzkörper-Training passt heute gut." }
         if let best = fit.first { return "Heute passt **\(best.0)** am besten." }
         if let near = scored.max(by: { $0.1 < $1.1 }), near.1 >= 70 { return "Am ehesten passt heute **\(near.0)**, aber mit etwas weniger Gewicht." }
-        return "Heute lieber locker: Mobility, Yoga oder lockeres Cardio."
+        return "Heute lieber locker: Beweglichkeit, Yoga oder lockeres Cardio."
     }
 }
 

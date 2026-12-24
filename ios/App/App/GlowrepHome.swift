@@ -144,6 +144,7 @@ struct InitialsButton: View {
             .foregroundStyle(Glow.ink)
             .frame(width: size, height: size)
             .modifier(GlassCircle())
+            .tapArea(max(0, (44 - size) / 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Einstellungen")
@@ -173,6 +174,7 @@ struct GlassCircle: ViewModifier {
 // MARK: - Home
 
 struct HomeScreen: View {
+    @AppStorage(HealthPrimer.laterKey) private var primerLater = false
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
     @StateObject private var train = HomeTraining()
@@ -272,7 +274,7 @@ struct HomeScreen: View {
                     // Supplemente stehen als Zeile unter den Kacheln und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
-                    } else if coach.today == nil && !coach.loading {
+                    } else if coach.today == nil && !coach.loading && !primerLater {
                         HealthPrimer()
                     }
                 }
@@ -527,6 +529,9 @@ final class HomeTraining: ObservableObject {
     @Published var gear = false         // mindestens die halbe Einheit mit Gewicht oder Gerät
     @Published var minutes: Int?        // geschätzte Dauer, wie in Fitness
     @Published var time: String?        // geplante Uhrzeit aus den Kalender-Einstellungen
+    @Published var timeSet = false      // Uhrzeit selbst gewählt. Sonst ist es der Standardwert und wird nicht angezeigt
+    @Published var atHome = false       // Plan für zuhause oder draußen: keine Frage nach dem Studio
+    var shownTime: String? { timeSet ? time : nil }
     @Published var started: Date?
     @Published var finished: Date?
     // Training morgen (für die Abend-Karte „Bereit machen fürs Bett“)
@@ -557,7 +562,7 @@ final class HomeTraining: ObservableObject {
           if(d)dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).forEach(function(i){
             var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;gn++;if((i.type||VT[i.ex]||'w')==='w')gw++;
             [[pm[0],1],[pm[1],.5]].forEach(function(q){(q[0]||[]).forEach(function(g){mus[g]=(mus[g]||0)+q[1]*(+i.sets||1);});});});
-          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
@@ -576,6 +581,8 @@ final class HomeTraining: ObservableObject {
         phase = PhaseState(o["phase"])
         back = ((o["back"] as? [String: Any])?["days"] as? NSNumber)?.intValue
         time = phase?.active == true ? nil : o["time"] as? String   // Programm der Ausnahme hat keine feste Uhrzeit
+        timeSet = (o["timeSet"] as? Bool) ?? false
+        atHome = (o["home"] as? Bool) ?? false
         exercises = (o["items"] as? [[String: Any]] ?? []).map {
             HomeExercise(name: $0["n"] as? String ?? "", dose: $0["d"] as? String ?? "", cut: ($0["a"] as? NSNumber)?.intValue == 1)
         }
@@ -701,6 +708,8 @@ struct WeekPlanDay: Identifiable {
 // MARK: - Erst erklären, dann fragen (Apple Health)
 // Vor dem Fenster von Apple: was celado liest, wofür, und dass alles auf dem iPhone bleibt.
 struct HealthPrimer: View {
+    static let laterKey = "glowrep.health.primerLater"   // „Später“ gilt: dann nur noch über Einstellungen, Apple Health
+    @AppStorage(HealthPrimer.laterKey) private var later = false
     @ObservedObject private var coach = GlowrepCoach.shared
 
     var body: some View {
@@ -720,6 +729,11 @@ struct HealthPrimer: View {
                     Text("Weiter").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
                 }
                 .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.large)
+                Button { withAnimation(.smooth) { later = true } } label: {
+                    Text("Später").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Text("Ohne Freigabe funktioniert das Trainingstagebuch trotzdem. Du kannst das später in den Einstellungen nachholen.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

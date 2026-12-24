@@ -33,6 +33,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Übung tauschen mit schon erledigten Sätzen: Die alte Übung bleibt mit diesen Sätzen, die neue folgt direkt dahinter mit dem Rest (`swapKeepDone`, Test `node tests/tauschen.test.js`).
 - Ohne Verlauf schlägt der Satz die untere Wiederholungszahl aus dem Plan vor und ein vorsichtiges Startgewicht aus Körpergewicht, Muskelgruppe, Gerät und Erfahrung (`startKg`, Jonas 2026-12-24; Kurzhantel = pro Hand).
+- Beim ersten Mal übernehmen offene Sätze auch die Wiederholungen des letzten erledigten Satzes (`carryReps`). Tauschen mitten in der Übung behält Wiederholungsbereich, RIR und Pause (`s.addAs`).
+- Plan für zuhause (`S.profile.bk.place`): keine Studio-Frage auf Home, beim Tauschen stehen Übungen mit fehlenden Geräten unter „Braucht andere Geräte“.
+- „Training abschließen“ fragt nach, solange Übungen offen sind. Nach Ablauf steht neben dem Minus „Pause vorbei“. Antippen des letzten Satzes öffnet alle Sätze zum Ändern.
 - „Restliches Aufwärmen überspringen“ zählt offene Aufwärmübungen als nicht gemacht (Jonas 2026-12-24).
 - Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Pause schwebt unten (146).
 - Übungen als Stapel, die fertige Karte fliegt weg; in der Pause tritt die Figur zurück; eigener Ziffernblock für den aktuellen Satz (235, 250). Im Live-Training zeigt die Figur sonst nichts, Muskelbilder, Hinweise und Zeitlupe stehen im Vollbild.

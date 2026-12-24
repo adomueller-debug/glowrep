@@ -149,6 +149,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let h = Calendar.current.component(.hour, from: Date())
         guard (6..<21).contains(h) else { return false }
         let today = GlowrepShared.day(Date())
+        if d.string(forKey: K.answered) == today { return false }   // „Nicht jetzt“: heute nicht noch einmal
         var days = d.stringArray(forKey: K.permDays) ?? []
         if !days.contains(today) {
             if days.count >= 2 { d.set(true, forKey: K.permDone); return false }
@@ -275,6 +276,12 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         case nil:
             break
         }
+        withAnimation(.smooth) { ask = nil }
+    }
+
+    // „Nicht jetzt“ auf die Standort-Bitte: heute Ruhe, am nächsten Trainingstag höchstens noch einmal
+    func later() {
+        d.set(GlowrepShared.day(Date()), forKey: K.answered)
         withAnimation(.smooth) { ask = nil }
     }
 

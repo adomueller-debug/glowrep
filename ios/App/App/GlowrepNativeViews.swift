@@ -2693,8 +2693,8 @@ struct WeekView: View {
         .scrollPosition(id: $center, anchor: .center)
         .modifier(ScrollTouch { touched = true })
         .mask {
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
-                                   .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: arrowLeft ? 0.11 : 0), .init(color: .black, location: arrowLeft ? 0.2 : 0.12),
+                                   .init(color: .black, location: arrowRight ? 0.8 : 0.88), .init(color: .clear, location: arrowRight ? 0.89 : 1), .init(color: .clear, location: 1)],
                            startPoint: .leading, endPoint: .trailing)
         }
         // Kein Pfeil und kein Punkt über den Tagen mehr (Jonas 2026-12-15, Bild 7: orangener Pfeil schnitt den Rahmen).
@@ -2720,6 +2720,9 @@ struct WeekView: View {
         }
     }
 
+    // Unter dem Pfeil „Zu heute“ steht kein Tag: er lag sonst über der Zahl (KI-Tester 2026-12-24)
+    private var arrowLeft: Bool { (center ?? todayDay) != todayDay && todayIsLeft }
+    private var arrowRight: Bool { (center ?? todayDay) != todayDay && !todayIsLeft }
     private var todayIsLeft: Bool { (center ?? todayDay) > todayDay }
 
     @ViewBuilder private var todayArrow: some View {
@@ -4411,6 +4414,7 @@ struct RestButtons: View {
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         .foregroundStyle(.primary)
+                        .tapTall()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("15 Sekunden weniger Pause")
@@ -4424,6 +4428,7 @@ struct RestButtons: View {
                     .padding(.horizontal, compact ? 8 : 10).padding(.vertical, compact ? 4 : 6)
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .foregroundStyle(.primary)
+                    .tapTall()
             }
             .buttonStyle(.plain)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
@@ -4440,8 +4445,22 @@ struct RestButtons: View {
                     .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 4 : 6)
                     .background(Glow.ink, in: Capsule())
                     .foregroundStyle(Glow.onInk)
+                    .tapTall()
             }
             .buttonStyle(.plain)
+        }
+    }
+}
+
+// Zeile unter der Pausenzeit: nach Ablauf steht dort „Pause vorbei“, das Minus allein war unklar (KI-Tester 2026-12-24)
+struct RestNote: View {
+    let node: UINode
+    let text: String        // während der Pause
+    let over: String        // nach Ablauf
+    var body: some View {
+        let end = restEnd(node)
+        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+            Text((end.map { $0.timeIntervalSince(ctx.date) } ?? 1) <= 0 ? over : text)
         }
     }
 }
@@ -4459,7 +4478,7 @@ struct LiveBar: View {
                     VStack(alignment: .leading, spacing: 1) {
                         if let t = timer {
                             RestLeft(node: t).font(.title3.weight(.bold))
-                            Text(t.str("label") ?? "Pause").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         } else {
                             Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                             Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)

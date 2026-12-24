@@ -142,7 +142,7 @@ struct SettingsScreen: View {
                     // Apple-KI als vierte Kachel unter Allgemein (Jonas 2026-12-15)
                     NavigationLink { AISettings() } label: {
                         SettingTile(symbol: "sparkles", title: "Apple-KI", value: aiShort,
-                                    sub: "Texte, Frag celado, Sprache", chevron: true, color: .purple)
+                                    sub: "Texte und Sprache", chevron: true, color: .purple)
                     }
                     .buttonStyle(.plain)
                 }
@@ -167,7 +167,7 @@ struct SettingsScreen: View {
                     }
                     .buttonStyle(.plain)
                     NavigationLink { HealthSetup() } label: {
-                        SettingTile(symbol: "heart.fill", title: "Apple Health", value: coach.found.isEmpty ? "Einrichten" : "\(coach.found.count) Datenarten",
+                        SettingTile(symbol: "heart.fill", title: "Apple Health", value: coach.found.isEmpty ? "Einrichten" : coach.found.count == 1 ? "1 Datenart" : "\(coach.found.count) Datenarten",
                                     sub: "Freigaben und Daten", chevron: true, color: .pink)
                     }
                     .buttonStyle(.plain)
@@ -192,7 +192,7 @@ struct SettingsScreen: View {
         .sensoryFeedback(.selection, trigger: need)
         .task {
             if let v = await engine.json("S.profile.sound!==false") as? Bool { savedSound = v; sound = v }
-            if let o = await engine.json("(function(){var T=calTimes(),a=!!(S.profile.cal&&S.profile.cal.on&&calSubOK());return {cal:a?'Abonniert':T.wk+' Uhr',sub:a?'im iPhone-Kalender':'Mo–Fr, am Wochenende '+T.we,n:suppList().length};})()") as? [String: Any] {
+            if let o = await engine.json("(function(){var T=calTimes(),a=!!(S.profile.cal&&S.profile.cal.on&&calSubOK());return {cal:a?'Abonniert':T.wk+' Uhr',sub:a?'im iPhone-Kalender':'Wochenende '+T.we+' Uhr',n:suppList().length};})()") as? [String: Any] {
                 calValue = o["cal"] as? String ?? ""
                 calSub = o["sub"] as? String ?? ""
                 suppCount = (o["n"] as? NSNumber)?.intValue ?? 0
@@ -395,7 +395,7 @@ struct SettingTile<Accessory: View>: View {
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .contentTransition(.numericText())
                 if let sub = sub {
-                    Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -2413,8 +2413,14 @@ struct WeightEntrySheet: View {
                         Text("kg").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                     }
                     DatePicker("Gewogen am", selection: $date, in: ...Date(), displayedComponents: .date)
+                    // Grauer Knopf nie ohne Grund (KI-Tester 2026-12-24)
+                    if value == nil, !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Label("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, z. B. 72,5", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } footer: {
-                    Text("Die Messung wird auch in Apple Health gespeichert. Gibt es für den Tag schon einen Wert, wird er ersetzt.")
+                    Text("Mit deiner Freigabe steht die Messung auch in Apple Health. Gibt es für den Tag schon einen Wert, wird er ersetzt.")
                 }
             }
             .navigationTitle("Messung eintragen")

@@ -111,7 +111,7 @@ struct HomeTodayInfo: Equatable {
             let done = train.finished != nil || rehaDone
             var info = ""
             if done { info = "Erledigt" } else if train.started != nil { info = "Läuft gerade" } else {
-                info = [train.time.map { "\($0)\u{00A0}Uhr" }, train.minutes.map { HomeDuration.short($0) }]
+                info = [train.shownTime.map { "\($0)\u{00A0}Uhr" }, train.minutes.map { HomeDuration.short($0) }]
                     .compactMap { $0 }.joined(separator: ", ")
             }
             let part = HomeSculpture.pick(train.muscles)

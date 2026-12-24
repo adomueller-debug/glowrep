@@ -69,6 +69,10 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Zahl vor dem alten Wert** (KI-Tester 2026-12-24: „66,569,5“): Zahlenfelder mit Vorgabe bekommen `.selectsAllOnFocus()`. Fehlerhinweis über das Feld, nicht darunter (Tastatur).
 - **Erfundene Zeitangabe im Coach-Satz** (2026-12-24: „Ende der Woche.“ am Ruhetag): Die Apple-KI formuliert um und dichtet dazu. `NowPhrase.problem` verwirft jetzt neue Tage und Zeiträume bei jedem Moment, nicht nur neue Zahlen.
 - **„300 min“ und „–“ als Uhrzeit** (2026-12-24): Dauern über `HomeDuration` ausgeben, fehlende Uhrzeit weglassen.
+- **Neuer Wert erst nach Neustart sichtbar** (KI-Tester 2026-12-24, erstes Gewicht): Die Seite lud erst neu, wenn die Health-Freigabe beantwortet war. Erst speichern und anzeigen, Health danach in eigener `Task`. Seiten mit Profilwerten hören auf `engine.dataRev`.
+- **Nur der Text reagiert, nicht die Fläche** (KI-Tester 2026-12-24): `frame(minHeight: 44)` und `contentShape` gehören ins Label des Knopfes. Für flache Kapseln `tapTall()`, für runde Knöpfe `tapArea()`.
+- **Grauer Knopf ohne Grund** (KI-Tester 2026-12-24, 999 kg): Ist „Sichern“ gesperrt, steht der erlaubte Bereich am Feld.
+- **Standardwert wie eine Wahl angezeigt** (KI-Tester 2026-12-24, „16:30 Uhr“): Home zeigt `shownTime`, nie `time` direkt.
 
 ## Datenverlust
 

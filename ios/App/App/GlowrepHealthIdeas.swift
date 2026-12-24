@@ -425,7 +425,7 @@ struct FormCheckCard: View {
                     }
                 }
             }
-            Text("Woche \(min(data.week, weeks)) von \(weeks) · Kreise sind Form-Checks").font(.caption).foregroundStyle(.secondary)
+            Text("Woche \(min(data.week, weeks)) von \(weeks)" + (data.checkWeeks.contains { (1...weeks).contains($0) } ? " · Kreise sind Form-Checks" : "")).font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Woche \(data.week) von \(weeks), Form-Check in den Wochen \(data.checkWeeks.map(String.init).joined(separator: ", "))")

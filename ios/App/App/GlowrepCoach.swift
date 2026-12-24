@@ -1281,7 +1281,7 @@ enum CoachMath {
             } else if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung deiner Uhr oder deines Bands, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
-            t.recovery.summary = rec.calibrating ? "celado lernt gerade deinen Normalbereich: \(rec.hrvNights) von 7 Nächten mit HRV-Messung. Danach gibt es hier einen Wert."
+            t.recovery.summary = rec.calibrating ? "Trag die Uhr auch nachts: Nach 7 Nächten kennt celado deinen Normalbereich und zeigt hier einen Wert. Bisher \(rec.hrvNights == 1 ? "ist es 1 Nacht" : "sind es \(rec.hrvNights) Nächte")."
                 : t.night != nil ? "Für letzte Nacht fehlen HRV und Ruhepuls. Sobald sie in Apple Health stehen, erscheint hier der Wert."
                 : "Für die Erholung braucht celado HRV-Messungen deiner Uhr oder deines Bands aus der Nacht."
         }
