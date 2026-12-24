@@ -32,7 +32,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Seite verschwommen und nicht bedienbar** (118): waagrechte `ScrollView` ohne feste Höhe. `.fixedSize(horizontal: false, vertical: true)`.
 - **Weiße Balken oben und unten** (184): `.clipped()` auf Listen schnitt den Hintergrund ab.
 - **Inhalt springt** (146): Pausenkarte schob die Sätze nach unten. Vorübergehendes schwebt, statt Platz im Fluss zu nehmen.
-- **Leeres Balkendiagramm** (82): Zahl auf der x-Achse mit `.ratio`-Breite ergibt 0 px. Kategorie-Achse nutzen.
+- **Leeres Balkendiagramm** (82): Zahl auf der x-Achse mit `.ratio`-Breite ergibt 0 px. Kategorie-Achse nutzen. Kam in `TrendCard` (Pausen je Satz) wieder vor, behoben 2026-12-24.
 - **Sehr große Schrift** (110, 116, 117): Schrift ist auf AX3 begrenzt (`accessibility3`); Kacheln dann untereinander.
 - **Nur Farbe als Unterschied** (110, 124, 143): Symbol oder Form dazu.
 - **3D-Figur zugestellt und zu nah** (KI-Tester 2026-12-24): Die Web-Fläche hatte Knöpfe, Hinweise und Muskelbilder für 36 vh, im Live-Training sind es 120–190 pt. Kamera und Beiwerk nach der Flächenhöhe richten (`ST8.small`), auch bei 343 × 120 ansehen.
@@ -61,6 +61,12 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Verletzungshinweise ohne Beschwerden** (KI-Tester 2026-12-24): Übungshinweise immer über `cuesOf()` zeigen, das Leisten-Hinweise nur bei eingetragener Leiste lässt.
 
 - **Dauer passt nicht zur Anpassung** (KI-Tester 2026-12-24): `dayDur` rechnete mit `dayItems` statt `itemFor` und übersah „Weniger Zeit“. Für Zahlen, die der Nutzer sieht, immer `itemFor` nehmen.
+- **Eigene Übung zeigt die Figur der vorigen Übung** (KI-Tester 2026-12-24): Die 3D-Webansicht lädt nur einmal und kannte neue `c_…`-Übungen nicht. `GlowrepStage.draw` gibt die Angaben jetzt mit; eigene Übungen zeigen immer die ruhige Figur (`OWN_MOT`).
+- **Zweite Trainingsansicht nach dem Anlegen** (KI-Tester 2026-12-24): Jeder Weg, der eine Übung im Training ändert, endet mit `if (inLiveDialog()) backToLive()`, nicht mit `renderSheet()`.
+- **Weiß auf Weiß im Dunkelmodus** (KI-Tester 2026-12-24): `Glow.soft` ist im Dunkeln fast weiß. Darauf immer `Glow.onSoft`, nie `Glow.ink`.
+- **Rat klingt wie Tatsache** (KI-Tester 2026-12-24: „ein Satz weniger“, Plan blieb gleich): Als erledigt nur formulieren, was `dayAdj` wirklich gesetzt hat, sonst Rat plus Knopf.
+- **Restzeit zu lang** (KI-Tester 2026-12-24): `dayLeft`/`dayDur` zählten entfernte und getauschte Übungen und das abgeschaltete Aufwärmen mit.
+- **Zahl vor dem alten Wert** (KI-Tester 2026-12-24: „66,569,5“): Zahlenfelder mit Vorgabe bekommen `.selectsAllOnFocus()`. Fehlerhinweis über das Feld, nicht darunter (Tastatur).
 - **Erfundene Zeitangabe im Coach-Satz** (2026-12-24: „Ende der Woche.“ am Ruhetag): Die Apple-KI formuliert um und dichtet dazu. `NowPhrase.problem` verwirft jetzt neue Tage und Zeiträume bei jedem Moment, nicht nur neue Zahlen.
 - **„300 min“ und „–“ als Uhrzeit** (2026-12-24): Dauern über `HomeDuration` ausgeben, fehlende Uhrzeit weglassen.
 

@@ -1422,7 +1422,7 @@ struct GoalWeightDetail: View {
         let since = days == 0 ? Date.distantPast : (Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date())
         let pts = data.weights.filter { $0.0 >= since }
         let first = pts.first, last = pts.last
-        let perWeek = Self.perWeek(pts)
+        let perWeek = Self.paceText(data.weights)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TrendHeader(title: "Ziel & Gewicht", sub: data.overall.map { "\(Int(($0 * 100).rounded())) % deiner Ziele geschafft" } ?? "")
@@ -1481,7 +1481,7 @@ struct GoalWeightDetail: View {
                         Divider()
                         HStack(spacing: 0) {
                             // Start wie im Plan und auf Home: Gewicht beim Planstart, nicht die erste Messung im Zeitraum
-                            TrendStat(value: (data.bwStart ?? first?.1).map { "\(ProfileEditor.fmt($0)) kg" } ?? "–", label: "Start")
+                            TrendStat(value: (data.bwStart ?? first?.1).map { "\(ProfileEditor.fmt($0)) kg" } ?? "–", label: "Planstart")
                             TrendStat(value: perWeek, label: "pro Woche")
                             TrendStat(value: data.bwGoal.map { "\(ProfileEditor.fmt($0)) kg" } ?? "–", label: "Ziel")
                         }
@@ -1490,17 +1490,20 @@ struct GoalWeightDetail: View {
                 if !data.goals.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         HomeSectionTitle(text: "Kraftziele")
+                        Text("Links dein Bestwert, umgerechnet auf die Wiederholungen in deinem Plan, rechts dein Ziel. Der Balken zeigt den Fortschritt seit dem Start.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
                         VStack(spacing: 0) {
                             ForEach(Array(data.goals.enumerated()), id: \.element.id) { i, g in
                                 if i > 0 { Divider().padding(.leading, 16) }
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
-                                        Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                        Spacer()
+                                        Text(g.name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 8)
                                         if g.frac >= 1 {
                                             Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green)
                                         }
-                                        Text("\(TrendFmt.num(g.cur)) / \(TrendFmt.num(g.goal)) \(g.unit)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                                        Text("\(TrendFmt.num(g.cur)) / \(TrendFmt.num(g.goal))\u{00A0}\(g.unit)").font(.footnote.weight(.semibold)).monospacedDigit().fixedSize().foregroundStyle(.secondary)
                                     }
                                     ProgressView(value: min(1, max(0, g.frac))).tint(g.frac >= 1 ? Color.green : Glow.ink)
                                 }
@@ -1533,11 +1536,9 @@ struct GoalWeightDetail: View {
         .trendPage("Ziel & Gewicht")
     }
 
-    // erst ab 3 Messungen über mindestens 10 Tage, sonst stand die Änderung von 2 Tagen als „pro Woche“ da
-    private static func perWeek(_ pts: [(Date, Double)]) -> String {
-        guard pts.count >= 3, let f = pts.first, let l = pts.last, l.0.timeIntervalSince(f.0) >= 10 * 86400 else { return "–" }
-        let w = l.0.timeIntervalSince(f.0) / (7 * 86400)
-        let d = (l.1 - f.1) / w
+    // gleiche Rechnung wie im Plan (vorher Plan −1,2 kg, Trends −1,1 kg)
+    private static func paceText(_ all: [(Date, Double)]) -> String {
+        guard let d = WeightPace.perWeek(all) else { return "–" }
         return TrendFmt.signed(d, TrendFmt.num(abs(d)) + " kg")
     }
 

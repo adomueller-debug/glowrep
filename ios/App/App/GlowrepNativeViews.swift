@@ -936,6 +936,8 @@ struct LoginScreen: View {
 
     var body: some View {
         let gate = engine.gate
+        // iPhone SE: Kopf klein halten, sonst liegt das Passwortfeld unter der Tastatur (KI-Tester 2026-12-24)
+        let small = UIScreen.main.bounds.height < 700
         ScrollView {
             VStack(spacing: 0) {
                 Group {
@@ -945,14 +947,14 @@ struct LoginScreen: View {
                         Image(systemName: "bolt.heart.fill").resizable().symbolA11y("bolt.heart.fill").scaledToFit().padding(18).foregroundStyle(.orange)
                     }
                 }
-                .frame(width: 96, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .frame(width: small ? 56 : 96, height: small ? 56 : 96)
+                .clipShape(RoundedRectangle(cornerRadius: small ? 13 : 22, style: .continuous))
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-                .padding(.top, 56)
+                .padding(.top, small ? 12 : 56)
 
                 Text(gate?.str("title") ?? "celado")
-                    .font(.largeTitle.bold())
-                    .padding(.top, 20)
+                    .font(small ? .title.bold() : .largeTitle.bold())
+                    .padding(.top, small ? 10 : 20)
                 if let t = gate?.str("text") {
                     Text(t).font(.body).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -969,7 +971,7 @@ struct LoginScreen: View {
                     }
                 }
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(.top, 28)
+                .padding(.top, small ? 16 : 28)
 
                 if let msg = gate?.str("msg") {
                     Text(msg).font(.footnote).foregroundStyle(.red)
@@ -3050,14 +3052,15 @@ struct TrendCard: View {
         let avg = node.num("avg") ?? 0
         let top = max(node.num("max") ?? 0, vals.max() ?? 0, 1)
         let ticks = (0...4).map { top * Double($0) / 4 }
-        let shown = labels.indices.filter { !labels[$0].isEmpty }.map { Double($0) }
+        let shown: [String] = labels.indices.filter { !labels[$0].isEmpty }.map { String($0) }
         VStack(alignment: .leading, spacing: 4) {
             Text(node.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
             Text(node.str("big") ?? "").font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
             Text(node.str("range") ?? "").font(.subheadline).foregroundStyle(.secondary)
             Chart {
+                // Kategorie-Achse: mit Zahlen auf x wird .ratio 0 px breit, das Diagramm blieb leer
                 ForEach(Array(vals.enumerated()), id: \.offset) { e in
-                    BarMark(x: .value("Zeitraum", Double(e.offset)), y: .value("Wert", e.element), width: .ratio(0.62))
+                    BarMark(x: .value("Zeitraum", String(e.offset)), y: .value("Wert", e.element), width: .ratio(0.62))
                         .foregroundStyle(Glow.ink.gradient)
                         .cornerRadius(4)
                 }
@@ -3071,7 +3074,7 @@ struct TrendCard: View {
                 }
             }
             .chartYScale(domain: 0...top)
-            .chartXScale(domain: -0.5...(Double(max(vals.count, 1)) - 0.5))
+            .chartXScale(domain: (0..<max(vals.count, 1)).map { String($0) })
             // Leerer Zeitraum: Hinweis statt eines leeren Diagramms
             .opacity(vals.contains { $0 > 0 } ? 1 : 0.25)
             .overlay {
@@ -3083,7 +3086,7 @@ struct TrendCard: View {
             .chartXAxis {
                 AxisMarks(values: shown) { v in
                     AxisValueLabel {
-                        if let d = v.as(Double.self), labels.indices.contains(Int(d.rounded())) { Text(labels[Int(d.rounded())]) }
+                        if let s = v.as(String.self), let i = Int(s), labels.indices.contains(i) { Text(labels[i]) }
                     }
                 }
             }

@@ -303,6 +303,7 @@ struct LiveWorkout: View {
     @ViewBuilder private func restPanel(_ t: UINode) -> some View {
         // auch auf schmalen iPhones (SE, 16e): dort brach die Zeit um und der Name wurde zu „Da-nac…“ (KI-Tester 2026-12-24)
         let big = typeSize >= .xxxLarge || UIScreen.main.bounds.width < 380
+            || (data.model?.current?.name.count ?? 0) > 16   // lange Namen: Knöpfe darunter statt „Schräg-/bank-Br…“
         let lay: AnyLayout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
         lay {
             HStack(spacing: 14) {
@@ -1311,7 +1312,7 @@ struct SummaryHead: View {
                     .symbolEffect(.bounce, value: fresh)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(fresh ? "\(node.str("day") ?? "Training") geschafft" : (node.str("day") ?? "Training"))
-                        .font(.title.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                     Text([node.str("focus"), node.str("when")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1505,7 +1506,7 @@ struct EffortPicker: View {
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .sensoryFeedback(.selection, trigger: value)
-        .onAppear { if value == nil { value = initial ?? CoachRPE.get(day) } }
+        .onAppear { if value == nil { value = initial } }
     }
 
     private func pick(_ v: Int) {

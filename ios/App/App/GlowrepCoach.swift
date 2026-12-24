@@ -297,7 +297,7 @@ final class GlowrepCoach: ObservableObject {
 
     func loadIfNeeded() async {
         // Erst erklären, dann fragen: Das Fenster von Apple kommt erst nach „Weiter“ auf der Erklärkarte in Home
-        if !UserDefaults.standard.bool(forKey: Self.askedKey) { return }
+        if !UserDefaults.standard.bool(forKey: Self.askedKey) { recompute(); return }
         startObserving()
         askSportOnce()
         if let r = raw, Date().timeIntervalSince(r.loadedAt) < 60 { recompute(); return }
@@ -370,7 +370,8 @@ final class GlowrepCoach: ObservableObject {
     }
 
     func recompute() {
-        guard let fetched = self.base else { return }
+        // Ohne Health-Freigabe zählen wenigstens die selbst eingetragenen Nächte (KI-Tester 2026-12-24)
+        guard let fetched = self.base ?? (CoachManual.any ? CoachRaw() : nil) else { return }
         let raw = CoachManual.merge(fetched)
         self.raw = raw
         var t = CoachMath.home(raw: raw, need: sleepNeed)
@@ -1032,7 +1033,7 @@ enum CoachMath {
         var f: [CoachFactor] = []
         if n.manual {
             f.append(CoachFactor(name: "Dauer (geschätzt)", detail: "≈ \(hm(n.asleep)) von \(hm(need)) Bedarf · \(hm(n.span)) im Bett" + share("Dauer"), effect: eff(pts("Dauer"))))
-            f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
+            f.append(CoachFactor(name: "Schlafmangel vor dieser Nacht", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
             let qw = CoachManual.qualityWords[max(0, min(4, n.quality - 1))], ww = CoachManual.wakeWords[max(0, min(2, n.wakeAnswer))]
             f.append(CoachFactor(name: "Wie die Nacht war", detail: "„\(qw)“, wach: \(ww) (deine Angabe)" + share("Erholsamkeit"), effect: eff(pts("Erholsamkeit"))))
             if let reg = pts("Regelmäßigkeit") {
@@ -1042,7 +1043,7 @@ enum CoachMath {
             return SleepResult(value: Int(score.rounded()), factors: f, need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
         }
         f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
-        f.append(CoachFactor(name: "Schlafmangel (7 Nächte)", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
+        f.append(CoachFactor(name: "Schlafmangel vor dieser Nacht", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
         f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen" + share("Effizienz"), effect: eff(pts("Effizienz"))))
         f.append(CoachFactor(name: "Wachphasen", detail: "\(Int(waso.rounded())) min wach" + (n.hasStages ? ", \(n.wakeups)-mal aufgewacht" : "") + share("Wachphasen"), effect: eff(pts("Wachphasen"))))
         if n.hasStages {

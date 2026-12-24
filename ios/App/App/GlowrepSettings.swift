@@ -1853,14 +1853,9 @@ struct PlanBoard: View {
     private var forecast: String? {
         let since = Date().addingTimeInterval(-42 * 86400)
         let pts = d.trend.filter { $0.0 >= since }
-        guard pts.count >= 3, let first = pts.first?.0, let last = pts.last,
-              last.0.timeIntervalSince(first) >= 10 * 86400 else { return nil }
-        let xs = pts.map { $0.0.timeIntervalSince(first) / 86400 }, ys = pts.map { $0.1 }
-        let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
-        let sxx = zip(xs, xs).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - mx) }
-        guard sxx > 0 else { return nil }
-        let slope = zip(xs, ys).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - my) } / sxx   // kg pro Tag
-        let week = slope * 7
+        guard let last = pts.last else { return nil }
+        guard let week = WeightPace.perWeek(d.trend) else { return nil }
+        let slope = week / 7   // kg pro Tag
         let wk = "\(week < 0 ? "−" : "+")\(ProfileEditor.fmt(abs(week))) kg pro Woche"
         if abs(week) < 0.05 { return "Gewicht stabil" }
         guard let goal = d.goalW else { return wk }
@@ -2357,6 +2352,37 @@ struct WarmPicker: View {
     private func save() { if loaded { engine.saveProfile("S.profile.warm=\(jsString(sel))") } }
 }
 
+// Tempo beim Gewicht: Trend der letzten 6 Wochen (lineare Regression), eine Rechnung für Plan und Trends.
+// Erst ab 3 Messungen über mindestens 10 Tage.
+enum WeightPace {
+    static func perWeek(_ all: [(Date, Double)]) -> Double? {
+        let since = Date().addingTimeInterval(-42 * 86400)
+        let pts = all.filter { $0.0 >= since }
+        guard pts.count >= 3, let first = pts.first?.0, let last = pts.last?.0,
+              last.timeIntervalSince(first) >= 10 * 86400 else { return nil }
+        let xs: [Double] = pts.map { $0.0.timeIntervalSince(first) / 86400 }
+        let ys: [Double] = pts.map { $0.1 }
+        let mx: Double = xs.reduce(0, +) / Double(xs.count)
+        let my: Double = ys.reduce(0, +) / Double(ys.count)
+        var sxx = 0.0, sxy = 0.0
+        for i in xs.indices {
+            sxx += (xs[i] - mx) * (xs[i] - mx)
+            sxy += (xs[i] - mx) * (ys[i] - my)
+        }
+        return sxx > 0 ? sxy / sxx * 7 : nil
+    }
+}
+
+// Alter Wert beim Antippen markiert: die neue Zahl ersetzt ihn, statt davor zu landen („66,569,5“, KI-Tester 2026-12-24)
+extension View {
+    func selectsAllOnFocus() -> some View {
+        onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { n in
+            guard let f = n.object as? UITextField else { return }
+            DispatchQueue.main.async { f.selectAll(nil) }
+        }
+    }
+}
+
 // Blatt „Messung eintragen“: für alle ohne smarte Waage oder wenn man woanders gewogen hat
 struct WeightEntrySheet: View {
     var start: Double?
@@ -2383,7 +2409,7 @@ struct WeightEntrySheet: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         TextField("–", text: $text)
                             .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
-                            .keyboardType(.decimalPad).focused($focused)
+                            .keyboardType(.decimalPad).focused($focused).selectsAllOnFocus()
                         Text("kg").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                     }
                     DatePicker("Gewogen am", selection: $date, in: ...Date(), displayedComponents: .date)
@@ -4025,23 +4051,23 @@ struct GoalSheet: View {
                     }
                     .padding(16)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    // Ungültige Eingabe nicht still verwerfen (KI-Tester 2026-12-24: „66,569,5“ wurde einfach ersetzt). Über dem Feld, darunter läge der Hinweis hinter der Tastatur
+                    if weightBad {
+                        Label("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, z. B. 72,5", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     HStack {
                         Text("Zielgewicht").font(.headline)
                         Spacer(minLength: 8)
                         TextField("–", text: $weight)
-                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).selectsAllOnFocus()
                             .font(.headline.monospacedDigit()).frame(maxWidth: 90)
                             .onChange(of: weight) { _, _ in if loaded { touched = true; weightBad = false } }
                         Text("kg").font(.headline).foregroundStyle(.secondary)
                     }
                     .padding(16)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    // Ungültige Eingabe nicht still verwerfen (KI-Tester 2026-12-24: „66,569,5“ wurde einfach ersetzt)
-                    if weightBad {
-                        Label("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, z. B. 72,5", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline).foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     if let again, !again.isEmpty {
                         Button { dismiss(); Task { try? await Task.sleep(nanoseconds: 400_000_000); engine.tap(again) } } label: {
                             Text("Alle Fragen neu beantworten").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
