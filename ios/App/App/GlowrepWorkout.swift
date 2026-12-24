@@ -219,7 +219,8 @@ struct LiveWorkout: View {
             .navigationTitle(data.model?.title ?? "Training")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                if keyboard { EmptyView() }
+                // Platz für „Fertig“ über der Tastatur, sonst liegt es auf dem Haken des Satzes (KI-Tester 2026-12-24)
+                if keyboard { Color.clear.frame(height: 56).allowsHitTesting(false) }
                 else if let t = engine.timer { restPanel(t) }
                 else if let m = data.model, let cur = m.current { mainButton(cur) }
             }
@@ -405,6 +406,11 @@ struct LiveWorkout: View {
         .task(id: restEnd) { await watchRest() }
     }
 
+    // iPhone SE und große Schrift: niedrigere Figur, sonst liegen Wiederholungen und „+“ unter „Satz fertig“ (KI-Tester 2026-12-24)
+    private var stageHeight: CGFloat {
+        UIScreen.main.bounds.height < 700 || typeSize >= .xxxLarge ? 120 : 190
+    }
+
     // Die eine Karte für alles, was gerade dran ist (Jonas 2026-12-23: Aufwärmen und Reha hatten eine zweite Ansicht mit
     // stehendem Bild). Oben immer Figur, Name und Menü, darunter der Arbeitsteil: bei Übungen „Satz 2 von 3“ und die großen
     // Werte mit − und + (Jonas 2026-12-14, Variante B), bei Aufwärmen und Reha die Dosis. Abhaken über den Knopf unten.
@@ -415,7 +421,7 @@ struct LiveWorkout: View {
             ZStack(alignment: .bottomTrailing) {
                 ExerciseStage(exercise: it.ex)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 190)
+                    .frame(height: stageHeight)
                 Button { open(it) } label: {
                     Label("Anleitung", systemImage: "list.bullet.rectangle").font(.footnote.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
