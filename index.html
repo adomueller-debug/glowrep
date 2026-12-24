@@ -2437,6 +2437,18 @@ function painAddArea(k) {
   S.profile.rehaAreas = cur; S.profile.reha = true; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 1;
   syncCopen(); persist('profile'); if (S.tab === 'today') renderToday(); window.dataChanged && dataChanged(); return true;
 }
+// Tauschen mitten in einer Übung (KI-Tester 2026-12-24: erledigte Sätze verschwanden, Zähler fiel von 12 auf 9):
+// Die alte Übung bleibt mit ihren erledigten Sätzen stehen, die neue kommt direkt dahinter mit den restlichen Sätzen.
+function swapKeepDone(s, key, d, i, id) {
+  const L = dayItems(key, d), it = itemFor(key, i, d); if (!it || !EX[id] || id === it.ex) return false;
+  const done = doneSets(s, it.ex).length; if (!done || (s.add || []).includes(id) || L.some(x => x.ex === id)) return false;
+  const n = slotVal(s.nset, key, i) > 0 ? slotVal(s.nset, key, i) : it.sets, rest = Math.max(1, n - done);
+  const order = dayOrder(key, d, s).map(j => ordKey(key, L, j)), own = slotKey(key, i);
+  s.nset = Object.assign({}, s.nset, { [own]: done, ['+' + id]: rest });
+  s.add = (s.add || []).concat(id);
+  const at = order.indexOf(own); order.splice(at < 0 ? order.length : at + 1, 0, '+' + id); s.ord = order;
+  s.updated = Date.now(); return true;
+}
 function painSwap(i, id) {
   const td = today(), key = dayKeyFor(td); if (!(key in DAYS) || !EX[id] || i >= DAYS[key].items.length) return false;
   const sid = sidFor(td, key), s = sess(sid, key, td, true);
@@ -5932,7 +5944,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.id === 'wpickClose') { if (inLiveDialog()) { backToLive(); return; } SH.wpick = false; renderSheet(); return; }
   if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = PW(ss)[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; if (inLiveDialog()) { renderToday(); backToLive(); return; } renderSheet(); renderToday(); return; }
   if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim(); if (!n) return; const fb = (SH.pickCat && SH.pickCat !== 'all' && SH.pickCat !== 'sim' && Object.keys(EX).find(x => TRACK[x] && !PREP_IDS.has(x) && catsOf(x).includes(SH.pickCat))) || 'gobletsq'; const base = SH.addMode ? fb : dayItems(SH.day)[SH.idx].ex, bt = TRACK[base] || {}; const id = 'c_' + normQ(n).replace(/[^a-z0-9]+/g, '').slice(0, 24) + '_' + Date.now().toString(36).slice(-3); S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, like: base, g: groupOf(base), type: bt.type === 'cardio' ? 'cardio' : bt.type === 'iso' ? 'iso' : 'w', side: bt.side ? 1 : 0 } }); persist('profile'); regCustoms(); const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (SH.addMode) { addExToday(id); toast('Eigene Übung angelegt und hinzugefügt'); return; } s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: id }); persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0; renderSheet(); toast('Eigene Übung angelegt'); return; }
-  if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; if (inLiveDialog()) { backToLive(); return; } renderSheet(); return; }
+  if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (!swapKeepDone(s, key, d, SH.idx, t.dataset.swap)) s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; if (inLiveDialog()) { backToLive(); return; } renderSheet(); return; }
   if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()), key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); const n = Math.max(it.sets, ((s.ex && s.ex[it.ex]) || []).filter(x => !(x && x.w)).length) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, SH.idx)]: n }); persist('session', sid); renderSheet(); return; }
   if (t.dataset.sdel != null) { delSet(+t.dataset.sdel); return; }
 });

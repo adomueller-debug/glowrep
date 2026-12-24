@@ -26,6 +26,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Fitness und Live-Training
 
+- Übung tauschen mit schon erledigten Sätzen: Die alte Übung bleibt mit diesen Sätzen, die neue folgt direkt dahinter mit dem Rest (`swapKeepDone`, Test `node tests/tauschen.test.js`).
 - Ohne Verlauf schlägt der Satz die untere Wiederholungszahl aus dem Plan vor und ein vorsichtiges Startgewicht aus Körpergewicht, Muskelgruppe, Gerät und Erfahrung (`startKg`, Jonas 2026-12-24; Kurzhantel = pro Hand).
 - „Restliches Aufwärmen überspringen“ zählt offene Aufwärmübungen als nicht gemacht (Jonas 2026-12-24).
 - Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Pause schwebt unten (146).
