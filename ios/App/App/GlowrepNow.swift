@@ -154,7 +154,8 @@ final class NowState: ObservableObject {
             let bn = (n7 >= 2 ? n(o["a7"]) : nil) ?? n(o["bn"]) ?? bs
             let f = min(1, max(0, (bs - bn) / (bs - bg)))
             let k = kurs(f)
-            var w = NowWeg(frac: f, value: bn, digits: 1, unit: "kg", sub: f >= 1 ? "Ziel erreicht" : "Ziel \(Self.kg(bg).replacingOccurrences(of: " ", with: "\u{00A0}"))",
+            // Kachel: letzte Messung wie in Trends, Plan und Profil; der Schnitt steht unter „Warum?“ (KI-Tester 2026-12-24)
+            var w = NowWeg(frac: f, value: n(o["bn"]) ?? bn, digits: 1, unit: "kg", sub: f >= 1 ? "Ziel erreicht" : "Ziel \(Self.kg(bg).replacingOccurrences(of: " ", with: "\u{00A0}"))",
                            weight: true, down: bg < bs)
             w.kurs = k.0; w.ahead = k.1
             weg = w
@@ -963,7 +964,7 @@ struct NowWhySheet: View {
         if let n = t?.night, n.asleep >= 60 {
             let need = t?.sleepNeed ?? 480
             r.append(Row(id: "sleep", symbol: "moon", title: "Schlaf",
-                         text: (n.manual ? "Letzte Nacht etwa \(CoachMath.hm(n.asleep)), von dir geschätzt" : "Letzte Nacht \(CoachMath.hm(n.asleep))") + ", dein Bedarf liegt bei \(CoachMath.hm(need))."))
+                         text: (n.manual ? "Letzte Nacht etwa \(CoachMath.hm(n.asleep)), von dir geschätzt" : "Letzte Nacht \(CoachMath.hm(n.asleep))") + ", dein Bedarf war \(CoachMath.hm(need))."))
         } else {
             r.append(Row(id: "sleep", symbol: "moon", title: "Schlaf", text: "Für letzte Nacht liegt keine Messung vor."))
         }
@@ -992,11 +993,18 @@ struct NowWhySheet: View {
         return r
     }
 
+    private var canEase: Bool {
+        train.dayKey != nil && train.adj == nil && !train.eased && train.started == nil && train.finished == nil && coach.today?.level == 0
+    }
+
     private var verdict: String? {
         switch coach.today?.level {
         case .some(2): return "Gut erholt: Startgewicht +5 % ist drin."
         case .some(1): return "Alles im Rahmen: trainier wie geplant."
-        case .some(0): return "Noch müde: ein Satz weniger und etwa 10 % weniger Gewicht."
+        // Rat statt Behauptung: gekürzt wird erst auf Tipp (KI-Tester 2026-12-24: „ein Satz weniger“ stand da, der Plan blieb gleich)
+        case .some(0):
+            if train.adj == 0 { return "Für heute angepasst: ein Satz weniger und etwa 10 % weniger Gewicht." }
+            return canEase ? "Noch müde: Ein Satz weniger und etwa 10 % weniger Gewicht täten dir heute gut." : "Noch müde: Lass es heute ruhig angehen."
         case .some(-1): return "Zu viele Warnzeichen: heute lieber Pause."
         default: return nil
         }
@@ -1011,6 +1019,16 @@ struct NowWhySheet: View {
                     }
                     if let v = verdict {
                         Text(v).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if canEase {
+                        Button("Heute leichter trainieren") {
+                            engine.js("setDayAdj(0)")
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(250))
+                                await train.load(engine, force: true)
+                            }
+                        }
+                        .buttonStyle(NowPrimaryStyle())
                     }
                     // Was die Tagesform hebt und was sie senkt (aus den Hinweisen der Nacht und dem Befinden)
                     let moves = (coach.today?.chips ?? []).filter { $0.tone != 0 }

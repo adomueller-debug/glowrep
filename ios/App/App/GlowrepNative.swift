@@ -426,16 +426,27 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     private func show(_ exercise: String) {
         guard !exercise.isEmpty, exercise != current else { return }
         current = exercise
-        if loaded {
-            webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)))", completionHandler: nil)
-            return
-        }
+        if loaded { draw(exercise); return }
         start(fragment: "stage=" + exercise)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
-        if !current.isEmpty { webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(current)))", completionHandler: nil) }
+        if !current.isEmpty { draw(current) }
+    }
+
+    // Eigene Übungen („c_…“) kennt nur die Haupt-Webansicht: ihre Angaben mitgeben, sonst bliebe die vorige Figur stehen
+    weak var engine: GlowrepEngine?
+    private func draw(_ exercise: String) {
+        guard exercise.hasPrefix("c_"), let engine else {
+            webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)))", completionHandler: nil)
+            return
+        }
+        Task { @MainActor in
+            let own = await engine.evaluate("JSON.stringify((S.profile.custom||{})[\(jsArg(exercise))]||null)") ?? "null"
+            guard current == exercise else { return }
+            webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)),\(own))", completionHandler: nil)
+        }
     }
 
     // Vollbild-Knopf in der Figur

@@ -1013,7 +1013,7 @@ struct SleepNeedCard: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Schlafbedarf heute Nacht").font(.headline)
-                            Text(n.total > n.base ? "mehr als sonst, wegen der letzten Tage" : "dein Grundbedarf").font(.caption).foregroundStyle(.secondary)
+                            Text(n.debt > 0 ? "mehr als sonst, dir fehlt Schlaf" : n.strain > 0 ? "mehr als sonst, heute war anstrengend" : "dein Grundbedarf").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text(CoachMath.hm(n.total)).font(.title3.bold()).monospacedDigit()
@@ -1027,7 +1027,7 @@ struct SleepNeedCard: View {
                     VStack(spacing: 10) {
                         Divider().padding(.top, 12)
                         row("Grundbedarf", "+\(CoachMath.hm(n.base))")
-                        row("Schlafmangel der letzten 7 Nächte (ein Viertel)", n.debt > 0 ? "+\(CoachMath.hm(n.debt))" : "0 min")
+                        row("Schlafmangel mit letzter Nacht (ein Viertel)", n.debt > 0 ? "+\(CoachMath.hm(n.debt))" : "0 min")
                         row("Harte Belastung heute", n.strain > 0 ? "+\(CoachMath.hm(n.strain))" : "0 min")
                         Divider()
                         Stepper(value: $base, in: 360...600, step: 15) {
@@ -1185,7 +1185,7 @@ struct ScoreDetail: View {
                         // Von Hand geschätzt (Uhr nachts nicht getragen): Hinweis + Ändern, solange es um heute geht
                         HStack(spacing: 10) {
                             Label("Von dir geschätzt · ohne Uhr", systemImage: "moon")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Glow.onSoft)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
                                 .background(Glow.soft, in: Capsule())
                                 .fixedSize()
@@ -1196,7 +1196,7 @@ struct ScoreDetail: View {
                                     .frame(minHeight: 44)
                             }
                         }
-                    } else if kind != .strain, let base = coach.base, CoachManual.missing(base: base, day: day, skippedToo: true, anyone: true) {
+                    } else if kind != .strain, CoachManual.missing(base: coach.base ?? CoachRaw(), day: day, skippedToo: true, anyone: true) {
                         Button { editNight = true } label: {
                             Label("Nacht nachtragen", systemImage: "moon")
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.onSoft)

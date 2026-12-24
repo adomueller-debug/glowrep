@@ -27,6 +27,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Bewegung läuft beim Öffnen einmal (`HomeEnter`), danach ist Home ruhig; „Bewegung reduzieren“ zeigt sofort das Ende.
 - Moment und Werte-Pillen (`HomeHeadRow`) erscheinen nur noch als Kopf beim Scrollen.
 - Tagesform als Wort mit Skala (190), Schlaf ohne Uhr per drei Fragen (199), „Bist du im Studio?“ und Deine Orte (197, 210; Orte bleiben auf dem Gerät).
+- **Diese Woche** zählt nur Tage ab dem Planstart, gleiche Regel wie `weekNeed` (`planFrom`). Die Ziel-Kachel zeigt die letzte Messung, der 7-Tage-Schnitt steht unter „Warum?“. Dort gibt es bei schwacher Tagesform „Heute leichter trainieren“.
 
 ## Fitness und Live-Training
 
@@ -39,6 +40,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Freies Training startet leer (182, 183). Übungen vor dem Start tauschen und entfernen (195).
 - „Heute was anderes trainieren“: gilt nur heute, der Plan bleibt unverändert (218, 219).
 - Bestwert-Karte mit Konfetti (179), Live-Aktivität im Sperrbildschirm (83).
+- **Eigene Übung**: fragt Muskel und Gerät (`newExHTML`), erbt nichts mehr von einer anderen Übung und zeigt eine ruhig stehende Figur. Tests: `node tests/eigene-uebung.test.js`.
+- **Zweites Training am Tag**: Unter dem fertigen Training steht „Freies Training starten“, das erste bleibt gespeichert.
 
 ## Sportarten
 
@@ -53,6 +56,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Zeitraum für die ganze Seite; oben eine Antwort als Satz mit Kraft, Rhythmus, Vergleich (127). Darunter Liste mit Detailseiten (82).
 - Bewegtes Gewicht als Hantelscheiben-Stapel, aufklappbar, unter den Wischkarten (235).
 - Fitnessalter, „Aufgefallen“, Muskel-Erholung mit Figur (80, 190).
+- **Gewicht pro Woche** rechnen Plan und Trends gemeinsam über `WeightPace` (Trend der letzten 6 Wochen, ab 3 Messungen über 10 Tage).
 
 ## Plan
 

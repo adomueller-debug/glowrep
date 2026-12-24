@@ -39,6 +39,7 @@ enum CoachManual {
     }
 
     static func get(_ day: String) -> CoachManualNight? { all()[day] }
+    static var any: Bool { !all().isEmpty }
 
     static func set(_ day: String, _ n: CoachManualNight?) {
         var d = UserDefaults.standard.dictionary(forKey: key) as? [String: Data] ?? [:]
@@ -398,7 +399,7 @@ private struct NightRow: View {
     var body: some View {
         HomeCard {
             HStack(spacing: 12) {
-                Image(systemName: "moon").symbolA11y("moon").foregroundStyle(Glow.ink)
+                Image(systemName: "moon").symbolA11y("moon").foregroundStyle(Glow.onSoft)
                     .frame(width: 32, height: 32)
                     .background(Glow.soft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
