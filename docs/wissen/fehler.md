@@ -5,6 +5,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 ## Swift-Build
 
+- **Datei wird nicht kompiliert, „cannot find … in scope“** (2026-12-24): Zwei Threads gaben neuen Dateien dieselben IDs im `project.pbxproj` (SportPrefs und SportMath). Vor dem Eintragen einer Datei prüfen, dass die ID noch nirgends steht (`grep -c <ID> project.pbxproj` = 0).
 - **Main Actor** (45, 65, 66, 147): Helfer außerhalb von Views lesen `@MainActor`-Objekte. Den Typ mit `@MainActor` markieren; in Gesten-Rückrufen (`DragGesture`, `onMove`, `accessibilityAdjustableAction`) `MainActor.assumeIsolated { … }`.
 - **„unable to type-check“** (88, 102, 103, 104): lange Rechnungen, verschachtelte `??` und Ternäre, CGFloat/Double gemischt. In Schritte mit festen Typen teilen oder eigene View machen. Der Tester-Build meldet Ausdrücke über 300 ms.
 - **Doppelte Typnamen** (175): `ExercisePickSheet` gab es zweimal. Vor dem Anlegen suchen.
