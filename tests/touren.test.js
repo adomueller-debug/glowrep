@@ -98,6 +98,34 @@ test('kurzer Spaziergang und unbekannter Sport zählen nicht; Schwimmen trifft d
   assert.strictEqual(r[0], 0); assert.ok(r[1].includes('Rücken') && !r[1].includes('Oberschenkel'));
 });
 
+// Von Hand abgehakt (Jonas 2026-12-24): gestern (So 20.12.) steht Fußball im Plan
+const hand = (a, v) => `GW_ENDUR.set([]); S.profile.acts = [Object.assign({ id: 'h1', sp: 'fussball', wd: 0, min: 90, int: 2 }, ${JSON.stringify(a || {})})]; S.profile.actDone = { '2026-12-20': { h1: ${v || 1} } }; hcClear();`;
+test('von Hand abgehakter Fußball macht die Beine müde, ohne Haken nicht', async p => {
+  const r = await p.evaluate(`(() => { ${hand()} const a = recovery().quad.st; S.profile.actDone = {}; hcClear(); return [a, recovery().quad.st]; })()`);
+  assert.deepStrictEqual(r, ['rec', 'old']);
+});
+test('abgehakt: Intensität zählt, Yoga und zu kurze Einheiten nicht', async p => {
+  const n = a => p.evaluate(`(() => { ${hand(a)} return END.list.map(e => Math.round(endSets(e) * 100) / 100); })()`);
+  assert.deepStrictEqual([await n({ int: 1 }), await n({ int: 2 }), await n({ int: 3 })], [[1.5], [3], [3.9]]);
+  assert.deepStrictEqual([await n({ sp: 'yoga' }), await n({ min: 15 })], [[], []]);
+});
+test('abgehakt und aus Apple Health: zählt nur einmal', async p => {
+  const r = await p.evaluate(`(() => { ${hand({ sp: 'rad' })} GW_ENDUR.set([ride({ end: new Date('2026-12-20T16:00:00').getTime() })]); return END.list.map(e => e.id); })()`);
+  assert.deepStrictEqual(r, ['r1']);
+});
+test('abgehakt: „Für müde Muskeln zählen“ aus gilt auch hier', async p => {
+  const r = await p.evaluate(`(() => { ${hand()} S.profile.sports = { fussball: { leg: 0 } }; return END.list.length; })()`);
+  assert.strictEqual(r, 0);
+});
+test('abhaken merkt sich den Zeitpunkt, wegnehmen löscht ihn', async p => {
+  const r = await p.evaluate(`(() => { ${hand({ wd: 1 })} S.profile.actDone = {}; actToggle('2026-12-21', 'h1'); const a = END.list.map(e => e.end === Date.now()); actToggle('2026-12-21', 'h1'); return [a, END.list.length]; })()`);
+  assert.deepStrictEqual(r, [[true], 0]);
+});
+test('abgehakt: Vorschlag nennt die Einheit, „War locker“ zählt sie halb', async p => {
+  const r = await p.evaluate(`(() => { ${hand({ sp: 'hiit', min: 180, int: 3 })} const t = GW_ENDUR.today(), a = endSets(END.list[0]); GW_ENDUR.light(t.ids); return [t.hand, a, endSets(END.list[0])]; })()`);
+  assert.deepStrictEqual(r[0], [{ n: 'HIIT, gestern', sub: '3 Stunden, von Hand abgehakt' }]); assert.ok(r[2] < r[1]);
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [name, fn] of T) {

@@ -9,6 +9,9 @@ struct TourHint: Equatable {
     var swap = false
     var lead = "", rest = "", button = "", ease = "", until = ""
     var ids: [String] = []
+    var hand: [HandUnit] = []       // von Hand abgehakt, ohne Eintrag in Apple Health
+
+    struct HandUnit: Equatable { var name = "", sub = "" }
 
     init?(_ o: [String: Any]?) {
         guard let o, let l = o["lead"] as? String else { return nil }
@@ -19,6 +22,9 @@ struct TourHint: Equatable {
         ease = o["ease"] as? String ?? "Leichter"
         until = o["until"] as? String ?? ""
         ids = o["ids"] as? [String] ?? []
+        for h in o["hand"] as? [[String: Any]] ?? [] {
+            hand.append(HandUnit(name: h["n"] as? String ?? "", sub: h["sub"] as? String ?? ""))
+        }
     }
 }
 
@@ -197,18 +203,36 @@ struct TourPlanSheet: View {
                     .accessibilityAddTraits(off.contains(s.id.uuidString) ? [] : .isSelected)
                 } else { unit(s, on: nil) }
             }
+            ForEach(hint.hand.indices, id: \.self) { i in handRow(hint.hand[i]) }
         }
         Text(units.count > 1 ? hint.until + " Was locker war, kannst du abwählen." : hint.until)
             .font(.subheadline).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         Button("Stimmt, Plan anpassen") { adjust() }
             .buttonStyle(NowPrimaryStyle())
-            .disabled(busy || (!units.isEmpty && off.count == units.count))
+            .disabled(busy || (hint.hand.isEmpty && !units.isEmpty && off.count == units.count))
             .padding(.top, 4)
         Button("War locker, Plan so lassen") { easy() }
             .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
             .frame(maxWidth: .infinity, minHeight: 44)
             .disabled(busy)
+    }
+
+    private func handRow(_ h: TourHint.HandUnit) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.onSoft)
+                .frame(width: 42, height: 42).background(Glow.soft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(h.name).font(.body.weight(.semibold))
+                Text(h.sub).font(.footnote).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private func unit(_ s: SportSession, on: Bool?) -> some View {
@@ -296,6 +320,7 @@ struct TourPlanSheet: View {
         busy = true
         Task {
             for s in units { TourEasy.set(s.id.uuidString, true) }
+            _ = await engine.json("GW_ENDUR.light([\(hint.ids.map(jsString).joined(separator: ","))])")
             _ = await engine.json("GW_ENDUR.skip()")
             await reload()
             dismiss()

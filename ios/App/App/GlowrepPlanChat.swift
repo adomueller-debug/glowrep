@@ -44,7 +44,7 @@ enum PlanQ: String, CaseIterable {
         case .goal: return [PlanOpt(id: "muscle", label: "Muskeln aufbauen"), PlanOpt(id: "strength", label: "Stärker werden"), PlanOpt(id: "fat", label: "Abnehmen und straffen"), PlanOpt(id: "fit", label: "Fit und ausdauernd"), PlanOpt(id: "health", label: "Gesund und beweglich")]
         case .exp: return [PlanOpt(id: "1", label: "Ganz neu"), PlanOpt(id: "2", label: "Ein paar Monate"), PlanOpt(id: "3", label: "1 bis 3 Jahre"), PlanOpt(id: "4", label: "Länger als 3 Jahre")]
         case .days: return (2...6).map { PlanOpt(id: "\($0)", label: "\($0)-mal") }
-        case .min: return [PlanOpt(id: "30", label: "30 Minuten"), PlanOpt(id: "45", label: "45 Minuten"), PlanOpt(id: "60", label: "60 Minuten"), PlanOpt(id: "75", label: "75 Minuten oder mehr")]
+        case .min: return [PlanOpt(id: "20", label: "20 Minuten"), PlanOpt(id: "30", label: "30 Minuten"), PlanOpt(id: "45", label: "45 Minuten"), PlanOpt(id: "60", label: "60 Minuten"), PlanOpt(id: "75", label: "75 Minuten oder mehr")]
         case .place: return [PlanOpt(id: "gym", label: "Fitnessstudio"), PlanOpt(id: "homedb", label: "Zuhause mit Hanteln"), PlanOpt(id: "homebw", label: "Zuhause ohne Geräte"), PlanOpt(id: "out", label: "Draußen")]
         case .eq: return [PlanOpt(id: "free", label: "Freie Gewichte"), PlanOpt(id: "machine", label: "Maschinen"), PlanOpt(id: "cable", label: "Kabelzug"), PlanOpt(id: "kb", label: "Kettlebell"), PlanOpt(id: "bw", label: "Eigengewicht"), PlanOpt(id: "any", label: "Egal, misch es")]
         case .focus: return [PlanOpt(id: "bal", label: "Alles gleich"), PlanOpt(id: "lower", label: "Beine und Po"), PlanOpt(id: "upper", label: "Oberkörper"), PlanOpt(id: "arms", label: "Arme und Schultern"), PlanOpt(id: "core", label: "Bauch und Rücken")]
@@ -499,7 +499,7 @@ struct PlanChatSheet: View {
 
 // Wort-Erkennung ohne Modell und Modell-Auswahl mit festen Listen
 enum PlanChatWords {
-    static func nearestMin(_ n: Int) -> String { "\([30, 45, 60, 75].min { abs($0 - n) < abs($1 - n) } ?? 60)" }
+    static func nearestMin(_ n: Int) -> String { "\([20, 30, 45, 60, 75].min { abs($0 - n) < abs($1 - n) } ?? 60)" }
 
     static func parse(_ s: String) -> [PlanQ: [String]] {
         let t = s.lowercased()

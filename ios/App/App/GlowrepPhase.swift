@@ -216,7 +216,7 @@ struct PhaseSheet: View {
                         ForEach(1...4, id: \.self) { n in Text("\(n)×").tag(n).accessibilityLabel("\(n)-mal pro Woche") }
                     }
                     .pickerStyle(.segmented)
-                    Picker("Dauer", selection: $min) { Text("30 Min").tag(30); Text("45 Min").tag(45) }
+                    Picker("Dauer", selection: $min) { Text("20 Min").tag(20); Text("30 Min").tag(30); Text("45 Min").tag(45) }
                         .pickerStyle(.segmented)
                 }
                 Divider()

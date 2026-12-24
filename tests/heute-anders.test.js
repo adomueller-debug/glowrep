@@ -37,10 +37,20 @@ test('Ganzer Körper: Titel und Übungen eines Ganzkörper-Tags', async p => {
   assert.ok(r.ex.length >= 4);
 });
 test('Zeit wird eingehalten', async p => {
-  for (const m of [30, 45, 60, 75]) {
+  for (const m of [20, 30, 45, 60, 75]) {
     const v = await p.evaluate(m => { const t = bkToday(['chest', 'back', 'legs', 'shoulders'], m); return bkMinutes(t.items); }, m);
     assert.ok(v <= m - 8 + 5, m + ' Min -> ' + v);
   }
+});
+test('20 Minuten: Plan samt 4 Min Aufwärmen höchstens 22 Min, kürzer als 30, nie unter 3 Übungen', async p => {
+  const r = await p.evaluate(() => { const o = []; for (const goal of ['muscle', 'strength', 'fat', 'fit', 'health']) for (const place of ['gym', 'homebw']) for (const n of [2, 3, 4]) {
+    const t = min => bkBuild(Object.assign(GW_BK.get(), { goal, min, place, eq: place === 'gym' ? ['machine', 'free', 'cable'] : ['bw'], days: [1, 3, 5, 0].slice(0, n) })).days.map(d => [d.items.length, d.items.reduce((x, it) => x + exSec(it), 0) / 60]);
+    const a = t(20), b = t(30); a.forEach((d, i) => o.push([goal + place + n, d[0], d[1] + 4, b[i][1] + 4])); } return o; });
+  for (const [k, n, a, b] of r) { assert.ok(n >= 3, k); assert.ok(a <= 22, k + ' ' + a); assert.ok(a < b - 1, k + ' ' + a + ' / ' + b); }
+});
+test('20-Minuten-Plan: Aufwärmen 4 Min ohne Mobilisation, sonst wie bisher', async p => {
+  const r = await p.evaluate(() => [20, 45].map(min => { S.profile.bk = Object.assign({}, S.profile.bk, { min }); S.profile.warm = 'erg'; S.profile.mob = true; buildPrep(); return WARM.filter(w => w.g === 'w').map(w => w.sec); }));
+  assert.deepStrictEqual(r[0], [240]); assert.ok(r[1].length > 1 && r[1][0] === 420);
 });
 test('Zuhause ohne Geräte: nie leer', async p => {
   const r = await p.evaluate(() => bkToday(['back', 'legs', 'arms'], 45, Object.assign(GW_BK.get(), { place: 'homebw', eq: ['bw'] })));
