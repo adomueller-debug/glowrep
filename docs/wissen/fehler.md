@@ -57,6 +57,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Neues Konto „104 Wochen am Stück“** (KI-Tester 2026-12-24): Wochen ohne Soll (vor dem Planstart) zählten als erfüllt. Soll 0 ohne Training beendet die Serie.
 - **Verletzungshinweise ohne Beschwerden** (KI-Tester 2026-12-24): Übungshinweise immer über `cuesOf()` zeigen, das Leisten-Hinweise nur bei eingetragener Leiste lässt.
 
+- **Dauer passt nicht zur Anpassung** (KI-Tester 2026-12-24): `dayDur` rechnete mit `dayItems` statt `itemFor` und übersah „Weniger Zeit“. Für Zahlen, die der Nutzer sieht, immer `itemFor` nehmen.
+
 ## Datenverlust
 
 - **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.

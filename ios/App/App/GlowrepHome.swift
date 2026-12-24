@@ -540,6 +540,7 @@ struct HomeAct: Identifiable {
     let minutes: Int
     let intensity: Int   // 1 locker, 2 intensiv, 3 High Intensity
     let done: Bool
+    var time: String? = nil   // eigene Uhrzeit (Kalender cal.t['a:<id>']), sonst „–“ auf Home
     var symbol: String { Self.icon(sport) }
     static func icon(_ sport: String) -> String {
         switch sport {
@@ -603,7 +604,7 @@ final class HomeTraining: ObservableObject {
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
             nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
-            acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id)};})});
+            acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id),t:calT('a:'+a.id)};})});
         }catch(e){return '';}})()
         """
         guard let s = await engine.evaluate(js), let data = s.data(using: .utf8),
@@ -623,7 +624,7 @@ final class HomeTraining: ObservableObject {
         adj = (o["adj"] as? NSNumber)?.intValue
         var list = (o["acts"] as? [[String: Any]] ?? []).map {
             HomeAct(name: $0["n"] as? String ?? "Sport", sport: $0["sp"] as? String ?? "", minutes: ($0["min"] as? NSNumber)?.intValue ?? 60,
-                    intensity: ($0["int"] as? NSNumber)?.intValue ?? 1, done: ($0["done"] as? Bool) ?? false)
+                    intensity: ($0["int"] as? NSNumber)?.intValue ?? 1, done: ($0["done"] as? Bool) ?? false, time: $0["t"] as? String)
         }
         // Yoga-Tag aus dem Plan (ohne eigene Übungen) zählt wie eine eingetragene Sportart: 1 h locker
         if let y = o["yoga"] as? [String: Any], !list.contains(where: { $0.sport == "yoga" }) {

@@ -535,7 +535,8 @@ enum NowEngine {
         var left = Dictionary(grouping: done, by: \.sport).mapValues(\.count)
         for (i, a) in train.acts.enumerated() {
             if a.done, a.sport != "andere", let n = left[a.sport], n > 0 { left[a.sport] = n - 1; continue }
-            rows.append(("12:0\(i)", NowDayRow(id: "a\(i)", time: "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
+            // gespeicherte Uhrzeit zeigen und danach sortieren (KI-Tester 2026-12-24: stand immer „–“)
+            rows.append((a.time.map { $0 + ":\(i)" } ?? "12:0\(i)", NowDayRow(id: "a\(i)", time: a.time ?? "–", title: a.name, sub: "\(a.minutes) min", symbol: a.symbol,
                                               done: a.done, current: m.kind == .act && !a.done)))
         }
         let b = bed(now)
