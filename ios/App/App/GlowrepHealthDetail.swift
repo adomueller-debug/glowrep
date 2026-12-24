@@ -1055,7 +1055,7 @@ struct ZoneBars: View {
         ]
         let maxMin = max(1, zones.map(\.1).max() ?? 1)
         let colors = CoachColors.colors(.strain, nil)
-        let bpm = range()
+        let bpm = Self.range(coach.raw, day: day)
         VStack(alignment: .leading, spacing: 6) {
             HomeSectionTitle(text: "Pulszonen")
             HomeCard {
@@ -1096,8 +1096,8 @@ struct ZoneBars: View {
     }
 
     // Ruhepuls und Pulsreserve wie bei der Belastungsrechnung
-    private func range() -> (Double, Double)? {
-        guard let raw = coach.raw else { return nil }
+    static func range(_ raw: CoachRaw?, day: String) -> (Double, Double)? {
+        guard let raw else { return nil }
         let base = CoachMath.baseline(raw.rhr, before: day)
         let rest = raw.rhr[day] ?? (base.isEmpty ? 0 : CoachMath.mean(base))
         guard rest > 0 else { return nil }

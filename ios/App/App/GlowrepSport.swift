@@ -26,7 +26,8 @@ struct SportSession: Identifiable, Hashable {
 final class SportStore: ObservableObject {
     static let shared = SportStore()
     @Published private(set) var recent: [SportSession] = []   // 30 Tage, neueste zuerst
-    private let store = HKHealthStore()
+    let store = HKHealthStore()
+    private var own: [DateInterval] = []
 
     // Zusätzliche Leserechte (Strecke und Route), siehe GlowrepCoach.readTypes
     nonisolated static var readTypes: Set<HKObjectType> {
@@ -46,7 +47,35 @@ final class SportStore: ObservableObject {
         let q = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: from, end: to, options: .strictStartDate))],
                                         sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 1000)
         guard let found = try? await q.result(for: store) else { return [] }
-        return Self.dedupe(found.filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix("com.adomueller.glowrep") }.map(Self.session))
+        let saved = found.filter(Self.isOwn).map { DateInterval(start: $0.startDate, end: $0.endDate) }
+        return Self.dedupe(Self.withoutOwn(found.filter { !Self.isOwn($0) }.map(Self.session), own + saved))
+    }
+
+    // Zeiten der Trainings in celado. Nötig neben Apple Health: läuft eine andere App mit, speichert celado dort kein eigenes.
+    func setOwn(_ list: [DateInterval]) {
+        guard list != own else { return }
+        own = list
+        let l = Self.withoutOwn(recent, list)
+        if l != recent { recent = l }
+    }
+
+    // Krafttraining, das eine andere App parallel zu celado aufgezeichnet hat, steht schon als Training da
+    nonisolated static func withoutOwn(_ s: [SportSession], _ own: [DateInterval]) -> [SportSession] {
+        s.filter { x in
+            guard ["Kraft", "Core", "Training", "HIIT"].contains(x.name) else { return true }
+            let half = x.end.timeIntervalSince(x.start) / 2
+            return !own.contains { min($0.end, x.end).timeIntervalSince(max($0.start, x.start)) >= max(1, half) }
+        }
+    }
+
+    nonisolated private static func isOwn(_ w: HKWorkout) -> Bool {
+        w.sourceRevision.source.bundleIdentifier.hasPrefix("com.adomueller.glowrep")
+    }
+
+    // Einheiten der letzten `days` Tage, heute eingeschlossen
+    func period(_ days: Int) async -> [SportSession] {
+        let now = Date(), cal = Calendar.current
+        return await sessions(from: cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now)) ?? now, to: now)
     }
 
     func workout(_ id: UUID) async -> HKWorkout? {

@@ -56,8 +56,8 @@ final class TrendsPageData: ObservableObject {
             if(t==='w'&&ref!=null&&inR.length){var mx=Math.max.apply(null,inR.map(function(x){return x.best.kg||0;})),rk=Math.max.apply(null,bef.map(function(x){return x.best.kg||0;})),g=mx-rk;
               if(g>0&&(!gn||g/Math.max(1,rk)>gn.r))gn={n:EX[ex].n,d:g,r:g/Math.max(1,rk),pts:[rk].concat(inR.map(function(x){return x.best.kg||0;}))};}});
           var kr=days.map(function(d){var s=0,n=0;exs.forEach(function(e){var ref=e.ref,best=ref;e.pts.forEach(function(q){if(q[0]<=d){if(ref==null){ref=q[1];best=q[1];}if(q[1]>best)best=q[1];}});if(ref&&ref>0){s+=best/ref;n++;}});return [d,n?s/n*100:100];});
-          var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=(S.profile.actDone||{})[dt],pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
-            cp.push(dt>td?'f':gym[dt]?'k':(act&&Object.keys(act).length)?'y':pauseOn(dt)?'p':(pl&&dt<td)?'x':'');}
+          var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=actAny(dt),pl=(dayKeyFor(dt) in DAYS)&&!pauseOn(dt);
+            cp.push(dt>td?'f':gym[dt]?'k':act?'y':pauseOn(dt)?'p':(pl&&dt<td)?'x':'');}
           var dn=0,nd=0,wk=monday(from);for(;wk<=td;wk=addDays(wk,7)){var c=weekCount(wk),need=weekNeed(wk);
             if(wk===monday(td)){var so=0;for(var j=0;j<7;j++){var q=addDays(wk,j);if(q<=td&&(dayKeyFor(q) in DAYS)&&!pauseOn(q))so++;}need=Math.min(need,Math.max(so,c));}
             dn+=Math.min(c,need);nd+=need;}
@@ -125,7 +125,8 @@ struct TrendsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if data.loaded && data.sessions < 2 {
+            // Nur Sport, noch kaum Krafttraining: Liste zeigen, die Kraft-Karten weglassen
+            if data.loaded && data.sessions < 2 && sport.isEmpty {
                 empty
             } else {
                 Picker("Zeitraum", selection: Binding(get: { days }, set: { storedDays = $0 })) {
@@ -135,8 +136,8 @@ struct TrendsPage: View {
                 .sensoryFeedback(.selection, trigger: storedDays)
                 // Aufgefallen: die größten Veränderungen als Sätze (Jonas 2026-12-19, Idee aus Apples Health-App)
                 let notes = TrendsNoticed.build(data: data, today: coach.today, days: days)
-                if !notes.isEmpty { TrendsNoticedCard(items: notes).padding(.top, 18) }
-                carousel.padding(.top, 18)
+                if data.sessions >= 2 && !notes.isEmpty { TrendsNoticedCard(items: notes).padding(.top, 18) }
+                if data.sessions >= 2 || !data.loaded { carousel.padding(.top, 18) }
                 // Nur mit Gewichten im Zeitraum: reine Körpergewicht-Pläne hätten hier lauter Nullen
                 if data.volume.contains(where: { $0.kg > 0 }) {
                     VolumeCard(weeks: data.volume, before: data.volumeBefore).padding(.top, 18)
@@ -156,6 +157,7 @@ struct TrendsPage: View {
             }
             .presentationDetents([.medium])
         }
+        .task(id: "\(days)-\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { sport = await SportStore.shared.period(days).filter { SportPrefs.shared.on($0.sport) } }
         .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") {
             if engine.ready {
                 await data.load(engine, days: days); await muscles.load(engine); await week.load(engine)
@@ -167,6 +169,7 @@ struct TrendsPage: View {
     // MARK: Drei Karten nebeneinander: wischen, links und rechts schaut die Nachbarkarte heraus (Jonas 2026-12-14)
 
     @State private var heroID: Int?
+    @State private var sport: [SportSession] = []     // Sport aus Apple Health im Zeitraum
     // Animation beim Sichtbarwerden jeder Karte (Jonas 2026-12-15): Kraftkurve zeichnet sich, Rhythmus-Felder
     // füllen sich Woche für Woche, Vergleich-Linien wachsen von damals nach heute, Wochenrückblick blendet ein.
     // Läuft jedes Mal, wenn eine Karte in die Mitte kommt oder Trends geöffnet wird. Reduce Motion: sofort fertig.
@@ -611,6 +614,17 @@ struct TrendsPage: View {
         VStack(spacing: 0) {
             row("Regelmäßigkeit", data.need > 0 ? "\(data.done) von \(data.need) geplanten Trainings" : "Trainings im Zeitraum", .training) {
                 weekBars
+            }
+            if !sport.isEmpty {
+                Divider().padding(.leading, 16)
+                let t = SportMath.time(sport.map(\.minutes).reduce(0, +))
+                row("Sport", SportSum.line(sport), .sport) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(t.0).font(.headline).monospacedDigit()
+                        Text(t.1).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                }
             }
             Divider().padding(.leading, 16)
             weightRow

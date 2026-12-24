@@ -302,6 +302,7 @@ struct HomeScreen: View {
             .navigationDestination(item: wide ? Binding<HealthRoute?>.constant(nil) : $route) { r in
                 ScoreDetail(kind: r.kind, day: r.day).environmentObject(engine)
             }
+            .modifier(SportPages())
             .environment(\.openCoach, wide ? { (k: CoachKind) in wideKind = k; wideDay = nil } : nil)
             .sheet(isPresented: $calendar) {
                 HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in

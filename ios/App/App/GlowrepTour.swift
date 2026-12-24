@@ -37,6 +37,11 @@ enum TourEasy {
 enum TourBridge {
     // Übergibt die Einheiten der letzten 4 Tage an die Rechnung (dort nur im Speicher, nie im Profil)
     static func push(_ engine: GlowrepEngine) async {
+        let times = await engine.json("window.GW_SPORT?GW_SPORT.own():[]") as? [[Any]] ?? []
+        SportStore.shared.setOwn(times.compactMap { t in
+            guard t.count == 2, let a = (t[0] as? NSNumber)?.doubleValue, let b = (t[1] as? NSNumber)?.doubleValue, b > a else { return nil }
+            return DateInterval(start: Date(timeIntervalSince1970: a / 1000), end: Date(timeIntervalSince1970: b / 1000))
+        })
         let raw = GlowrepCoach.shared.raw, easy = Set(TourEasy.ids)
         let list: [[String: Any]] = SportStore.shared.recent.filter { $0.end > Date().addingTimeInterval(-4 * 86400) }.map { s in
             var o: [String: Any] = ["id": s.id.uuidString, "sp": s.name == "Langlauf" ? "langlauf" : s.sport,
@@ -46,6 +51,15 @@ enum TourBridge {
         }
         guard let d = try? JSONSerialization.data(withJSONObject: list), let json = String(data: d, encoding: .utf8) else { return }
         _ = await engine.json("GW_ENDUR.set(\(json))")
+        await check(engine)
+    }
+
+    // Geplante Sportarten der letzten 7 Tage abhaken (GW_SPORT merkt sich nur den Haken, auf diesem iPhone)
+    private static func check(_ engine: GlowrepEngine) async {
+        let list: [[String: Any]] = SportStore.shared.recent.filter { $0.end > Date().addingTimeInterval(-7 * 86400) && $0.minutes >= 10 && $0.sport != "andere" }
+            .map { ["id": $0.id.uuidString, "d": $0.day, "sp": $0.sport, "min": $0.minutes] }
+        guard !list.isEmpty, let d = try? JSONSerialization.data(withJSONObject: list), let json = String(data: d, encoding: .utf8) else { return }
+        _ = await engine.json("window.GW_SPORT?GW_SPORT.sync(\(json)):0")
     }
 }
 
