@@ -1,0 +1,418 @@
+import SwiftUI
+
+// Schneller Start (Jonas 2026-12-25, Entwürfe B1 bis B5): Ziel, Tage, Ort, dann steht der Plan.
+// Erfahrung und Gewicht kommen erst vor dem ersten Training. Den Plan baut index.html (GW_QUICK).
+
+struct QuickStartHost: ViewModifier {
+    @ObservedObject var engine: GlowrepEngine
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Color.clear.fullScreenCover(isPresented: Binding(get: { engine.quickOpen && !engine.gated }, set: { if !$0 { engine.quickOpen = false } })) {
+                    QuickStart().environmentObject(engine)
+                }
+            }
+            .background {
+                Color.clear.sheet(isPresented: $engine.firstStart) { FirstStartSheet().environmentObject(engine) }
+            }
+    }
+}
+
+struct QuickPlan {
+    struct Day: Identifiable {
+        let id: String
+        let wd: Int
+        let title: String
+        let ex: String
+        let names: String
+    }
+    let split: String
+    let minutes: Int
+    let days: [Day]
+
+    init?(_ raw: Any?) {
+        guard let o = raw as? [String: Any], let list = o["days"] as? [[String: Any]], !list.isEmpty else { return nil }
+        split = o["split"] as? String ?? ""
+        minutes = (o["min"] as? NSNumber)?.intValue ?? 45
+        days = list.map { d in
+            Day(id: d["k"] as? String ?? "", wd: (d["wd"] as? NSNumber)?.intValue ?? 1, title: d["title"] as? String ?? "Training",
+                ex: d["ex"] as? String ?? "", names: (d["names"] as? [String] ?? []).joined(separator: ", "))
+        }
+    }
+
+    // „Dreimal pro Woche der ganze Körper, je 45 Minuten.“
+    var line: String {
+        let often: String = ["", "Einmal", "Zweimal", "Dreimal", "Viermal", "Fünfmal", "Sechsmal"][min(max(days.count, 1), 6)]
+        let what: String
+        switch split {
+        case "full": what = " der ganze Körper"
+        case "ul": what = ", Ober- und Unterkörper im Wechsel"
+        case "ppl": what = ", aufgeteilt in Drücken, Ziehen und Beine"
+        default: what = ""
+        }
+        return "\(often) pro Woche\(what), je \(minutes)\u{00A0}Minuten."
+    }
+}
+
+struct QuickStart: View {
+    private struct Option { let key: String; let title: String; let sub: String }
+    private static let goals: [Option] = [
+        Option(key: "muscle", title: "Muskeln aufbauen", sub: "Langsam mehr"),
+        Option(key: "fat", title: "Fett verlieren", sub: "Muskeln halten"),
+        Option(key: "strength", title: "Stärker werden", sub: "Schwere Sätze"),
+        Option(key: "fit", title: "Fit bleiben", sub: "Kraft und Ausdauer")
+    ]
+    private static let places: [Option] = [
+        Option(key: "gym", title: "Fitnessstudio", sub: "Geräte und Hanteln"),
+        Option(key: "homedb", title: "Mit Hanteln", sub: "Zu Hause"),
+        Option(key: "homebw", title: "Ohne Geräte", sub: "Zu Hause"),
+        Option(key: "out", title: "Draußen", sub: "Park und Bank")
+    ]
+    private static let lengths = [20, 30, 45, 60, 75]
+    private static let week = [1, 2, 3, 4, 5, 6, 0]
+
+    @EnvironmentObject var engine: GlowrepEngine
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+    @State private var step = 0
+    @State private var goal = "muscle"
+    @State private var days: Set<Int> = [1, 3, 5]
+    @State private var minutes = 45
+    @State private var place = "gym"
+    @State private var plan: QuickPlan?
+    @State private var busy = false
+    @State private var failed = false
+    @State private var picking = false
+    @State private var backup: String?
+
+    private var daysOK: Bool { days.count >= 2 && days.count <= 6 }
+
+    var body: some View {
+        NavigationStack {
+            SettingsPage {
+                if let plan { result(plan) } else {
+                    MeterBar(share: Double(step + 1) / 3, height: 4).animation(.smooth, value: step).padding(.horizontal, 6).accessibilityHidden(true)
+                    switch step {
+                    case 0: goalStep
+                    case 1: dayStep
+                    default: placeStep
+                    }
+                }
+            }
+            .id(plan == nil ? step : 9)      // jede Frage beginnt oben
+            .toolbar {
+                if plan == nil {
+                    if step > 0 {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button { withAnimation(.smooth) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        }
+                    }
+                    ToolbarItem(placement: .principal) { Text("\(step + 1) von 3").font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 24) }
+        .interactiveDismissDisabled()
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { r in
+            guard case .success(let url) = r else { return }
+            let open = url.startAccessingSecurityScopedResource()
+            defer { if open { url.stopAccessingSecurityScopedResource() } }
+            if let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) { restore(s) }
+            else { engine.receive(["type": "toast", "text": "Die Datei ließ sich nicht öffnen"]) }
+        }
+    }
+
+    // MARK: 1 Ziel
+
+    @ViewBuilder private var goalStep: some View {
+        PageSay(fact: "Was willst du erreichen?", meaning: "Du kannst es jederzeit ändern.")
+        TileGrid { ForEach(Self.goals, id: \.key) { tile($0, on: goal == $0.key) { goal = $1 } } }
+            .sensoryFeedback(.selection, trigger: goal)
+        LineCard {
+            Button { goal = "health" } label: {
+                HStack(spacing: 12) {
+                    RowPicture(name: picture("health"), size: 48)
+                    LineRow(title: "Gesund und beweglich", sub: "Rücken, Gelenke, Alltag") { PickMark(on: goal == "health") }
+                }
+            }
+            .buttonStyle(TilePress()).accessibilityAddTraits(goal == "health" ? .isSelected : [])
+        }
+        Button("Weiter") { withAnimation(.smooth) { step = 1 } }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
+        Button("Sicherung einspielen") { picking = true }.buttonStyle(PlainLinkStyle())
+    }
+
+    // MARK: 2 Tage und Zeit
+
+    private var dayHint: String {
+        if days.count < 2 { return "Wähle mindestens zwei Tage." }
+        if days.count > 6 { return "Ein Tag in der Woche ist zum Ausruhen da." }
+        return days.count <= 3 ? "Jeder Muskel kommt jedes Mal dran" : "Jeder Muskel kommt zweimal pro Woche dran"
+    }
+
+    @ViewBuilder private var dayStep: some View {
+        PageSay(fact: "Wann hast du Zeit?", meaning: "Drei Tage reichen für den Anfang.")
+        HStack(spacing: 6) { ForEach(Self.week, id: \.self) { day($0) } }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // sieben Tage müssen nebeneinander passen
+            .sensoryFeedback(.selection, trigger: days)
+        BigStepper(value: "\(minutes)" + (minutes == 75 ? "+" : ""), label: "Minuten pro Training",
+                   less: minutes == Self.lengths.first ? nil : { move(-1) }, more: minutes == Self.lengths.last ? nil : { move(1) })
+        ValueTile(value: "\(days.count)", unit: days.count == 1 ? "Tag" : "Tage", label: dayHint)
+        Button("Weiter") { withAnimation(.smooth) { step = 2 } }
+            .buttonStyle(NowPrimaryStyle()).disabled(!daysOK).opacity(daysOK ? 1 : 0.5).padding(.top, 4)
+    }
+
+    private func move(_ by: Int) {
+        let i: Int = (Self.lengths.firstIndex(of: minutes) ?? 2) + by
+        if Self.lengths.indices.contains(i) { minutes = Self.lengths[i] }
+    }
+
+    private func day(_ wd: Int) -> some View {
+        let on: Bool = days.contains(wd)
+        let name: String = CalendarSettings.dayName(wd)
+        return Button { if on { days.remove(wd) } else { days.insert(wd) } } label: {
+            Text(String(name.prefix(2))).font(.body.weight(.semibold)).fixedSize()
+                .foregroundStyle(on ? Glow.onInk : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 64)
+                .background(on ? Glow.ink : HomeTile.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(TilePress()).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // MARK: 3 Ort
+
+    @ViewBuilder private var placeStep: some View {
+        PageSay(fact: "Wo trainierst du?", meaning: "Danach steht dein Plan.")
+        TileGrid { ForEach(Self.places, id: \.key) { tile($0, on: place == $0.key) { place = $1 } } }
+            .sensoryFeedback(.selection, trigger: place)
+        if failed { SmallPrint("Der Plan ließ sich gerade nicht erstellen. Versuch es noch einmal.") }
+        Button { Task { await build() } } label: {
+            HStack(spacing: 8) {
+                if busy { ProgressView() }
+                Text("Plan zeigen")
+            }
+        }
+        .buttonStyle(NowPrimaryStyle()).disabled(busy).padding(.top, 4)
+    }
+
+    private func tile(_ o: Option, on: Bool, pick: @escaping (Option, String) -> Void) -> some View {
+        Button { pick(o, o.key) } label: {
+            PictureTile(title: o.title, sub: o.sub, height: 100, selected: on) {
+                Image(picture(o.key)).resizable().scaledToFit().padding(8)
+            }
+        }
+        .buttonStyle(TilePress()).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func picture(_ key: String) -> String {
+        let sex: String = MuscleFigure.resolve(figure)
+        switch key {
+        case "muscle": return HomeSculpture.arm.image(sex)
+        case "fat": return HomeSculpture.bauch.image(sex)
+        case "strength": return "geraet_szstange"
+        case "fit": return HomeTodayInfo.image("joggen")
+        case "gym": return "geraet_latzug"
+        case "homedb": return "geraet_kurzhanteln"
+        case "out": return HomeTodayInfo.image("wandern")
+        default: return HomeTodayInfo.image("yoga")
+        }
+    }
+
+    private func build() async {
+        busy = true
+        failed = false
+        let list: String = days.sorted().map(String.init).joined(separator: ",")
+        let raw = await engine.json("GW_QUICK.save({goal:\(jsString(goal)),days:[\(list)],min:\(minutes),place:\(jsString(place))})")
+        busy = false
+        guard let p = QuickPlan(raw) else { failed = true; return }
+        withAnimation(.smooth) { plan = p }
+    }
+
+    // MARK: Ergebnis
+
+    @ViewBuilder private func result(_ p: QuickPlan) -> some View {
+        PageSay(fact: "Dein Plan steht.", meaning: p.line)
+        RowCard(p.days) { d in
+            NavigationLink { QuickDayPage(day: d).environmentObject(engine) } label: {
+                HStack(spacing: 12) {
+                    ExercisePicture(ex: d.ex, fallback: TrainingPicture.image(d.title))
+                    LineRow(title: CalendarSettings.dayName(d.wd), sub: d.names, chevron: true)
+                }
+            }
+            .buttonStyle(TilePress())
+        }
+        LineCard {
+            PageRow(title: "Tut dir etwas weh?", sub: "Dann kommen passende Reha-Übungen dazu", symbol: "cross") { RehaSettings() }
+            RowLine()
+            PageRow(title: "Machst du noch anderen Sport?", sub: "celado plant drumherum", symbol: "figure.run") { SportsPage() }
+        }
+        Button("Los geht es") { close() }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
+        Button("Noch etwas ändern") {
+            close()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.js("openWizard(true)") }
+        }
+        .buttonStyle(PlainLinkStyle())
+    }
+
+    private func close() {
+        engine.js("GW_QUICK.close()")
+        engine.quickOpen = false
+    }
+
+    // Neues iPhone ohne Backup, aber mit Sicherungsdatei: Fragen überspringen, wenn ein Plan darin steht
+    private func restore(_ text: String) {
+        engine.js("importBackup(new Blob([\(jsString(text))]))")
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            if await engine.json("!needsSetup()") as? Bool == true { close() }
+        }
+    }
+}
+
+// Ein Tag des neuen Plans: alle Übungen zum Nachsehen
+struct QuickDayPage: View {
+    struct Row: Identifiable { let id: String; let name: String; let sets: String }
+    let day: QuickPlan.Day
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var rows: [Row] = []
+
+    var body: some View {
+        SettingsPage {
+            PageSay(fact: CalendarSettings.dayName(day.wd) + ".", meaning: day.title + ".")
+            if !rows.isEmpty {
+                RowCard(rows) { r in
+                    HStack(spacing: 12) {
+                        ExercisePicture(ex: r.id, fallback: TrainingPicture.image(day.title))
+                        LineRow(title: r.name, sub: r.sets)
+                    }
+                }
+            }
+            SmallPrint("Übungen tauschst du später im Plan oder direkt im Training.")
+        }
+        .task {
+            let expr = "((S.profile.myPlan.days[\(jsString(day.id))]||{}).items||[]).filter(function(i){return EX[i.ex];}).map(function(i){return [i.ex,EX[i.ex].n,i.type==='cardio'?'':i.sets+' × '+i.reps+(i.type==='iso'?' Sekunden':'')];})"
+            let raw: [[String]] = await engine.json(expr) as? [[String]] ?? []
+            rows = raw.map { Row(id: $0[0], name: $0[1], sets: $0[2]) }
+        }
+    }
+}
+
+// Kleines Bild einer Übung mit der Figur. Bis es da ist, steht dort das Bild der Trainingsart.
+struct ExercisePicture: View {
+    let ex: String
+    let fallback: String
+    var size: CGFloat = 54
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(width: size, height: size)
+                    .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                RowPicture(name: fallback, size: size)
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: ex) {
+            // Die Figur rendert erst kurz nach dem Start, deshalb ein paar Versuche
+            for _ in 0..<6 {
+                if let u = await engine.json("GW.poster(\(jsString(ex)))") as? String, let i = GlowrepEngine.image(fromDataURL: u) { image = i; return }
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+        }
+    }
+}
+
+// Große Zahl mit Minus und Plus. Halten zählt weiter.
+struct BigStepper: View {
+    let value: String
+    let label: String
+    let less: (() -> Void)?
+    let more: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            knob("minus", "Weniger", less)
+            VStack(spacing: 0) {
+                Text(value).scaledFont(size: 40, weight: .semibold).monospacedDigit().contentTransition(.numericText())
+                Text(label).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            knob("plus", "Mehr", more)
+        }
+        .animation(.snappy, value: value)
+        .sensoryFeedback(.selection, trigger: value)
+        .modifier(TileBack())
+    }
+
+    private func knob(_ symbol: String, _ name: String, _ action: (() -> Void)?) -> some View {
+        Button { action?() } label: {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.ink)
+                .frame(width: 48, height: 48).background(HomeTile.tray, in: Circle()).contentShape(Circle())
+        }
+        .buttonStyle(TilePress()).buttonRepeatBehavior(.enabled)
+        .disabled(action == nil).opacity(action == nil ? 0.35 : 1).accessibilityLabel(name)
+    }
+}
+
+// MARK: - Vor dem ersten Training (B5)
+
+struct FirstStartSheet: View {
+    private static let levels: [(Int, String)] = [(1, "Ganz neu"), (2, "Ein paar Monate"), (3, "1 bis 3 Jahre"), (4, "Länger als 3 Jahre")]
+    @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @State private var level = 1
+    @State private var kg: Double = 75
+    @State private var fromHealth = false
+
+    private var text: String { kg.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "de_DE"))) }
+
+    var body: some View {
+        NavigationStack {
+            SettingsPage {
+                PageSay(fact: "Wie schwer fangen wir an?", meaning: "Zwei Angaben, dann schlägt celado Gewichte vor.")
+                HomeSectionTitle(text: "Hast du schon mit Gewichten trainiert?")
+                LineCard {
+                    ForEach(Self.levels, id: \.0) { l in
+                        if l.0 > 1 { RowLine() }
+                        Button { level = l.0 } label: { LineRow(title: l.1) { PickMark(on: level == l.0) } }
+                            .buttonStyle(TilePress()).accessibilityAddTraits(level == l.0 ? .isSelected : [])
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: level)
+                HomeSectionTitle(text: "Was wiegst du?").padding(.top, 8)
+                BigStepper(value: text, label: fromHealth ? "kg, aus Apple Health" : "kg",
+                           less: kg <= 30 ? nil : { step(-1) }, more: kg >= 250 ? nil : { step(1) })
+                Button("Training starten") { start("GW_QUICK.first(\(level),\(kg),\(fromHealth))") }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
+                Button("Ohne Vorschlag starten") { start("GW_QUICK.first(0,null)") }.buttonStyle(PlainLinkStyle())
+            }
+            .toolbar { SheetClose { dismiss() } }
+        }
+        .presentationDragIndicator(.visible)
+        .task { await load() }
+    }
+
+    private func step(_ by: Double) {
+        kg = min(250, max(30, kg.rounded() + by))
+        fromHealth = false
+    }
+
+    private func load() async {
+        if let w = (await engine.json("num(bwNow())") as? NSNumber)?.doubleValue, w >= 30, w <= 250 { kg = w }
+        else if let h = await coach.bodyMass(), h.1 >= 30, h.1 <= 250 { kg = (h.1 * 10).rounded() / 10; fromHealth = true }
+    }
+
+    // Erst das Blatt schließen, dann starten: das Training öffnet sein eigenes Vollbild
+    private func start(_ js: String) {
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js(js) }
+    }
+}

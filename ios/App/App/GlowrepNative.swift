@@ -108,6 +108,8 @@ final class GlowrepEngine: ObservableObject {
     @Published var showWeb = false          // Einführung, Vollbild-3D: die Web-Ansicht zeigen
     @Published var healthAsk = false        // Frage „Mit Apple Health verbinden?“ (nativ, HealthPrompt)
     @Published var tourShort: Bool? = nil   // App-Einführung offen (nativ, GlowrepTour); true = kurze Fassung nach dem Einrichten
+    @Published var quickOpen = false        // Schneller Start: drei Fragen nach dem ersten Öffnen (GlowrepQuickStart.swift)
+    @Published var firstStart = false       // Frage vor dem allerersten Training: Erfahrung und Gewicht
     @Published var toast: Toast?
     @Published var cele: Cele?
     @Published var images: [String: UIImage] = [:]
@@ -164,6 +166,10 @@ final class GlowrepEngine: ObservableObject {
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image
             }
+        case "quick":
+            quickOpen = true
+        case "firstStart":
+            firstStart = true
         case "tour":
             tourShort = body["short"] as? Bool ?? false
         case "toast":
