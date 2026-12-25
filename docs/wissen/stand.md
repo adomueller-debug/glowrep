@@ -32,7 +32,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Blätter und Zeilen von Home stehen in `GlowrepHomeSheets.swift`: „Warum?“, „Was passt heute nicht?“, Supplemente, Befinden, Wochenrückblick. „Was passt heute nicht?“ ändert nur heute: weniger Zeit, andere Muskeln, Sport, Schmerzen, platt, verschieben, ausruhen (`GW_PLAN.skip`), länger weg.
 - Befinden (`FeelSheet`): vier Stufen und Muskelkater. Home zeigt die Frage nur bei auffälligen Werten (`FeelRow`), der bleibende Weg ist die Zeile unter „Warum?“. Muskelkater (`SoreStore`) bleibt auf dem Gerät und geht über `GW_ENDUR.sore` nur in den Speicher von index.html: Der Muskel gilt sofort als müde, das klingt in 48 Stunden ab.
 - Nach dem Training („Geschafft“) bleibt Home ganz stehen, ein Rekord bekommt eine eigene Kachel. Drei Sekunden gesehen gilt als gelesen, danach kommt der ruhige Satz.
-- Moment und Werte-Pillen (`HomeHeadRow`) erscheinen nur noch als Kopf beim Scrollen, immer in einer Zeile. Wird es eng, kürzt sich der Text („Urlaub, 6 Tage“, „Urlaub“), nie die Werte.
+- Moment und Werte-Pillen (`HomeHeadRow`) erscheinen nur noch als Kopf beim Scrollen, rechts daneben das Profil (Jonas 2026-12-25), immer in einer Zeile. Wird es eng, kürzt sich der Text („Urlaub, 6 Tage“, „Urlaub“), nie Werte oder Profil.
 - Tagesform als Wort mit Skala (190), Schlaf ohne Uhr per drei Fragen (199), „Bist du im Studio?“ und Deine Orte (197, 210; Orte bleiben auf dem Gerät).
 - **Diese Woche** zählt nur Tage ab dem Planstart, gleiche Regel wie `weekNeed` (`planFrom`). Die Ziel-Kachel zeigt die letzte Messung, der 7-Tage-Schnitt steht unter „Warum?“. Dort gibt es bei schwacher Tagesform „Heute leichter trainieren“.
 
