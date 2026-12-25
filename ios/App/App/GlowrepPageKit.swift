@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 // MARK: - Bausteine für alle Seiten im Stil von Home (Jonas 2026-12-25: „Du kannst alles bauen“)
@@ -376,4 +377,154 @@ struct SheetClose: ToolbarContent {
             Button(action: action) { Image(systemName: "xmark") }.accessibilityLabel("Schließen")
         }
     }
+}
+
+// MARK: Kurven und Auswahl
+
+// Ruhige kleine Kurve mit Punkt am heutigen Wert. Zeichnet erst ab 2 Werten.
+struct MiniLine: View {
+    let values: [Double]
+    var color: Color = Glow.ink
+    var body: some View {
+        GeometryReader { g in
+            let pts: [CGPoint] = Self.place(values, in: g.size)
+            if let end = pts.last, pts.count >= 2 {
+                Self.path(pts).stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                Circle().fill(color).frame(width: 8, height: 8).position(end)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func place(_ v: [Double], in size: CGSize) -> [CGPoint] {
+        guard v.count >= 2, let lo = v.min(), let hi = v.max() else { return [] }
+        let span: Double = hi - lo
+        let w: CGFloat = max(1, size.width - 10), h: CGFloat = max(1, size.height - 10)
+        return v.enumerated().map { i, x in
+            let share: Double = span > 0.0001 ? (x - lo) / span : 0.5
+            return CGPoint(x: 1 + w * CGFloat(i) / CGFloat(v.count - 1) + (i == v.count - 1 ? 3 : 0), y: 5 + h * CGFloat(1 - share))
+        }
+    }
+
+    private static func path(_ p: [CGPoint]) -> Path {
+        var out = Path()
+        out.move(to: p[0])
+        for i in 1..<p.count {
+            let a = p[i - 1], b = p[i], mid: CGFloat = (a.x + b.x) / 2
+            out.addCurve(to: b, control1: CGPoint(x: mid, y: a.y), control2: CGPoint(x: mid, y: b.y))
+        }
+        return out
+    }
+}
+
+// Zeitraum, überall gleich benannt
+struct SpanPicker: View {
+    @Binding var days: Int
+    var spans: [(Int, String)] = TrendsSpan.all
+    var body: some View {
+        Picker("Zeitraum", selection: $days) {
+            ForEach(spans, id: \.0) { Text($0.1).tag($0.0) }
+        }
+        .pickerStyle(.segmented)
+        .sensoryFeedback(.selection, trigger: days)
+        .padding(.vertical, 2)
+    }
+}
+
+// Kurzer Hinweis mit Überschrift, z. B. „Vorschlag“
+struct NoteTile: View {
+    let title: String
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.body.weight(.semibold))
+            Text(LocalizedStringKey(text)).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .modifier(TileBack())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// Leiser Fließtext unter Kacheln
+struct SmallPrint: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.footnote).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 6)
+    }
+}
+
+// Zahlen in Sätzen: bis zwölf als Wort
+enum CountWord {
+    private static let words = ["kein", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"]
+    static func of(_ n: Int, start: Bool = false) -> String {
+        guard n >= 2, n < words.count else { return "\(n)" }
+        return start ? words[n].prefix(1).uppercased() + words[n].dropFirst() : words[n]
+    }
+}
+
+// Gewicht: gemessener Weg, dazu grau die Aussicht bis zum Ziel bei gleichem Tempo
+struct WeightCurve: View {
+    let all: [(Date, Double)]
+    let goal: Double?
+    var from: Date = .distantPast
+    var height: CGFloat = 130
+
+    // Wann das Ziel bei gleichem Tempo erreicht ist, höchstens anderthalb Jahre voraus
+    static func arrival(_ all: [(Date, Double)], goal: Double?) -> Date? {
+        guard let g = goal, let now = all.last, let pace = WeightPace.perWeek(all) else { return nil }
+        let left: Double = g - now.1
+        guard abs(left) >= 0.1, abs(pace) >= 0.05, (left < 0) == (pace < 0) else { return nil }
+        let weeks: Double = left / pace
+        return weeks <= 78 ? now.0.addingTimeInterval(weeks * 7 * 86400) : nil
+    }
+
+    var body: some View {
+        let inside = all.filter { $0.0 >= from }
+        let pts = inside.count >= 2 ? inside : Array(all.suffix(8))
+        if let first = pts.first, let last = pts.last, pts.count >= 2 {
+            let end: Date? = Self.arrival(all, goal: goal)
+            let values: [Double] = pts.map(\.1) + (goal.map { [$0] } ?? [])
+            let lo: Double = values.min() ?? 0, hi: Double = values.max() ?? 1
+            let pad: Double = max(0.4, (hi - lo) * 0.08)
+            VStack(spacing: 0) {
+                Chart {
+                    if let g = goal {
+                        RuleMark(y: .value("Ziel", g))
+                            .foregroundStyle(Color.secondary.opacity(0.55))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    }
+                    if let e = end, let g = goal {
+                        ForEach([last, (e, g)], id: \.0) { p in
+                            LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Aussicht"))
+                                .foregroundStyle(HomeTile.track)
+                                .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        }
+                    }
+                    ForEach(pts, id: \.0) { p in
+                        LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Gemessen"))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(Glow.ink)
+                            .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                    }
+                    PointMark(x: .value("Tag", last.0), y: .value("kg", last.1)).foregroundStyle(Glow.ink).symbolSize(60)
+                }
+                .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
+                .chartYScale(domain: (lo - pad)...(hi + pad))
+                .chartXScale(domain: first.0...(end ?? last.0.addingTimeInterval(86400)))
+                .frame(height: height)
+                AxisLabels(list: [Self.month(first.0), "Heute"] + (end.map { [Self.month($0)] } ?? []))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Gewicht von \(ProfileEditor.fmt(first.1)) auf \(ProfileEditor.fmt(last.1)) Kilogramm")
+        } else {
+            Text(all.isEmpty ? "Trag dein Gewicht ein oder verbinde eine Waage mit Apple Health." : "Ab der zweiten Messung siehst du hier deine Kurve.")
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    static func month(_ d: Date) -> String { TrendFmt.date(GlowrepShared.day(d), "MMMM") }
 }

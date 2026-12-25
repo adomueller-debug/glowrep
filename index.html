@@ -5159,6 +5159,7 @@ const GW = window.GW = {
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
   // Vorschaubilder kommen aus dem 3D-Modul (type=module, eigener Gültigkeitsbereich): nur über window erreichbar
   thumbs(ids) { const o = {}, T = window.glowThumb; if (!T) return o; (ids || []).forEach(id => { try { const u = T(id); if (u) o[id] = u; } catch (e) { } }); return o; },
+  poster(id) { try { return window.glowThumb ? window.glowThumb(id, 480) : null; } catch (e) { return null; } }, // dasselbe Bild groß (Übungsseite)
   // Übungen im laufenden Training hinzufügen, tauschen und entfernen (Jonas 2026-12-05).
   // Die Funktionen dahinter arbeiten mit dem gewählten Tag, darum zuerst auf den Tag des Trainings stellen.
   day(L) { if (S.selDate !== L.d) S.selDate = L.d; },
@@ -5726,7 +5727,7 @@ window.GB_STAGE = function (id, own) {
   if (!w) {
     w = D.createElement('div'); w.id = 'stageOnly'; D.body.appendChild(w);
     const st = D.createElement('style');
-    st.textContent = 'body.stage-only>*:not(#stageOnly){display:none!important}html,body.stage-only{background:transparent!important;overflow:hidden}#stageOnly{position:fixed;inset:0}#stageOnly .stage{position:absolute;inset:0;margin:0;border-radius:0;height:auto;max-height:none;aspect-ratio:auto}';
+    st.textContent = 'body.stage-only>*:not(#stageOnly){display:none!important}html,body.stage-only{background:transparent!important;overflow:hidden}#stageOnly{position:fixed;inset:0}#stageOnly .stage{position:absolute;inset:0;margin:0;border-radius:0;height:auto;max-height:none;aspect-ratio:auto}#stageOnly .stage{background:transparent}@media (prefers-color-scheme:light){#stageOnly .g3-btns button{background:rgba(255,255,255,.86);color:#4B6B91;box-shadow:none}#stageOnly .g3-btns button[aria-pressed="true"]{background:#4B6B91;color:#fff}#stageOnly .g3-ph{background:rgba(255,255,255,.86)}#stageOnly .g3-ph i{color:#4B6B91}#stageOnly .g3-ph span{color:#1C1C1E}#stageOnly .mmap{border-color:rgba(75,107,145,.22);background:rgba(255,255,255,.7)!important}#stageOnly .mmap span{color:rgba(60,60,67,.75)}#stageOnly .ztag{background:rgba(255,255,255,.86);color:#1C1C1E}}';
     D.head.appendChild(st);
   }
   // Eigene Übungen kennt diese zweite Webansicht noch nicht (sie lädt nur einmal): Angaben mitgeben, sonst blieb die Figur der vorigen Übung stehen
@@ -9409,7 +9410,34 @@ const MAT = {
 };
 const SHOWN = new Set(['chest', 'glute']);
 const EMI_C0 = new THREE.Color(0xff4a1a), HOT2_C = new THREE.Color(1, .5, .3), GLOW2_C = EMI_C0, MUSB_C = new THREE.Color(0xd7dbe2), SKIN_C = new THREE.Color(0xd7dbe2), HOT_C = new THREE.Color(1, .55, .3), EMI_C = new THREE.Color(0xff4a1a);
-const musMat = () => new THREE.MeshPhysicalMaterial({ color: 0xd7dbe2, roughness: .42, clearcoat: .12, clearcoatRoughness: .7, sheen: .25, sheenColor: new THREE.Color(0xffffff), emissive: EMI_C.clone(), emissiveIntensity: 0 });
+/* Aussehen in der iPhone-App: Figur und Geräte in Schieferblau auf dem Grund der Kacheln (hell und dunkel, Jonas 2026-12-25).
+   Die Web-Seite behält ihre Farben. Wechselt hell/dunkel, baut setupWorld() die Figur neu (die Muskelfasern tragen ihre Farbe in der Geometrie). */
+const LOOKS = {
+  web: { bg: 0x15171c, fog: 1, skin: 0xd7dbe2, metal: 0x5a606b, dark: 0x2a2e36, pad: 0x18191d, plate: 0x101114, wall: 0x23262e, emi: 0xff4a1a, floor: 0, sky: 0xdfe6ff, gnd: 0x1a1c22, hemi: .6 },
+  light: { bg: 0xeef0f3, skin: 0x5b7594, metal: 0x7488a0, dark: 0x475d78, pad: 0x2c3d52, plate: 0x2c3d52, wall: 0xdfe3e9, emi: 0xff6a2a, floor: .16, sky: 0xffffff, gnd: 0x8fa3bd, hemi: 1.5 },
+  dark: { bg: 0x232326, skin: 0xc9d1dc, metal: 0x8a93a0, dark: 0x565c66, pad: 0x3a3d44, plate: 0x33363c, wall: 0x2e2e32, emi: 0xff5a20, floor: .4, sky: 0xdfe6ff, gnd: 0x1a1c22, hemi: .8 },
+};
+const DARKQ = matchMedia('(prefers-color-scheme: dark)');
+const lookName = () => window.GLOWREP_SWIFTUI || document.body.classList.contains('stage-only') ? (DARKQ.matches ? 'dark' : 'light') : 'web';
+let LOOK = 'web';
+function applyLook(W) {
+  const n = lookName(), L = LOOKS[n];
+  if (n !== LOOK) {
+    LOOK = n;
+    for (const c of [MAT.skin.color, SKIN_C, MUSB_C, MUS_RGB]) c.setHex(L.skin);
+    for (const k of ['metal', 'dark', 'pad', 'plate', 'wall']) MAT[k].color.setHex(L[k]);
+    MAT.mat.color.setHex(n === 'web' ? 0x2b2f38 : L.wall);
+    EMI_C0.setHex(L.emi); EMI_C.setHex(L.emi);
+  }
+  if (W.look === n) return;
+  W.look = n;
+  for (const k in W.rigs) W.rigs[k].root.removeFromParent();
+  W.rigs = {}; W.props = null;
+  W.scene.background = new THREE.Color(L.bg); W.scene.fog = L.fog ? new THREE.Fog(L.bg, 6, 13) : null;
+  W.hemi.color.setHex(L.sky); W.hemi.groundColor.setHex(L.gnd); W.hemi.intensity = L.hemi;
+  W.floor.material = L.floor ? new THREE.ShadowMaterial({ opacity: L.floor }) : W.floorMat;
+}
+const musMat = () => new THREE.MeshPhysicalMaterial({ color: MUSB_C.getHex(), roughness: .42, clearcoat: .12, clearcoatRoughness: .7, sheen: .25, sheenColor: new THREE.Color(0xffffff), emissive: EMI_C.clone(), emissiveIntensity: 0 });
 
 let FIBTEX = null;
 function fibTex() { // striated muscle-fibre texture (stripes along the long axis)
@@ -10788,7 +10816,7 @@ const femOf = id => { try { return !!(EX[id] && EX[id].fem); } catch (e) { retur
 function makeWorld() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x15171c); scene.fog = new THREE.Fog(0x15171c, 6, 13);
-  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x1a1c22, .6));
+  const hemi = new THREE.HemisphereLight(0xdfe6ff, 0x1a1c22, .6); scene.add(hemi);
   const key = new THREE.DirectionalLight(0xffffff, 2.3); key.position.set(2.2, 4, 2.6); key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { near: .5, far: 12, left: -2.2, right: 2.2, top: 3, bottom: -1.2 }); key.shadow.bias = -.0004; key.shadow.radius = 4;
   scene.add(key);
@@ -10797,10 +10825,11 @@ function makeWorld() {
   const back = new THREE.DirectionalLight(0xffe2cc, .8); back.position.set(-1.5, 2.5, 3); scene.add(back);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 64), new THREE.MeshStandardMaterial({ color: 0x1d2027, roughness: .92 }));
   floor.rotation.x = -PI / 2; floor.receiveShadow = true; scene.add(floor);
-  return { scene, rigs: {}, props: null, dyn: [], spec: null, id: null, prim: [], sec: [] };
+  return { scene, hemi, floor, floorMat: floor.material, look: 'web', rigs: {}, props: null, dyn: [], spec: null, id: null, prim: [], sec: [] };
 }
 function setupWorld(W, id) {
   const spec = motOf(id); if (!spec) return false;
+  applyLook(W);
   const fem = femOf(id);
   for (const k in W.rigs) W.rigs[k].root.visible = false;
   const rk = fem ? 'f' : 'm'; if (!W.rigs[rk]) { W.rigs[rk] = buildRig(fem); W.scene.add(W.rigs[rk].root); }
@@ -10904,6 +10933,9 @@ function frame(now) {
   if (CAM.position.y < .08) CAM.position.y = .08;
   CAM.lookAt(tgt);
   if (MOUNT.tag) MOUNT.tag.classList.toggle('on', z > .6);
+  if (LIVE.look !== lookName()) setupWorld(LIVE, LIVE.id); // hell/dunkel umgestellt, während die Figur zu sehen ist
+  // In der iPhone-App ohne Leuchten zeichnen: der Filter verfärbt den Grund der Kachel und überstrahlt die Figur
+  if (LIVE.look !== 'web') { RND.render(LIVE.scene, CAM); return; }
   BLOOM.strength = .45 + .15 * z;
   COMP.render();
 }
@@ -10976,20 +11008,22 @@ const G3D = {
 };
 /* ---------- thumbnails ---------- */
 let TR = null, TW = null, TCAM = null; const TCACHE = new Map();
-function thumb(id) {
-  if (TCACHE.has(id)) return TCACHE.get(id);
+function thumb(id, px = 160) {
+  const ck = lookName() + px + id;
+  if (TCACHE.has(ck)) return TCACHE.get(ck);
   if (!motOf(id)) return null;
-  if (!TR) { const c = document.createElement('canvas'); TR = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); TR.setPixelRatio(1); TR.setSize(160, 160, false);
+  if (!TR) { const c = document.createElement('canvas'); TR = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); TR.setPixelRatio(1);
     TR.toneMapping = THREE.ACESFilmicToneMapping; TR.shadowMap.enabled = true; TW = makeWorld(); TCAM = new THREE.PerspectiveCamera(34, 1, .05, 60); }
   if (!setupWorld(TW, id)) return null;
+  TR.setSize(px, px, false);
   const s = TW.spec, tB = s.mode === 'loop' ? (s.per || 1) * .3 : s.mode === 'seq' ? (s.seg || 1.4) + .6 : (s.h2 ?? .35) + (s.con === 'BA' ? (s.te || 1.8) : (s.tc || 1.15)) + .05;
   poseWorld(TW, tB); setMuscles(TW.rig, TW.prim, TW.sec, .9);
   const cam = s.cam || [2.05, .12], d = fitDist(TW, TCAM, 1) * .92, tg = TW.center;
   TCAM.position.set(tg.x + Math.sin(cam[0]) * Math.cos(cam[1]) * d, tg.y + Math.sin(cam[1]) * d, tg.z + Math.cos(cam[0]) * Math.cos(cam[1]) * d); TCAM.lookAt(tg);
   TR.render(TW.scene, TCAM);
-  const url = TR.domElement.toDataURL('image/jpeg', .86); TCACHE.set(id, url); return url;
+  const url = TR.domElement.toDataURL('image/jpeg', .86); TCACHE.set(ck, url); return url;
 }
-window.glowThumb = thumb; // für GW.thumbs (Trainings-Dialog im iPhone)
+window.glowThumb = thumb; // für GW.thumbs und GW.poster (iPhone-App)
 let thumbQ = false;
 function fillThumbs() {
   if (thumbQ) return; thumbQ = true;

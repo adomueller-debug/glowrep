@@ -1785,7 +1785,6 @@ struct PlanBoard: View {
                     try? await Task.sleep(nanoseconds: 300_000_000); await reload()
                 }
             }
-            .presentationDetents([.medium])
         }
         .onChange(of: rehaOn) { _, v in
             guard d.loaded, v != d.reha else { return }
@@ -2394,62 +2393,6 @@ extension View {
         onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { n in
             guard let f = n.object as? UITextField else { return }
             DispatchQueue.main.async { f.selectAll(nil) }
-        }
-    }
-}
-
-// Blatt „Messung eintragen“: für alle ohne smarte Waage oder wenn man woanders gewogen hat
-struct WeightEntrySheet: View {
-    var start: Double?
-    var onSave: (String, Double) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var date = Date()
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    static func day(_ d: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-    }
-
-    private var value: Double? {
-        guard let n = ProfileEditor.num(text), n >= 30, n <= 250 else { return nil }
-        return n
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        TextField("–", text: $text)
-                            .scaledFont(size: 34, weight: .bold, design: .rounded).monospacedDigit()
-                            .keyboardType(.decimalPad).focused($focused).selectsAllOnFocus()
-                        Text("kg").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    DatePicker("Gewogen am", selection: $date, in: ...Date(), displayedComponents: .date)
-                    // Grauer Knopf nie ohne Grund (KI-Tester 2026-12-24)
-                    if value == nil, !text.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Label("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, z. B. 72,5", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline).foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                } footer: {
-                    Text("Mit deiner Freigabe steht die Messung auch in Apple Health. Gibt es für den Tag schon einen Wert, wird er ersetzt.")
-                }
-            }
-            .navigationTitle("Messung eintragen")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern") {
-                        if let v = value { onSave(Self.day(date), v); dismiss() }
-                    }
-                    .fontWeight(.semibold).disabled(value == nil)
-                }
-            }
-            .onAppear { text = start.map(ProfileEditor.fmt) ?? ""; focused = true }
         }
     }
 }

@@ -282,8 +282,8 @@ struct MuscleRecoveryDetail: View {
                     }
                     HomeSectionTitle(text: "Jeder Muskel")
                     RowCard(data.sorted) { row($0) }
-                    if let t = data.tip { note("Heute passt", t) }
-                    note("So rechnet celado", "Jeder Satz belastet die beteiligten Muskeln, Hilfsmuskeln zählen halb. Große Muskeln brauchen etwa 72 Stunden, kleine etwa 48 Stunden, bis sie wieder voll bereit sind.")
+                    if let t = data.tip { NoteTile(title: "Heute passt", text: t) }
+                    NoteTile(title: "So rechnet celado", text: "Jeder Satz belastet die beteiligten Muskeln, Hilfsmuskeln zählen halb. Große Muskeln brauchen etwa 72 Stunden, kleine etwa 48 Stunden, bis sie wieder voll bereit sind.")
                 }
             }
             .padding(.horizontal, 16)
@@ -320,14 +320,5 @@ struct MuscleRecoveryDetail: View {
         .padding(.vertical, 11)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(g.name), \(g.pct) Prozent erholt, \(g.when)")
-    }
-
-    private func note(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.body.weight(.semibold))
-            Text(LocalizedStringKey(text)).font(.subheadline).foregroundStyle(.secondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .modifier(TileBack())
     }
 }

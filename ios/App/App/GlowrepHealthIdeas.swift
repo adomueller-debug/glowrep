@@ -14,7 +14,6 @@ struct FitArea: Identifiable {
     let tone: Int?           // 1 stark, 0 im Mittel, -1 ausbaufähig, nil noch keine Daten
     let detail: String
     var word: String { tone.map { $0 > 0 ? "stark" : $0 == 0 ? "im Mittel" : "ausbaufähig" } ?? "noch offen" }
-    var frac: Double { tone.map { $0 > 0 ? 0.85 : $0 == 0 ? 0.55 : 0.28 } ?? 0 }
 }
 
 struct FitAgeResult {
@@ -127,35 +126,29 @@ struct FitAgePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                TrendHeader(title: "Fitnessalter", sub: "Schätzung, jeden Montag neu")
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
                 if let r = result, let v = shown {
+                    PageSay(fact: "Dein Körper ist wie \(v).", meaning: meaning(r, v))
                     hero(r, v)
-                    areas(r)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Am meisten bringt dir jetzt").font(.subheadline.weight(.semibold))
-                        Text(r.lever).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    tiles
+                    NoteTile(title: "Was am meisten bringt", text: r.lever)
+                    HomeSectionTitle(text: "Was hineinzählt")
+                    RowCard(r.areas) { a in
+                        LineRow(title: a.name, sub: a.detail) { Text(a.word).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     if !r.precise {
-                        Button("Ausdauerwert aus Health freigeben") { Task { await coach.askAgain(); compute() } }
-                            .glowStyle(prominent: false)
+                        Button("Ausdauerwert aus Health freigeben") { Task { await coach.askAgain(); compute() } }.buttonStyle(PlainLinkStyle())
                     }
-                    historyChart
-                    Text("Geschätzt aus Ausdauer (VO2max der Apple Watch), Ruhepuls, Schlaf, Erholung, Kraft und Regelmäßigkeit, angelehnt an das Fitnessalter der HUNT-Studie (Nes et al. 2013). Kein medizinischer Befund.")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    SmallPrint("Schätzung, jeden Montag neu: aus Ausdauer (VO₂max der Apple Watch), Ruhepuls, Schlaf, Erholung, Kraft und Regelmäßigkeit, angelehnt an das Fitnessalter der HUNT-Studie (Nes et al. 2013). Kein medizinischer Befund.")
                 } else if ready {
-                    Text("Für dein Fitnessalter braucht celado dein Geburtsdatum aus Apple Health und Werte deiner Apple Watch.")
-                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button("Zugriff auf Health prüfen") { Task { await coach.askAgain(); compute() } }
-                        .glowStyle(prominent: false)
+                    PageSay(fact: "Dein Fitnessalter ist noch offen.", meaning: "celado braucht dafür dein Geburtsdatum aus Apple Health und Werte deiner Apple Watch.")
+                    Button("Zugriff auf Health prüfen") { Task { await coach.askAgain(); compute() } }.buttonStyle(NowPrimaryStyle())
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
         }
         .trendPage("Fitnessalter")
         .task(id: engine.ready) {
@@ -172,103 +165,59 @@ struct FitAgePage: View {
         ready = true
     }
 
+    private func meaning(_ r: FitAgeResult, _ v: Int) -> String {
+        let d = r.age - v
+        if d == 0 { return "Genau so alt wie im Ausweis." }
+        let n: String = abs(d) == 1 ? "Ein Jahr" : "\(CountWord.of(abs(d), start: true)) Jahre"
+        return "\(n) \(d > 0 ? "jünger" : "älter") als im Ausweis."
+    }
+
     private func hero(_ r: FitAgeResult, _ v: Int) -> some View {
         let hist = FitAgeModel.history
         let cutoff = CoachMath.addDays(FitAgeModel.monday(Date()), -84)
         let old = hist.last { $0.0 <= cutoff } ?? (hist.count >= 2 ? hist[hist.count - 2] : nil)
-        let since = old.map { o -> String in o.0 <= cutoff ? "Vor 3 Monaten \(o.1)." : "Letzte Woche \(o.1)." } ?? ""
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .lastTextBaseline, spacing: 10) {
-                Text("\(v)").font(.system(size: 72, weight: .heavy, design: .rounded)).monospacedDigit().fixedSize()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Jahre").font(.headline)
-                    Text("Du bist \(r.age). \(since)").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            FitAgeScale(age: r.age, value: v)
-                .frame(height: 44)
-            if !r.precise {
-                Text("Ohne Ausdauerwert der Apple Watch ungenauer.").font(.footnote).foregroundStyle(.secondary)
-            }
+        let since: String = old.map { o -> String in o.0 <= cutoff ? "Vor drei Monaten waren es \(o.1)" : "Letzte Woche waren es \(o.1)" } ?? "Nächsten Montag kommt der nächste Wert"
+        return VStack(alignment: .leading, spacing: 1) {
+            ValueText(value: "\(v)", unit: "Jahre", size: 40)
+            Text(r.precise ? since : "Ohne Ausdauerwert der Uhr ungenauer").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            FitAgeScale(age: r.age, value: v).frame(height: 48).padding(.top, 14)
         }
+        .modifier(TileBack())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Fitnessalter \(v) Jahre, du bist \(r.age)")
+        .accessibilityLabel("Fitnessalter \(v) Jahre, du bist \(r.age). \(since)")
     }
 
-    private func areas(_ r: FitAgeResult) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(r.areas.enumerated()), id: \.element.id) { i, a in
-                if i > 0 { Divider().padding(.leading, 16) }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(a.name).font(.subheadline.weight(.semibold)).fixedSize()
-                        Spacer(minLength: 8)
-                        Text(a.word).font(.subheadline.weight(.semibold)).foregroundStyle(color(a.tone)).fixedSize()
-                    }
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color(.systemGray5))
-                            Capsule().fill(color(a.tone)).frame(width: g.size.width * a.frac)
-                        }
-                    }
-                    .frame(height: 5)
-                    Text(a.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 11).padding(.horizontal, 16)
-                .accessibilityElement(children: .combine)
+    @ViewBuilder private var tiles: some View {
+        let h: [Double] = FitAgeModel.history.suffix(12).map { Double($0.1) }
+        let pulse: [Double] = CoachHistory.shared.series(.rhr).suffix(14).map(\.v)
+        HomeTileRow {
+            if let p = pulse.last {
+                ValueTile(value: "\(Int(p.rounded()))", label: "Ruhepuls") { MiniLine(values: pulse).frame(height: 40) }
+            }
+            if h.count >= 2, let l = h.last {
+                ValueTile(value: "\(Int(l))", unit: "Jahre", label: "Verlauf") { MiniLine(values: h).frame(height: 40) }
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    @ViewBuilder private var historyChart: some View {
-        let h = FitAgeModel.history.suffix(26)
-        if h.count >= 2 {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Verlauf").font(.subheadline.weight(.semibold))
-                Chart(Array(h), id: \.0) { p in
-                    LineMark(x: .value("Woche", GlowrepShared.date(p.0, time: "12:00") ?? Date()), y: .value("Jahre", p.1))
-                        .interpolationMethod(.monotone)
-                        .foregroundStyle(Glow.onSoft)
-                    PointMark(x: .value("Woche", GlowrepShared.date(p.0, time: "12:00") ?? Date()), y: .value("Jahre", p.1))
-                        .foregroundStyle(Glow.onSoft).symbolSize(20)
-                }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .frame(height: 120)
-            }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-    }
-
-    private func color(_ tone: Int?) -> Color {
-        guard let t = tone else { return .secondary }
-        return t > 0 ? .green : t == 0 ? .yellow : .orange
     }
 }
 
-// Waagerechte Linie jünger ↔ älter: echtes Alter als Ring, Fitnessalter als Punkt, dazwischen die Strecke
+// Linie von jung nach alt: Fitnessalter als großer Punkt, echtes Alter als kleiner
 struct FitAgeScale: View {
     let age: Int
     let value: Int
     var body: some View {
         GeometryReader { g in
-            let lo = Double(age - 15), hi = Double(age + 15)
-            let x = { (v: Int) -> CGFloat in CGFloat((min(hi, max(lo, Double(v))) - lo) / (hi - lo)) * (g.size.width - 16) + 8 }
-            let ya = x(age), yv = x(value)
-            let c: Color = value <= age ? .green : .orange
+            let lo: Double = Double(age - 15), hi: Double = Double(age + 15)
+            let w: CGFloat = g.size.width - 18
+            let ya: CGFloat = 9 + w * CGFloat((min(hi, max(lo, Double(age))) - lo) / (hi - lo))
+            let yv: CGFloat = 9 + w * CGFloat((min(hi, max(lo, Double(value))) - lo) / (hi - lo))
+            let near: Bool = abs(ya - yv) < 58
             ZStack(alignment: .topLeading) {
-                Capsule().fill(Color(.systemGray5)).frame(height: 4).offset(y: 18)
-                Capsule().fill(c).frame(width: abs(ya - yv), height: 4).offset(x: min(ya, yv), y: 18)
-                Circle().strokeBorder(Color.secondary, lineWidth: 2).background(Circle().fill(Glow.bg))
-                    .frame(width: 12, height: 12).offset(x: ya - 6, y: 14)
-                Circle().fill(c).frame(width: 14, height: 14).offset(x: yv - 7, y: 13)
-                Text("jünger").font(.caption2).foregroundStyle(.secondary).offset(y: 0)
-                Text("älter").font(.caption2).foregroundStyle(.secondary).frame(width: g.size.width, alignment: .trailing)
-                Text("\(value)").font(.caption2.weight(.semibold)).fixedSize().position(x: yv, y: 38)
-                if abs(ya - yv) > 22 {
-                    Text("\(age)").font(.caption2).foregroundStyle(.secondary).fixedSize().position(x: ya, y: 38)
-                }
+                Capsule().fill(HomeTile.track).frame(height: 5).offset(y: 7)
+                Circle().fill(Color.secondary).frame(width: 11, height: 11).position(x: ya, y: 9.5)
+                Circle().fill(Glow.ink).frame(width: 18, height: 18).position(x: yv, y: 9.5)
+                Text("\(value), du").font(.footnote).foregroundStyle(.secondary).fixedSize().position(x: min(w - 14, max(24, yv)), y: 36)
+                if !near { Text("\(age)").font(.footnote).foregroundStyle(.secondary).fixedSize().position(x: ya, y: 36) }
             }
         }
         .accessibilityHidden(true)
