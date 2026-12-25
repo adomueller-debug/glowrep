@@ -3493,7 +3493,7 @@ struct PlanDayHeader: View {
             Button { toggle?() } label: {
                 HStack(spacing: 10) {
                     Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
-                        .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
+                        .frame(width: 34, height: 34).background(HomeTile.tray, in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
                             Text(planFocus.title(key)).font(.title3.weight(.bold)).foregroundStyle(.primary)
