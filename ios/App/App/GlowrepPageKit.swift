@@ -528,3 +528,67 @@ struct WeightCurve: View {
 
     static func month(_ d: Date) -> String { TrendFmt.date(GlowrepShared.day(d), "MMMM") }
 }
+
+// Zweiter Knopf in voller Breite, wenn es keinen dringenden Hauptweg gibt
+struct SoftButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(Glow.onSoft)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Glow.soft, in: Capsule())
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+// Ein Strich je Satz, gruppiert nach Übung. Bricht um, wenn es viele sind.
+struct SetTicks: View {
+    let groups: [(done: Int, total: Int)]
+    var height: CGFloat = 18
+    var body: some View {
+        Canvas { c, size in
+            let ticks: Int = groups.reduce(0) { $0 + $1.total }
+            guard ticks > 0 else { return }
+            let gaps: CGFloat = CGFloat(max(0, groups.count - 1))
+            let unit: CGFloat = min(5, size.width / (CGFloat(ticks) * 1.8 + gaps * 1.6))
+            var x: CGFloat = 0
+            for g in groups {
+                for k in 0..<g.total {
+                    let r = CGRect(x: x, y: 0, width: unit, height: size.height)
+                    c.fill(Path(roundedRect: r, cornerRadius: unit / 2), with: .color(k < g.done ? Glow.ink : HomeTile.track))
+                    x += unit * 1.8
+                }
+                x += unit * 1.6
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+// Vorschaubild einer Übung aus der 3D-Figur, einmal geladen
+struct ExercisePicture: View {
+    let ex: String
+    var size: CGFloat = 54
+    @EnvironmentObject private var engine: GlowrepEngine
+    @Environment(\.colorScheme) private var scheme
+    @State private var image: UIImage?
+    @MainActor private static var cache: [String: UIImage] = [:]
+
+    var body: some View {
+        ExerciseThumb(image: image, size: size)
+            .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
+                let key: String = "\(scheme == .dark)|\(ex)"
+                if let c = Self.cache[key] { image = c; return }
+                guard !ex.isEmpty, engine.ready else { return }
+                for _ in 0..<6 {
+                    if let img = await TodayAlt.thumbs(engine, [ex])[ex] { Self.cache[key] = img; image = img; return }
+                    try? await Task.sleep(nanoseconds: 700_000_000)   // das 3D-Modul lädt noch
+                    if Task.isCancelled { return }
+                }
+            }
+    }
+}

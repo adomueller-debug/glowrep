@@ -3262,6 +3262,43 @@ window.GW_DAYS = function (from, n) { try { const sel = curDate(), td = today();
   const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
   return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
 }); } catch (e) { return null; } };
+// Kopf der Fitness-Seite (iPhone, Jonas 2026-12-25): alles für Satz und Kacheln des gewählten Tags
+window.GW_FIT = function (dt) {
+  try {
+    const key = dayKeyFor(dt), D = DAYS[key], s = D ? S.sessions[sidFor(dt, key)] : null;
+    const items = (k, d, ss) => dayOrder(k, d, ss).filter(i => !isSkipped(ss, i)).map(i => itemFor(k, i, d)).filter(i => i && EX[i.ex]);
+    // Muskeln (Sätze, Hilfsmuskeln halb) und ob es ein Training mit Gewichten ist: danach wählt die App das Bild
+    const look = its => { const mus = {}; let n = 0, w = 0;
+      its.forEach(i => { const pm = i.type !== 'cardio' && musOf(i.ex); if (!pm) return; n++; if ((i.type || VT[i.ex] || 'w') === 'w') w++;
+        [[pm[0], 1], [pm[1], .5]].forEach(q => (q[0] || []).forEach(g => { mus[g] = (mus[g] || 0) + q[1] * (+i.sets || 1); })); });
+      return { mus, gear: n > 0 && w * 2 >= n }; };
+    const clock = (k, d) => { const we = [0, 6].includes(parseISO(d).getDay()), own = window.calT && calT('k:' + k), cal = S.profile.cal || {};
+      return (S.profile.ovt || {})[d] || own || cal[we ? 'we' : 'wk'] || null; }; // nur selbst gewählte Uhrzeiten
+    const o = { date: dt, today: dt === today(), past: dt < today(), setup: needsSetup() };
+    const ran = x => x && x.day in DAYS && Object.keys(x.ex || {}).some(e => doneSets(x, e).length);
+    if (D) {
+      const its = items(key, dt, s), work = its.filter(i => i.type !== 'cardio' && i.ex !== 'copen');
+      Object.assign(o, look(its), { key, title: isFree(key) ? 'Freies Training' : dayName(key, dt), free: isFree(key), n: work.length, min: mins(dayDur(key, dt).total), time: clock(key, dt),
+        groups: work.map(i => ({ d: s ? Math.min(doneSets(s, i.ex).length, +i.sets || 1) : 0, n: +i.sets || 1 })), live: liveSid() === sidFor(dt, key), fin: !!(s && s.finished) });
+      const before = trSessions('2000-01-01', addDays(dt, -1)).filter(([, x]) => x.day === key).map(([, x]) => Math.round(trSess(x).vol));
+      o.last = before.length ? before[before.length - 1] : null;
+      if (ran(s)) { const x = trSess(s); Object.assign(o, { vol: Math.round(x.vol), took: x.min, sets: x.sets, hist: before.slice(-3).concat(Math.round(x.vol)) }); }
+      const best = recordsList().filter(x => x.date === dt && s && (s.ex || {})[x.ex]);
+      o.best = best.length ? EX[best[0].ex].n : null; o.bests = best.length;
+      const w = PW(s).find(x => wg(x) === 'w' && !warmSkipped(s, x)); o.warm = w ? warmEx(s, w) : null;
+      const q = PW(s).find(x => wg(x) === 'r' && !warmSkipped(s, x)); o.reha = q ? warmEx(s, q) : null;
+    } else {
+      o.yoga = key === 'Y';
+      o.acts = actsFor(dt).map(a => ({ n: actName(a), sp: a.sp, min: +a.min || 60, t: calT('a:' + a.id) || null, done: actDone(dt, a.id) }));
+      // wovon sich der Körper erholt: das letzte Training der drei Tage davor
+      for (let i = 1; i <= 3 && !o.prev; i++) { const d = addDays(dt, -i), x = Object.values(S.sessions).find(y => y && y.date === d && ran(y));
+        if (x) o.prev = Object.assign({ title: dayName(x.day, d), date: d }, look(items(x.day, d, x))); }
+    }
+    for (let i = 1; i <= 14 && !o.next; i++) { const d = addDays(dt, i), k = dayKeyFor(d); if (d < today() || !(k in DAYS)) continue;
+      o.next = Object.assign({ title: dayName(k, d), date: d, time: clock(k, d), min: mins(dayDur(k, d).total) }, look(items(k, d, S.sessions[sidFor(d, k)]))); }
+    return o;
+  } catch (e) { return null; }
+};
 // Tag wählen (Band ist eingerastet): Woche folgt dem Tag
 window.GW_SELECT = function (dt) { try { if (curDate() === dt) return true; S.selDate = dt === today() ? null : dt; renderToday(); return true; } catch (e) { return false; } };
 window.GW_WEEK = function (off) { try { return { off: S.weekOff, weeks: [off - 1, off, off + 1].map(o => ({ off: o, days: weekDayData(o) })) }; } catch (e) { return null; } };
@@ -3321,9 +3358,22 @@ const FREE_GO = `<button class="btn sec live-go" id="freeStart">Freies Training 
 const PREP_ADD = `<div class="live-acts"><button class="btn sec" id="addWarm">+ Aufwärmen</button><button class="btn sec" id="addReha">+ Reha</button></div>`;
 const ADD_ROW = `<button class="add-row" id="addEx"><span class="add-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Übung hinzufügen</button>`;
 function openAdd() { SH.newEx = null; SH.pick = true; SH.addMode = true; SH.prepAdd = null; SH.day = curDayKey(); SH.idx = null; SH.warm = null; SH.wpick = false; SH.pickQ = ''; SH.pickCat = 'all'; renderSheet(); showSheet(); }
+// Zeile in der iPhone-App: „3 Sätze, 8–10 Wdh.“ und rechts das Gewicht (heute, sonst vom letzten Mal, sonst der Startwert)
+function rowPlan(it) {
+  if (it.type === 'cardio') return String(it.reps);
+  const n = +it.sets || 1, u = it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : /[a-z]/i.test(String(it.reps)) ? '' : ' Wdh.';
+  return `${n} ${n === 1 ? 'Satz' : 'Sätze'}, ${it.reps}${u}${it.side ? ' je Seite' : ''}`;
+}
+function rowKg(it, s, sid) {
+  if (it.type !== 'w' && it.type !== 'carry') return '';
+  const top = a => a.map(x => num(x.kg)).filter(x => x != null && x > 0).reduce((m, x) => Math.max(m, x), 0);
+  const now = s ? top(doneSets(s, it.ex)) : 0, h = exHistory(it.ex, sid), l = h[h.length - 1], b = baselineOf(it.ex);
+  const kg = now || (l ? num(l.best && l.best.kg) : b ? num(b.kg) : 0);
+  return kg ? fmt(kg) + ' kg' : '';
+}
 function exRow(it, i, s, sid) {
   const done = s ? doneSets(s, it.ex).length : 0;
-  return `<button class="row" data-ex="${i}" data-sets="${done}/${it.sets}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div>${(() => { const l = lastLine(it.ex, sid); return l ? `<div class="row-last">${l}</div>` : ''; })()}</span>${done >= it.sets ? `<span class="val num sc-done" aria-label="Alle ${it.sets} Sätze erledigt">✓ ${done}/${it.sets}</span>` : done ? `<span class="val num sc-part" aria-label="${done} von ${it.sets} Sätzen">${done}/${it.sets}</span>` : ''}</button>`;
+  return `<button class="row" data-ex="${i}" data-sets="${done}/${it.sets}" data-plan="${esc(rowPlan(it))}" data-kg="${esc(rowKg(it, s, sid))}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div>${(() => { const l = lastLine(it.ex, sid); return l ? `<div class="row-last">${l}</div>` : ''; })()}</span>${done >= it.sets ? `<span class="val num sc-done" aria-label="Alle ${it.sets} Sätze erledigt">✓ ${done}/${it.sets}</span>` : done ? `<span class="val num sc-part" aria-label="${done} von ${it.sets} Sätzen">${done}/${it.sets}</span>` : ''}</button>`;
 }
 function renderToday() {
   hcClear();
@@ -3341,7 +3391,7 @@ function renderToday() {
   if (key in DAYS && window.GLOWREP_SWIFTUI && liveSid() === sidFor(d, key)) {
     // Training läuft (iPhone): Übungen, Sätze und Pausen gibt es nur noch im Trainings-Dialog. Der Fitness-Tab zeigt
     // keine zweite Übersicht mehr, nur den Weg zurück ins Training (Jonas 2026-12-20).
-    h += `<button class="btn pri" id="liveResume">Training öffnen</button><p class="cap" style="text-align:center;margin-top:8px">Übungen, Sätze und Pausen findest du im Training.</p>`;
+    h += `<button class="btn pri" id="liveResume">Training öffnen</button>`;
   } else if (key in DAYS) {
     const sid = sidFor(d, key), s = S.sessions[sid];
     const items = dayItems(key, d);
@@ -3355,7 +3405,7 @@ function renderToday() {
     if (isFree(key) || (s && s.started && !s.finished && d === today())) h += PREP_ADD;
     if (rehaIn(s)) h += prepCard('r', s, extra); // Reha kommt am Ende des Trainings
     const any = s && Object.keys(s.ex || {}).some(k => doneSets(s, k).length);
-    if (any) h += s.finished ? `<div class="hint good"><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>${isToday && !isFree(key) && !phaseOn(d) ? FREE_GO : ''}` : `<button class="btn pri" id="finish">Training abschließen</button>`;
+    if (any) h += s.finished ? `<div class="hint good"${window.GLOWREP_SWIFTUI ? ' hidden style="display:none"' : ''}><div><b>Training abgeschlossen.</b>${rehaOn() ? ` Schmerz ${s.pain != null ? s.pain + '/10' : 'nicht notiert'}.` : ''} Du kannst trotzdem noch Sätze ändern.</div></div><button class="btn sec" data-wo="${esc(sid)}">Trainingsdetails ansehen</button>${isToday && !isFree(key) && !phaseOn(d) ? FREE_GO : ''}` : `<button class="btn pri" id="finish">Training abschließen</button>`;
     h += actSection(d);
     h += moveCard(d);
     if (movedWith(d)) h += `<button class="btn ghost" id="mvUndo">Verschiebung rückgängig</button>`;
@@ -5422,7 +5472,7 @@ function nativeUIStart(post) {
     if (e.getAttribute('role') === 'radio') o.sel = e.getAttribute('aria-checked') === 'true';
     if (e.getAttribute('aria-pressed') != null && o.check == null) o.check = e.getAttribute('aria-pressed') === 'true';
     // Übung mit Sätzen: gleicher Kreis wie beim Abhaken, als Ring (1 von 3 …)
-    if (e.dataset && e.dataset.sets && e.dataset.ex != null) { const [a, b] = e.dataset.sets.split('/').map(Number); o.ring = { d: a || 0, n: b || 1, i: +e.dataset.ex }; delete o.badge; delete o.value; }
+    if (e.dataset && e.dataset.sets && e.dataset.ex != null) { const [a, b] = e.dataset.sets.split('/').map(Number); o.ring = { d: a || 0, n: b || 1, i: +e.dataset.ex }; delete o.badge; delete o.value; if (e.dataset.plan) o.sub = [e.dataset.plan]; if (e.dataset.kg) o.load = e.dataset.kg; }
     return o;
   }
   function weekNodes(wh, wk) {

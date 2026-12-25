@@ -1139,7 +1139,6 @@ struct StepTile: View {
 struct ProgressCheck: View {
     let done: Int
     let total: Int
-    var color: Color = .green
     let action: () -> Void
 
     var body: some View {
@@ -1149,13 +1148,13 @@ struct ProgressCheck: View {
                 Circle().stroke(Color(uiColor: .tertiaryLabel), lineWidth: 2)
                 if total > 1 && !full {
                     Circle().trim(from: 0, to: CGFloat(done) / CGFloat(max(1, total)))
-                        .stroke(Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    if done > 0 { Text("\(done)").font(.caption2.weight(.bold)).foregroundStyle(.green).monospacedDigit() }
+                    if done > 0 { Text("\(done)").font(.caption2.weight(.bold)).foregroundStyle(Glow.ink).monospacedDigit() }
                 }
                 if full {
-                    Circle().fill(Color.green)
-                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                    Circle().fill(Glow.ink)
+                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Glow.onInk)
                 }
             }
             .frame(width: 30, height: 30)

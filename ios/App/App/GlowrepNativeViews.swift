@@ -414,17 +414,11 @@ struct TabScreen: View {
         let all = screen?.list("nodes") ?? []
         switch tabID {
         case "today":
-            // Begrüßung („Hallo Ado“) entfällt, der Trainingstag wird eine Zeile mit Bild wie der Yoga-Tag
-            // Supplements wohnen jetzt auf Home („Heute einnehmen“)
-            // „Sportart eintragen“ und „Training entfernen“ werden zwei kleine Glas-Buttons nebeneinander ganz unten
-            // „Training verschieben“ (auf einen anderen Tag, Jonas 2026-12-08) kommt als dritter Glas-Button dazu
+            // Satz, Kacheln und Knöpfe des Tages zeichnet FitHead (GlowrepFitness.swift, Zahlen aus GW_FIT). Hier werden dafür
+            // die Knöpfe der Web-App eingesammelt, alles Übrige bleibt als Liste darunter.
+            var head: [String: Any] = ["t": "fithead"]
+            var links: [[String: Any]] = [], late: [[String: Any]] = []
             var addAct: String?, delAct: String?, moveAct: String?, delLabel = "Training entfernen"
-            // Ruhetag, verschobenes oder entferntes Training, Yoga: gleicher ruhiger Tageskopf wie am Trainingstag
-            // statt alter Karte mit Symbol und großen Knöpfen (Jonas 2026-12-15, Bild 7). Die Knöpfe wandern als Textzeilen in den Kopf.
-            let restDay = NodePrune.find(all) { Self.restCard($0) != nil } != nil
-            var heroActs: [[String: Any]] = []
-            // Heute spontan anderes Training (Jonas 2026-12-21): leise Zeilen im Tageskopf statt Knöpfen
-            var altActs: [[String: Any]] = []
             // Was oben unter „Gemacht“ steht, steht unten nicht noch einmal (Jonas 2026-12-24)
             let planned: [UINode] = NodePrune.collect(all) { $0.t == "row" && $0.has("sp") }
             let day: String? = NodePrune.find(all) { $0.t == "week" }?.list("days").first { $0.bool("sel") }?.str("date")
@@ -433,78 +427,66 @@ struct TabScreen: View {
             let pruned = NodePrune.prune(all) { n in
                 if n.has("sp"), let a = n.str("act"), recorded.contains(a) { return true }
                 if allRecorded, n.t == "header", n.str("text") == "Weitere Sportarten" { return true }
-                if n.t == "button", let l = n.str("label"), l == "Heute was anderes trainieren" {
-                    altActs.append(["label": l, "act": n.str("act") ?? "", "sheet": "todayAlt", "sf": "shuffle"]); return true
+                if n.t == "button", let l = n.str("label") {
+                    let act: String = n.str("act") ?? ""
+                    switch l {
+                    case "Training starten": head["start"] = act; return true
+                    case "Training öffnen": head["resume"] = act; return true
+                    case "Trainingsdetails ansehen": head["summary"] = act; return true
+                    case "Heute was anderes trainieren": links.append(["label": "Heute etwas anderes", "act": act, "sheet": "todayAlt"]); return true
+                    case "Doch das geplante Training machen", "Freies Training starten", "Training wiederherstellen": links.append(["label": l, "act": act]); return true
+                    case "Verschiebung rückgängig", "Zurück zum Plan für diesen Tag": late.append(["label": l, "act": act]); return true
+                    case "Training verschieben": moveAct = act; return true
+                    default: break
+                    }
+                    if l.hasPrefix("Training auf ") { links.append(["label": l, "act": act]); return true }
+                    if l.hasSuffix("von diesem Tag entfernen") {
+                        delAct = act; delLabel = l.hasPrefix("Yoga") ? "Yoga entfernen" : "Training entfernen"; return true
+                    }
                 }
-                if n.t == "button", let l = n.str("label"), l == "Doch das geplante Training machen" {
-                    altActs.append(["label": l, "act": n.str("act") ?? "", "sf": "arrow.uturn.backward"]); return true
+                if n.t == "liveCard" {
+                    let sub: String = n.str("sub") ?? ""
+                    if let r = sub.range(of: "noch ca. ") { head["left"] = "noch etwa " + sub[r.upperBound...] }
+                    return true
                 }
-                if restDay, n.t == "button", let l = n.str("label"), Self.heroButtons.contains(l) {
-                    heroActs.append(["label": l, "act": n.str("act") ?? ""]); return true
-                }
-                if n.t == "ring" || n.t == "recovery" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
-                // Die Wochenleiste steht jetzt ganz oben direkt unter dem Titel (webTab)
-                if n.t == "week" { return true }
-                // Sonntags-Check und Wochenrückblick stehen jetzt als Karten auf Home
+                // Die Wochenleiste steht ganz oben direkt unter dem Titel (webTab), Erholung, Sonntags-Check und Supplements wohnen auf Home
+                if n.t == "ring" || n.t == "recovery" || n.t == "week" || (n.t == "header" && n.str("text") == "Erholung heute") { return true }
                 if n.t == "card" && NodePrune.mentions(n, ["Sonntags-Check", "Wochenrückblick"]) { return true }
                 if n.t == "section" && n.list("items").contains(where: { $0.t == "row" && $0.str("title") == "Supplements" }) { return true }
                 if n.t == "row", n.str("title") == "Sportart eintragen" { addAct = n.str("act"); return true }
-                // Entwurf Fitness (Jonas 2026-12-14): „Training läuft“ steht im Tageskopf, „Training starten“ schwebt unten
-                if n.t == "liveCard" { return true }
-                if n.t == "button", n.str("label") == "Training starten" { return true }
-                if n.t == "button", n.str("label") == "Training verschieben" { moveAct = n.str("act"); return true }
-                if n.t == "button", let l = n.str("label"), l.hasSuffix("von diesem Tag entfernen") {
-                    delAct = n.str("act"); delLabel = l.hasPrefix("Yoga") ? "Yoga entfernen" : "Training entfernen"; return true
-                }
                 return n.t == "header" && n.str("text") == "Andere Sportart"
             }
-            var pills: [[String: Any]] = []
-            // drei Buttons in einer Reihe: kurze Beschriftung, damit nichts abgeschnitten wird
-            let three = addAct != nil && delAct != nil && moveAct != nil
-            // „Sportart“ nur, wenn heute kein Training (mehr) ansteht (Jonas 2026-12-09); sonst nur Verschieben + Entfernen
-            if let a = addAct, delAct == nil { pills.append(["label": three ? "Sportart" : "Sportart eintragen", "sf": "plus", "act": a]) }
-            if let m = moveAct { pills.append(["label": three ? "Verschieben" : "Training verschieben", "sf": "calendar", "act": m]) }
-            if let d = delAct { pills.append(["label": three ? "Entfernen" : delLabel, "sf": "trash", "act": d, "bad": true]) }
-            let tail: [UINode] = pills.isEmpty ? [] : [UINode(["t": "pills", "items": pills])]
-            return pruned.compactMap { n -> UINode? in
+            let list: [UINode] = pruned.compactMap { n -> UINode? in
+                if n.t == "header", n.str("text") == "Training" { return n.with(["text": "Übungen"]) }
                 // Bedienhinweis zum Ziehen nicht dauerhaft auf der Seite (steht in der Bedienungshilfe der Zeilen)
                 if n.t == "text", let t = n.str("text"), let r = t.range(of: "Halte eine Übung") {
                     let rest = String(t[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
                     return rest.isEmpty ? nil : n.with(["text": rest])
                 }
                 if let r = Self.restCard(n) {
-                    let own: [[String: Any]] = r.section.list("items").filter { $0.t == "button" }.map { b -> [String: Any] in
+                    head["note"] = r.note
+                    links += r.section.list("items").filter { $0.t == "button" }.map { b -> [String: Any] in
                         ["label": b.str("label") ?? "", "act": b.str("act") ?? ""]
                     }
-                    let free: [[String: Any]] = heroActs.filter { ($0["label"] as? String) == "Freies Training starten" }
-                    let other: [[String: Any]] = heroActs.filter { ($0["label"] as? String) != "Freies Training starten" }
-                    let acts: [[String: Any]] = free + own + other
-                    return UINode(["t": "dayhero", "title": r.title, "meta": r.meta, "acts": acts])
+                    return nil
                 }
                 guard n.t == "greet" else { return n }
-                // Ersatz-Training nur für heute: Tageskopf wie am Trainingstag, darunter „Nur heute, statt …“
+                // Ersatz-Training nur für heute oder Programm einer Ausnahme: der Satz sagt, warum
                 if let tag = n.str("tag"), let pre = ["Nur heute: ", "Programm: "].first(where: { tag.hasPrefix($0) }) {
                     let text: String = n.str("text") ?? ""
                     // „Urlaub bis Sonntag, 3. Januar.“ nicht am Punkt im Datum trennen
-                    let first: String = pre == "Programm: " ? (text.hasSuffix(".") ? String(text.dropLast()) : text) : (text.components(separatedBy: ". ").first ?? "")
-                    var h = Self.dayHero(title: String(tag.dropFirst(pre.count)), meta: n.str("meta"), all: all, acts: altActs)
-                    if h.raw["sub"] == nil, !first.isEmpty, pre == "Programm: " || first.hasPrefix("Nur heute") { h = h.with(["sub": first]) }
-                    return h
+                    let first: String = pre == "Programm: " ? text : (text.components(separatedBy: ". ").first ?? "")
+                    if pre == "Programm: " || first.hasPrefix("Nur heute") { head["note"] = first }
                 }
-                if n.str("tag") == "Freies Training" {
-                    let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
-                    return UINode(["t": "row", "title": "Freies Training", "sub": sub, "ic": "figure.mixed.cardio", "icTint": "green", "info": true])
-                }
-                // Trainingstag: großer Tageskopf mit Satz-Faden statt Zeile mit Symbol und Erklärtext
-                if let tag = n.str("tag"), tag.hasPrefix("Tag ") {
-                    return Self.dayHero(title: planFocus.title(String(tag.dropFirst(4))), meta: n.str("meta"), all: all, acts: altActs)
-                }
-                guard let tag = n.str("tag"), tag.hasPrefix("Tag ") else { return nil }
-                let key = String(tag.dropFirst(4))
-                let f = planFocus.look(key)
-                let sub = [n.str("text"), n.str("meta")].compactMap { $0 }.filter { !$0.isEmpty }
-                return UINode(["t": "row", "title": planFocus.title(key), "sub": sub, "ic": f.symbol, "icTint": f.tintName, "info": true])
-            } + tail
+                return nil
+            }
+            var rows: [[String: Any]] = []
+            // „Sportart“ nur, wenn heute kein Training (mehr) ansteht (Jonas 2026-12-09); sonst nur Verschieben + Entfernen
+            if let a = addAct, delAct == nil { rows.append(["label": "Sport eintragen", "sf": "plus", "act": a]) }
+            if let m = moveAct { rows.append(["label": "Training verschieben", "sf": "calendar", "act": m]) }
+            if let d = delAct { rows.append(["label": delLabel, "sf": "trash", "act": d]) }
+            head["links"] = links + late
+            return [UINode(head)] + list + (rows.isEmpty ? [] : [UINode(["t": "fitrows", "items": rows])])
         case "progress" where back == nil:
             // alles Wichtige steht jetzt in den nativen Kacheln oben
             return []
@@ -550,62 +532,24 @@ struct TabScreen: View {
         }
     }
 
-    static let heroButtons: Set<String> = ["Verschiebung rückgängig", "Training wiederherstellen", "Freies Training starten"]
-
-    // Alte Ruhetag-Karten aus der Web-Engine (index.html renderToday, „card rest“) als Tageskopf: Titel + ein Satz
-    static func restCard(_ n: UINode) -> (section: UINode, title: String, meta: String)? {
+    // Alte Ruhetag-Karten aus der Web-Engine (index.html renderToday, „card rest“): Grund für den freien Tag, falls es einen gibt
+    static func restCard(_ n: UINode) -> (section: UINode, note: String)? {
         guard n.t == "section", let row = n.list("items").first, row.t == "row", let t = row.str("title") else { return nil }
         let subs = (row.raw["sub"] as? [String]) ?? [(row.raw["sub"] as? String) ?? ""]
         let text = subs.joined(separator: " ")
-        func strip(_ s: String) -> String {
-            s.replacingOccurrences(of: " Der Tag ist frei.", with: "").replacingOccurrences(of: "Der Tag ist frei.", with: "")
-                .trimmingCharacters(in: .whitespaces)
-        }
         switch t {
-        case "Training verschoben": return (n, "Ruhetag", strip(text))
-        case "Frei": return (n, "Ruhetag", "Der Tag wurde getauscht.")
-        case "Heute frei": return (n, "Ruhetag", strip(text))   // freier Tag aus „Alltag anders?“: „Urlaub bis Sonntag.“
-        case "Training entfernt": return (n, "Ruhetag", "Das Training ist für diesen Tag entfernt.")
-        case "Frei oder locker aktiv": return (n, "Ruhetag", text.isEmpty ? "Spaziergang, Rad oder Schwimmen, ganz nach Lust." : text)
-        case "Rad oder Crosstrainer locker": return (n, t, text)
-        case "Yogakurs, 60 min": return (n, "Yoga", "Kurs, 60 min. " + text)
+        case "Training verschoben":
+            return (n, text.replacingOccurrences(of: "Der Tag ist frei.", with: "").trimmingCharacters(in: .whitespaces))
+        case "Frei": return (n, "Der Tag wurde getauscht.")
+        case "Heute frei": return (n, text)   // freier Tag aus „Alltag anders?“: „Urlaub bis Sonntag.“
+        case "Training entfernt": return (n, "Du hast das Training für diesen Tag entfernt.")
+        case "Rad oder Crosstrainer locker": return (n, "Rad oder Crosstrainer locker, " + text)
+        case "Frei oder locker aktiv", "Yogakurs, 60 min": return (n, "")
         default: return nil
         }
     }
 
-    // Tageskopf im Fitness-Tab: Trainingsart groß, darunter Übungen + Dauer (oder „Läuft seit …“) und der Satz-Faden
-    static func dayHero(title: String, meta: String?, all: [UINode], acts: [[String: Any]] = []) -> UINode {
-        let rings = NodePrune.collect(all) { $0.node("ring") != nil }.compactMap { $0.node("ring") }
-        let thread: [[String: Any]] = rings.map { ["d": Int($0.num("d") ?? 0), "n": max(1, Int($0.num("n") ?? 1))] }
-        var o: [String: Any] = ["t": "dayhero", "title": title, "thread": thread]
-        if !acts.isEmpty { o["acts"] = acts }
-        let dur = (meta ?? "").components(separatedBy: " · ").first?.replacingOccurrences(of: "ca. ", with: "etwa ") ?? ""
-        let count = rings.count == 1 ? "1 Übung" : "\(rings.count) Übungen"
-        if let live = NodePrune.find(all, { $0.t == "liveCard" }) {
-            let start = Date(timeIntervalSince1970: (live.num("start") ?? 0) / 1000)
-            o["meta"] = "Läuft seit \(start.formatted(date: .omitted, time: .shortened)) Uhr"
-            if let sub = live.str("sub") { o["sub"] = sub.replacingOccurrences(of: " · noch ca. ", with: ", noch etwa ") }
-            if let a = live.str("open") { o["act"] = a }
-        } else {
-            o["meta"] = [rings.isEmpty ? nil : count, dur.isEmpty ? nil : dur].compactMap { $0 }.joined(separator: ", ")
-        }
-        return UINode(o)
-    }
-
     private var tabTitle: String { GlowrepTabBarController.tabs.first { $0.id == tabID }?.title ?? "" }
-
-    // Kleine Zeile über dem Tageskopf (Jonas 2026-12-16): „Heutiges Training“ bzw. Tag und Datum
-    static func heroEyebrow(week: UINode?, training: Bool) -> String {
-        let days = week?.list("days") ?? []
-        guard let sel = days.first(where: { $0.bool("sel") }), let iso = sel.str("date") else { return training ? "Heutiges Training" : "Heute" }
-        if sel.bool("today") { return training ? "Heutiges Training" : "Heute" }
-        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: iso) else { return training ? "Training" : "" }
-        let o = DateFormatter(); o.locale = Locale(identifier: "de_DE"); o.dateFormat = "EEEE, d. MMMM"
-        let when = Calendar.current.isDateInTomorrow(d) ? "morgen" : Calendar.current.isDateInYesterday(d) ? "gestern" : "am " + o.string(from: d)
-        if training { return "Training " + when }
-        return when.hasPrefix("am ") ? o.string(from: d) : when.prefix(1).uppercased() + when.dropFirst()
-    }
 
     // Seitenkopf je Tab: Fitness = Woche im Plan, Trends = gewählter Zeitraum, Plan = Weg bis zum Ziel
     private func pageHead(week: UINode?) -> (String, String?) {
@@ -668,8 +612,8 @@ struct TabScreen: View {
                 VStack(spacing: 0) {
                 // Fitness: Tageskopf direkt unter der Wochenleiste im Seitenkopf (engere Abstände als eine Listen-Sektion)
                 let listNodes = nodes(screen, back: back)
-                let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "dayhero" }) : nil
-                NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "dayhero" }, eyebrow: nil, showModeSwitch: false,
+                let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "fithead" }) : nil
+                NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "fithead" }, eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
                              // Titel-Entwurf A (Jonas 2026-12-19): Seitenname groß, darunter grau, wo du stehst, rechts das Profil.
                              // Kein Home-Inhalt (Datum, Gruß, Werte). Gezeichnet wird der Titel in der Ebene über der Liste
@@ -686,8 +630,9 @@ struct TabScreen: View {
                                  // gezeichnet in der Ebene über der Liste (WeekMorph), hier misst nur der Platzhalter
                                  .morphSource(weekMorph, inList: true)
                              }
-                             if let h = hero {
-                                 DayHero(node: h.with(["eyebrow": Self.heroEyebrow(week: week, training: h.raw["thread"] != nil)]))
+                             if let h = hero, let d = week?.list("days").first(where: { $0.bool("sel") })?.str("date") {
+                                 FitHead(day: d, acts: FitActions(start: h.str("start"), resume: h.str("resume"), summary: h.str("summary"),
+                                                                  links: h.list("links"), note: h.str("note") ?? "", left: h.str("left") ?? ""))
                              }
                              if tabID == "today", let d = week?.list("days").first(where: { $0.bool("sel") })?.str("date") {
                                  SportDayList(day: d)
@@ -722,19 +667,6 @@ struct TabScreen: View {
                 // Hintergrund bis unter Statusleiste und Tab-Leiste wie auf Home: vorher schnitt .clipped() die Liste
                 // am sicheren Bereich ab, oben und unten blieben weiße Balken stehen (Jonas 2026-12-19, Bild 2)
                 .background(Glow.bg.ignoresSafeArea())
-                    .safeAreaInset(edge: .bottom) {
-                        // Ein einziger schwebender Knopf (Entwurf Fitness, Jonas 2026-12-14)
-                        if tabID == "today", let a = NodePrune.find(screen?.list("nodes") ?? [], { $0.t == "button" && $0.str("label") == "Training starten" })?.str("act") {
-                            Button { engine.tap(a) } label: {
-                                Label("Training starten", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                            }
-                            .glowStyle(prominent: true, floating: true)
-                            .buttonBorderShape(.capsule)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 8)
-                            .frame(maxWidth: 560)
-                        }
-                    }
                     .toolbar(.hidden, for: .navigationBar)
                     .task(id: engine.ready) { if engine.ready && tabID == "today" { await planFocus.load(engine) } }
                     .task(id: "\(engine.ready)|\(engine.dataRev)|\(engine.app?.str("title") ?? "")") { if engine.ready && tabID == "setup" { await loadPlanHead() } }
@@ -1024,7 +956,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["hrEx", "dayhero", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["hrEx", "fitrows", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -1783,7 +1715,7 @@ struct NodeRow: View {
             .padding(.vertical, 6)
         case "dur": DurView(node: node)
         case "liveCard": LiveCard(node: node)
-        case "dayhero": DayHero(node: node)
+        case "fitrows": FitRows(node: node)
         case "stats": StatsView(node: node)
         case "trend": TrendCard(node: node)
         case "woHead": WoHead(node: node)
@@ -1911,7 +1843,7 @@ struct RowView: View {
             if node.bool("grouped") {
                 Capsule().fill(GlowTheme.shared.day.opacity(0.85)).frame(width: 3, height: 34)
             }
-            if let ring = node.node("ring") {
+            if let ring = node.node("ring"), (ring.num("d") ?? 0) > 0 {
                 // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
                 ProgressCheck(done: Int(ring.num("d") ?? 0), total: Int(ring.num("n") ?? 1)) {
                     // läuft das Training, öffnet der Kreis den Trainings-Dialog (nur eine Trainingssicht, Jonas 2026-12-19)
@@ -1923,7 +1855,7 @@ struct RowView: View {
                 Button { engine.tap(node.str("checkAct") ?? node.str("act")) } label: {
                     Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle").symbolA11y(node.bool("check") ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
-                        .foregroundStyle(node.bool("check") ? Color.green : Color(uiColor: .tertiaryLabel))
+                        .foregroundStyle(node.bool("check") ? Glow.ink : Color(uiColor: .tertiaryLabel))
                         .tapArea()
                 }
                 .buttonStyle(.plain)
@@ -1952,10 +1884,10 @@ struct RowView: View {
                         .frame(width: 29, height: 29)
                         .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 } else if let img = node.node("img") {
-                    ImageNode(node: img, maxSide: 44)
-                        .frame(width: 44, height: 44)
-                        .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    ImageNode(node: img, maxSide: 54)
+                        .frame(width: 54, height: 54)
+                        .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else if let ic = node.str("ic") {
                     // Info-Zeile wie in Einstellungen: farbige Kachel mit weißem Symbol
                     Image(systemName: ic).symbolA11y(ic)
@@ -1973,10 +1905,10 @@ struct RowView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(node.str("title") ?? "")
-                        .font(node.bool("info") ? .headline : .body)
+                        .font(node.bool("info") ? .headline : .body.weight(node.has("img") ? .semibold : .regular))
                         .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, s in
-                        Text(s).font(i == 0 ? .subheadline : .footnote)
+                        Text(s).font(i == 0 && !node.has("img") ? .subheadline : .footnote)
                             .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     }
                 }
@@ -1986,21 +1918,15 @@ struct RowView: View {
                     ZStack {
                         Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 3)
                         Circle().trim(from: 0, to: max(0.001, min(1, p)))
-                            .stroke(p >= 1 ? Color.green : Color.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                     }
                     .frame(width: 20, height: 20)
                 }
+                if let w = node.str("load") { Text(w.replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().foregroundStyle(.primary).fixedSize() }
                 if let v = node.str("value") {
-                    if v.hasPrefix("✓") {
-                        // Übung fertig: grüner Satzzähler
-                        Text(v).font(.subheadline.weight(.semibold)).monospacedDigit()
-                            .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(Color.green.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.green)
-                    } else {
-                        Text(v).foregroundStyle(.secondary)
-                    }
+                    Text(v).font(v.hasPrefix("✓") ? .subheadline.weight(.semibold) : .body).monospacedDigit()
+                        .foregroundStyle(v.hasPrefix("✓") ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.secondary))
                 }
                 if let b = node.str("badge") {
                     Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
@@ -2057,117 +1983,6 @@ struct ButtonRow: View {
         }
         .buttonStyle(.plain)
         .disabled(node.bool("disabled"))
-    }
-}
-
-// Kopf von Aufwärmen und Reha im Fitness-Tab: farbige Kachel, Bereiche als kleine Chips,
-// Fortschritt als Balken, Zähler und Pfeil. Tippen klappt die Übungen auf und zu.
-struct PhaseHead: View {
-    let node: UINode
-    @EnvironmentObject var engine: GlowrepEngine
-
-    private var reha: Bool { (node.str("title") ?? "").hasPrefix("Reha") }
-    // Graphit statt Orange/Rot (Orange nur Belastung/Energie/Muskeln, Jonas 2026-12-14)
-    private var color: Color { Glow.ink }
-    // Schalter „Aufwärmen“ vor dem Start (nil = kein Schalter)
-    private var sw: Bool? { node.raw["sw"] as? Bool }
-
-    // „Leiste und Adduktoren, Sprunggelenk · ca. 14 min“ → Bereiche + Dauer
-    private var parts: (areas: [String], time: String?) {
-        let s = node.strings("sub").first ?? ""
-        let bits = s.components(separatedBy: " · ")
-        let time = bits.count > 1 ? bits.last : nil
-        let areas = (bits.first ?? "").components(separatedBy: ", ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return (areas, time)
-    }
-
-    var body: some View {
-        let p = parts
-        let done = node.num("prog") ?? 0
-        if let on = sw {
-            // Aufwärmen als Schalter (Entwurf Fitness): an = Liste aufklappbar, aus = „Heute ohne Aufwärmen“
-            HStack(spacing: 12) {
-                Button { if on { withAnimation(.snappy) { engine.tap(node.str("act")) } } } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "flame").symbolA11y("flame")
-                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(.secondary)
-                            .frame(width: 40, height: 40)
-                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(node.str("title") ?? "").font(.headline).foregroundStyle(.primary)
-                            Text(on ? [p.time, node.str("badge").map { "\($0) erledigt" } ?? node.str("value")].compactMap { $0 }.joined(separator: ", ") : (node.strings("sub").first ?? "Heute ohne Aufwärmen"))
-                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
-                        if on {
-                            Image(systemName: "chevron.down").symbolA11y("chevron.down")
-                                .font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(node.bool("open") ? 180 : 0))
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(on ? (node.bool("open") ? "Übungen ausblenden" : "Übungen zeigen") : "")
-                Toggle("Aufwärmen", isOn: Binding(get: { on }, set: { v in withAnimation(.snappy) { engine.js("GW.warmOn(\(v))") } }))
-                    .labelsHidden()
-                    .accessibilityLabel("Aufwärmen heute")
-            }
-            .padding(.vertical, 4)
-            .sensoryFeedback(.selection, trigger: on)
-        } else {
-        Button { withAnimation(.snappy) { engine.tap(node.str("act")) } } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    Image(systemName: reha ? "cross.case.fill" : "flame.fill").symbolA11y(reha ? "cross.case.fill" : "flame.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, height: 40)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(node.str("title") ?? "").font(.headline)
-                        Text([p.time, node.str("badge").map { "\($0) erledigt" } ?? node.str("value")].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                    Spacer(minLength: 6)
-                    if done >= 1 {
-                        Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.title3).foregroundStyle(.green)
-                    }
-                    Image(systemName: "chevron.down").symbolA11y("chevron.down")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                        .rotationEffect(.degrees(node.bool("open") ? 180 : 0))
-                }
-                if !p.areas.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(p.areas, id: \.self) { a in
-                                Text(a).font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 10).padding(.vertical, 5)
-                                    .foregroundStyle(.secondary)
-                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                            }
-                        }
-                    }
-                }
-                if done > 0 && done < 1 {
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                            Capsule().fill(color).frame(width: g.size.width * done)
-                        }
-                    }
-                    .frame(height: 5)
-                }
-            }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: node.bool("open"))
-        }
     }
 }
 
@@ -2836,81 +2651,6 @@ struct WeekView: View {
     }
 }
 
-// Tageskopf Fitness (Jonas 2026-12-14): Trainingsart groß, eine Zeile darunter, Satz-Faden (ein Strich pro Satz)
-struct DayHero: View {
-    let node: UINode
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var showAlt = false
-    var body: some View {
-        Group {
-            if let a = node.str("act") {
-                Button { engine.tap(a) } label: { content }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Training öffnen")
-            } else {
-                content
-            }
-        }
-        .sheet(isPresented: $showAlt) { TodayAltSheet().presentationDetents([.large]) }
-    }
-
-    private var content: some View {
-        let groups = node.list("thread").map { (Int($0.num("d") ?? 0), Int($0.num("n") ?? 1)) }
-        let total = groups.reduce(0) { $0 + max(1, $1.1) }
-        let w: CGFloat = total > 30 ? 3 : total > 20 ? 4 : 5   // viele Sätze: schmalere Striche, alles bleibt in einer Zeile
-        return VStack(alignment: .leading, spacing: 6) {
-            if let e = node.str("eyebrow"), !e.isEmpty {
-                Text(e).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, -4)
-            }
-            Text(node.str("title") ?? "")
-                .scaledFont(size: 38, weight: .bold)
-                .foregroundStyle(.primary)
-                .lineLimit(2).minimumScaleFactor(0.7)
-            if let m = node.str("meta"), !m.isEmpty { Text(m).font(.body).foregroundStyle(.secondary) }
-            if let s = node.str("sub"), !s.isEmpty { Text(s).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
-            // Ruhetag: Aktionen als ruhige Textzeilen statt großer Knöpfe
-            let acts = node.list("acts").filter { !($0.str("act") ?? "").isEmpty }
-            if !acts.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(acts.enumerated()), id: \.offset) { _, a in
-                        Button {
-                            if a.str("sheet") == "todayAlt" { showAlt = true } else { engine.tap(a.str("act")) }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                if let sf = a.str("sf") { Image(systemName: sf).font(.subheadline.weight(.semibold)).accessibilityHidden(true) }
-                                Text(a.str("label") ?? "").font(.body.weight(.semibold))
-                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            }
-                            .foregroundStyle(Glow.ink)
-                            .tapArea()
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.top, 10)
-            }
-            if !groups.isEmpty {
-                HStack(spacing: w * 1.8) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
-                        HStack(spacing: w * 0.8) {
-                            ForEach(0..<max(1, g.1), id: \.self) { k in
-                                Capsule().fill(k < g.0 ? Glow.ink : Color.secondary.opacity(0.3)).frame(width: w, height: 20)
-                            }
-                        }
-                    }
-                }
-                .padding(.top, 8)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(groups.reduce(0) { $0 + min($1.0, $1.1) }) von \(groups.reduce(0) { $0 + $1.1 }) Sätzen erledigt")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-    }
-}
 
 struct RingView: View {
     let node: UINode
