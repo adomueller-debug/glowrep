@@ -975,7 +975,7 @@ struct RehaSettings: View {
         .sensoryFeedback(.selection, trigger: areas)
         .sheet(isPresented: $words, onDismiss: { Task { await load() } }) { PainSheet().environmentObject(engine) }
         .task { await load() }
-        .onChange(of: on) { _, v in if loaded { engine.saveProfile("S.profile.reha=\(v);syncCopen()") } }
+        .onChange(of: on) { _, v in if loaded { engine.saveProfile("rehaSwitch(\(v));syncCopen()") } }
         .onChange(of: level) { _, v in if loaded { engine.js("(function(){try{S.profile.rehaLvl=\(Int(v) ?? 2);setRehaAreas(function(L){return L;});}catch(e){}})()") } }
     }
 
@@ -987,7 +987,7 @@ struct RehaSettings: View {
     }
 
     private func load() async {
-        let js = "{on:rehaOn(),a:rehaAreas(),l:String(rehaLvl()),i:Object.keys(REHA).map(function(k){return [k,REHA[k].t,(typeof rehaGrpOf==='function'?rehaGrpOf(k):''),REHA[k].s||''];}),v:REHA_LVL.map(function(x){return [String(x[0]),x[1]];})}"
+        let js = "{on:rehaOn(),a:rehaPicked(),l:String(rehaLvl()),i:Object.keys(REHA).map(function(k){return [k,REHA[k].t,(typeof rehaGrpOf==='function'?rehaGrpOf(k):''),REHA[k].s||''];}),v:REHA_LVL.map(function(x){return [String(x[0]),x[1]];})}"
         guard let o = await engine.json(js) as? [String: Any] else { return }
         loaded = false
         on = o["on"] as? Bool ?? false

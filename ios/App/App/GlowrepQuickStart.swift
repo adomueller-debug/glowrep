@@ -377,8 +377,11 @@ struct FirstStartSheet: View {
                 HomeSectionTitle(text: "Was wiegst du?").padding(.top, 8)
                 BigStepper(value: text, label: fromHealth ? "kg, aus Apple Health" : "kg",
                            less: kg <= 30 ? nil : { step(-1) }, more: kg >= 250 ? nil : { step(1) })
-                Button("Training starten") { start("GW_QUICK.first(\(level),\(kg),\(fromHealth))") }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
                 Button("Ohne Vorschlag starten") { start("GW_QUICK.first(0,null)") }.buttonStyle(PlainLinkStyle())
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button("Training starten") { start("GW_QUICK.first(\(level),\(kg),\(fromHealth))") }.buttonStyle(NowPrimaryStyle())
+                    .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }
             }
             .toolbar { SheetClose { dismiss() } }
         }

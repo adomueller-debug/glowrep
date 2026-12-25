@@ -3173,8 +3173,9 @@ window.GW_MINI = {
   },
   // Paare: erst die wichtigste Übung, dazu die nächste für einen anderen Muskel. „Andere Übungen“ nimmt das nächste Paar.
   pairs(k, td) {
-    const s = S.sessions[sidFor(td, k)], hide = new Set((s && s.mini && s.short) || []), L = dayItems(k, td);
-    const O = dayOrder(k, td, s).filter(i => L[i] && L[i].ex !== 'copen' && L[i].type !== 'cardio' && EX[L[i].ex] && (!isSkipped(s, i) || hide.has(slotKey(k, i)))), g = i => groupOf((itemFor0(k, i, td) || L[i]).ex), out = [], seen = new Set();
+    const s = S.sessions[sidFor(td, k)], hide = new Set((s && s.mini && s.short) || []), L = dayItems(k, td), kneeBad = rehaOn() && rehaAreas().some(a => a === 'knee' || a === 'patella');
+    let O = dayOrder(k, td, s).filter(i => L[i] && L[i].ex !== 'copen' && L[i].type !== 'cardio' && EX[L[i].ex] && (!isSkipped(s, i) || hide.has(slotKey(k, i)))), ex = i => (itemFor0(k, i, td) || L[i]).ex, g = i => groupOf(ex(i)), out = [], seen = new Set();
+    if (kneeBad) { const mild = O.filter(i => !kneeHeavy(ex(i))); if (mild.length > 1) O = mild; }   // Knie-Beschwerden: keine Kniebeugen, solange zwei andere da sind
     O.forEach((a, x) => { const R = O.slice(x + 1), b = R.find(j => g(j) !== g(a)); const c = b != null ? b : R[0]; if (c == null) return; const key = a + '-' + c; if (!seen.has(key)) { seen.add(key); out.push([a, c]); } });
     return out;
   },
@@ -7150,7 +7151,8 @@ window.GW_QUICK = {
   ask(key) { return !!(window.GLOWREP_SWIFTUI && S.profile.quick && key !== FREE && !Object.values(S.sessions).some(s => s && Object.values(s.ex || {}).some(x => (x || []).some(q => q && q.d)))); },
   // Antworten vor dem ersten Training. xp 1–4 wie in den Fragen, kg nur wenn angegeben. Ohne Angaben startet es ohne Vorschlag.
   first(xp, kg, health) {
-    const P = S.profile, was = P.quick || {}; delete P.quick;
+    const P = S.profile, was = P.quick || {}, td0 = today(), s0 = S.sessions[sidFor(td0, dayKeyFor(td0))], mini = s0 && s0.mini ? { turn: s0.mini.turn, ease: !!(P.dayAdj || {}).ease } : null; delete P.quick;
+    if (mini) GW_MINI.off();   // „Nur 10 Minuten“ danach neu setzen: Plan und Gewichte können sich hier ändern
     if (xp) {
       const e = { 1: '1', 2: '1', 3: '2', 4: '3' }[xp] || '1'; P.exp = e; if (P.plan) P.plan = Object.assign({}, P.plan, { exp: e });
       // Nur ein noch unveränderter Plan passt sich der Erfahrung an, sonst bleiben eigene Änderungen
@@ -7160,7 +7162,7 @@ window.GW_QUICK = {
     const w = num(kg);
     if (w != null && w >= 30 && w <= 250 && w !== bwNow()) P.bw = (P.bw || []).filter(x => x.d !== today()).concat([Object.assign({ d: today(), kg: w, t: Date.now() }, health ? { src: 'health' } : {})]);   // src: Wert aus Health bleibt auf dem iPhone (PRV)
     if (bwNow() != null) { if (P.bwStart == null) P.bwStart = num(bwNow()); if (P.plan && P.bwGoal == null) P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
-    applyPlan(); persist('profile'); S.selDate = today(); liveStart(); dataChanged(); return true;
+    applyPlan(); persist('profile'); if (mini) GW_MINI.on(mini.ease, mini.turn); S.selDate = today(); liveStart(); dataChanged(); return true;
   }
 };
 // warm-up and reha settings (Ziele tab)
@@ -7245,6 +7247,8 @@ function rehaSwitch(on) {
   if (!Array.isArray(P.rehaAreas)) { if (on && !P.rehaOld && !legacy()) P.rehaAreas = []; else if (!on && rehaOn()) P.rehaOld = 1; }
   P.reha = on;
 }
+// Auswahl für die Einstellungen: ohne Liste nur dann die Leiste, wenn der alte Block wirklich galt
+const rehaPicked = () => Array.isArray(S.profile.rehaAreas) || rehaOn() || S.profile.rehaOld || legacy() ? rehaAreas() : [];
 function setRehaAreas(fn) { const a = fn(rehaLegacy() ? ['groin'] : rehaAreas().slice()); S.profile.rehaAreas = a; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 2; syncCopen(); persist('profile'); renderSetup(); }
 
 // plan editor (Ziele tab)
@@ -7930,7 +7934,8 @@ function loggedDay(dt) {
     try { const t = dayType('__lg'), e = dayEmph('__lg'); lt = t === 'Ganzkörper' && e ? t + ' · ' + e : t; } finally { delete DAYS.__lg; } }
   return { lt, n: exs.length, min: trSess(s).min || 0 };
 }
-const dayMin = (k, date) => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k, date).total / 60 / 5) * 5);
+// Ohne Datum: Dauer im Plan. Nächste Woche statt heute, sonst zählt eine Kürzung nur für heute mit
+const dayMin = (k, date) => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k, date || addDays(today(), 7)).total / 60 / 5) * 5);
 window.GW_PLAN = {
   // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
   week(off) {
