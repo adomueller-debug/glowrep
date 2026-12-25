@@ -100,6 +100,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Erst schreiben, dann löschen** (217): gilt für Werte in Apple Health.
 - **Workout nach Absturz** (217): auf der Uhr wiederherstellen, nicht verwerfen.
 
+- **Lesefehler nie als „leer“ behandeln** (2026-12-25): Solange das iPhone nach dem Neustart gesperrt ist, sind Dateien nicht lesbar. `GlowrepStore.load` wirft dann, index.html wartet und fragt noch einmal. Wer stattdessen leer startet, überschreibt alle Trainings.
+
 ## Apple Watch
 
 - **Kein Puls, keine Satz-Erkennung** (119): Das Workout startet nicht ohne Health-Freigabe. Beim Öffnen fragen und den Grund anzeigen.

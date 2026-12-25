@@ -117,7 +117,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Programm ohne Geräte (20, 30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
-- Abonnierter Kalender: Plan-Termine und Kurse fallen an den Tagen der Ausnahme aus (`EXDATE`), ihr Programm steht ganztägig da (`calPhase()`). Die Termine erzeugt `buildICS()` in der App, die Supabase-Funktion liefert sie nur aus.
+- Abonnierter Kalender: Plan-Termine und Kurse fallen an den Tagen der Ausnahme aus (`EXDATE`), ihr Training steht ganztägig da, Reha nie (`calPhase()`). Die Termine erzeugt `buildICS()` in der App, die Supabase-Funktion liefert sie nur aus.
 
 ## Einstellungen, Anmelden, Einrichtung
 
@@ -149,6 +149,16 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Zwischenspeicher für Werte, Tageslast und Kalender; beim Ziehen keine Abfragen pro Bild (217).
 - 3D-Bilder aus dem Cache, damit beim Aufklappen nichts flackert (60).
 - Apple-KI beim Öffnen vorwärmen, Antworten streamen (170).
+
+## Ohne Konto (Jonas 2026-12-25)
+
+- **Das Konto ist freiwillig.** Die iPhone-App startet mit „Loslegen“. Die Web-App braucht weiter eine Anmeldung.
+- Speicher: Ohne Konto ist die Kennung `local`, alles liegt in `Application Support/celado/daten.json` (`GlowrepStore.swift`, in index.html `GB.store`), dazu eine Tageskopie `.bak`. localStorage ist nur noch Zwischenspeicher, weil iOS ihn leeren darf.
+- `PRV` (index.html) trennt vor jedem Speichern: Puls und Gewicht aus Health in `health-<Kennung>` (nicht im iPhone-Backup, danach neu aus Health gelesen), Beschwerden bei einem Konto in `privat-<Kennung>`. `S` enthält immer alles. Neue Felder mit Health-Werten oder Beschwerden dort eintragen.
+- `S.profile.share = { hk, pain }`: neue Konten `hk: 0`, Beschwerden nach Wahl. Fehlt es (alte Konten), geht wie früher alles ins Konto, bis man es unter „Daten und Sicherung“ ausschaltet.
+- Umzug ins Konto: `GB.join`, bei zwei Ständen `GB.joinPick` (`mergeStates`: alle Trainings bleiben, der Plan wird gewählt). Die Datei ohne Konto verschwindet erst, wenn alles hochgeladen ist (`movedCheck`). Blatt und Home-Frage nach dem dritten Training: `GlowrepAccount.swift`.
+- Eigener Kalender „celado“ per EventKit (`GlowrepCalendarWrite.swift`, Tage aus `GW_CAL.days`): nur Einträge mit `celado://plan` anfassen. Hat jemand den Kalender gelöscht, bleibt er aus. Der Link für andere braucht ein Konto. Reha und Krankheit stehen in keinem Kalender.
+- Tests: `node tests/ohne-konto.test.js`.
 
 ## App Store und Daten
 

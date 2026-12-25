@@ -24,7 +24,7 @@ a{color:var(--accent)}
 <body>
 <main>
 <h1>Datenschutzerklärung</h1>
-<p class="cap">celado, iPhone-App und Web-App · Stand: 24. Dezember 2026</p>
+<p class="cap">celado, iPhone-App und Web-App · Stand: 25. Dezember 2026</p>
 
 <section>
 <h2>1. Wer ist verantwortlich?</h2>
@@ -34,11 +34,13 @@ a{color:var(--accent)}
 
 <section>
 <h2>2. Welche Daten celado verarbeitet</h2>
+<p><b>Die iPhone-App funktioniert ohne Konto.</b> Dann liegen alle Trainings, Pläne, Ziele, Gewichte und Beschwerden nur auf deinem iPhone und in deinem eigenen iPhone-Backup. Unser Server bekommt sie nicht. Erst wenn du ein Konto anlegst, speichern wir die Daten, die unten unter „Mit Konto“ stehen.</p>
+<p>Mit Konto:</p>
 <ul>
 <li><b>Konto:</b> deine E-Mail-Adresse und dein Passwort (nur verschlüsselt gespeichert, für uns nicht lesbar).</li>
 <li><b>Training:</b> Trainingspläne, Übungen, Sätze, Gewichte, Wiederholungen, Pausen, Notizen, eigene Sportarten und Termine.</li>
 <li><b>Profil und Ziele:</b> Name für die Begrüßung, Ziele, Körpergewicht, Trainingserfahrung, Supplement-Erinnerungen.</li>
-<li><b>Gesundheitsangaben:</b> Beschwerden, Reha-Bereiche und Schmerzskala, die du selbst einträgst.</li>
+<li><b>Gesundheitsangaben:</b> Beschwerden, Reha-Bereiche und Schmerzskala, die du selbst einträgst. Bei neuen Konten aus der iPhone-App bleiben sie auf dem iPhone, außer du schaltest das Speichern im Konto ein (Einstellungen, Daten und Sicherung).</li>
 <li><b>Apple Health (nur iPhone-App, nur mit deiner Erlaubnis):</b> siehe Abschnitt 3.</li>
 <li><b>Weitere iPhone-Funktionen (nur mit deiner Erlaubnis):</b> Standort, Kalender, Mikrofon, Siri, Kamera und Apple Intelligence, siehe Abschnitt 3a.</li>
 </ul>
@@ -50,7 +52,8 @@ a{color:var(--accent)}
 <p>Wenn du es erlaubst, liest celado Daten aus Apple Health, zum Beispiel Körpergewicht, Puls, Herzfrequenzvariabilität, Ruhepuls, Schlaf, Atemfrequenz, Hauttemperatur, Schritte, Trainings mit Strecke und Route, aktive Kalorien, Alter und Geschlecht. celado speichert deine Trainings als Workouts und dein Gewicht in Apple Health.</p>
 <ul>
 <li>Die Werte für Schlaf, Erholung, Belastung und Energie werden <b>nur auf deinem iPhone</b> berechnet.</li>
-<li>Zum Server übertragen werden nur Daten, die zu deinen Trainings gehören: dein Körpergewicht sowie Puls und Kalorien pro Satz und Training.</li>
+<li>Puls, Kalorien und Gewicht aus Apple Health bleiben auf dem iPhone, mit und ohne Konto. Sie liegen dort in einer eigenen Datei, die nicht ins iPhone-Backup kommt.</li>
+<li>Ausnahme: Konten, die vor dem 25. Dezember 2026 angelegt wurden, speichern Körpergewicht sowie Puls und Kalorien der Trainings weiter im Konto, bis du es unter Einstellungen, Daten und Sicherung ausschaltest. Dann werden diese Werte aus dem Konto gelöscht.</li>
 <li>Daten aus Apple Health werden <b>nie</b> für Werbung, Marketing oder zur Weitergabe an Dritte genutzt.</li>
 <li>Du kannst die Freigabe jederzeit ändern: iPhone-Einstellungen → Health → Datenzugriff &amp; Geräte → celado.</li>
 </ul>
@@ -61,8 +64,8 @@ a{color:var(--accent)}
 <p>Diese Funktionen sind freiwillig. iOS fragt vorher nach deiner Erlaubnis, die du in den iPhone-Einstellungen jederzeit wieder entziehen kannst.</p>
 <ul>
 <li><b>Standort („Deine Orte“, Studio erkennen):</b> celado vergleicht deinen Standort mit deinem Zuhause und deinen Studios, um zu fragen, ob du gerade im Studio bist. Zuhause und Studios werden <b>nur auf deinem iPhone</b> gespeichert, nie auf unserem Server. Für den Namen eines Studios in der Nähe fragt das iPhone Apple Karten (Apple) ohne Bezug zu deinem Konto; in der Nähe deines Zuhauses wird nie gesucht.</li>
-<li><b>Kalender:</b> celado liest Zeit und Titel deiner Termine auf dem iPhone, um freie Zeiten für Trainings vorzuschlagen. In deinen Kalender wird nichts geschrieben, und die Termine verlassen dein iPhone nicht.</li>
-<li><b>Kalender-Abo:</b> Wenn du es einschaltest, erzeugt unser Server (Supabase) einen persönlichen Link mit deinen geplanten Trainings und Uhrzeiten. Wer diesen Link kennt, kann die Termine sehen; gib ihn deshalb nicht weiter. Du kannst das Abo jederzeit ausschalten.</li>
+<li><b>Kalender:</b> celado liest Zeit und Titel deiner Termine auf dem iPhone, um freie Zeiten für Trainings vorzuschlagen. Diese Termine verlassen dein iPhone nicht und werden nicht verändert. Wenn du „Trainings eintragen“ einschaltest, legt celado einen eigenen Kalender namens „celado“ an und schreibt nur dort deine Trainings hinein. Gleichst du deine Kalender über iCloud oder einen anderen Anbieter ab, gilt das auch für diesen. Reha und Krankheit stehen nie darin.</li>
+<li><b>Kalender-Link (nur mit Konto):</b> Wenn du ihn erstellst, erzeugt unser Server (Supabase) einen persönlichen Link mit deinen geplanten Trainings und Uhrzeiten. Wer diesen Link kennt, kann die Termine sehen; gib ihn deshalb nur an Menschen weiter, die sie sehen sollen. Mit dem Löschen des Kontos verschwindet auch der Link.</li>
 <li><b>Mikrofon und Spracherkennung:</b> Wenn du ein Training per Sprache einträgst, wird deine Stimme auf dem iPhone in Text umgewandelt (wo das Gerät es kann, ohne Apple-Server). Aufnahmen werden nicht gespeichert.</li>
 <li><b>Siri und Kurzbefehle:</b> Siri kann ein Training starten oder Werte eintragen. Die Verarbeitung macht Apple nach den Regeln von Siri.</li>
 <li><b>Kamera und Fotos („Übung per Foto“):</b> Das Foto eines Geräts wird nur auf dem iPhone ausgewertet und nicht gespeichert oder hochgeladen.</li>
@@ -80,7 +83,7 @@ a{color:var(--accent)}
 <section>
 <h2>5. Wo die Daten liegen und wer sie erhält</h2>
 <ul>
-<li><b>Supabase</b> (Supabase Inc.) speichert dein Konto und deine App-Daten. Serverstandort: Irland (EU, Region eu-west-1). Jede Person kann nur ihre eigenen Daten lesen.</li>
+<li><b>Supabase</b> (Supabase Inc.) speichert dein Konto und deine App-Daten, wenn du ein Konto hast. Serverstandort: Irland (EU, Region eu-west-1). Jede Person kann nur ihre eigenen Daten lesen.</li>
 <li><b>GitHub Pages</b> (GitHub Inc.) liefert die Web-App aus. Dabei wird technisch deine IP-Adresse verarbeitet.</li>
 <li><b>jsDelivr</b> liefert die Bibliothek für die 3D-Übungsfiguren aus, <b>Google Fonts</b> eine Schriftart. Dabei wird deine IP-Adresse an diese Dienste übertragen.</li>
 <li><b>Apple</b> verarbeitet Daten im Rahmen von Apple Health, Apple Watch, Widgets und Mitteilungen auf deinem Gerät.</li>
@@ -90,7 +93,8 @@ a{color:var(--accent)}
 
 <section>
 <h2>6. Wie lange wir Daten speichern</h2>
-<p>Deine Daten bleiben gespeichert, bis du sie löschst oder dein Konto löschst. Danach werden sie sofort vom Server entfernt. Was in Apple Health gespeichert ist, bleibt in Apple Health und kann dort gelöscht werden.</p>
+<p>Ohne Konto speichern wir nichts. Die Daten auf dem iPhone löschst du in der App (Einstellungen, Daten und Sicherung, „Alles zurücksetzen“) oder indem du celado löschst.</p>
+<p>Mit Konto: Deine Daten bleiben gespeichert, bis du sie löschst oder dein Konto löschst. Danach werden sie sofort vom Server entfernt. Was in Apple Health gespeichert ist, bleibt in Apple Health und kann dort gelöscht werden.</p>
 </section>
 
 <section>

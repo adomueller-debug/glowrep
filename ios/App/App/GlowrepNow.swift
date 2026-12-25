@@ -692,6 +692,8 @@ struct NowHome: View {
             }
             .id(m.kind.rawValue)
             .transition(.opacity)
+            // Einmal nach dem dritten Training: zusätzlich sichern? Nie neben einer anderen Frage oder im Training
+            AccountOfferHost(quiet: answersFirst(m) || nightAsk || m.night || (train.started != nil && train.finished == nil)).padding(.top, 18)
             tiles(m).padding(.top, 22)
         }
         .animation(.smooth(duration: 0.45), value: m.kind)

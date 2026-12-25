@@ -195,7 +195,7 @@ struct SettingsScreen: View {
             LineCard {
                 PickRow(title: "Aussehen", symbol: "sun.max", pick: $look, options: GlowLook.allCases.map { [$0.rawValue, $0.name] })
                 RowLine()
-                PageRow(title: "Daten und Sicherung", sub: "Sichern, einspielen, als Tabelle", symbol: "square.and.arrow.up") { DataSettings() }
+                PageRow(title: "Daten und Sicherung", sub: info.email.isEmpty ? "Alles auf diesem iPhone" : "In deinem Konto gesichert", symbol: "square.and.arrow.up") { DataSettings() }
                 RowLine()
                 Link(destination: URL(string: "https://adomueller-debug.github.io/glowrep/datenschutz.html")!) {
                     LineRow(title: "Datenschutz", symbol: "lock") {
@@ -223,7 +223,7 @@ struct SettingsScreen: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.logout&&GB.logout()") }
             }
             Button("Abbrechen", role: .cancel) {}
-        } message: { Text("Deine Daten bleiben in deinem Konto. Beim nächsten Anmelden sind sie wieder da.") }
+        } message: { Text("Deine Daten bleiben in deinem Konto. Beim nächsten Anmelden sind sie wieder da. Ohne Konto beginnt celado hier leer.") }
         .task { await sports.load(engine) }
         .onAppear { Task { info = await SettingsInfo.load(engine) } }
     }
@@ -277,7 +277,7 @@ struct SettingsInfo {
           return {goal:o?o[1]:'',n:Object.keys(DAYS).length,rc:num(S.profile.restC),ri:num(S.profile.restI),
             reha:rehaOn()?rehaAreas().map(function(k){return REHA[k]?REHA[k].t:'';}).filter(Boolean):null,
             supps:suppDue(today()).length,cal:!!(S.profile.cal&&S.profile.cal.on&&calSubOK()),wk:T.wk,
-            mail:window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):''};})()
+            mail:window.GB&&GB.mail?GB.mail():''};})()
         """
         guard let o = await engine.json(js) as? [String: Any] else { return i }
         let days: Int = (o["n"] as? NSNumber)?.intValue ?? 0
@@ -464,8 +464,16 @@ struct SleepSettings: View {
 struct DataSettings: View {
     @EnvironmentObject var engine: GlowrepEngine
     @State private var state = "synced"
+    @State private var mail = ""
+    @State private var guest = false
+    @State private var loaded = false
     @State private var trainings = 0
     @State private var weights = 0
+    @State private var saved: Date?
+    @State private var shareHealth = false      // nur Konten von vor dem 25.12.2026: Health-Werte liegen im Konto
+    @State private var sharePain = false
+    @State private var dropping: Drop?
+    @State private var account = false
     @ObservedObject private var photos = BodyPhotos.shared
     @ObservedObject private var bodyStore = BodyStore.shared
     private var measured: Int { bodyStore.all.values.reduce(0) { $0 + $1.count } }
@@ -474,65 +482,149 @@ struct DataSettings: View {
     @State private var reset = false
     @State private var note: String?
 
+    // Was aus dem Konto verschwindet, wenn man den Schalter ausschaltet
+    enum Drop: String { case pain, hk }
+
     var body: some View {
         SettingsPage {
             PageSay(fact: say.0, meaning: say.1)
+            counts
+            if loaded, guest {
+                NoteTile(title: "Neues iPhone?", text: "Mit deinem iPhone-Backup kommt celado samt Daten mit. Ohne Backup sind sie weg, wenn du celado löschst oder das iPhone verlierst.")
+            }
             LineCard {
-                OpenRow(title: "Sicherung teilen", sub: "Als Datei zum Aufheben", symbol: "square.and.arrow.up") { engine.js("exportBackup()") }
+                if loaded, guest {
+                    OpenRow(title: "Zusätzlich online sichern", sub: "Mit einem kostenlosen Konto", symbol: "icloud.and.arrow.up") { account = true }
+                    RowLine()
+                }
+                OpenRow(title: "Sicherung als Datei", sub: "Zum Aufheben oder Verschicken", symbol: "square.and.arrow.up") { engine.js("exportBackup()") }
                 RowLine()
-                OpenRow(title: "Sicherung einspielen", sub: "Ergänzt, was in der Datei steht", symbol: "doc") { picking = true }
+                OpenRow(title: "Sicherung einspielen", sub: "Aus einer Datei", symbol: "doc") { picking = true }
                 RowLine()
-                OpenRow(title: "Als Tabelle ausgeben", sub: "Alle Sätze und dein Gewicht", symbol: "tablecells") { engine.js("exportTable()") }
+                OpenRow(title: "Als Tabelle ausgeben", sub: "Alle Trainings und Messungen", symbol: "tablecells") { engine.js("exportTable()") }
             }
             if let note { SmallPrint(note) }
-            LineCard {
-                LineRow(title: "Trainings") { Text("\(trainings)").monospacedDigit().foregroundStyle(.secondary) }
-                RowLine()
-                LineRow(title: "Messungen", sub: "Gewicht und Körperwerte") { Text("\(weights + measured)").monospacedDigit().foregroundStyle(.secondary) }
-                RowLine()
-                LineRow(title: "Fotos", sub: "Nur auf diesem iPhone") { Text("\(photos.shots.count)").monospacedDigit().foregroundStyle(.secondary) }
-            }
+            if loaded, !guest, !mail.isEmpty { inAccount }
             Button("Alles zurücksetzen") { reset = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
-            SmallPrint("Das löscht alle Trainings, Ziele und Gewichte. Dein Konto bleibt.")
+            SmallPrint(guest ? "Das löscht alle Trainings, Ziele und Gewichte von diesem iPhone." : "Das löscht alle Trainings, Ziele und Gewichte. Dein Konto bleibt.")
         }
-        .task { await load() }
+        .task(id: engine.dataRev) { await load() }
+        .sheet(isPresented: $account) { AccountSheet().environmentObject(engine) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { r in
             guard case .success(let url) = r else { return }
             let open = url.startAccessingSecurityScopedResource()
             defer { if open { url.stopAccessingSecurityScopedResource() } }
             if let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) { backup = s } else { note = "Die Datei ließ sich nicht öffnen." }
         }
-        // Einspielen überschreibt gleichnamige Einträge: vorher fragen
-        .confirmationDialog("Sicherung einspielen?", isPresented: Binding(get: { backup != nil }, set: { if !$0 { backup = nil } }), titleVisibility: .visible) {
-            Button("Einspielen") {
-                if let b = backup { engine.js("importBackup(new Blob([\(jsString(b))]))") }
-                backup = nil
-                later()
+        .modifier(DataDialogs(backup: $backup, reset: $reset, dropping: $dropping, later: later))
+    }
+
+    private var counts: some View {
+        LineCard {
+            LineRow(title: "Trainings") { Text("\(trainings)").monospacedDigit().foregroundStyle(.secondary) }
+            RowLine()
+            LineRow(title: "Messungen", sub: "Gewicht und Körperwerte") { Text("\(weights + measured)").monospacedDigit().foregroundStyle(.secondary) }
+            RowLine()
+            LineRow(title: "Fotos", sub: "Nur auf diesem iPhone") { Text("\(photos.shots.count)").monospacedDigit().foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder private var inAccount: some View {
+        HomeSectionTitle(text: "Was ins Konto geht").padding(.top, 8)
+        LineCard {
+            LineRow(title: "Trainings, Plan und Ziele", sub: "Gehört immer dazu", symbol: "dumbbell")
+            RowLine()
+            SwitchRow(title: "Beschwerden und Schmerz", sub: sharePain ? "Liegen im Konto" : "Bleiben auf dem iPhone", symbol: "cross",
+                      on: Binding(get: { sharePain }, set: { v in if v { sharePain = true; share(.pain, true) } else { dropping = .pain } }))
+            RowLine()
+            if shareHealth {
+                SwitchRow(title: "Puls und Gewicht aus Health", sub: "Liegen im Konto", symbol: "heart",
+                          on: Binding(get: { true }, set: { v in if !v { dropping = .hk } }))
+            } else {
+                LineRow(title: "Puls und Gewicht aus Health", sub: "Bleiben auf dem iPhone", symbol: "heart")
             }
-            Button("Abbrechen", role: .cancel) { backup = nil }
-        } message: { Text("Trainings und Einstellungen aus der Datei ersetzen gleiche Einträge in celado.") }
-        .confirmationDialog("Alle Daten zurücksetzen?", isPresented: $reset, titleVisibility: .visible) {
-            Button("Alles löschen", role: .destructive) { engine.js("resetAll()"); later() }
-            Button("Abbrechen", role: .cancel) {}
-        } message: { Text("Alle Trainings, Ziele und Gewichte werden gelöscht. Das lässt sich nicht rückgängig machen.") }
+        }
+        SmallPrint("Angemeldet als \(mail).")
+    }
+
+    private func share(_ k: Drop, _ on: Bool) {
+        engine.js("PRV.set(\(jsString(k.rawValue)),\(on))")
+        later()
     }
 
     private func later() { Task { try? await Task.sleep(for: .milliseconds(700)); await load() } }
 
     private func load() async {
-        guard let o = await engine.json("{s:S.sync,n:Object.keys(S.sessions).length,w:(S.profile.bw||[]).length}") as? [String: Any] else { return }
+        let expr = "{s:S.sync,g:!!GB.guest,m:GB.mail(),hk:!PRV.cutH(S.profile),p:!PRV.cutC(S.profile),n:Object.keys(S.sessions).length,w:(S.profile.bw||[]).length}"
+        guard let o = await engine.json(expr) as? [String: Any] else { return }
         state = o["s"] as? String ?? ""
+        guest = o["g"] as? Bool ?? false
+        mail = o["m"] as? String ?? ""
+        shareHealth = o["hk"] as? Bool ?? false
+        sharePain = o["p"] as? Bool ?? false
         trainings = (o["n"] as? NSNumber)?.intValue ?? 0
         weights = (o["w"] as? NSNumber)?.intValue ?? 0
+        saved = GlowrepStore.saved
+        loaded = true
+    }
+
+    private var savedText: String {
+        guard let saved else { return "Jeder Satz wird sofort gespeichert." }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        if Calendar.current.isDateInToday(saved) {
+            f.dateFormat = "H:mm"
+            return "Zuletzt gespeichert heute um \(f.string(from: saved))\u{00A0}Uhr."
+        }
+        f.dateFormat = "d. MMMM"
+        return "Zuletzt gespeichert am \(f.string(from: saved))."
     }
 
     private var say: (String, String) {
+        if guest { return ("Alles auf diesem iPhone.", savedText) }
         switch state {
         case "synced": return ("Alles gesichert.", "Deine Daten liegen in deinem Konto.")
-        case "nodb": return ("Du bist nicht angemeldet.", "Eingaben bleiben nur auf diesem iPhone.")
+        case "nodb": return ("Gerade nicht verbunden.", "Eingaben bleiben auf diesem iPhone.")
         case "local": return ("Gerade keine Verbindung.", "celado überträgt alles, sobald du wieder online bist.")
         default: return ("Verbindung läuft.", "Eingaben sind auf dem iPhone gesichert.")
         }
+    }
+}
+
+// Rückfragen der Seite „Daten und Sicherung“
+struct DataDialogs: ViewModifier {
+    @Binding var backup: String?
+    @Binding var reset: Bool
+    @Binding var dropping: DataSettings.Drop?
+    let later: () -> Void
+    @EnvironmentObject var engine: GlowrepEngine
+
+    func body(content: Content) -> some View {
+        content
+            // Einspielen überschreibt gleichnamige Einträge: vorher fragen
+            .confirmationDialog("Sicherung einspielen?", isPresented: Binding(get: { backup != nil }, set: { if !$0 { backup = nil } }), titleVisibility: .visible) {
+                Button("Einspielen") {
+                    if let b = backup { engine.js("importBackup(new Blob([\(jsString(b))]))") }
+                    backup = nil
+                    later()
+                }
+                Button("Abbrechen", role: .cancel) { backup = nil }
+            } message: { Text("Trainings und Einstellungen aus der Datei ersetzen gleiche Einträge in celado.") }
+            .confirmationDialog("Alle Daten zurücksetzen?", isPresented: $reset, titleVisibility: .visible) {
+                Button("Alles löschen", role: .destructive) { engine.js("resetAll()"); later() }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { Text("Alle Trainings, Ziele und Gewichte werden gelöscht. Das lässt sich nicht rückgängig machen.") }
+            .confirmationDialog("Aus dem Konto nehmen?", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible) {
+                Button("Aus dem Konto löschen", role: .destructive) {
+                    if let d = dropping { engine.js("PRV.set(\(jsString(d.rawValue)),false)") }
+                    dropping = nil
+                    later()
+                }
+                Button("Abbrechen", role: .cancel) { dropping = nil }
+            } message: {
+                Text(dropping == .hk ? "Puls und Gewicht aus Apple Health stehen dann nur noch auf diesem iPhone. Auf anderen Geräten fehlen sie."
+                                     : "Beschwerden und Schmerzwerte stehen dann nur noch auf diesem iPhone. Auf anderen Geräten fehlen sie.")
+            }
     }
 }
 
@@ -671,8 +763,10 @@ struct ProfileEditor: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
                 }
             }
-            Button("Konto löschen") { askDelete = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
-            SmallPrint((email.isEmpty ? "" : "Angemeldet als \(email). ") + "Beim Löschen verschwinden dein Konto, alle Trainings, Ziele und Gewichte vom Server. Was in Apple Health steht, bleibt dort.")
+            if !email.isEmpty {
+                Button("Konto löschen") { askDelete = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
+                SmallPrint("Angemeldet als \(email). Beim Löschen verschwinden dein Konto, alle Trainings, Ziele und Gewichte vom Server. Was in Apple Health steht, bleibt dort.")
+            }
         }
         .modifier(KeyboardDone { saveName(); saveWeight(); saveBody() })
         .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
@@ -1020,6 +1114,8 @@ struct CalendarSettings: View {
     @State private var loaded = false
     @State private var adding = false
     @State private var toDelete: CalEvent?
+    @State private var account = false
+    @ObservedObject private var writer = CalendarWriter.shared
 
     static let days = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"]
 
@@ -1046,8 +1142,10 @@ struct CalendarSettings: View {
 
     var body: some View {
         SettingsPage {
-            PageSay(fact: on ? "Dein Training steht im Kalender." : "Wann trainierst du?",
-                    meaning: on ? "Änderungen hier erscheinen dort nach einiger Zeit." : "Danach richten sich Plan, Erinnerungen und Home.")
+            PageSay(fact: writer.on ? "Dein Training steht im Kalender." : "Wann trainierst du?",
+                    meaning: writer.on ? "In einem eigenen Kalender namens celado." : "Danach richten sich Plan, Erinnerungen und Home.")
+            CalendarWriteCard(linked: ok, subscribed: on) { account = true }
+            if !events.isEmpty { HomeSectionTitle(text: "Deine Woche").padding(.top, 8) }
             if !events.isEmpty {
                 RowCard(events) { e in
                     NavigationLink {
@@ -1073,14 +1171,10 @@ struct CalendarSettings: View {
                           on: Binding(get: { checkOn && calCheck.allowed }, set: { v in
                               if v { Task { _ = await calCheck.enable() } } else { calCheck.on = false }
                           }))
-                if ok {
-                    RowLine()
-                    OpenRow(title: on ? "Kalender erneut abonnieren" : "Trainings in den Kalender eintragen",
-                            sub: "Jede Woche, mit allen Übungen in den Notizen", symbol: "calendar.badge.plus") { engine.js("calSubscribe()") }
-                }
             }
             SmallPrint("Deine Termine liest celado nur auf dem iPhone.")
         }
+        .sheet(isPresented: $account) { AccountSheet().environmentObject(engine) }
         .sheet(isPresented: $adding) {
             AddTrainingDay(free: freeDays) { wd, name in addDay(wd: wd, name: name) }
                 .presentationDetents([.medium, .large])
@@ -1156,7 +1250,7 @@ struct CalendarSettings: View {
 
     private func load() async {
         let expr = """
-        (function(){var T=calTimes();return {wk:T.wk,we:T.we,on:!!(S.profile.cal&&S.profile.cal.on),ok:!!calSubOK(),
+        (function(){var T=calTimes();return {wk:T.wk,we:T.we,on:!!(calSubOK()&&S.profile.cal&&S.profile.cal.on&&!S.profile.cal.link),ok:!!calSubOK(),
           ev:calEvents().map(function(e){var id=e.act?'a:'+e.act:'k:'+e.k;return {id:id,wd:e.wd,title:e.act?e.lbl:dayName(e.k),mn:e.mn,own:!!calT(id),t:e.start.slice(9,11)+':'+e.start.slice(11,13)};})};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }

@@ -211,6 +211,8 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             GlowrepRest.shared.handleLive(["start": 0])
             GlowrepShared.wipeLocal()
             GlowrepCalendarCheck.shared.on = false
+            CalendarWriter.shared.turnOff()
+            GlowrepStore.wipeAccounts()
             try? FileManager.default.removeItem(at: GlowrepWatchLink.motionFolder)
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
