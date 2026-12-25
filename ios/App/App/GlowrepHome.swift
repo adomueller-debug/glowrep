@@ -114,7 +114,6 @@ struct HomeScreen: View {
     @State private var waited = false             // Höchstwartezeit vorbei
     // Satz erst zeigen, wenn die Daten da sind (Jonas 2026-12-20: der Satz wechselte kurz nach dem Öffnen)
     private var homeReady: Bool { waited || (loadedOnce && (coach.today != nil || !coach.loading || !coach.available)) }
-    @ObservedObject private var theme = GlowTheme.shared
     @State private var calendar = false
     @State private var route: HealthRoute?
     // Aufgeklappt (iPhone Duo quer): Detailseite rechts neben Home, anfangs Erholung
@@ -214,8 +213,8 @@ struct HomeScreen: View {
                 if let top {
                     MorphLayer(head: MorphHead.home, mode: .fromRest(48), pin: 2) { p in
                         // Oben stehen Datum und Woche; erst beim Scrollen werden daraus Moment und Werte
-                        HomeHeadRow(label: top.label, color: top.night ? Color.indigo : theme.day, p: p)
-                            .padding(.vertical, 8 * p)
+                        HomeHeadRow(label: top.label)
+                            .padding(.vertical, 6 * p)
                             .opacity(min(1, p * 2))
                             .accessibilityHidden(p < 0.5)
                     }
@@ -586,8 +585,8 @@ struct ScorePills: View {
                                 .lineLimit(1).fixedSize()
                         }
                         .fixedSize()
-                        .frame(minWidth: 40)
-                        .padding(.horizontal, 9).frame(height: 32)
+                        .frame(minWidth: 38)
+                        .padding(.horizontal, 8).frame(height: 32)
                         // Füllstand (Jonas 2026-12-19): die Pille ist von unten so weit gefüllt, wie der Wert hoch ist (0–100)
                         .background {
                             let v = CGFloat(min(100, max(0, s?.value ?? 0))) / 100
@@ -617,7 +616,7 @@ struct ScorePills: View {
         .task {
             guard !still else { return }
             step = 0
-            try? await Task.sleep(for: .milliseconds(450))   // nach dem Pulszeichen
+            try? await Task.sleep(for: .milliseconds(450))
             for i in 1...CoachKind.allCases.count {
                 step = i
                 try? await Task.sleep(for: .milliseconds(140))
@@ -626,28 +625,31 @@ struct ScorePills: View {
     }
 }
 
-// Kopf von Home beim Scrollen: Pulszeichen + Moment links, die drei Werte rechts.
-// Passt es nicht in eine Zeile (lange Überschrift, große Schrift), rücken die Pillen darunter.
+// Kopf von Home beim Scrollen (Entwurf A „Ein Kopf“, Jonas 2026-12-25): links der Moment, rechts die drei Werte,
+// immer in einer Zeile. Wird es eng (iPhone SE, große Schrift), wird der Text kürzer, die Werte bleiben ganz:
+// „Urlaub, noch 6 Tage“, „Urlaub, 6 Tage“, „Urlaub“, zuletzt nur die Werte.
 struct HomeHeadRow: View {
     let label: String
-    let color: Color
-    var p: CGFloat = 0
     @ObservedObject private var coach = GlowrepCoach.shared
 
-    private var mark: some View {
-        HStack(spacing: 10) {
-            NowMark(color: color)
-            Text(label).font(.subheadline.weight(.semibold))
-                .foregroundStyle(p > 0.5 ? Color.primary : Color.secondary)
-                .fixedSize()
+    private var short: String { label.replacingOccurrences(of: ", noch ", with: ", ") }
+    private var first: String { label.components(separatedBy: ", ").first ?? label }
+
+    private func row(_ text: String) -> some View {
+        HStack(spacing: 0) {
+            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).fixedSize()
+                .accessibilityLabel(label)
+            Spacer(minLength: 8)
+            ScorePills(t: coach.today, spacing: 5)
         }
-        .accessibilityElement(children: .combine)
     }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { mark; Spacer(minLength: 8); ScorePills(t: coach.today, spacing: 6).padding(.trailing, 4) }
-            VStack(alignment: .leading, spacing: 10) { mark; ScorePills(t: coach.today, spacing: 6) }
+            row(label)
+            row(short)
+            row(first)
+            ScorePills(t: coach.today, spacing: 5).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -663,7 +665,9 @@ enum CompactHead {
 // MARK: - Kopf, der beim Scrollen aus dem Inhalt selbst entsteht
 // Jonas 2026-12-19 (Aufnahme einer anderen App als Vorbild, eigener Stil): keine zweite Kopfleiste, die eingeblendet wird.
 // Das Element auf der Seite (Home: Moment + Werte, Fitness/Trends/Plan: Titel) wandert beim Scrollen nach oben,
-// bleibt dort stehen und wird fließend kleiner; dahinter verwischt der Inhalt unter einer Glasfläche.
+// bleibt dort stehen und wird fließend kleiner. Darunter läuft der Inhalt weich in die Seitenfarbe aus.
+// Ein Kopf = eine Fläche (Jonas 2026-12-25): Titel und Tage-Leiste hatten je eine eigene Glasfläche, an der Naht
+// schien der Inhalt durch. Liegen zwei Ebenen übereinander, zeichnet nur die untere die Fläche (`surface`).
 // Technik: das Original in der Liste bleibt fast unsichtbar als Platzhalter (misst seine Lage), gezeichnet wird es
 // in einer Ebene über der Seite. Nur diese kleine Ebene rechnet pro Bild neu, nicht die ganze Seite.
 @MainActor
@@ -735,8 +739,7 @@ struct MorphLayer<Content: View>: View {
     @ObservedObject var head: MorphHead
     let mode: MorphMode
     var pin: CGFloat = 4
-    var divider = true
-    var extendTop: CGFloat = 400   // Glasfläche reicht so weit nach oben (unter einem anderen Kopf: 0)
+    var surface = true             // Fläche hinter dem Kopf, bis über die Statusleiste
     var liveAtRest = false         // in Ruhe das Original zeigen, die Ebene erst beim Scrollen
     var onBottom: (CGFloat) -> Void = { _ in }
     @ViewBuilder let content: (CGFloat) -> Content
@@ -754,20 +757,33 @@ struct MorphLayer<Content: View>: View {
             }
         }()
         let top = max(pin, y)
-        // Glasfläche sofort, sobald Inhalt darunter rutscht
-        let glass: CGFloat = Self.ease(p * 4)
+        // Fläche in der Farbe der Seite: am Anfang unsichtbar, der weiche Rand kommt erst, wenn der Kopf oben steht
+        let cover: CGFloat = Self.ease(p * 4)
+        let edge: CGFloat = Self.ease((pin + 2 - y) / 14)
+        let hidden = liveAtRest && p <= 0.001
         ZStack(alignment: .topLeading) {
-            if f != .zero && !(liveAtRest && p <= 0.001) {
+            if f != .zero {
                 content(p)
                     .frame(width: f.width, alignment: .topLeading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                     .background(alignment: .bottom) {
-                        Rectangle().fill(.bar)
-                            .overlay(alignment: .bottom) { Divider().opacity(divider && p > 0.97 ? 1 : 0) }
-                            .padding(.horizontal, -400).padding(.top, -extendTop).padding(.bottom, -8)
-                            .opacity(glass)
-                            .allowsHitTesting(false)
+                        if surface {
+                            Glow.bg
+                                .padding(.horizontal, -400).padding(.top, -400)
+                                .overlay(alignment: .bottom) {
+                                    LinearGradient(colors: [Glow.bg, Glow.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 20)
+                                        .padding(.horizontal, -400)
+                                        .offset(y: 19.5)   // halber Punkt Überlappung, damit keine Naht bleibt
+                                        .opacity(edge)
+                                }
+                                .opacity(cover)
+                                .allowsHitTesting(false)
+                        }
                     }
+                    // In Ruhe unsichtbar statt entfernt: die Tage-Leiste lädt ihre Tage sonst beim ersten Scrollen neu
+                    .opacity(hidden ? 0 : 1)
+                    .accessibilityHidden(hidden)
                     .offset(x: f.minX - origin.x, y: top)
                     // vor dem Ankommen gehen Berührungen durch (Scrollen, Antippen im Original), danach bedient man den Kopf
                     .allowsHitTesting(p > 0.9)
@@ -775,12 +791,13 @@ struct MorphLayer<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
-        .onChange(of: (top + height + 8).rounded()) { _, v in onBottom(v) }
-        .onChange(of: liveAtRest && p <= 0.001, initial: true) { _, v in if head.restVisible != v { head.restVisible = v } }
+        .onChange(of: (top + height + 4).rounded()) { _, v in onBottom(v) }
+        .onChange(of: hidden, initial: true) { _, v in if head.restVisible != v { head.restVisible = v } }
     }
 }
 
-// Titel von Fitness, Trends, Plan: groß wie TabTitle, wird beim Scrollen zu einer schmalen Zeile (Name + Lage)
+// Titel von Fitness, Trends, Plan: groß mit der Lage darunter. Beim Scrollen wird daraus eine Zeile: Name, daneben die Lage
+// (Entwurf A „Ein Kopf“, Jonas 2026-12-25). Die Lage wandert nicht, sie blendet unten aus und daneben ein.
 struct MorphTitle: View {
     let title: String
     let sub: String?
@@ -788,32 +805,55 @@ struct MorphTitle: View {
     let p: CGFloat
     @ScaledMetric(relativeTo: .largeTitle) private var big: CGFloat = 34
     @ScaledMetric(relativeTo: .headline) private var small: CGFloat = 17
-    @ScaledMetric(relativeTo: .body) private var subBig: CGFloat = 17
-    @ScaledMetric(relativeTo: .footnote) private var subSmall: CGFloat = 13
+    @State private var subH: CGFloat = 0
 
     private func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+    private var lage: String? { (sub ?? "").isEmpty ? nil : sub }
+
+    private var name: some View {
+        Text(title)
+            .font(p == 0 ? .largeTitle.bold() : .system(size: mix(big, small), weight: .bold))
+            .lineLimit(1).fixedSize()
+    }
 
     var body: some View {
+        let below: CGFloat = max(0, 1 - p * 2.6)
+        let beside: CGFloat = max(0, p * 2.6 - 1.6)
         VStack(alignment: .leading, spacing: mix(2, 0)) {
-            HStack(alignment: .center) {
-                Text(title)
-                    .font(p == 0 ? .largeTitle.bold() : .system(size: mix(big, small), weight: .bold))
-                    .lineLimit(1).fixedSize()
-                Spacer()
+            HStack(alignment: .center, spacing: 8) {
+                if let lage, beside > 0 {
+                    // passt die Lage nicht daneben (sehr große Schrift), steht oben nur der Name, nie „Woche 4 v…“
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            name
+                            Text(lage).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).fixedSize().opacity(beside)
+                        }
+                        name
+                    }
+                    .layoutPriority(1)   // sonst bekommt der Titel nur die halbe Breite und die Lage fiele weg
+                } else {
+                    name
+                }
+                Spacer(minLength: 0)
                 ForEach(Array(toolbar.enumerated()), id: \.offset) { _, b in
                     ToolbarButton(node: b).font(p > 0.5 ? .body : .title3)
                 }
                 InitialsButton(size: mix(36, 30))
             }
-            if let sub = sub, !sub.isEmpty {
-                Text(sub).font(p == 0 ? .body : .system(size: mix(subBig, subSmall)))
+            if let lage {
+                Text(lage).font(.body)
                     .foregroundStyle(.secondary)
-                    .lineLimit(p > 0.5 ? 1 : 2).minimumScaleFactor(0.8)
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subH = $0 }
                     .padding(.leading, 1)
+                    .opacity(below)
+                    .frame(height: p == 0 || subH == 0 ? nil : subH * (1 - p), alignment: .top)
+                    .accessibilityHidden(below == 0)
             }
         }
         .padding(.top, mix(6, 2))
-        .padding(.bottom, mix(2, 4))
+        .padding(.bottom, mix(2, 0))
     }
 }
 
