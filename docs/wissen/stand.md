@@ -46,7 +46,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Plan für zuhause (`S.profile.bk.place`): keine Studio-Frage auf Home, beim Tauschen stehen Übungen mit fehlenden Geräten unter „Braucht andere Geräte“.
 - „Training abschließen“ fragt nach, solange Übungen offen sind. Nach Ablauf steht neben dem Minus „Pause vorbei“. Antippen des letzten Satzes öffnet alle Sätze zum Ändern.
 - „Restliches Aufwärmen überspringen“ zählt offene Aufwärmübungen als nicht gemacht (Jonas 2026-12-24).
-- Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Pause schwebt unten (146).
+- Fitness-Kopf (`FitHead`, Daten aus `GW_FIT` in index.html): Satz zum Tag, dann Trainingsbild und Sätze, gemacht mit Volumen und Vergleich, am Ruhetag das nächste Training. Test: `node tests/fitness-kopf.test.js`.
+- Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Die Pause ist eine eigene große Ansicht mit Bogen (`restView`, `RestDial`) und nennt den nächsten Satz, die schwebende Leiste gibt es nicht mehr. „Satz fertig“ steht im Fluss und schwebt erst ab großer Schrift (`.xxLarge`).
+- Blätter aus index.html bekommen ihren Satz über `SheetSay`: Titel schwarz, kurzer Text direkt danach grau. Anstrengung nach dem Training sind vier Worte (3, 6, 8, 10), Schmerz wählt man am Körper (`PainBody`), Muskeln in Blautönen (`MuscleBodyMap`). Erledigt heißt Haken in `Glow.ink`, kein Grün.
 - Übungen als Stapel, die fertige Karte fliegt weg; in der Pause tritt die Figur zurück; eigener Ziffernblock für den aktuellen Satz (235, 250). Im Live-Training zeigt die Figur sonst nichts, Muskelbilder, Hinweise und Zeitlupe stehen im Vollbild.
 - Sätze mit − / +, löschen per Wischen, Supersatz per Menü (207, 208). Nur der erste Satz kann Aufwärmsatz sein (126).
 - Freies Training startet leer (182, 183). Übungen vor dem Start tauschen und entfernen (195).
