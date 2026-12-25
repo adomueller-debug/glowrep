@@ -637,7 +637,7 @@ struct LiveWorkout: View {
     @ViewBuilder private func allDone(_ m: LWModel) -> some View {
         let addFirst = m.free || !m.any
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            PageSay(fact: m.free ? "Was kommt als Nächstes?" : "Alles geschafft.",
+            PageSay(fact: m.free ? "Was kommt als Nächstes?" : "Deine Übungen sind geschafft.",
                     meaning: m.free ? "Wähle eine Übung oder schließ das Training ab." : "Du kannst noch etwas dranhängen oder abschließen.", size: saySize)
             if addFirst {
                 Button("Übung wählen") { act("GW.addEx()") }.buttonStyle(NowPrimaryStyle())
@@ -1164,167 +1164,6 @@ struct PainCheck: View {
     }
 }
 
-// MARK: - Zusammenfassung nach dem Training: Kopf, Kennzahlen, Rekorde
-
-struct SummaryHead: View {
-    let node: UINode
-    @ObservedObject private var coach = GlowrepCoach.shared
-    private var zone: ClosedRange<Double>? { coach.today?.strainTarget.map { Double($0.lowerBound) / 100...Double($0.upperBound) / 100 } }
-
-    var body: some View {
-        let s = say
-        let recs: [UINode] = node.list("recs")
-        let known: Set<String> = Set(recs.compactMap { $0.str("ex") })
-        let ups: [UINode] = (node.node("cmp")?.list("ups") ?? []).filter { !known.contains($0.str("ex") ?? "") }
-        VStack(alignment: .leading, spacing: HomeTile.gap) {
-            PageName(title: node.str("day") ?? "Training", sub: (node.str("when") ?? "").replacingOccurrences(of: " · ", with: ", "))
-            PageSay(fact: s.0, meaning: s.1)
-            tiles
-            if !recs.isEmpty { list(recs.count == 1 ? "Bestleistung" : "Bestleistungen", recs) }
-            if !ups.isEmpty { list("Stärker als beim letzten Mal", ups) }
-            if let sid = node.str("sid"), let day = node.str("date") {
-                EffortPicker(sid: sid, day: day, initial: node.num("rpe").map { Int($0) })
-            }
-            if let p = node.num("pain") {
-                NoteTile(title: "Schmerz \(Int(p)) von 10", text: p <= 2 ? "Unauffällig. Beim nächsten Mal darfst du steigern."
-                         : p <= 4 ? "Halte beim nächsten Mal das Gewicht." : "Nimm beim nächsten Mal 20 bis 30 Prozent weniger und sprich mit deiner Physio.")
-            }
-            if node.has("note") { TrainingNote(node: node) }
-        }
-        .padding(.top, 6)
-    }
-
-    // „Zwei Bestleistungen. Und 0,6 t mehr bewegt als beim letzten Mal.“
-    private var say: (String, String) {
-        let n: Int = node.list("recs").count
-        let day: String = node.str("day") ?? "Training"
-        let fact: String = n == 1 ? "Eine Bestleistung." : n > 1 ? "\(CountWord.of(n, start: true)) Bestleistungen." : node.bool("fresh") ? "\(day) ist geschafft." : "\(day)."
-        let now: Double = node.num("vol") ?? 0
-        let before: Double = node.node("cmp")?.num("vol") ?? node.num("pvol") ?? 0
-        guard now > 0, before > 0 else { return (fact, "\(HomeDuration.text(minutes)) und \(Int(node.num("sets") ?? 0)) Sätze.") }
-        let d: Double = now - before
-        if abs(d) < max(20, before * 0.01) { return (fact, "So viel bewegt wie beim letzten Mal.") }
-        let v = VolumeText.parts(abs(d))
-        return (fact, "\(n > 0 && d > 0 ? "Und " : "")\(v.0)\u{00A0}\(v.1) \(d > 0 ? "mehr" : "weniger") bewegt als beim letzten Mal.")
-    }
-
-    private var minutes: Int { max(1, Int((node.num("min") ?? 0).rounded())) }
-
-    @ViewBuilder private var tiles: some View {
-        let vol: Double = node.num("vol") ?? 0
-        let v = VolumeText.parts(vol)
-        let hist: [Double] = (node.raw["hist"] as? [NSNumber] ?? []).map(\.doubleValue)
-        let kcal: Int = Int(node.num("kcal") ?? 0)
-        TileGrid {
-            SummaryMuscles(node: node)
-            VStack(spacing: HomeTile.gap) {
-                if vol > 0 {
-                    ValueTile(value: v.0, unit: v.1, label: "bewegt") {
-                        if hist.count > 1 {
-                            DayBars(bars: hist.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element) }, on: "\(hist.count - 1)", height: 28)
-                        }
-                    }
-                }
-                ValueTile(value: "\(minutes)", unit: "min", label: duration)
-            }
-            ValueTile(value: "\(Int(node.num("sets") ?? 0))", label: (node.num("sets") ?? 0) == 1 ? "Satz" : "Sätze")
-            if node.str("date") == HealthDay.today, let load = coach.today?.strain.value {
-                CoachLink(kind: .strain) {
-                    ValueTile(value: "\(load)", unit: "%", label: "Belastung heute") { MeterBar(share: Double(load) / 100, zone: zone) }
-                }
-                .buttonStyle(TilePress())
-            }
-            if let hr = node.num("hr"), hr >= 40 { ValueTile(value: "\(Int(hr.rounded()))", unit: "Schläge", label: "Puls im Schnitt") }
-            // Kalorien nur, wenn der Wert aussagekräftig ist
-            if kcal >= 20 { ValueTile(value: "\(kcal)", unit: "kcal", label: node.bool("est") ? "geschätzt" : "verbraucht") }
-        }
-    }
-
-    private var duration: String {
-        guard let p = node.node("cmp")?.num("min"), p > 0 else { return "Dauer" }
-        let d: Int = minutes - Int(p.rounded())
-        return abs(d) < 2 ? "so lang wie zuletzt" : "\(abs(d))\u{00A0}min \(d < 0 ? "kürzer" : "länger") als zuletzt"
-    }
-
-    private func list(_ title: String, _ rows: [UINode]) -> some View {
-        VStack(alignment: .leading, spacing: HomeTile.gap) {
-            HomeSectionTitle(text: title)
-            RowCard(data: rows, id: \.uid) { r in
-                HStack(spacing: 12) {
-                    ExercisePicture(ex: r.str("ex") ?? "")
-                    LineRow(title: r.str("n") ?? "") {
-                        Text((r.str("v") ?? "").replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().fixedSize()
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-}
-
-// MARK: - Trainingsnotiz nach dem Training (Jonas 2026-12-19)
-// Drei Sätze, die nur zu dieser Einheit passen: ein Meilenstein, der Vergleich zum letzten Mal, ein Tipp fürs nächste Mal.
-// Feste Regeln liefern die Fakten, die Apple-KI darf sie höchstens umformulieren (gleiche Zahlen, sonst fester Text).
-// Darunter „Deine Woche“ in drei Zahlen.
-struct TrainingNote: View {
-    let node: UINode
-    @State private var text: String?
-    @State private var byAI = false
-    @MainActor private static var cache: [String: String] = [:]
-
-    private var note: UINode? { node.node("note") }
-
-    private var facts: String {
-        var out: [String] = []
-        let recs = node.list("recs")
-        if let r = recs.first, let n = r.str("n"), let v = r.str("v") {
-            out.append("\(n) zum ersten Mal mit \(v).")
-            if recs.count > 1 { out.append(recs.count == 2 ? "Dazu ein weiterer Bestwert." : "Dazu \(recs.count - 1) weitere Bestwerte.") }
-        } else if let u = node.node("cmp")?.list("ups").first, let n = u.str("n"), let v = u.str("v") {
-            out.append("\(n): \(v) gegenüber dem letzten Mal.")
-        }
-        let ups = node.node("cmp")?.list("ups").count ?? 0
-        if ups >= 2 { out.append("Bei \(ups) Übungen warst du stärker als beim letzten Mal.") }
-        if let t = note?.node("tip"), let n = t.str("n"), let kg = t.num("kg") {
-            let w = t.str("wd").map { "am \($0)" } ?? "nächstes Mal"
-            out.append("\(n): \(w) \(ProfileEditor.fmt(kg)) kg versuchen, du hast alle Sätze geschafft.")
-        }
-        if out.isEmpty { out.append("Geschafft. Jede Einheit bringt dich deinem Ziel näher.") }
-        return out.joined(separator: " ")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: HomeTile.gap) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Fürs nächste Mal").font(.body.weight(.semibold))
-                Text(text ?? facts).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity)
-                if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(.tertiary).padding(.top, 2) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .modifier(TileBack())
-            if let n = note {
-                let wd = Int(n.num("wd") ?? 0), wn = Int(n.num("wn") ?? 0), wr = Int(n.num("wr") ?? 0), st = Int(n.num("st") ?? 0)
-                HomeSectionTitle(text: "Deine Woche")
-                TileGrid {
-                    ValueTile(value: "\(wd)", unit: wn > 0 ? "von \(wn)" : "", label: wd == 1 && wn <= 1 ? "Training" : "Trainings") {
-                        if wn > 0 { MeterBar(share: Double(wd) / Double(wn)) }
-                    }
-                    if wr > 0 || st < 1 { ValueTile(value: "\(wr)", label: wr == 1 ? "Bestwert" : "Bestwerte") }
-                    else { ValueTile(value: "\(st)", label: st == 1 ? "Woche im Plan" : "Wochen am Stück") }
-                }
-            }
-        }
-        .task(id: node.str("sid") ?? "") {
-            let key = (node.str("sid") ?? "") + "|" + facts
-            if let c = Self.cache[key] { text = c; byAI = true; return }
-            if let r = await CeladoAI.rephrase(facts) {
-                Self.cache[key] = r
-                withAnimation(.smooth) { text = r; byAI = true }
-            }
-        }
-    }
-}
-
 // MARK: - Anstrengung nach dem Training (Jonas 2026-12-09)
 // Session-RPE 0–10 (Foster 2001): ein Tipp. Wird in der Einheit gespeichert (Web-App, synchronisiert) und
 // korrigiert in Swift den Kraft-Ausgleich der Belastung, weil der Puls Kraftsätze schlecht misst.
@@ -1659,35 +1498,6 @@ struct VariantPicker: View {
             for (k, v) in o { if let s = v as? String, let img = GlowrepEngine.image(fromDataURL: s) { t[k] = img } }
             thumbs = t
         }
-    }
-}
-
-// MARK: - Zusammenfassung: trainierte Muskeln auf der Figur aus der Muskel-Erholung (Mann/Frau)
-// Hauptmuskeln kräftig orange, mitarbeitende Muskeln hell orange, der Rest grau (Jonas 2026-12-08)
-
-struct SummaryMuscles: View {
-    let node: UINode
-    @AppStorage(MuscleFigure.key) private var figure = "auto"
-
-    var body: some View {
-        let main = ids("main"), help = ids("help").subtracting(main)
-        // Hauptarbeit dunkel, mitgeholfen heller, wie auf der Seite Muskel-Erholung
-        let groups: [MuscleGroupRecovery] = MuscleRecoveryData.order.compactMap { id, name, _ in
-            guard main.contains(id) || help.contains(id) else { return nil }
-            return MuscleGroupRecovery(id: id, name: name, pct: main.contains(id) ? 0 : 60, hours: 0, trained: true)
-        }
-        let top: [String] = groups.filter { $0.pct == 0 }.map(\.name), side: [String] = groups.filter { $0.pct > 0 }.map(\.name)
-        if !groups.isEmpty {
-            PictureTile(title: top.isEmpty ? "Muskeln" : top.prefix(3).joined(separator: ", "),
-                        sub: side.isEmpty ? "" : "Dazu " + side.prefix(3).joined(separator: ", "), height: 172) {
-                MuscleBodyMap(groups: groups, sex: MuscleFigure.resolve(figure))
-            }
-        }
-    }
-
-    private func ids(_ key: String) -> Set<String> {
-        let raw: [String] = node.strings(key)
-        return Set(MuscleRecoveryData.order.filter { o in o.2.contains { raw.contains($0) } }.map { $0.0 })
     }
 }
 

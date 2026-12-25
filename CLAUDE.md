@@ -27,6 +27,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 - Tests ohne Konto, Umzug, Kalender: `node tests/ohne-konto.test.js`
 - `npm run ios:sync`: nur nötig nach neuen Capacitor-Plugins
 - Tests Tauschen, Startgewicht, Studio, Stillstand: `node tests/entwurf-details.test.js`
+- Tests Seite nach dem Training: `node tests/trainingsabschluss.test.js`
 - KI-Tester: siehe `TESTER.md`
 
 ## Regeln für die Oberfläche
