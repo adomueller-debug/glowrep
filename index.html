@@ -5393,6 +5393,8 @@ function woPage(s, nat) {
   });
   const o = { exs, mus, gear: n > 0 && w * 2 >= n, reps: trSess(s).reps, whenL: nat.when.replace(/^[^·]*/, longDate(s.date) + ' ').replace(' · ', ', ').replace('–', ' bis ') };
   const L = trSessions('2000-01-01', s.date).filter(([, x]) => x === s || x.date < s.date || (x.started || 0) < (s.started || 0)).slice(-4).map(([, x]) => trSess(x));
+  // bewegtes Gewicht je Satz in der Reihenfolge des Trainings, solange es noch keinen Vergleich gibt
+  o.setv = woOrder(s).filter(ex => (TRACK[ex] || {}).type === 'w').flatMap(ex => doneSets(s, ex)).map(x => [x.ts || 0, Math.round((num(x.kg) || 0) * (num(x.reps) || 0))]).filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   o.mins = L.map(x => x.min); o.kcals = L.map(x => x.kcal);
   if (s.date === today()) {
     const R = recovery(), hrs = Math.max(0, ...(nat.main || []).map(k => (R[k] || {}).hrs || 0));

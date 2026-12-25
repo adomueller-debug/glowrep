@@ -31,7 +31,7 @@ test('mit Gewichten: Bestleistung markiert den richtigen Satz, Aufwärmsatz zäh
   });
   const o = await read(p), x = o.exs[0];
   assert.deepStrictEqual([x.sets, x.kg, x.rec, x.top, x.up], [['8', '8'], '50 bis 52,5 kg', true, 1, '+2,5 kg']);
-  assert.ok(o.gear); assert.deepStrictEqual(o.mins, [40, 40]); assert.strictEqual(o.kcals.length, 2);
+  assert.ok(o.gear); assert.deepStrictEqual(o.mins, [40, 40]); assert.strictEqual(o.kcals.length, 2); assert.deepStrictEqual(o.setv, [400, 420]);
 });
 test('älteres Training: keine Erholung und keine Wochenpunkte', async p => {
   await p.evaluate(() => {

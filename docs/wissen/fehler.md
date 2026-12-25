@@ -97,6 +97,10 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Standardwert wie eine Wahl angezeigt** (KI-Tester 2026-12-24, „16:30 Uhr“): Home zeigt `shownTime`, nie `time` direkt.
 - **Puls und Kalorien fehlten nach dem Training** (2026-12-25): Die Uhr liefert sie Sekunden später, nur die Web-Ansicht zeichnete nach. Kommt ein Wert nachträglich, die Seite neu zeichnen, solange sie offen ist (`openWorkout(sid, SH.woFresh)`).
 
+- **Farbe der Zweitflächen im Blatt unsichtbar** (2026-12-25): `HomeTile.button` ist im Dunkeln so hell wie eine Karte im Blatt. Kleine Flächen auf Karten dort mit `HomeTile.track`.
+- **Seitlich wischbare Reihe in einer Listenzeile endet hart** (2026-12-25): Die Zeile schneidet vor dem Rand ab, `scrollClipDisabled` hilft nicht. `EdgeFade` blendet weich aus.
+- **Kopf oder Hanteln im Übungsbild abgeschnitten** (2026-12-25): `glowThumb` liefert Quadrate. Flächen dafür quadratisch halten, nie breit füllen.
+
 ## Datenverlust
 
 - **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.

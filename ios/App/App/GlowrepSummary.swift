@@ -145,7 +145,9 @@ struct SummaryExercises: View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 HomeSectionTitle(text: list.count == 1 ? "Deine Übung" : "Deine Übungen")
-                if list.count == 1 || typeSize >= .xxxLarge {
+                if list.count == 1, let one = list.first, typeSize < .xxxLarge {
+                    SummaryExercise(node: one, wide: true)
+                } else if list.count == 1 || typeSize >= .xxxLarge {
                     ForEach(list, id: \.uid) { SummaryExercise(node: $0) }
                 } else if list.count == 2 {
                     TileGrid { ForEach(list, id: \.uid) { SummaryExercise(node: $0) } }
@@ -158,7 +160,7 @@ struct SummaryExercises: View {
                         .scrollTargetLayout()
                     }
                     .scrollTargetBehavior(.viewAligned)
-                    .scrollClipDisabled()
+                    .modifier(EdgeFade())
                     .fixedSize(horizontal: false, vertical: true)   // ohne feste Höhe wird die Seite unscharf (118)
                 }
             }
@@ -166,15 +168,47 @@ struct SummaryExercises: View {
     }
 }
 
+// Die Listenzeile schneidet seitlich ab, noch vor dem Bildschirmrand. Weich ausblenden, wo es weitergeht, statt harter Kante.
+struct EdgeFade: ViewModifier {
+    @State private var before = false
+    @State private var after = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .onScrollGeometryChange(for: [Bool].self) { g in
+                    [g.contentOffset.x > 2, g.contentOffset.x + g.containerSize.width < g.contentSize.width - 2]
+                } action: { _, v in
+                    withAnimation(.easeOut(duration: 0.15)) { before = v[0]; after = v[1] }
+                }
+                .mask { fade }
+        } else {
+            content.mask { fade }
+        }
+    }
+
+    private var fade: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+            Color.black
+            LinearGradient(colors: [.black, after ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+        }
+    }
+}
+
 struct SummaryExercise: View {
     let node: UINode
+    var wide = false            // einzige Übung: Bild links, Text rechts. Das Bild ist quadratisch und bleibt so immer ganz
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let sets: [String] = node.strings("sets")
         let top: Int = Int(node.num("top") ?? -1)
-        VStack(alignment: .leading, spacing: 0) {
+        let lay: AnyLayout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 4)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        lay {
             ExerciseShot(ex: node.str("ex") ?? "")
-                .frame(maxWidth: .infinity).frame(height: 140)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: wide ? 150 : 320)
                 .background(HomeTile.tray)
                 .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
@@ -188,7 +222,7 @@ struct SummaryExercise: View {
                         Text(r).font(.subheadline.weight(.semibold)).monospacedDigit()
                             .foregroundStyle(i == top ? Color(uiColor: .systemBackground) : Glow.ink)
                             .padding(.horizontal, 8).frame(minWidth: 32, minHeight: 28)
-                            .background(i == top ? Glow.ink : HomeTile.button, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .background(i == top ? Glow.ink : scheme == .dark ? HomeTile.track : HomeTile.button, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                 }
                 .padding(.top, 7)
@@ -230,6 +264,8 @@ struct ExerciseShot: View {
         .accessibilityHidden(true)
         .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
             guard !ex.isEmpty, engine.ready else { return }
+            // Hell/Dunkel gewechselt: Die Webseite dahinter stellt ihre Farben erst kurz danach um
+            if image != nil { try? await Task.sleep(nanoseconds: 600_000_000) }
             for _ in 0..<6 {
                 let code: String = "window.glowThumb?{u:glowThumb(\(jsString(ex)),480)}:null"
                 let o: [String: Any]? = await engine.json(code) as? [String: Any]
@@ -256,8 +292,9 @@ struct SummaryTiles: View {
         var out: [Kind] = []
         if node.str("date") == HealthDay.today, coach.today?.strain.value != nil { out.append(.strain) }
         if (node.num("vol") ?? 0) > 0 { out.append(.volume) }
-        if (node.num("kcal") ?? 0) >= 20 { out.append(.kcal) }   // darunter ist der Wert nicht aussagekräftig
-        if out.count < 2, bars("mins").count > 1 { out.append(.time) }
+        // Unter 20 kcal sagt der Wert nichts aus. Kacheln nur mit Grafik, sonst bleibt neben der Figur eine leere Fläche
+        if (node.num("kcal") ?? 0) >= 20, hasHours || bars("kcals").count > 2 { out.append(.kcal) }
+        if out.count < 2, bars("mins").count > 2 { out.append(.time) }
         return out
     }
 
@@ -275,7 +312,7 @@ struct SummaryTiles: View {
                 } else {
                     TileGrid {
                         SummaryMuscles(node: node)
-                        VStack(spacing: HomeTile.gap) { ForEach(side, id: \.self) { tile($0) } }
+                        VStack(spacing: HomeTile.gap) { ForEach(side, id: \.self) { tile($0, height: side.count == 1 ? 150 : 48) } }
                     }
                 }
             }
@@ -287,9 +324,11 @@ struct SummaryTiles: View {
         }
     }
 
+    private var hasHours: Bool { hours.count > 1 && (hours.max() ?? 0) > 0 }
+
     private func bars(_ key: String) -> [Double] { (node.raw[key] as? [NSNumber] ?? []).map(\.doubleValue) }
 
-    @ViewBuilder private func tile(_ k: Kind) -> some View {
+    @ViewBuilder private func tile(_ k: Kind, height: CGFloat = 48) -> some View {
         switch k {
         case .strain:
             Button(action: openStrain) { StrainTile(value: coach.today?.strain.value ?? 0, target: coach.today?.strainTarget) }
@@ -297,20 +336,28 @@ struct SummaryTiles: View {
                 .accessibilityHint("Öffnet die Belastung")
         case .volume:
             let v = VolumeText.parts(node.num("vol") ?? 0)
-            ValueTile(value: v.0, unit: v.1, label: "bewegt") { past(bars("hist")) }
+            // Erst ab drei Trainings sind Balken zum Vergleichen da, vorher das Gewicht je Satz
+            let list: [Double] = bars("hist"), sets: [Double] = bars("setv")
+            if list.count > 2 {
+                ValueTile(value: v.0, unit: v.1, label: "bewegt") { past(list, height) }
+            } else {
+                ValueTile(value: v.0, unit: v.1, label: sets.count > 1 ? "bewegt, je Satz" : "bewegt") {
+                    if sets.count > 1 { SetBars(values: sets, height: height) }
+                }
+            }
         case .kcal:
             ValueTile(value: "\(Int(node.num("kcal") ?? 0))", unit: "kcal", label: node.bool("est") ? "geschätzt" : "verbraucht") {
-                if hours.count > 1, (hours.max() ?? 0) > 0 { HourBars(hours: hours, on: trained) } else { past(bars("kcals")) }
+                if hasHours { HourBars(hours: hours, on: trained, height: height) } else { past(bars("kcals"), height) }
             }
         case .time:
-            ValueTile(value: "\(SummaryHero.minutes(node))", unit: "min", label: duration) { past(bars("mins")) }
+            ValueTile(value: "\(SummaryHero.minutes(node))", unit: "min", label: duration) { past(bars("mins"), height) }
         }
     }
 
     // die letzten Male, dieses Training dunkel
-    @ViewBuilder private func past(_ list: [Double]) -> some View {
-        if list.count > 1 {
-            DayBars(bars: list.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element) }, on: "\(list.count - 1)", height: 48)
+    @ViewBuilder private func past(_ list: [Double], _ height: CGFloat) -> some View {
+        if list.count > 2 {
+            DayBars(bars: list.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element) }, on: "\(list.count - 1)", height: height)
         }
     }
 
@@ -331,10 +378,28 @@ struct SummaryTiles: View {
     }
 }
 
+// Bewegtes Gewicht je Satz in der Reihenfolge des Trainings, der schwerste Satz dunkel
+struct SetBars: View {
+    let values: [Double]
+    let height: CGFloat
+    var body: some View {
+        let peak: Double = max(1, values.max() ?? 1)
+        let best: Int? = values.firstIndex(of: peak)
+        HStack(alignment: .bottom, spacing: values.count > 10 ? 3 : 5) {
+            ForEach(Array(values.enumerated()), id: \.offset) { i, v in
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(i == best ? Glow.ink : HomeTile.track)
+                    .frame(maxWidth: .infinity).frame(height: 3 + (height - 3) * CGFloat(v / peak))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // Kalorien über den Tag, die Stunden des Trainings dunkel
 struct HourBars: View {
     let hours: [Double]           // ab 0 Uhr
     let on: ClosedRange<Int>?
+    var height: CGFloat = 48
     var body: some View {
         let first: Int = min(8, on?.lowerBound ?? 8, max(0, hours.count - 2))
         let list: [(Int, Double)] = Array(hours.enumerated().map { ($0.offset, $0.element) }.dropFirst(first))
@@ -344,10 +409,10 @@ struct HourBars: View {
                 ForEach(list, id: \.0) { h, v in
                     let mine: Bool = on?.contains(h) ?? false
                     RoundedRectangle(cornerRadius: 3, style: .continuous).fill(mine ? Glow.ink : HomeTile.track)
-                        .frame(maxWidth: .infinity).frame(height: 3 + 41 * CGFloat(v / peak))
+                        .frame(maxWidth: .infinity).frame(height: 3 + (height - 7) * CGFloat(v / peak))
                 }
             }
-            .frame(height: 44, alignment: .bottom)
+            .frame(height: height - 4, alignment: .bottom)
             HStack {
                 Text("\(first)\u{00A0}Uhr")
                 Spacer(minLength: 4)
@@ -447,7 +512,17 @@ struct SummaryMuscles: View {
     static func names(_ node: UINode) -> (main: [String], help: [String]) {
         let m: Set<String> = ids(node, "main"), h: Set<String> = ids(node, "help").subtracting(m)
         let order = MuscleRecoveryData.order
-        return (order.filter { m.contains($0.0) }.map { $0.1 }, order.filter { h.contains($0.0) }.map { $0.1 })
+        // Am meisten trainierte Muskeln zuerst, bei Gleichstand die feste Reihenfolge
+        let load: [String: Any] = node.raw["mus"] as? [String: Any] ?? [:]
+        func rank(_ ids: Set<String>) -> [String] {
+            let rows: [(name: String, load: Double, at: Int)] = order.enumerated().compactMap { i, o in
+                guard ids.contains(o.0) else { return nil }
+                let most: Double = o.2.compactMap { (load[$0] as? NSNumber)?.doubleValue }.max() ?? 0
+                return (name: o.1, load: most, at: i)
+            }
+            return rows.sorted { $0.load != $1.load ? $0.load > $1.load : $0.at < $1.at }.map(\.name)
+        }
+        return (rank(m), rank(h))
     }
 
     private static func ids(_ node: UINode, _ key: String) -> Set<String> {
@@ -511,7 +586,6 @@ struct TrainingNote: View {
             let w = t.str("wd").map { "am \($0)" } ?? "nächstes Mal"
             out.append("\(n): \(w) \(ProfileEditor.fmt(kg)) kg versuchen, du hast alle Sätze geschafft.")
         }
-        if out.isEmpty { out.append("Geschafft. Jede Einheit bringt dich deinem Ziel näher.") }
         return out.joined(separator: " ")
     }
 
@@ -550,18 +624,21 @@ struct TrainingNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Fürs nächste Mal").font(.body.weight(.semibold))
-                Text(text ?? facts).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity)
-                if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(.tertiary).padding(.top, 2) }
+            if !facts.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Fürs nächste Mal").font(.body.weight(.semibold))
+                    Text(text ?? facts).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity)
+                    if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(.tertiary).padding(.top, 2) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(TileBack())
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .modifier(TileBack())
             if let n = note {
                 week(n)
             }
         }
         .task(id: node.str("sid") ?? "") {
+            guard !facts.isEmpty else { return }
             let key = (node.str("sid") ?? "") + "|" + facts
             if let c = Self.cache[key] { text = c; byAI = true; return }
             if let r = await CeladoAI.rephrase(facts) {

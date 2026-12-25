@@ -637,7 +637,7 @@ struct LiveWorkout: View {
     @ViewBuilder private func allDone(_ m: LWModel) -> some View {
         let addFirst = m.free || !m.any
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            PageSay(fact: m.free ? "Was kommt als Nächstes?" : "Alles geschafft.",
+            PageSay(fact: m.free ? "Was kommt als Nächstes?" : "Deine Übungen sind geschafft.",
                     meaning: m.free ? "Wähle eine Übung oder schließ das Training ab." : "Du kannst noch etwas dranhängen oder abschließen.", size: saySize)
             if addFirst {
                 Button("Übung wählen") { act("GW.addEx()") }.buttonStyle(NowPrimaryStyle())

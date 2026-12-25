@@ -1575,7 +1575,7 @@ struct SectionHeader: View {
         HStack {
             Text(node.str("text") ?? "")
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
                 .textCase(nil)
             Spacer()
             if let act = node.str("act") {
