@@ -3229,9 +3229,15 @@ struct DotsView: View {
 
 // MARK: - Pause-Timer, Meldungen, Erfolge
 
+// Schwebende Leisten bei sehr großer Schrift: Knöpfe unter die Zeit statt daneben, sonst brechen Zeit und Wörter mittendrin um
+func barLayout(_ size: DynamicTypeSize) -> AnyLayout {
+    size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+}
+
 struct TimerBar: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var held = false
     @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
@@ -3243,37 +3249,45 @@ struct TimerBar: View {
             let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
             let pct = left.map { 1 - Double(max(0, $0)) / total } ?? (node.num("pct") ?? 0)
             let c: Color = (left ?? 1) < 0 ? .red : theme.day
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().stroke(c.opacity(0.2), lineWidth: 4)
-                    Circle().trim(from: 0, to: max(0.001, min(1, pct)))
-                        .stroke(c, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.25), value: pct)
+            barLayout(typeSize) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle().stroke(c.opacity(0.2), lineWidth: 4)
+                        Circle().trim(from: 0, to: max(0.001, min(1, pct)))
+                            .stroke(c, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.25), value: pct)
+                    }
+                    .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(left.map(restText) ?? (node.str("time") ?? ""))
+                            .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
+                            .contentTransition(.numericText(countsDown: true))
+                            .lineLimit(1).fixedSize()   // nie „1:3/5“
+                        if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    }
                 }
-                .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(left.map(restText) ?? (node.str("time") ?? ""))
-                        .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
-                        .contentTransition(.numericText(countsDown: true))
-                    if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                HStack(spacing: 12) {
+                    Button("+15 s") {
+                        if held { held = false; return }
+                        engine.tap(node.str("plus"))
+                    }
+                    .glowStyle(prominent: false, floating: true).controlSize(.small)
+                    // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                        held = true
+                        Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        engine.js("GW.restSave()")
+                    })
+                    .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
+                    Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true, floating: true).controlSize(.small)
                 }
-                Spacer()
-                Button("+15 s") {
-                    if held { held = false; return }
-                    engine.tap(node.str("plus"))
-                }
-                .glowStyle(prominent: false, floating: true).controlSize(.small)
-                // lange drücken: diese Pausenlänge für die Übung merken (Jonas 2026-12-08)
-                .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
-                    held = true
-                    Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); held = false }
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    engine.js("GW.restSave()")
-                })
-                .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
-                Button("Weiter") { engine.tap(node.str("skip")) }.glowStyle(prominent: true, floating: true).controlSize(.small)
+                .lineLimit(1).fixedSize()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .glassCard(cornerRadius: 22)
@@ -4129,22 +4143,27 @@ struct LiveBar: View {
     let node: UINode
     var timer: UINode? = nil
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        HStack(spacing: 10) {
+        let big: Bool = typeSize.isAccessibilitySize
+        let lay: AnyLayout = big && timer != nil ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        lay {
             Button { engine.tap(node.str("act")) } label: {
                 HStack(spacing: 12) {
                     if let t = timer { RestRing(node: t, side: 44) } else { LiveThumb(node: node, side: 44) }
                     VStack(alignment: .leading, spacing: 1) {
                         if let t = timer {
-                            RestLeft(node: t).font(.title3.weight(.bold))
+                            RestLeft(node: t).font(.title3.weight(.bold)).lineLimit(1).fixedSize()
                             RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         } else {
-                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            // große Schrift: Name in zwei Zeilen, darunter die Zeit statt des nächsten Satzes
+                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(big ? 2 : 1)
+                            if big { LiveElapsed(node: node).font(.title3.weight(.bold)).lineLimit(1) }
+                            else { Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     }
                     Spacer(minLength: 6)
-                    if timer == nil { LiveElapsed(node: node).font(.title3.weight(.bold)) }
+                    if timer == nil, !big { LiveElapsed(node: node).font(.title3.weight(.bold)) }
                 }
                 .contentShape(Rectangle())
             }
@@ -4155,6 +4174,7 @@ struct LiveBar: View {
                 LiveStopButton(node: node, side: 34)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
