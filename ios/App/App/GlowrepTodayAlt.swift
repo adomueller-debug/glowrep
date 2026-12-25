@@ -174,11 +174,16 @@ struct TodayAltSheet: View {
                 .buttonStyle(TilePress())
             }
         }
-        RowCard(data: ["In Worten beschreiben"], id: \.self) { t in
-            Button {
-                leave(.ask(""))
-            } label: { LineRow(title: t, sub: "Zum Beispiel: heute lieber kurz und nur Arme", symbol: "text.bubble", chevron: true) }
-            .buttonStyle(.plain)
+        LineCard {
+            OpenRow(title: "Lieber Sport", sub: "Zum Beispiel Joggen, Rad oder Schwimmen", symbol: "figure.run") {
+                dismiss()
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    engine.js("(function(){try{S.selDate=today();openAct(null,'day');}catch(e){}})()")
+                }
+            }
+            RowLine()
+            OpenRow(title: "In Worten beschreiben", sub: "Zum Beispiel: heute lieber kurz und nur Arme", symbol: "text.bubble") { leave(.ask("")) }
         }
         SmallPrint("Gilt nur für heute, dein Plan bleibt, wie er ist.")
     }

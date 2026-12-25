@@ -4,14 +4,54 @@ import SwiftUI
 enum Plates {
     static let sizes: [Double] = [25, 20, 15, 10, 5, 2.5, 1.25]
 
+    // Bis zwei Stellen: eine 1,25er Scheibe darf nicht als 1,3 dastehen
+    static func num(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "de_DE"))) }
+    static func kg(_ v: Double) -> String { num(v) + "\u{00A0}kg" }
+
     // Schwerste Scheibe zuerst. rest = was sich mit üblichen Scheiben nicht stecken lässt (je Seite)
-    static func perSide(_ total: Double, bar: Double) -> (list: [Double], rest: Double) {
+    static func perSide(_ total: Double, bar: Double, sizes own: [Double] = sizes) -> (list: [Double], rest: Double) {
         var left: Double = max(0, (total - bar) / 2)
         var out: [Double] = []
-        for p in sizes {
+        for p in own.sorted(by: >) {
             while left >= p - 0.001 { out.append(p); left -= p }
         }
         return (out, left < 0.01 ? 0 : left)
+    }
+}
+
+// Welche Scheiben es im Studio gibt (bleibt auf dem iPhone)
+@MainActor
+final class PlateStore: ObservableObject {
+    static let shared = PlateStore()
+    private static let key = "glowrep.plates"
+    @Published private(set) var have: [Double]
+    init() {
+        let l: [Double] = UserDefaults.standard.array(forKey: Self.key) as? [Double] ?? []
+        have = l.isEmpty ? Plates.sizes : l
+    }
+    func set(_ p: Double, _ on: Bool) {
+        let l: [Double] = Plates.sizes.filter { $0 == p ? on : have.contains($0) }
+        guard !l.isEmpty else { return }          // ohne Scheiben lässt sich nichts rechnen
+        have = l
+        UserDefaults.standard.set(l, forKey: Self.key)
+    }
+    var text: String {
+        guard let lo = have.min(), let hi = have.max() else { return "" }
+        if have.count == Plates.sizes.count || have.count > 3 { return "Von \(Plates.kg(lo)) bis \(Plates.kg(hi)), \(have.count) Größen" }
+        return have.map(Plates.kg).joined(separator: ", ")
+    }
+}
+
+struct PlateSettings: View {
+    @ObservedObject private var store = PlateStore.shared
+    var body: some View {
+        SettingsPage {
+            PageSay(fact: "Welche Scheiben gibt es?", meaning: "celado rechnet nur mit denen, die an sind.")
+            RowCard(data: Plates.sizes, id: \.self) { p in
+                SwitchRow(title: Plates.kg(p), on: Binding(get: { store.have.contains(p) }, set: { store.set(p, $0) }))
+                    .disabled(store.have == [p])
+            }
+        }
     }
 }
 
@@ -25,6 +65,7 @@ struct PlateSheet: View {
     let start: PlateTarget
     @State private var kg: Double
     @State private var bar: Double
+    @ObservedObject private var store = PlateStore.shared
     @Environment(\.dismiss) private var dismiss
 
     init(start: PlateTarget) {
@@ -33,7 +74,7 @@ struct PlateSheet: View {
         _kg = State(initialValue: max(start.kg, start.bar))
     }
 
-    private var plan: (list: [Double], rest: Double) { Plates.perSide(kg, bar: bar) }
+    private var plan: (list: [Double], rest: Double) { Plates.perSide(kg, bar: bar, sizes: store.have) }
 
     // Gleiche Scheiben zusammengefasst: „2 mal 20 kg“
     private var groups: [(kg: Double, n: Int)] {
@@ -44,9 +85,8 @@ struct PlateSheet: View {
         return out
     }
 
-    // Bis zwei Stellen: eine 1,25er Scheibe darf nicht als 1,3 dastehen
-    private func num(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "de_DE"))) }
-    private func text(_ v: Double) -> String { num(v) + "\u{00A0}kg" }
+    private func num(_ v: Double) -> String { Plates.num(v) }
+    private func text(_ v: Double) -> String { Plates.kg(v) }
 
     private var fact: String { plan.list.isEmpty ? "Nur die Stange." : "Je Seite \(text((kg - bar) / 2))." }
     private var meaning: String { plan.list.isEmpty ? "Sie wiegt \(text(bar))." : "Mit der Stange sind das \(text(kg))." }
@@ -66,7 +106,7 @@ struct PlateSheet: View {
                     }
                     .modifier(TileBack())
                     .accessibilityElement(children: .combine)
-                    StepTile(value: num(kg), unit: "kg gesamt", step: { d in kg = min(500, max(bar, kg + Double(d) * 2.5)) }, hint: "Zurück zum Gewicht aus dem Training", edit: { kg = max(start.kg, bar) })
+                    StepTile(value: num(kg), unit: "kg gesamt", step: { d in kg = min(500, max(bar, kg + Double(d) * max(0.5, (store.have.min() ?? 1.25) * 2))) }, hint: "Zurück zum Gewicht aus dem Training", edit: { kg = max(start.kg, bar) })
                     Picker("Gewicht der Stange", selection: $bar) {
                         Text("Stange 20\u{00A0}kg").tag(20.0)
                         Text("15\u{00A0}kg").tag(15.0)
@@ -74,10 +114,9 @@ struct PlateSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: bar) { _, b in kg = max(kg, b) }
-                    if plan.rest > 0 {
-                        SmallPrint("Mit Scheiben von 1,25 bis 25\u{00A0}kg bleiben je Seite \(text(plan.rest)) übrig.")
-                    } else {
-                        SmallPrint("Gerechnet mit Scheiben von 1,25 bis 25\u{00A0}kg.")
+                    if plan.rest > 0 { SmallPrint("Mit diesen Scheiben bleiben je Seite \(text(plan.rest)) übrig.") }
+                    LineCard {
+                        PageRow(title: "Scheiben in deinem Studio", sub: store.text, symbol: "mappin.and.ellipse") { PlateSettings() }
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 30)

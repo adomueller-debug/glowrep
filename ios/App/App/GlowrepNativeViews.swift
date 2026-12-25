@@ -698,6 +698,10 @@ struct SheetScreen: View {
                 .background(Glow.bg.ignoresSafeArea())
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
             NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
+        } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "swap" }) {
+            SwapBoard(node: n).id(n.str("ex") ?? "")
+        } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "body" }) {
+            BodyIntro(step: engine.sheet?.str("sub") ?? "", kg: n.num("kg") ?? 0)
         } else if ExerciseLog.isExercise(nodes) {
             ExerciseLog(nodes: nodes, guide: guide, now: now)
         } else if let run = nodes.first(where: { $0.t == "pgRun" }) {

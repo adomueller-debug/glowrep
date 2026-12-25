@@ -789,6 +789,12 @@ struct TrainItem: Identifiable, Equatable {
     let unit: String
     let start: String?
     let goal: String?
+    var kg: Double? = nil        // Gewicht beim nächsten Mal
+    var inc: Double? = nil       // Schritt beim Steigern, nil = Übung ohne Gewicht
+    var hand = false             // Gewicht je Hantel
+    var next: String? = nil      // Übung danach, mit der sich diese abwechseln lässt
+    var pair = false
+    var spare = 0                // Minuten, die der Wechsel spart
 
     // „3 Sätze, 8 bis 12 Wdh.“
     var plan: String {
@@ -807,6 +813,10 @@ struct SetsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var typing = false
     @State private var text = ""
+    @State private var typingKg = false
+    @State private var kgText = ""
+    @State private var picture: UIImage?
+    @EnvironmentObject var engine: GlowrepEngine
     private static let rests = [30, 45, 60, 75, 90, 120, 150, 180, 240]
 
     init(item: TrainItem, save: @escaping (TrainItem) -> Void) {
@@ -818,10 +828,34 @@ struct SetsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "\(it.name).", meaning: meaning)
+                    if let img = picture {
+                        Image(uiImage: img).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity).frame(height: 190)
+                            .background(HomeTile.tray)
+                            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                            .modifier(TileBack(inset: 6))
+                            .accessibilityHidden(true)
+                    }
                     StepTile(value: "\(it.sets)", unit: it.sets == 1 ? "Satz" : "Sätze", step: { it.sets = min(10, max(1, it.sets + $0)) }, hint: "", edit: {})
                     StepTile(value: it.reps.replacingOccurrences(of: "–", with: " bis "), unit: it.unit == "s" ? "Sekunden" : "Wiederholungen",
                              step: { it.reps = Self.shift(it.reps, $0 * (it.unit == "s" ? 5 : 1)) }, hint: "Öffnet die Eingabe", edit: { text = it.reps; typing = true })
-                    StepTile(value: Self.rest(it.rest), unit: "Pause danach", step: pause, hint: "", edit: {})
+                    if it.inc != nil {
+                        StepTile(value: it.kg.map(Self.num) ?? "", unit: it.hand ? "kg je Hantel" : "kg", step: weight, hint: "Öffnet die Eingabe",
+                                 edit: { kgText = it.kg.map(Self.num) ?? ""; typingKg = true })
+                    }
+                    LineCard {
+                        if !it.pair {
+                            PickRow(title: "Pause danach", symbol: "clock", pick: restPick, options: restOptions)
+                        }
+                        if it.inc != nil {
+                            if !it.pair { RowLine() }
+                            PickRow(title: "Steigern", sub: rule, symbol: "arrow.up", pick: incPick, options: incOptions)
+                        }
+                        if let n = it.next {
+                            if !it.pair || it.inc != nil { RowLine() }
+                            SwitchRow(title: "Mit \(n) im Wechsel", sub: it.spare > 0 ? "Spart etwa \(it.spare)\u{00A0}min" : "Ohne Pause dazwischen", symbol: "arrow.left.arrow.right", on: $it.pair)
+                        }
+                    }
                     Button("Fertig") { dismiss() }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
                 }
                 .padding(.horizontal, 16).padding(.bottom, 20)
@@ -836,17 +870,39 @@ struct SetsSheet: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Übernehmen") { let t: String = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { it.reps = String(t.prefix(12)) } }
         } message: { Text("Eine Zahl oder ein Bereich wie 8–12.") }
+        .alert(it.hand ? "kg je Hantel" : "Gewicht in kg", isPresented: $typingKg) {
+            TextField("20", text: $kgText).keyboardType(.decimalPad)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Übernehmen") { if let v = ProfileEditor.num(kgText), v >= 0, v <= 500 { it.kg = v } }
+        } message: { Text("Damit startest du beim nächsten Mal.") }
+        .task {
+            if let u = await engine.json("GW.poster(\(jsString(it.ex)))") as? String { picture = GlowrepEngine.image(fromDataURL: u) }
+        }
         .onDisappear { if it != old { save(it) } }
     }
 
-    private var meaning: String {
-        guard let s = it.start else { return "Das Gewicht stellst du beim Training ein." }
-        return it.goal.map { "Du startest mit \(s), dein Ziel sind \($0)." } ?? "Du startest mit \(s)."
+    private static func num(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "de_DE"))) }
+
+    private func weight(_ n: Int) {
+        let step: Double = it.inc ?? 2.5
+        guard let now = it.kg else { it.kg = step; return }
+        it.kg = min(500, max(0, now + Double(n) * step))
     }
 
-    private func pause(_ n: Int) {
-        let next: Int? = n > 0 ? Self.rests.first { $0 > it.rest } : Self.rests.last { $0 < it.rest }
-        if let v = next { it.rest = v }
+    // „Wenn 3 mal 12 gelingen“
+    private var rule: String {
+        let top: String = it.reps.split(whereSeparator: { !$0.isNumber }).last.map(String.init) ?? ""
+        return top.isEmpty ? "Wenn alle Sätze gelingen" : "Wenn \(it.sets)\u{00A0}mal \(top) gelingen"
+    }
+
+    private var restPick: Binding<String> { Binding(get: { "\(it.rest)" }, set: { if let v = Int($0) { it.rest = v } }) }
+    private var restOptions: [[String]] { Set(Self.rests + [it.rest]).sorted().map { ["\($0)", Self.rest($0)] } }
+    private var incPick: Binding<String> { Binding(get: { "\(it.inc ?? 2.5)" }, set: { if let v = Double($0) { it.inc = v } }) }
+    private var incOptions: [[String]] { Set([0.5, 1, 1.25, 2, 2.5, 5, it.inc ?? 2.5]).sorted().map { ["\($0)", "+\u{00A0}\(Self.num($0))\u{00A0}kg"] } }
+
+    private var meaning: String {
+        guard let s = it.start else { return it.inc == nil ? "Stell ein, wie viel du machst." : "Das Gewicht gilt für das nächste Mal." }
+        return it.goal.map { "Du startest mit \(s), dein Ziel sind \($0)." } ?? "Du startest mit \(s)."
     }
 
     static func rest(_ s: Int) -> String {
@@ -983,7 +1039,7 @@ struct TrainingSheet: View {
                 PlanExercisePickSheet(key: key, have: Set(items.map(\.ex)))
             }
             .sheet(item: $open) { it in
-                SetsSheet(item: it) { new in change(new) }
+                SetsSheet(item: it) { new in change(new) }.environmentObject(engine)
             }
         }
         .task { await load() }
@@ -1055,6 +1111,9 @@ struct TrainingSheet: View {
             if old.sets != new.sets { _ = await engine.json(setJS(i, "sets", "\(new.sets)")) }
             if old.reps != new.reps { _ = await engine.json(setJS(i, "reps", new.reps)) }
             if old.rest != new.rest { _ = await engine.json(setJS(i, "rest", "\(new.rest)")) }
+            if old.kg != new.kg, let v = new.kg { _ = await engine.json(setJS(i, "kg", "\(v)")) }
+            if old.inc != new.inc, let v = new.inc { _ = await engine.json(setJS(i, "inc", "\(v)")) }
+            if old.pair != new.pair { _ = await engine.json("GW_EDIT.pair(\(jsString(key)),\(i),\(new.pair))") }
             await load()
         }
     }
@@ -1096,7 +1155,9 @@ struct TrainingSheet: View {
             return TrainItem(id: "\(ex)#\(n)", ex: ex, name: it["name"] as? String ?? ex,
                              sets: (it["sets"] as? NSNumber)?.intValue ?? 3, reps: it["reps"] as? String ?? "",
                              rest: (it["rest"] as? NSNumber)?.intValue ?? 90, unit: it["unit"] as? String ?? "",
-                             start: it["start"] as? String, goal: it["goal"] as? String)
+                             start: it["start"] as? String, goal: it["goal"] as? String,
+                             kg: (it["kg"] as? NSNumber)?.doubleValue, inc: (it["inc"] as? NSNumber)?.doubleValue, hand: it["hand"] as? Bool ?? false,
+                             next: it["next"] as? String, pair: it["pair"] as? Bool ?? false, spare: (it["save"] as? NSNumber)?.intValue ?? 0)
         }
         // nur ändern, was sich wirklich geändert hat: sonst baut die Liste nach „Fertig“ alles neu und springt
         if fresh != items {
