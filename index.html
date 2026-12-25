@@ -8283,6 +8283,8 @@ function flowOrder(src, items) {
   const keys = items.map(x => x.k), own = src ? flowPick(src, keys) : [], miss = items.filter(x => !own.some(y => y.k === x.k)).map(x => x.time ? { k: x.k, t: flowSlot(x.time) } : { k: x.k, t: x.k === 'train' || x.k === 'reha' && !keys.includes('train') ? 'n' : x.k === 'reha' ? 'd' : 'm' }), of = n => miss.filter(x => flowRank(x.k) === n);
   return flowSort(of(0).concat(own, of(1), of(2)));
 }
+// „45 min, 7 Sätze“ unter einem fertigen Training
+function flowDid(s) { const x = trSess(s), n = x.sets; return [x.min ? x.min + '\u00a0min' : '', n ? n + '\u00a0' + (n === 1 ? 'Satz' : 'Sätze') : ''].filter(Boolean).join(', ') || 'Erledigt'; }
 // Alles, was an dem Tag ansteht, auch heute Weggelassenes
 function flowRaw(dt) {
   const f = flowOf(dt) || {}, ph = phaseOn(dt), key = dayKeyFor(dt), off = [], out = [], was = f.off || [], seen = {};
@@ -8295,7 +8297,7 @@ function flowRaw(dt) {
   if (what === 'train' || off.includes('train')) {
     const k = what === 'train' ? key : f.key, D = what === 'train' ? dayDur(key, dt) : null;
     out.push({ k: 'train', kind: 'train', n: ph ? s && s.today && s.today.cut ? s.today.title : 'Ganzkörper' : k in DAYS ? dayName(k, dt) : 'Training', min: D ? mins(D.total) : ph ? ph.min : k in DAYS ? dayMin(k, dt) : 0, bare: D ? mins(D.total - D.reha) : ph ? ph.min : 0,
-      time: ph ? null : (S.profile.ovt || {})[dt] || calT('k:' + k) || cal[wd === 0 || wd === 6 ? 'we' : 'wk'] || null, done: !!(s && s.finished), started: !!(s && s.started) });
+      time: ph ? null : (S.profile.ovt || {})[dt] || calT('k:' + k) || cal[wd === 0 || wd === 6 ? 'we' : 'wk'] || null, done: !!(s && s.finished), started: !!(s && s.started), sid: s && s.finished ? sidFor(dt, key) : '', sub: s && s.finished ? flowDid(s) : '' });
   }
   if (ph && ph.reha) {
     const W = s && s.phase ? (s.wadd || []).filter(w => w.g === 'r') : [], live = W.filter(w => !warmSkipped(s, w));
@@ -8350,16 +8352,40 @@ const flowDone = () => { persist('profile'); hcClear(); try { rerender(); } catc
 window.GW_FLOW = {
   // Reihenfolge eines Tages, null bei weniger als zwei Punkten. Reha direkt nach dem Training zählt zum Training (plus)
   today(dt) {
-    const d = dt || today(), F = flowDay(d), out = [];
+    const d = dt || today(), F = flowDay(d), out = this.list(F);
+    if (out.length < 2 || out.every(x => x.kind === 'act')) return null;
+    const s = F.ph && phaseSess(d);
+    return { items: out, any: F.any, own: F.own, phase: !!F.ph, short: !!(s && s.today && s.today.cut), cut: d === today() ? flowCut((out.find(x => x.k === 'train') || {}).plus) : null };
+  },
+  // Was wirklich ansteht, ohne Weggelassenes, auch bei nur einem Punkt
+  list(F) {
+    const out = [];
     F.items.filter(x => !F.off.includes(x.k)).forEach(x => {
       const last = out[out.length - 1];
       if (x.k === 'reha' && x.t === 'd' && last && last.k === 'train') { last.plus = true; return; }
       out.push(Object.assign({}, x, x.k === 'train' ? { plus: false } : {}));
     });
     out.forEach(x => { if (x.k === 'train') { if (!x.plus && F.ph) x.min = x.bare; delete x.bare; } });
-    if (out.length < 2 || out.every(x => x.kind === 'act')) return null;
-    const s = F.ph && phaseSess(d);
-    return { items: out, any: F.any, own: F.own, phase: !!F.ph, short: !!(s && s.today && s.today.cut), cut: d === today() ? flowCut((out.find(x => x.k === 'train') || {}).plus) : null };
+    return out;
+  },
+  // Yoga-Tag aus dem Plan ohne eigenen Eintrag zählt wie eine Sportart
+  yoga(d, L) {
+    if (dayKeyFor(d) !== 'Y' || L.some(x => x.sp === 'yoga')) return L;
+    return [{ k: 'yoga', kind: 'act', id: '', sp: 'yoga', n: 'Yoga', min: 60, t: '', time: null, done: Object.values(S.sessions).some(x => x && x.date === d && x.yoga) }].concat(L);
+  },
+  // Alles Geplante von heute geschafft: die Punkte zum Abhaken-Zeigen, sonst null. Weitere fertige Trainings von heute stehen dabei
+  closed() {
+    if (liveSid()) return null;
+    const d = today(), F = flowDay(d), L = this.yoga(d, this.list(F));
+    if (L.some(x => !x.done)) return null;
+    Object.keys(S.sessions).forEach(id => { const s = S.sessions[id];
+      if (s && s.date === d && s.finished && !L.some(x => x.sid === id)) L.push({ k: 'sid:' + id, kind: 'train', n: s.day in DAYS ? dayName(s.day, d) : 'Training', min: trSess(s).min, t: '', done: true, sid: id, sub: flowDid(s) }); });
+    return L.length ? { items: L, phase: !!F.ph } : null;
+  },
+  // Ausblick auf morgen: womit der Tag beginnt, item null = frei
+  next() {
+    const d = addDays(today(), 1), F = flowDay(d), L = this.yoga(d, this.list(F)), x = L[0] || null, fit = x && x.kind === 'train' ? GW_FIT(d) || {} : {};
+    return { date: d, item: x, more: L.length > 1, phase: !!F.ph, again: !!(x && x.sp && this.yoga(today(), this.list(flowDay(today()))).some(y => y.sp === x.sp)), mus: fit.mus || {}, gear: !!fit.gear };
   },
   // Fürs Blatt „nur heute“: alle Punkte einzeln, auch weggelassene
   edit() { const F = flowDay(today()); return { items: F.items, off: F.off, phase: !!F.ph, locked: phaseWork(today()), short: !!((phaseSess(today()) || {}).today || {}).cut }; },

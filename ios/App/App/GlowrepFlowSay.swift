@@ -18,6 +18,8 @@ struct FlowItem: Identifiable, Equatable {
     var hand = false           // selbst abgehakt, lässt sich zurücknehmen
     var plus = false           // Training mit Reha direkt danach
     var days = 0               // Urlaubsblatt: an wie vielen Tagen
+    var sid = ""               // fertiges Training: seine Einheit, ein Tipp öffnet die Zusammenfassung
+    var did = ""               // „45 min, 7 Sätze“
 
     init?(_ o: [String: Any]) {
         guard let k = o["k"] as? String, let kd = (o["kind"] as? String).flatMap(Kind.init) else { return nil }
@@ -33,6 +35,8 @@ struct FlowItem: Identifiable, Equatable {
         hand = o["hand"] as? Bool ?? false
         plus = o["plus"] as? Bool ?? false
         days = (o["days"] as? NSNumber)?.intValue ?? 0
+        sid = o["sid"] as? String ?? ""
+        did = o["sub"] as? String ?? ""
     }
 
     var title: String { sport == "ski" ? "Ski fahren" : name }
@@ -79,6 +83,14 @@ struct DayFlow: Equatable {
         cut = FlowCut(o["cut"] as? [String: Any])
     }
 
+    // Tag geschafft (GW_FLOW.closed): auch ein einzelner Punkt, alle abgehakt
+    init?(closed v: Any?) {
+        guard let o = v as? [String: Any] else { return nil }
+        items = (o["items"] as? [[String: Any]] ?? []).compactMap { FlowItem($0) }
+        guard !items.isEmpty else { return nil }
+        phase = o["phase"] as? Bool ?? false
+    }
+
     var next: FlowItem? { items.first { !$0.done } }
     var train: FlowItem? { items.first { $0.kind == .train } }
     // Was groß in der Kachel steht. said: der Satz spricht über die Reihenfolge und hat den Knopf zum Abhaken.
@@ -91,6 +103,44 @@ struct DayFlow: Equatable {
     }
     // Kürzer nur vorschlagen, wenn das Training jetzt dran ist
     var hard: FlowCut? { next?.kind == .train && items.contains(where: { $0.kind == .act && $0.done }) ? cut : nil }
+}
+
+// Ausblick auf morgen (GW_FLOW.next), wenn für heute alles geschafft ist (Jonas 2026-12-25, Entwurf A)
+struct NextDay: Equatable {
+    let date: String
+    let item: FlowItem?        // womit der Tag beginnt, nil: frei
+    let more: Bool             // danach kommt noch etwas
+    let phase: Bool
+    let again: Bool            // dieselbe Sportart wie heute
+
+    init?(_ v: Any?) {
+        guard let o = v as? [String: Any], let d = o["date"] as? String else { return nil }
+        date = d
+        item = (o["item"] as? [String: Any]).flatMap { FlowItem($0) }
+        more = o["more"] as? Bool ?? false
+        phase = o["phase"] as? Bool ?? false
+        again = o["again"] as? Bool ?? false
+    }
+
+    // „Morgen fährst du wieder Ski.“
+    var say: String {
+        guard let x = item else { return "Morgen ist frei, dein Körper holt auf." }
+        switch x.kind {
+        case .act: return "Morgen \(FlowSay.doing(x, again: again))."
+        case .train: return "Morgen wartet \(x.name)."
+        case .reha: return more ? "Morgen steht zuerst deine Reha an." : "Morgen steht nur deine Reha an."
+        }
+    }
+    var title: String { item.map { "Morgen " + $0.name } ?? "Morgen frei" }
+    // „Am Vormittag“ / „19 Uhr, 90 min“. In der Ausnahme hat eine Sportart keine geplante Dauer
+    var info: String {
+        guard let x = item else { return "Zeit für Erholung" }
+        var when: String? = x.time.map(FlowSay.clock)
+        if when == nil { when = ["m": "Am Vormittag", "n": "Am Nachmittag", "a": "Am Abend"][x.slot] }
+        let long: String? = x.minutes > 0 && !(phase && x.kind == .act) ? HomeDuration.short(x.minutes) : nil
+        let both: String = [when, long].compactMap { $0 }.joined(separator: ", ")
+        return both.isEmpty ? "Egal wann" : both
+    }
 }
 
 enum FlowSay {
@@ -117,15 +167,16 @@ enum FlowSay {
     static func what(_ x: FlowItem) -> String { x.kind == .act || x.minutes <= 0 ? x.name : HomeDuration.text(x.minutes) + " " + x.name }
 
     // „spielst du Padel“
-    private static func doing(_ x: FlowItem) -> String {
+    static func doing(_ x: FlowItem, again: Bool = false) -> String {
+        let w: String = again ? "wieder " : ""
         switch x.sport {
-        case "padel", "tennis", "fussball", "basketball", "volleyball", "handball", "hockey", "badminton", "tischtennis": return "spielst du \(x.name)"
-        case "ski": return "fährst du Ski"
-        case "rad": return "fährst du Rad"
-        case "joggen": return "gehst du joggen"
-        case "wandern": return "gehst du wandern"
-        case "schwimmen": return "gehst du schwimmen"
-        default: return "steht \(x.name) an"
+        case "padel", "tennis", "fussball", "basketball", "volleyball", "handball", "hockey", "badminton", "tischtennis": return "spielst du \(w)\(x.name)"
+        case "ski": return "fährst du \(w)Ski"
+        case "rad": return "fährst du \(w)Rad"
+        case "joggen": return "gehst du \(w)joggen"
+        case "wandern": return "gehst du \(w)wandern"
+        case "schwimmen": return "gehst du \(w)schwimmen"
+        default: return "steht \(w)\(x.name) an"
         }
     }
 

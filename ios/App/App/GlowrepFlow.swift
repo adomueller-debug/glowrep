@@ -303,7 +303,7 @@ struct FlowRows: View {
 
     private func sub(_ x: FlowItem, _ s: SportSession?) -> String {
         if let s { return s.line }
-        if x.done { return "Erledigt" }
+        if x.done { return x.did.isEmpty ? "Erledigt" : x.did }
         return x.info(phase: flow.phase)
     }
 
@@ -314,7 +314,7 @@ struct FlowRows: View {
         lay {
             Button { open(x, s) } label: {
                 HStack(spacing: 13) {
-                    RowPicture(name: x.kind == .train ? train.picture(MuscleFigure.resolve(figure)) : x.picture(MuscleFigure.resolve(figure)))
+                    RowPicture(name: x.kind == .train && !x.id.hasPrefix("sid:") ? train.picture(MuscleFigure.resolve(figure)) : x.picture(MuscleFigure.resolve(figure)))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(after ? "Danach \(x.name)" : x.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
                         Text(sub(x, s)).font(.footnote).foregroundStyle(.secondary)
@@ -327,7 +327,7 @@ struct FlowRows: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityHint(s != nil ? "Öffnet die Aufzeichnung" : "Öffnet den Tag in Fitness")
+            .accessibilityHint(s != nil ? "Öffnet die Aufzeichnung" : !x.sid.isEmpty ? "Öffnet die Zusammenfassung" : "Öffnet den Tag in Fitness")
             trailing(x)
         }
         .padding(.vertical, 12)
