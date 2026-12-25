@@ -227,7 +227,7 @@ struct FactSheet: View {
                         .accessibilityHint("Öffnet die Studie im Browser")
                     }
                     VStack(spacing: 4) {
-                        if CeladoAI.available {
+                        if CeladoAI.on(.ask) {
                             Button("Frag celado dazu") { ask() }.buttonStyle(NowPrimaryStyle())
                         }
                         Button { FactStore.shared.dislike(fact); dismiss() } label: {

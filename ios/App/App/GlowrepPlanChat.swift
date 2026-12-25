@@ -530,7 +530,7 @@ enum PlanChatWords {
 
     // Apples Modell: füllt nur Listen mit erlaubten Werten. nil = kein Modell oder Fehler.
     static func ai(_ s: String) async -> [PlanQ: [String]]? {
-        guard CeladoAI.available, s.count <= 500 else { return nil }
+        guard CeladoAI.on(.plan), s.count <= 500 else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let session = CeladoAI.session(instructions: """

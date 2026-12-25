@@ -40,6 +40,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Übung tauschen mit schon erledigten Sätzen: Die alte Übung bleibt mit diesen Sätzen, die neue folgt direkt dahinter mit dem Rest (`swapKeepDone`, Test `node tests/tauschen.test.js`).
 - Ohne Verlauf schlägt der Satz die untere Wiederholungszahl aus dem Plan vor und ein vorsichtiges Startgewicht aus Körpergewicht, Muskelgruppe, Gerät und Erfahrung (`startKg`, Jonas 2026-12-24; Kurzhantel = pro Hand).
+- Tauschen (`SwapBoard`, `GW_SWAP`): vier ähnlichste Übungen mit „zu X % gleich“ (gemeinsame Muskeln, Hauptmuskel zählt mehr), nur heute oder ab jetzt immer. Die ganze Suchliste liegt hinter „Alle Übungen durchsuchen“ (`GW_SWAP.all`). Tests: `node tests/entwurf-details.test.js`.
+- Gewicht fürs nächste Mal von Hand (`S.profile.kgNext`, `nextKg`): gilt einmal, danach zählt wieder der Verlauf. „Weniger Zeit“ kürzt auf 20 oder 30 Minuten (`setDayAdj(3, min)`).
 - Beim ersten Mal übernehmen offene Sätze auch die Wiederholungen des letzten erledigten Satzes (`carryReps`). Tauschen mitten in der Übung behält Wiederholungsbereich, RIR und Pause (`s.addAs`).
 - „Training starten“ auf Home startet das Training sofort und öffnet den Trainings-Dialog. „Training ansehen“ und die Kachel „Heute“ öffnen nur Fitness.
 - Tagschlaf (`CoachNight.byDay`, Einschlafen 5–15 Uhr): Home nennt dann keine feste Schlafenszeit, der Rat passt zur Schicht, der Schlafplan verweist auf „Zeiten anpassen“.
@@ -76,8 +78,10 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Aufbau: ein Satz, Kachel Gewicht, dann je zwei Kacheln (Kraft, Trainings, Muskeln, bewegtes Gewicht, Fitnessalter, Sport, Schlaf), „Aufgefallen“, darunter Zeilen zu den Unterseiten. Der Zeitraum gilt für die ganze Seite. Wischkarten, Scheibenstapel und Bestwerte-Liste gibt es nicht mehr.
 - Muskel-Erholung: Skulpturen je Bereich, müde Muskeln schieferblau, bereite hell (`MuscleArea`, `MuscleTint`; Jonas 2026-12-25). Kein Grün, Gelb, Rot.
 - Körperwerte (Körperfett, Muskeln, Bauch, Oberarm) von Hand: `BodyStore` in `GlowrepBody.swift`, nur auf dem Gerät.
+- Alter, Größe (`BodyFacts`), BMI und Vergleichsfotos (`BodyPhotos`, Ordner BodyPhotos in Application Support) liegen nur auf dem iPhone. Alter und Größe nie in `S.profile` schreiben. Apple Health geht vor, `healthAge()` ist nur Health, `age()` nimmt sonst den eigenen Wert.
 - Wochenrückblick (`WeekReviewSheet`) steht sonntags und montags auf Home und immer in Trends. Teilen gibt nur Trainings weiter, kein Gewicht und keinen Schlaf.
 - Hantelscheiben (`GlowrepPlates.swift`): was je Seite auf die Stange kommt, bei Langhantel (20 kg) und SZ-Stange (10 kg, `barOf`). Einstieg auf der Seite der Übung und im Live-Training unter „Mehr“.
+- Welche Scheiben das Studio hat, steht in `PlateStore` (nur Gerät); gerechnet wird nur damit.
 - **Gewicht pro Woche** rechnen Plan und Trends gemeinsam über `WeightPace` (Trend der letzten 6 Wochen, ab 3 Messungen über 10 Tage).
 
 ## Plan
@@ -87,11 +91,14 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Aufbau (`GlowrepPlan.swift`, Jonas 2026-12-25): Satz mit Ziel und Woche, Ziel-Kachel mit Kurve, Woche, „Alltag anders?“, Trainings als Bildkacheln, Zeilen für alles Weitere. Verschieben, Vorlage, Ziel und Training bearbeiten sind Blätter im selben Stil. „Diese Woche ausfallen lassen“ (`GW_PLAN.skip(dt)`) betrifft nur den einen Tag und hat „Rückgängig“.
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
 - Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
+- Bewegungscheck (`GlowrepTech.swift`): Vision liest Gelenkpunkte aus der Frontkamera, kein Video wird gespeichert. Rechnen in `GlowrepTechMath.swift` (nur Foundation, Test: `bash tests/swift/technik.sh`). Kniebeuge von vorn, die anderen zwei von der Seite. Einen runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts da.
+- Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
 - Blatt mit zwei Schritten: erst der Anlass als Bildkachel, dann Zeitraum und Programm mit jedem Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (unter der Woche), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
+- Zeitraum im Kalender (`RangeCalendar`): erster Tipp Anfang, zweiter Tipp Ende. „Erinnern, wenn es weitergeht“ kommt am Morgen danach um 9 Uhr (`NowNotes.backKey`).
 - Programm ohne Geräte (20, 30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
@@ -104,12 +111,16 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Vorrat je Supplement: `stock:{n,d,b}` mit `suppStock`, `suppLeft`, `suppMerge` (index.html). `suppMerge` rechnet um, bevor das Protokoll gekürzt wird, sonst springt der Vorrat nach oben.
 - „Deine Daten“: Sicherung teilen und einspielen, Trainings als Tabelle (`tableCSV()`), zurücksetzen. Einspielen und Zurücksetzen fragen vorher nach.
 - Erinnerungen enthalten den Wochenrückblick am Sonntag um 18 Uhr (`NowNotes.weekKey`).
+- Ruhezeit (`QuietHours`): Mitteilungen kommen dann ohne Ton an, keine fällt weg. Jede neue Mitteilung ruft `QuietHours.soften` auf; die Satzpause bleibt ausgenommen.
+- Geräte im Studio (`GW_STUDIO`, `S.profile.noEq`): Ausgeschaltetes schlägt celado beim Tauschen und in neuen Plänen nicht vor, der bestehende Plan bleibt.
 - Laden, Anmelden, Einrichtung, Einführung und Health-Frage stehen in `GlowrepStart.swift`. Die Einrichtung kommt als Knoten `picks` (Schlüssel wie „wzg:muscle“ wählen das Bild) und `trainTiles` aus index.html. Tests: `node tests/einrichtung.test.js`.
 - Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur, wenn danach ein Großbuchstabe oder ein Anführungszeichen kommt, sonst bricht es bei „ca. 5“.
 
 ## Apple-KI, Siri, Kamera
 
 - Eine Stelle für die Modellwahl: `CeladoAI.session` (174). Nichts mit Kosten einschalten.
+- Jede KI-Funktion hat einen eigenen Schalter (`AIUse`). Vor einem Aufruf `CeladoAI.on(.ask)` usw. fragen, `CeladoAI.available` sagt nur, ob das iPhone es kann.
+- „Wo komme ich gerade nicht voran?“ rechnet `GW_STALL` in index.html, nicht das Modell. Die Frage steht nur da, wenn etwas stillsteht (gleiches Gewicht über 3 Trainings und 3 Wochen).
 - Frag celado mit Trainingstagebuch und Wochenplan (172), Sprache und Siri (134, 171), Übung per Foto (156, 180), Kamera-Suche (173).
 
 ## Apple Watch und Widgets

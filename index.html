@@ -2595,7 +2595,9 @@ function askIdeas(tab) {
     year = { q: 'Wie viel habe ich dieses Jahr trainiert?', k: 'stats', a: 'jahr' }, bw = hasBw ? { q: 'Wie hat sich mein Gewicht verändert?', k: 'bw', a: '' } : null,
     rec = { q: 'Welche Bestwerte hatte ich diesen Monat?', k: 'rec', a: 'monat' };
   const tc = top ? (catsOf(top) || [])[0] : null, log = tc ? { q: 'Wann habe ich zuletzt ' + tc + ' trainiert?', k: 'log', a: tc } : null;
-  const by = { home: [week, log, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: [rec, ex(top), log, year], setup: [bw, month, ex(top)] };
+  // Nur anbieten, wenn wirklich etwas stillsteht (nur iPhone-App, dort gibt es die Karte dazu)
+  let stall = null; try { if (window.GLOWREP_SWIFTUI && GW_STALL.find()) stall = { q: 'Wo komme ich gerade nicht voran?', k: 'stall', a: '' }; } catch (e) { }
+  const by = { home: stall ? [week, stall, bw, ex(top)] : [week, log, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: stall ? [stall, rec, ex(top), log] : [rec, ex(top), log, year], setup: [bw, month, ex(top)] };
   return (by[tab] || [ex(top), month, bw, rec]).filter(Boolean);
 }
 // Übungen mit tiefer oder schneller Kniebeugung (Kniebeuge, Ausfallschritt, Sprünge, Beinstrecker)
@@ -4903,7 +4905,7 @@ function openWorkout(sid, fresh) {
     const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
     const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day, s.date) : 'Training', focus: '', when: when2,
-      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
+      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, hr: s.hr && s.hr.avg ? +s.hr.avg : null, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
       hist: sessionsSorted().filter(([, x]) => x.day === s.day && x.date <= s.date).map(([, x]) => Math.round(trSess(x).vol)).filter(v => v > 0).slice(-4),
       recs: rec.map(x => ({ ex: x.ex, n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)

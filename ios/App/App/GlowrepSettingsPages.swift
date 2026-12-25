@@ -376,6 +376,15 @@ struct ReminderSettings: View {
     @State private var trainTime = ""
     @Environment(\.scenePhase) private var phase
 
+    @AppStorage(QuietHours.onKey) private var quiet = false
+    @AppStorage(QuietHours.fromKey) private var quietFrom = QuietHours.standard.from
+    @AppStorage(QuietHours.toKey) private var quietTo = QuietHours.standard.to
+
+    private func clock(_ m: Binding<Int>) -> Binding<Date> {
+        Binding(get: { Calendar.current.date(bySettingHour: m.wrappedValue / 60, minute: m.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
+                set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); m.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0) })
+    }
+
     private var count: Int { [train, bed, week, supps.notify && !supps.items.isEmpty].filter { $0 }.count }
     private var times: String {
         let t = Set(supps.items.flatMap(\.times)).sorted()
@@ -403,6 +412,15 @@ struct ReminderSettings: View {
                 RowLine()
                 SwitchRow(title: "Wochenrückblick", sub: "Sonntag, 18:00\u{00A0}Uhr", symbol: "chart.bar", on: $week)
             }
+            LineCard {
+                SwitchRow(title: "Ruhezeit", sub: quiet ? "Mitteilungen kommen ohne Ton" : "Nachts ohne Ton", symbol: "bell.slash", on: $quiet)
+                if quiet {
+                    RowLine()
+                    TimeRow(title: "Von", time: clock($quietFrom))
+                    RowLine()
+                    TimeRow(title: "Bis", time: clock($quietTo))
+                }
+            }
             SmallPrint("Bei Supplementen tippst du direkt in der Mitteilung auf „Genommen“.")
         }
         .task {
@@ -411,6 +429,12 @@ struct ReminderSettings: View {
             trainTime = await engine.json("calTimes().wk") as? String ?? ""
         }
         .onChange(of: phase) { _, p in if p == .active { Task { status = await GlowrepReminders.shared.status() } } }
+        // Schon geplante Mitteilungen mit der neuen Ruhezeit neu anlegen
+        .onChange(of: "\(quiet)\(quietFrom)|\(quietTo)") { _, _ in
+            supps.setNotify(supps.notify, engine)
+            SleepPlan.refresh()
+            Task { await NowNotes.schedule(engine, force: true) }
+        }
         .onChange(of: "\(train)\(bed)\(week)") { _, _ in
             Task {
                 if status == "ask", train || bed || week {
@@ -442,6 +466,9 @@ struct DataSettings: View {
     @State private var state = "synced"
     @State private var trainings = 0
     @State private var weights = 0
+    @ObservedObject private var photos = BodyPhotos.shared
+    @ObservedObject private var bodyStore = BodyStore.shared
+    private var measured: Int { bodyStore.all.values.reduce(0) { $0 + $1.count } }
     @State private var picking = false
     @State private var backup: String?
     @State private var reset = false
@@ -461,7 +488,9 @@ struct DataSettings: View {
             LineCard {
                 LineRow(title: "Trainings") { Text("\(trainings)").monospacedDigit().foregroundStyle(.secondary) }
                 RowLine()
-                LineRow(title: "Gewicht gemessen") { Text("\(weights)").monospacedDigit().foregroundStyle(.secondary) }
+                LineRow(title: "Messungen", sub: "Gewicht und Körperwerte") { Text("\(weights + measured)").monospacedDigit().foregroundStyle(.secondary) }
+                RowLine()
+                LineRow(title: "Fotos", sub: "Nur auf diesem iPhone") { Text("\(photos.shots.count)").monospacedDigit().foregroundStyle(.secondary) }
             }
             Button("Alles zurücksetzen") { reset = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
             SmallPrint("Das löscht alle Trainings, Ziele und Gewichte. Dein Konto bleibt.")
@@ -519,13 +548,13 @@ struct AISettings: View {
     @State private var feedback = AIFeedback.all
     @Environment(\.scenePhase) private var phase
 
-    private static let uses: [(String, String, String)] = [
-        ("sparkles", "Frag celado", "Antworten und Plan ändern"),
-        ("camera", "Geräte erkennen", "Per Foto im Studio"),
-        ("doc.text", "Pläne lesen", "Aus Foto, PDF oder Text"),
-        ("mic", "Sätze eintragen", "Per Sprache, auch mit Siri"),
-        ("bandage", "Beschwerden", "Du beschreibst, was weh tut"),
-    ]
+    @AppStorage(AIUse.ask.key) private var askOff = false
+    @AppStorage(AIUse.photo.key) private var photoOff = false
+    @AppStorage(AIUse.plan.key) private var planOff = false
+    @AppStorage(AIUse.voice.key) private var voiceOff = false
+    @AppStorage(AIUse.pain.key) private var painOff = false
+
+    private func not(_ b: Binding<Bool>) -> Binding<Bool> { Binding(get: { !b.wrappedValue }, set: { b.wrappedValue = !$0 }) }
 
     var body: some View {
         SettingsPage {
@@ -536,12 +565,19 @@ struct AISettings: View {
                     .buttonStyle(SoftButtonStyle())
             }
             LineCard {
-                SwitchRow(title: "Sätze auf Home", sub: "Persönlich statt vorgefertigt", symbol: "text.bubble", on: Binding(get: { !aiOff }, set: { aiOff = !$0 }))
-                ForEach(Self.uses, id: \.1) { u in
-                    RowLine()
-                    LineRow(title: u.1, sub: u.2, symbol: u.0)
-                }
+                SwitchRow(title: "Sätze auf Home", sub: "Persönlich statt vorgefertigt", symbol: "text.bubble", on: not($aiOff))
+                RowLine()
+                SwitchRow(title: "Frag celado", sub: "Antworten aus deinen Daten", symbol: "sparkles", on: not($askOff))
+                RowLine()
+                SwitchRow(title: "Geräte erkennen", sub: "Per Foto im Studio", symbol: "camera", on: not($photoOff))
+                RowLine()
+                SwitchRow(title: "Pläne verstehen", sub: "Wenn du in Worten sagst, was du willst", symbol: "doc.text", on: not($planOff))
+                RowLine()
+                SwitchRow(title: "Sätze eintragen", sub: "Per Sprache", symbol: "mic", on: not($voiceOff))
+                RowLine()
+                SwitchRow(title: "Beschwerden", sub: "Du beschreibst, was weh tut", symbol: "bandage", on: not($painOff))
             }
+            if askOff { SmallPrint("Der runde Knopf neben der Leiste unten ist damit weg. Hier schaltest du ihn wieder ein.") }
             LineCard { LineRow(title: "Mit Siri starten", sub: "„Starte mein Training in celado“", symbol: "waveform") }
             // Zeigt genau, ob und warum ein Home-Text (mit Funken) kommt oder nicht
             VStack(alignment: .leading, spacing: 10) {
@@ -603,7 +639,8 @@ struct ProfileEditor: View {
     @State private var weeks = 0
     @State private var streak = 0
     @State private var per: [Double] = []
-    @State private var age: Int?
+    @State private var ageText = ""
+    @State private var heightText = ""
     @State private var health: (Date, Double)?
     @State private var askDelete = false
 
@@ -637,7 +674,7 @@ struct ProfileEditor: View {
             Button("Konto löschen") { askDelete = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
             SmallPrint((email.isEmpty ? "" : "Angemeldet als \(email). ") + "Beim Löschen verschwinden dein Konto, alle Trainings, Ziele und Gewichte vom Server. Was in Apple Health steht, bleibt dort.")
         }
-        .modifier(KeyboardDone { saveName(); saveWeight() })
+        .modifier(KeyboardDone { saveName(); saveWeight(); saveBody() })
         .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
             Button("Konto endgültig löschen", role: .destructive) {
                 engine.closeSettings()
@@ -648,7 +685,7 @@ struct ProfileEditor: View {
             Text("Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
         }
         .task { await load() }
-        .onDisappear { saveName(); saveWeight() }
+        .onDisappear { saveName(); saveWeight(); saveBody() }
         .modifier(ProfileSaver(loaded: loaded, goal: goal, span: span, rate: rate, exp: exp, goalWeight: goalWeight))
     }
 
@@ -659,9 +696,13 @@ struct ProfileEditor: View {
                     .onSubmit(saveName).frame(maxWidth: 180, minHeight: 44).accessibilityLabel("Name")
             }
             RowLine()
-            LineRow(title: "Alter", sub: age == nil ? "Dein Geburtsdatum trägst du in Apple Health ein" : "Aus Apple Health") {
-                Text(age.map { "\($0)\u{00A0}Jahre" } ?? "Offen").foregroundStyle(.secondary).fixedSize()
+            if let a = coach.healthAge() {
+                LineRow(title: "Alter", sub: "Aus Apple Health") { Text("\(a)\u{00A0}Jahre").foregroundStyle(.secondary).fixedSize() }
+            } else {
+                NumberRow(title: "Alter", unit: "Jahre", text: $ageText)
             }
+            RowLine()
+            NumberRow(title: "Größe", unit: "cm", text: $heightText)
             RowLine()
             NumberRow(title: "Gewicht", unit: "kg", text: $weight)
             if let h = health, abs(h.1 - (Self.num(weight) ?? 0)) >= 0.1 {
@@ -713,6 +754,13 @@ struct ProfileEditor: View {
         engine.saveProfile("S.profile.name=\(jsString(n))")
     }
 
+    // Alter und Größe bleiben auf dem iPhone
+    private func saveBody() {
+        guard loaded else { return }
+        if let a = Self.num(ageText), a >= 10, a <= 100, Int(a) != BodyFacts.age { BodyFacts.setAge(Int(a)) }
+        if let h = Self.num(heightText), h >= 100, h <= 230, h != BodyFacts.height { BodyFacts.setHeight(h) }
+    }
+
     private func saveWeight() {
         guard loaded, let n = Self.num(weight), n >= 30, n <= 250 else { return }
         engine.saveProfile("if(bwNow()!==\(n)){S.profile.bw=(S.profile.bw||[]).filter(function(x){return x.d!==today();}).concat([{d:today(),kg:\(n),t:Date.now()}]);if(S.profile.bwStart==null)S.profile.bwStart=\(n);}")
@@ -729,7 +777,8 @@ struct ProfileEditor: View {
         """
         loaded = false
         draft = name
-        age = coach.age()
+        ageText = BodyFacts.age.map(String.init) ?? ""
+        heightText = BodyFacts.height.map(Self.fmt) ?? ""
         if let o = await engine.json(expr) as? [String: Any] {
             func int(_ k: String) -> Int { (o[k] as? NSNumber)?.intValue ?? 0 }
             weight = (o["bw"] as? NSNumber).map { Self.fmt($0.doubleValue) } ?? ""

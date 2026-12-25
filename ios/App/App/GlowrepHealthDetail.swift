@@ -834,7 +834,7 @@ enum SleepPlan {
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
-            content.sound = .default
+            QuietHours.soften(content, at: at)
             content.threadIdentifier = "glowrep.sleep"
             let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
             try? await c.add(UNNotificationRequest(identifier: id, content: content,

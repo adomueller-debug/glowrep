@@ -651,6 +651,29 @@ struct HomeGoalTile: View {
     }
 }
 
+// Nach dem Training (Entwurf B6): wie lange es gedauert hat, neben den letzten Malen
+struct HomeDurationTile: View {
+    let session: NowSession
+    let open: () -> Void
+    @State private var p: Double = 0
+
+    var body: some View {
+        Button(action: open) {
+            HomeSmallTile(big: AnyView(HomeCount(value: Double(session.minutes) * p, digits: 0)), unit: "min", sub: "Dauer von \(session.title)") {
+                if session.past.count > 1 {
+                    DayBars(bars: session.past.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element * p) }, on: "\(session.past.count - 1)", height: 32, top: session.past.max())
+                }
+            }
+        }
+        .buttonStyle(TilePress())
+        .modifier(HomeEnter(p: $p, delay: 0.85, duration: 0.9))
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(session.title) dauerte \(session.minutes) Minuten")
+        .accessibilityHint("Öffnet die Zusammenfassung")
+    }
+}
+
 // Weg vom Start zum Ziel, kräftig bis heute, der Punkt gleitet beim Öffnen dorthin
 private struct HomeGoalCurve: View, Animatable {
     var t: Double

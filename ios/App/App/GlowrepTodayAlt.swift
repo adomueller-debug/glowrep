@@ -317,7 +317,7 @@ enum TodayWords {
     // Apples Modell ergänzt Gruppen aus freien Worten („Oberkörper“ → Brust, Rücken, Schultern, Arme), nur wenn die
     // Wort-Erkennung schon eine Bitte um ein anderes Training gesehen hat oder das Modell sie klar erkennt.
     static func ai(_ s: String) async -> Ask? {
-        guard CeladoAI.available, s.count <= 400 else { return nil }
+        guard CeladoAI.on(.plan), s.count <= 400 else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let session = CeladoAI.session(instructions: """

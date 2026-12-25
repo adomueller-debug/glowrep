@@ -48,6 +48,10 @@ struct VitalsTrendPage: View {
     @Environment(\.openTrend) private var openTrend
     @State private var open: HealthMetric?
     @State private var add = false
+    @AppStorage(BodyFacts.heightKey) private var height: Double = 0
+    @ObservedObject private var photos = BodyPhotos.shared
+    @State private var askHeight = false
+    @State private var heightText = ""
     private var today: String { GlowrepShared.day(Date()) }
 
     var body: some View {
@@ -68,13 +72,23 @@ struct VitalsTrendPage: View {
                             ValueTile(value: ProfileEditor.fmt(last.v), unit: m.unit, label: m.title) { curve(p.suffix(12).map(\.v)) }
                         }
                     }
+                    if height > 0, let w = goal.weights.last?.1, let b = BodyFacts.bmi(w) {
+                        Button { askHeight = true } label: {
+                            ValueTile(value: ProfileEditor.fmt(b), label: "BMI") { curve(goal.weights.suffix(12).compactMap { BodyFacts.bmi($0.1) }) }
+                        }
+                        .buttonStyle(TilePress())
+                        .accessibilityHint("Größe ändern")
+                    }
                 }
-                Button { add = true } label: {
-                    LineRow(title: "Messung eintragen", sub: "Gewicht, Körperfett und Umfänge", symbol: "plus")
-                        .padding(.horizontal, 16)
-                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                LineCard {
+                    OpenRow(title: "Messung eintragen", sub: "Gewicht, Körperfett und Umfänge", symbol: "plus") { add = true }
+                    if height == 0 {
+                        RowLine()
+                        OpenRow(title: "Größe eintragen", sub: "Für den BMI", symbol: "ruler") { askHeight = true }
+                    }
+                    RowLine()
+                    PageRow(title: "Fotos vergleichen", sub: photos.shots.isEmpty ? "Bleiben nur auf deinem iPhone" : photos.shots.count == 1 ? "Ein Foto, nur auf deinem iPhone" : "\(photos.shots.count) Fotos, nur auf deinem iPhone", symbol: "camera") { BodyPhotosPage() }
                 }
-                .buttonStyle(TilePress())
                 if !rows.isEmpty {
                     HomeSectionTitle(text: "Aus der Nacht")
                     TileGrid {
@@ -101,6 +115,11 @@ struct VitalsTrendPage: View {
                 }
             }
         }
+        .alert("Wie groß bist du in cm?", isPresented: $askHeight) {
+            TextField("175", text: $heightText).keyboardType(.decimalPad)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Übernehmen") { if let v = ProfileEditor.num(heightText), v >= 100, v <= 230 { BodyFacts.setHeight(v) } }
+        } message: { Text("Deine Größe bleibt auf diesem iPhone.") }
         .trendPage("Körperwerte")
     }
 

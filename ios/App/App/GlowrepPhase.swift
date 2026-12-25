@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 // MARK: - Alltag anders? (Jonas 2026-12-24)
 // Urlaub, unterwegs, krank, verletzt oder Auszeit: für einen Zeitraum gilt ein eigenes Programm (ohne Geräte, Reha, Sportart
@@ -120,6 +121,7 @@ struct PhaseSheet: View {
     @State private var why = ""
     @State private var replaces: String?   // andere Ausnahme, die beim Übernehmen wegfällt
     @State private var ready = false
+    @AppStorage(NowNotes.backKey) private var remind = true
     @State private var busy = false
 
     private struct Input: Equatable { var kind, from, to: String; var train, min: Int; var reha: Bool; var sport: String; var edits: [String: String] }
@@ -137,6 +139,7 @@ struct PhaseSheet: View {
                         period
                         program
                         list
+                        LineCard { SwitchRow(title: "Erinnern, wenn es weitergeht", sub: "Am Morgen danach um 9:00\u{00A0}Uhr", symbol: "bell", on: $remind) }
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 20)
@@ -206,24 +209,7 @@ struct PhaseSheet: View {
     }
 
     // Bis wann? Höchstens 28 Tage
-    private var period: some View {
-        let start = Calendar.current.startOfDay(for: Date())
-        let last = Calendar.current.date(byAdding: .day, value: 27, to: from) ?? from
-        return VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 0) {
-                DatePicker("Von", selection: Binding(get: { from }, set: { moveStart($0) }), in: start..., displayedComponents: .date)
-                    .frame(minHeight: 52)
-                Divider()
-                DatePicker("Bis", selection: Binding(get: { to }, set: { to = $0; datesTouched = true }), in: from...last, displayedComponents: .date)
-                    .frame(minHeight: 52)
-            }
-            .font(.body.weight(.semibold))
-            .tint(Glow.ink)
-            .padding(.horizontal, 16)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-        }
-        .environment(\.locale, Locale(identifier: "de_DE"))
-    }
+    private var period: some View { RangeCalendar(from: $from, to: $to) { datesTouched = true } }
 
     // Was machst du trotzdem?
     private var program: some View {
@@ -340,14 +326,6 @@ struct PhaseSheet: View {
         edits[d.id] = order[(i + 1) % order.count]
     }
 
-    private func moveStart(_ d: Date) {
-        let cal = Calendar.current
-        let len = Swift.max(0, cal.dateComponents([.day], from: cal.startOfDay(for: from), to: cal.startOfDay(for: to)).day ?? 0)
-        from = d
-        to = cal.date(byAdding: .day, value: Swift.min(len, 27), to: d) ?? d
-        datesTouched = true
-    }
-
     private func choose(_ k: String) {
         guard k != picked else { return }
         picked = k
@@ -429,6 +407,10 @@ struct PhaseSheet: View {
             return
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if remind, await GlowrepReminders.shared.status() == "ask" {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        }
+        await NowNotes.schedule(engine, force: true)
         await done()
         dismiss()
     }

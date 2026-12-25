@@ -65,6 +65,11 @@ test('Stillstand: erkannt, Vorschlag übernommen; steigende Übung nicht', async
   assert.strictEqual(r.none, null); assert.strictEqual(r.x.ex, 'facepull'); assert.strictEqual(r.x.weeks, 5); assert.strictEqual(r.sets, 4); assert.strictEqual(r.reps, '10–12'); assert.ok(r.kg > 20);
 });
 
+test('Frag celado bietet „Wo komme ich nicht voran?“ nur bei Stillstand an', async p => {
+  const r = await p.evaluate(() => { window.GLOWREP_SWIFTUI = 1; const has = () => askIdeas('home').some(x => x.k === 'stall'); const a = has(); past('dbbench', [[35, 20, 10], [28, 20, 10], [14, 20, 10], [2, 20, 10]]); return [a, has(), !!GW_STALL.find(), askIdeas('home').length <= 4]; });
+  assert.deepStrictEqual(r, [false, true, true, true]);
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [n, f] of T) {
