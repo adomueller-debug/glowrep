@@ -223,32 +223,27 @@ final class ModernSpeech {
 struct VoiceLogSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var still
     @StateObject private var rec = VoiceRecorder()
-    @ObservedObject private var theme = GlowTheme.shared
     @State private var items: [VoiceItem] = []
     @State private var checked = false
     @State private var busy = false
     @State private var typing = false
-    @State private var pulse = false
     @FocusState private var focus: Bool
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                if checked { review } else { listen }
-                Spacer(minLength: 16)
-                footer
+            ScrollView {
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    if checked { review } else { listen }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 12)
+                .readableWidth()
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
+            .scrollBounceBehavior(.basedOnSize)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Training eintragen")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { rec.stop(); dismiss() } }
-            }
+            .toolbar { SheetClose { rec.stop(); dismiss() } }
+            .safeAreaInset(edge: .bottom) { footer.padding(.horizontal, 16).padding(.bottom, 8).background(Glow.bg) }
         }
         .presentationDetents([.medium, .large])
         .task {
@@ -264,96 +259,73 @@ struct VoiceLogSheet: View {
         .onDisappear { rec.stop() }
     }
 
-    // Zuhören: pulsierendes Mikrofon, Text wächst mit
-    private var listen: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(theme.day.opacity(0.18))
-                        .scaleEffect(rec.listening && pulse ? 1.25 : 1)
-                    Image(systemName: rec.listening ? "waveform" : "mic.fill")
-                        .font(.title2.weight(.semibold)).foregroundStyle(theme.day)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .frame(width: 56, height: 56)
-                .accessibilityHidden(true)
-                Text(rec.listening ? "Ich höre zu" : typing ? "Eintippen" : "Bereit")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            if typing || !rec.listening && rec.problem != nil {
-                TextField("Bankdrücken 3 mal 8 mit 60 Kilo", text: $rec.text, axis: .vertical)
-                    .font(.title3.weight(.semibold))
-                    .focused($focus)
-                    .lineLimit(2...5)
-                    .onAppear { focus = true }
-            } else {
-                Text(rec.text.isEmpty ? "Sag zum Beispiel: Bankdrücken, 3 mal 8, mit 60 Kilo." : rec.text)
-                    .font(.system(.title2, weight: .semibold))
-                    .foregroundStyle(rec.text.isEmpty ? .secondary : .primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .animation(.smooth, value: rec.text)
-            }
-            if let p = rec.problem { Text(p).font(.footnote).foregroundStyle(.secondary) }
+    // Zuhören: der Text wächst als Satz mit, darunter die Stimme als Striche
+    @ViewBuilder private var listen: some View {
+        let tippen: Bool = typing || !rec.listening && rec.problem != nil
+        PageSay(fact: tippen ? "Was hast du gemacht?" : rec.text.isEmpty ? (rec.listening ? "Ich höre zu." : "Bereit.") : rec.text,
+                meaning: tippen || rec.text.isEmpty ? "Zum Beispiel: Bankdrücken 3 mal 8 mit 60 Kilo." : "")
+            .animation(.smooth, value: rec.text)
+        if tippen {
+            TextField("Übung, Sätze, Gewicht", text: $rec.text, axis: .vertical)
+                .font(.title3)
+                .focused($focus)
+                .lineLimit(2...5)
+                .modifier(TileBack())
+                .onAppear { focus = true }
+        } else {
+            VoiceWave(on: rec.listening).modifier(TileBack())
         }
-        .onAppear {
-            guard !still else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
-        }
+        if let p = rec.problem { SmallPrint(p) }
     }
 
     // Prüfen: was die App verstanden hat
-    private var review: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(rec.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
-            if items.contains(where: { $0.ex != nil }) {
-                VStack(spacing: 0) {
-                    ForEach(items) { it in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(it.ex != nil ? it.name : "„\(it.said)“").font(.body.weight(.semibold))
-                                Text(it.ex != nil ? it.text : "Nicht im Katalog gefunden").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                            }
-                            Spacer()
-                            Button { withAnimation(.smooth) { items.removeAll { $0.id == it.id } } } label: {
-                                Image(systemName: "minus.circle").font(.title3).foregroundStyle(.secondary).frame(width: 44, height: 44)
-                            }
-                            .accessibilityLabel("\(it.name) entfernen")
+    @ViewBuilder private var review: some View {
+        let ok = items.filter { $0.ex != nil }
+        if ok.isEmpty {
+            PageSay(fact: "Das habe ich nicht verstanden.", meaning: "Sag den Namen der Übung, die Sätze und das Gewicht.")
+        } else {
+            PageSay(fact: ok.count == 1 ? "\(ok[0].name)." : "\(CountWord.of(ok.count, start: true)) Übungen verstanden.", meaning: "Soll ich das eintragen?")
+        }
+        if !items.isEmpty {
+            RowCard(items) { it in
+                HStack(spacing: 12) {
+                    ExercisePicture(ex: it.ex ?? "")
+                    LineRow(title: it.ex != nil ? it.name : "„\(it.said)“", sub: it.ex != nil ? it.text : "Nicht im Katalog gefunden") {
+                        Button { withAnimation(.smooth) { items.removeAll { $0.id == it.id } } } label: {
+                            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
-                        .padding(.vertical, 6)
-                        if it.id != items.last?.id { Divider() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(it.name) entfernen")
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 4)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            } else {
-                Text("Ich habe keine Übung erkannt. Sag den Namen der Übung, die Sätze und das Gewicht.")
-                    .font(.body).foregroundStyle(.secondary)
             }
         }
+        SmallPrint("Verstanden: „\(rec.text)“")
     }
 
     @ViewBuilder private var footer: some View {
         if checked {
             let ok = items.filter { $0.ex != nil }
-            VStack(spacing: 8) {
+            VStack(spacing: 2) {
                 if !ok.isEmpty {
-                    Button(busy ? "Wird eingetragen …" : "Eintragen") { Task { await save(ok) } }
+                    Button(busy ? "Einen Moment" : "Eintragen") { Task { await save(ok) } }
                         .buttonStyle(NowPrimaryStyle()).disabled(busy)
                 }
-                Button("Ändern") { checked = false; typing = true }
-                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                Button("Noch einmal sagen") { checked = false; typing = false; Task { await rec.start(hints: await hints()) } }.buttonStyle(PlainLinkStyle())
+                Button("Text ändern") { checked = false; typing = true }
+                    .buttonStyle(PlainLinkStyle())
             }
         } else {
-            VStack(spacing: 8) {
-                Button(busy ? "Wird erkannt …" : "Fertig") { rec.stop(); Task { await resolve() } }
+            VStack(spacing: 2) {
+                Button(busy ? "Einen Moment" : "Fertig") { rec.stop(); Task { await resolve() } }
                     .buttonStyle(NowPrimaryStyle())
                     .disabled(busy || rec.text.trimmingCharacters(in: .whitespaces).isEmpty)
                 if !typing {
                     Button("Lieber tippen") { rec.stop(); typing = true }
-                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(PlainLinkStyle())
                 } else {
                     Button("Sprechen") { typing = false; Task { await rec.start(hints: await hints()) } }
-                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(PlainLinkStyle())
                 }
             }
         }
@@ -390,15 +362,40 @@ struct VoiceLogSheet: View {
     }
 }
 
+// Stimme als Striche: ruhig, solange niemand zuhört. „Bewegung reduzieren“: stehendes Bild.
+struct VoiceWave: View {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !on || still)) { ctx in
+            let t: Double = ctx.date.timeIntervalSinceReferenceDate
+            Canvas { c, size in
+                let step: CGFloat = 7
+                let n = Int(size.width / step)
+                for i in 0..<n {
+                    let x: CGFloat = (CGFloat(i) + 0.5) * step
+                    let a: Double = sin(Double(i) * 0.55 + t * 5), b: Double = sin(Double(i) * 0.21 - t * 2.3)
+                    let h: CGFloat = on ? 8 + CGFloat(abs(a * b)) * (size.height - 8) : 8
+                    let r = CGRect(x: x - 1.5, y: (size.height - h) / 2, width: 3, height: h)
+                    c.fill(Path(roundedRect: r, cornerRadius: 1.5), with: .color(on ? Glow.ink : HomeTile.track))
+                }
+            }
+        }
+        .frame(height: 88)
+        .accessibilityHidden(true)
+    }
+}
+
 // Mikrofon-Knopf neben „Satz fertig“
 struct VoiceMicButton: View {
     @ObservedObject private var voice = VoiceLog.shared
     var body: some View {
         Button { voice.present(nil) } label: {
-            Image(systemName: "mic.fill").font(.headline).frame(width: 30, height: 30)
+            Image(systemName: "mic").font(.headline).foregroundStyle(Glow.onSoft).frame(width: 54, height: 54)
+                .background(Glow.soft, in: Circle())
+                .contentShape(Circle())
         }
-        .glowStyle(prominent: false, floating: true)
-        .buttonBorderShape(.circle)
+        .buttonStyle(TilePress())
         .accessibilityLabel("Training per Sprache eintragen")
     }
 }

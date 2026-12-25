@@ -14,6 +14,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **`case -1?`** liest Swift als `-(1?)` (135): `case .some(-1)` schreiben.
 - **Lokale Variable heißt wie eine schon gelesene Eigenschaft** (216): umbenennen.
 - **Doppelte ID in `project.pbxproj`** (36): Xcode lässt eine Datei still weg („Cannot find … in scope“). Jede ID nur einmal.
+- **„inaccessible due to private protection level“** (2026-12-25): Die Syntaxprüfung im Container merkt nicht, wenn eine zweite Datei etwas aus einer `private extension` nutzt. Vor dem Nutzen einer Eigenschaft aus einer anderen Datei nachsehen, ob sie dort `private` ist.
 - **Simulator-Build mit Watch-App** (101): kein `-sdk iphonesimulator`, nur `-destination`.
 
 ## Gesten, Scrollen, Navigation

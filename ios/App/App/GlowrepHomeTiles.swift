@@ -229,7 +229,7 @@ struct HomeTodayTile: View {
 }
 
 // Skulptur oder Objekt, gleitet beim Öffnen einmal herein und bewegt sich dann passend
-private struct HomeTray: View {
+struct HomeTray: View {
     let picture: HomeTodayInfo.Picture
     @AppStorage(MuscleFigure.key) private var setting = "auto"
     @Environment(\.colorScheme) private var scheme

@@ -33,6 +33,9 @@ struct LWItem: Identifiable {
     var sec: Double = 0            // geschätzte Dauer
     var mv: String? = nil          // „t:<Position>“: lässt sich ziehen (umsortieren, Supersatz)
     var phase = "t"                // w, t, r
+    var last: String? = nil        // derselbe Satz beim letzten Mal: „8 mal 26 kg“
+    var lastValues: [String] = []  // dieselben Werte je Feld
+    var inc: Double? = nil         // Gewichtsschritt
     var canSwap = true             // „Aufwärmsätze“ gehören zur ersten Übung und lassen sich nicht tauschen
 }
 
@@ -45,7 +48,18 @@ struct LWBlock: Identifiable {
     let to: Date?
 }
 
+// Der zuletzt abgehakte Satz
+struct LWLast: Equatable {
+    let index: Int
+    let row: Int
+    let say: String
+    let rir: Int?
+    let ask: Bool      // nach der Anstrengung fragen
+    let up: Bool       // stärker als beim letzten Mal
+}
+
 struct LWModel {
+    var last: LWLast?
     var title = ""
     var free = false
     var start: Date?
@@ -97,6 +111,10 @@ final class LiveWorkoutData: ObservableObject {
         m.dur = (o["dur"] as? [Any] ?? []).map { num($0) }
         m.any = o["any"] as? Bool ?? false
         m.skipped = Int(num(o["skipped"]))
+        if let l = o["lastSet"] as? [String: Any], let say = l["say"] as? String {
+            m.last = LWLast(index: Int(num(l["i"])), row: Int(num(l["j"])), say: say, rir: (l["rir"] as? NSNumber)?.intValue,
+                            ask: l["ask"] as? Bool ?? false, up: l["up"] as? Bool ?? false)
+        }
         m.blocks = (o["blocks"] as? [[String: Any]] ?? []).map { b in
             let g = b["g"] as? String ?? ""
             let items: [LWItem] = (b["items"] as? [[String: Any]] ?? []).map { x in
@@ -113,7 +131,8 @@ final class LiveWorkoutData: ObservableObject {
                               sets: sets, doneSets: doneSets, done: doneSets >= sets,
                               group: x["g"] as? String, groupName: x["gt"] as? String,
                               at: date(x["at"]), end: date(x["end"]), sec: num(x["sec"]),
-                              mv: g == "t" ? x["mv"] as? String : nil, phase: g, canSwap: x["swap"] as? Bool ?? true)
+                              mv: g == "t" ? x["mv"] as? String : nil, phase: g, last: x["last"] as? String, lastValues: x["lastV"] as? [String] ?? [], inc: (x["inc"] as? NSNumber)?.doubleValue,
+                              canSwap: x["swap"] as? Bool ?? true)
             }
             return LWBlock(id: g, title: b["t"] as? String ?? "", items: items,
                            ended: b["ended"] as? Bool ?? false, from: date(b["a"]), to: date(b["b"]))
@@ -158,6 +177,7 @@ struct LiveWorkout: View {
     @State private var painOpen = false
     @State private var pad: PadTarget?      // Ziffernblock für den aktuellen Satz
     @State private var restFact: Fact?     // „Gut zu wissen“ in der langen Satzpause (GlowrepFacts.swift)
+    @State private var heldRest = false
     @State private var restOver = false     // Pausenzeit abgelaufen (Uhr zählt ins Minus weiter): Figur kommt zurück
     @Environment(\.wideLayout) private var wide
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -165,45 +185,24 @@ struct LiveWorkout: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     if let m = data.model {
                         // Satz-Faden (Jonas 2026-12-14, Entwurf „ein Ding nach dem anderen“): ein Strich pro Satz
                         SetThread(model: m).id(ScrollToNow.top)
-                        // Pause steht NICHT mehr hier im Fluss: sie schob die Sätze nach unten, man tippte daneben
-                        // (KI-Tester Nachttest 2026-12-15). Sie schwebt jetzt unten an der Stelle von „Satz fertig“.
                         nowCard(m)
                         upNext(m)
-                        // Freies Training: die nächste Übung gleich hier anhängen, nicht nur über „…“ (Jonas 2026-12-19)
-                        if m.free, m.current != nil {
-                            Button { act("GW.addEx()") } label: {
-                                Label("Nächste Übung hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 2)
-                            }
-                            .glowStyle(prominent: false)
-                            .buttonBorderShape(.capsule)
-                        }
                         doneList(m)
-                        if m.skipped > 0 {
-                            Button { act("GW.unskip()") } label: {
-                                Text(m.skipped == 1 ? "1 entfernte Übung wiederherstellen" : "\(m.skipped) entfernte Übungen wiederherstellen")
-                                    .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+                        // Freies Training: die nächste Übung gleich hier anhängen, nicht nur über „…“ (Jonas 2026-12-19)
+                        VStack(spacing: 0) {
+                            if m.free, m.current != nil { Button("Nächste Übung hinzufügen") { act("GW.addEx()") } }
+                            if m.skipped > 0 {
+                                Button(m.skipped == 1 ? "1 entfernte Übung wiederherstellen" : "\(m.skipped) entfernte Übungen wiederherstellen") { act("GW.unskip()") }
                             }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
+                            // Sichtbar statt nur im …-Menü (Jonas 2026-12-14)
+                            if m.any, m.current != nil { Button("Training abschließen") { askFinish = true } }
+                            if !m.any { Button("Training beenden", role: .destructive) { askEnd = true } }
                         }
-                        if m.any, m.current != nil {
-                            Button { askFinish = true } label: {
-                                Label("Training abschließen", systemImage: "flag.checkered").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                            }
-                            .glowStyle(prominent: false)
-                            .buttonBorderShape(.capsule)
-                        }
-                        // Sichtbar statt nur im …-Menü (Jonas 2026-12-14)
-                        if !m.any {
-                            Button(role: .destructive) { askEnd = true } label: {
-                                Label("Training beenden", systemImage: "stop.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).tapArea(6)
-                            }
-                            .buttonStyle(.borderless)
-                        }
+                        .buttonStyle(PlainLinkStyle())
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 240)
                     }
@@ -224,8 +223,8 @@ struct LiveWorkout: View {
             .safeAreaInset(edge: .bottom) {
                 // Platz für „Fertig“ über der Tastatur, sonst liegt es auf dem Haken des Satzes (KI-Tester 2026-12-24)
                 if keyboard { Color.clear.frame(height: 56).allowsHitTesting(false) }
-                else if let t = engine.timer { restPanel(t) }
-                else if let m = data.model, let cur = m.current { mainButton(cur) }
+                else if let t = engine.timer { if !calm { restPanel(t) } }
+                else if floatMain, let cur = data.model?.current { mainButton(cur).padding(.horizontal, 16).padding(.bottom, 8).frame(maxWidth: 640) }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
@@ -305,19 +304,16 @@ struct LiveWorkout: View {
 
     // MARK: Pause
 
-    // Pause: schwebende Leiste unten (Ring, Restzeit, +15/Überspringen). Liegt über dem Inhalt,
-    // damit sich beim Start der Pause nichts verschiebt.
-    // Große Schrift: Knöpfe unter die Zeit, sonst wurde die Restzeit abgeschnitten (KI-Tester 2026-12-24)
-    @ViewBuilder private func restPanel(_ t: UINode) -> some View {
-        // auch auf schmalen iPhones (SE, 16e): dort brach die Zeit um und der Name wurde zu „Da-nac…“ (KI-Tester 2026-12-24)
-        let big = typeSize >= .xxxLarge || UIScreen.main.bounds.width < 380
-            || (data.model?.current?.name.count ?? 0) > 16   // lange Namen: Knöpfe darunter statt „Schräg-/bank-Br…“
-        VStack(alignment: .leading, spacing: 8) {
-            if let f = restFact, !restOver, let text = f.pause {
-                RestFact(text: text)
-                Divider()
+    // Während der Pause steht sie groß an der Stelle der Übung (Entwurf C5, Jonas 2026-12-25). Ist die Zeit um, kommt die Übung
+    // zurück und nur eine schmale Leiste bleibt unten: Zeit im Minus, länger, weiter.
+    private func restPanel(_ t: UINode) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                RestLeft(node: t).scaledFont(size: 24, weight: .semibold).fixedSize()
+                Text("Pause vorbei").font(.footnote).foregroundStyle(.secondary).fixedSize()
             }
-            restLine(t, big: big)
+            Spacer(minLength: 8)
+            RestButtons(node: t)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -329,30 +325,76 @@ struct LiveWorkout: View {
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private func restLine(_ t: UINode, big: Bool) -> some View {
-        let lay: AnyLayout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
-        lay {
-            HStack(spacing: 14) {
-                RestRing(node: t, side: 44, plain: true)
-                VStack(alignment: .leading, spacing: 0) {
-                    RestLeft(node: t).scaledFont(size: 28, weight: .semibold, design: .rounded).fixedSize()
-                    // Was nach der Pause kommt: so merkt man den Wechsel zur nächsten Übung (Jonas 2026-12-20)
-                    RestNote(node: t, text: data.model?.current.map { "Danach: \($0.name)" } ?? (t.str("label") ?? "Pause"),
-                             over: data.model?.current.map { "Pause vorbei. Jetzt: \($0.name)" } ?? "Pause vorbei")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private func restView(_ t: UINode, _ m: LWModel) -> some View {
+        let s = restSay(m)
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: s.0, meaning: s.1, size: saySize)
+            VStack(spacing: 14) {
+                RestDial(node: t)
+                HStack(spacing: 10) {
+                    Button { act("GW.restBy(-30)") } label: { Text("30\u{00A0}s weniger").modifier(SoftPill()) }
+                    Button {
+                        if heldRest { heldRest = false } else { act("GW.restBy(30)") }
+                    } label: { Text("30\u{00A0}s mehr").modifier(SoftPill()) }
+                        // Halten merkt sich die Pause für diese Übung
+                        .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                            heldRest = true
+                            Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); heldRest = false }
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            engine.js("GW.restSave()")
+                        })
+                        .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
                 }
-                .layoutPriority(1)
+                .buttonStyle(TilePress())
             }
-            if !big { Spacer(minLength: 8) }
-            RestButtons(node: t)
+            .modifier(TileBack())
+            Button("Pause beenden") { engine.tap(t.str("skip")) }.buttonStyle(NowPrimaryStyle())
+            if let l = m.last, l.ask { SetEffort(last: l) { v in act("GW.effort(\(l.index),\(l.row),\(v))") }.id("\(l.index):\(l.row)") }
+            if let it = m.current, it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }) {
+                RowCard(data: [it], id: \.id) { it in
+                    Button { openPad(it, j, 0) } label: {
+                        HStack(spacing: 12) {
+                            ExerciseThumb(image: data.thumbs[it.ex])
+                            LineRow(title: j == 0 ? it.name : "Nächster Satz", sub: Self.repsText(it.rows[j], it.fields)) {
+                                if let kg = Self.kgText(it, j) { Text(kg).monospacedDigit().fixedSize() }
+                                Image(systemName: "pencil").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Öffnet den Ziffernblock")
+                }
+            }
+            if let f = restFact, let text = f.pause { RestFact(text: text).modifier(TileBack()) }
         }
     }
 
-    // Nur in Pausen ab 60 Sekunden, je Übung höchstens einmal und nur, wo genug Platz ist: Die Leiste wird höher
-    // und darf Gewicht und Wiederholungen nicht verdecken (iPhone SE und mini, große Schrift: kein Fakt)
+    private func restSay(_ m: LWModel) -> (String, String) {
+        let fact: String = m.last.map { $0.up ? "Stark, \(Self.glue($0.say))." : Self.capital(Self.glue($0.say)) + " geschafft." } ?? "Kurz durchatmen."
+        guard let it = m.current else { return (fact, "Atme durch.") }
+        guard it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }), j > 0 else { return (fact, "Atme durch, gleich kommt \(it.name).") }
+        return (fact, j == it.rows.count - 1 ? "Atme durch, gleich kommt der letzte Satz." : "Atme durch, gleich kommt Satz \(j + 1) von \(it.rows.count).")
+    }
+
+    static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+    // Zahl und Einheit bleiben zusammen
+    static func glue(_ s: String) -> String { s.replacingOccurrences(of: " kg", with: "\u{00A0}kg") }
+    static func kgText(_ it: LWItem, _ j: Int) -> String? {
+        guard let k = it.fields.firstIndex(of: "kg"), it.rows.indices.contains(j), it.rows[j].values.indices.contains(k), !it.rows[j].values[k].isEmpty else { return nil }
+        return it.rows[j].values[k] + "\u{00A0}kg"
+    }
+    static func repsText(_ r: LWRow, _ fields: [String]) -> String {
+        let parts: [String] = r.values.enumerated().compactMap { k, v in
+            let f: String = fields.indices.contains(k) ? fields[k] : ""
+            return f == "kg" || v.isEmpty ? nil : "\(v)\u{00A0}\(unitName(f))"
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    // Nur in Pausen ab 60 Sekunden, je Übung höchstens einmal
     private func showFact() async {
         guard restEnd > 0 else { restFact = nil; return }
-        guard (engine.timer?.num("total") ?? 0) >= 60, typeSize < .xxLarge, UIScreen.main.bounds.height >= 840 else { return }
+        guard (engine.timer?.num("total") ?? 0) >= 60 else { return }
         try? await Task.sleep(for: .milliseconds(500))   // erst danach weiß das Modell, welche Übung als Nächstes dran ist
         guard !Task.isCancelled, let it = data.model?.current, it.kind == "ex",
               let f = FactStore.shared.pause(it.ex, name: it.name) else { return }
@@ -361,11 +403,15 @@ struct LiveWorkout: View {
 
     private var restEnd: Double { engine.timer?.num("end") ?? 0 }
     private var calm: Bool { restEnd > 0 && !restOver }
+    // Große Schrift: „Satz fertig“ schwebt unten, sonst läge es unter dem Rand. Sonst steht es direkt unter den Werten.
+    private var floatMain: Bool { typeSize >= .xxLarge }
+    private var small: Bool { UIScreen.main.bounds.height < 700 }
+    private var saySize: CGFloat { small ? 23 : 28 }
 
     private func watchRest() async {
-        restOver = false
-        guard restEnd > 0 else { return }
         let left = restEnd / 1000 - Date().timeIntervalSince1970
+        restOver = restEnd > 0 && left <= 0
+        guard restEnd > 0 else { return }
         if left > 0 { try? await Task.sleep(for: .seconds(left)) }
         if !Task.isCancelled { restOver = true }
     }
@@ -380,7 +426,7 @@ struct LiveWorkout: View {
     private func openPad(_ it: LWItem, _ j: Int, _ k: Int) {
         let v = it.rows[j].values
         let t = PadTarget(key: "\(it.id):\(j)", index: it.index, row: j, title: "\(it.name), Satz \(j + 1) von \(it.rows.count)",
-                          fields: it.fields, values: it.fields.indices.map { v.indices.contains($0) ? v[$0] : "" }, start: k)
+                          fields: it.fields, values: it.fields.indices.map { v.indices.contains($0) ? v[$0] : "" }, last: it.lastValues, inc: it.inc, start: k)
         withAnimation(.snappy(duration: 0.25)) { pad = t }
     }
 
@@ -406,90 +452,90 @@ struct LiveWorkout: View {
 
     // MARK: Jetzt
 
-    // Übungen als Stapel (Jonas 2026-12-23): die nächste schaut dahinter hervor, die fertige fliegt nach oben weg.
+    // Die fertige Karte fliegt nach oben weg, in der Pause steht dort die Pause (Jonas 2026-12-23 und 2026-12-25).
     // ForEach statt .id: so behält die wegfliegende Karte ihren zIndex und liegt über der neuen.
     @ViewBuilder private func nowCard(_ m: LWModel) -> some View {
-        let more = !m.upcoming.isEmpty && m.current != nil
         ZStack(alignment: .top) {
-            if more {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Color(red: 0.24, green: 0.28, blue: 0.37))
-                    .frame(height: 120)
-                    .padding(.horizontal, 14)
-                    .opacity(calm ? 0 : 1)
-                    .zIndex(-10_000)
-                    .accessibilityHidden(true)
-            }
-            if m.empty {
+            if calm, let t = engine.timer, !m.empty {
+                restView(t, m).transition(.opacity).zIndex(1)
+            } else if m.empty {
                 emptyState
             } else if m.current == nil {
                 allDone(m).transition(.opacity).zIndex(Double(-m.card))
             }
-            ForEach(m.current.map { [$0] } ?? []) { it in
+            ForEach((calm ? nil : m.current).map { [$0] } ?? []) { it in
                 stage(it, m)
-                    .background(Glow.bg, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .padding(.top, more ? 10 : 0)
+                    .background(Glow.bg)
                     .transition(.workoutCard(reduceMotion: reduceMotion))
                     .zIndex(Double(-m.card))
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.55), value: m.card)
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.28), value: calm)
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.4), value: calm)
         .task(id: restEnd) { await watchRest() }
         .task(id: restEnd > 0) { await showFact() }
     }
 
-    // iPhone SE und große Schrift: niedrigere Figur, sonst liegen Wiederholungen und „+“ unter „Satz fertig“ (KI-Tester 2026-12-24)
-    private var stageHeight: CGFloat {
-        UIScreen.main.bounds.height < 700 || typeSize >= .xxxLarge ? 120 : 190
-    }
+    // iPhone SE und große Schrift: niedrigere Figur, sonst liegen Wiederholungen und „+“ unter dem Rand (KI-Tester 2026-12-24)
+    private var stageHeight: CGFloat { small || typeSize >= .xxxLarge ? 120 : 190 }
 
-    // Die eine Karte für alles, was gerade dran ist (Jonas 2026-12-23: Aufwärmen und Reha hatten eine zweite Ansicht mit
-    // stehendem Bild). Oben immer Figur, Name und Menü, darunter der Arbeitsteil: bei Übungen „Satz 2 von 3“ und die großen
-    // Werte mit − und + (Jonas 2026-12-14, Variante B), bei Aufwärmen und Reha die Dosis. Abhaken über den Knopf unten.
+    // Die eine Karte für alles, was gerade dran ist (Jonas 2026-12-23). Satz, Figur, dann der Arbeitsteil: bei Übungen die großen
+    // Werte mit − und +, bei Aufwärmen und Reha Dosis und Restzeit. Darunter der Hauptknopf und eine Zeile für alles Weitere.
     @ViewBuilder private func stage(_ it: LWItem, _ m: LWModel) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Die Figur bewegt sich direkt hier (Jonas 2026-12-20: vorher ein stehendes Bild mit Play-Knopf, das in eine
-            // zweite Übungsseite mit eigener Satz-Eingabe führte). „Anleitung“ zeigt nur Erklärung und Muskeln.
-            ZStack(alignment: .bottomTrailing) {
+        let s = stageSay(it, m)
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: s.0, meaning: s.1, size: saySize)
+            VStack(alignment: .leading, spacing: 0) {
                 ExerciseStage(exercise: it.ex)
                     .frame(maxWidth: .infinity)
-                    .frame(height: stageHeight)
-                Button { open(it) } label: {
-                    Label("Anleitung", systemImage: "list.bullet.rectangle").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.black.opacity(0.4), in: Capsule())
-                        .fixedSize()
-                }
-                .buttonStyle(.plain)
-                .padding(10)
-                .accessibilityLabel("Anleitung für \(it.name)")
-            }
-            .background(Color(red: 0.11, green: 0.13, blue: 0.19))
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            // In der Pause tritt die Figur zurück; ist die Zeit um, federt sie wieder vor
-            .scaleEffect(calm && !reduceMotion ? 0.8 : 1)
-            .opacity(calm ? 0.6 : 1)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(it.name).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Menu { nowMenu(it, m) } label: {
-                        Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
-                            .frame(width: 36, height: 36).background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    .frame(height: it.kind == "ex" || small ? stageHeight : 236)
+                    .background(HomeTile.tray)
+                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                if it.kind != "ex" {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(it.name).font(.headline)
+                        if !it.sub.isEmpty { Text(it.sub).font(.subheadline).foregroundStyle(.secondary) }
                     }
-                    .accessibilityLabel("Aktionen für \(it.name)")
-                }
-                if it.kind == "ex" { setCount(it) } else { prepHead(it) }
-                if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
-                    Label("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))", systemImage: "link")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
                 }
             }
-
-            if it.kind == "ex" { setWork(it) } else { prepWork(it, m) }
+            .modifier(TileBack(inset: 6))
+            if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
+                SmallPrint("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))")
+            }
+            if it.kind == "ex" { setWork(it) } else if it.sec >= 60, let a = it.at { PrepClock(start: a, total: it.sec) }
+            if !floatMain, engine.timer == nil { mainButton(it) }
+            if it.phase == "w", m.phase == "w" {
+                Button("Restliches Aufwärmen überspringen") { act("GW.endWarm()") }.buttonStyle(PlainLinkStyle())
+            }
+            Menu { nowMenu(it, m) } label: {
+                LineRow(title: it.kind == "ex" ? "Tauschen, Sätze, Anleitung" : "Tauschen, Anleitung", symbol: "ellipsis")
+                    .padding(.horizontal, 16)
+                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mehr zu \(it.name)")
         }
+    }
+
+    // „Bankdrücken. Satz 2 von 3, letztes Mal 8 mal 26 kg.“
+    private func stageSay(_ it: LWItem, _ m: LWModel) -> (String, String) {
+        if it.kind == "ex" {
+            guard let j = it.rows.firstIndex(where: { !$0.done }) else { return ("\(it.name).", "Alle Sätze sind geschafft.") }
+            let set: String = it.rows.count == 1 ? "Ein Satz" : "Satz \(j + 1) von \(it.rows.count)"
+            if it.rows[j].warm { return ("\(it.name).", "Erst ein leichter Satz zum Aufwärmen.") }
+            if let l = it.last { return ("\(it.name).", "\(set), letztes Mal \(Self.glue(l)).") }
+            return ("\(it.name).", "\(set), dein erstes Mal.")
+        }
+        let open: Int = (m.blocks.first { $0.id == it.phase }?.items ?? []).filter { !$0.done }.count
+        let next: String? = m.upcoming.first { $0.phase != it.phase }?.name
+        if it.phase == "w" {
+            let first: Bool = (m.blocks.first { $0.id == "w" }?.items ?? []).allSatisfy { !$0.done }
+            let n: String = open == 1 ? (first ? "Eine Übung" : "Noch eine Übung") : (first ? CountWord.of(open, start: true) : "Noch \(CountWord.of(open))") + " Übungen"
+            return ("Erst warm werden.", next.map { "\(n), dann \($0)." } ?? "\(n).")
+        }
+        return ("Zum Schluss Reha.", open == 1 ? "Eine Übung noch." : "\(CountWord.of(open, start: true)) Übungen noch.")
     }
 
     @ViewBuilder private func nowMenu(_ it: LWItem, _ m: LWModel) -> some View {
@@ -506,72 +552,10 @@ struct LiveWorkout: View {
         Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
     }
 
-    // Aufwärmen und Reha: Teil des Trainings und die Zeit bei dieser Übung, dort wo sonst „Satz 2 von 3“ steht
-    private func prepHead(_ it: LWItem) -> some View {
-        HStack(spacing: 10) {
-            Text(Self.phaseName(it.phase)).font(.headline).foregroundStyle(.secondary).fixedSize()
-            Spacer(minLength: 8)
-            if let a = it.at {
-                HStack(spacing: 4) {
-                    Image(systemName: "stopwatch").symbolA11y("stopwatch")
-                    Text(a, style: .timer).monospacedDigit().accessibilityLabel("Zeit bei dieser Übung")
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            }
-        }
-        .frame(minHeight: 34)
-    }
-
-    // Dosis groß auf derselben Fläche wie die Werte einer Übung
-    @ViewBuilder private func prepWork(_ it: LWItem, _ m: LWModel) -> some View {
-        if !it.sub.isEmpty {
-            Text(it.sub).font(.title2.weight(.semibold)).fontDesign(.rounded).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .padding(10)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        if it.phase == "w", m.phase == "w" {
-            // als echter Knopf erkennbar (KI-Tester: wirkte wie eine Textzeile)
-            Button { act("GW.endWarm()") } label: {
-                Label("Restliches Aufwärmen überspringen", systemImage: "forward.end").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-            }
-            .glowStyle(prominent: false)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-        }
-    }
-
-    @ViewBuilder private func setCount(_ it: LWItem) -> some View {
-        let j = it.rows.firstIndex(where: { !$0.done })
-        // Satzzahl direkt hier ändern: − streicht den letzten offenen Satz, + hängt einen an (Jonas 2026-12-20)
-        HStack(spacing: 10) {
-            Text(j.map { "Satz \($0 + 1) von \(it.rows.count)" } ?? "Alle Sätze erledigt")
-                .font(.headline).foregroundStyle(.secondary).fixedSize()
-            Spacer(minLength: 8)
-            Button { act("GW.fewer(\(it.index))") } label: {
-                Image(systemName: "minus").symbolA11y("minus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                    .tapArea(5)
-            }
-            .buttonStyle(.plain)
-            .disabled(it.rows.count <= 1 || j == nil)
-            .opacity(it.rows.count <= 1 || j == nil ? 0.35 : 1)
-            .accessibilityLabel("Einen Satz weniger")
-            Button { act("GW.add(\(it.index))") } label: {
-                Image(systemName: "plus").symbolA11y("plus").font(.subheadline.weight(.bold)).frame(width: 34, height: 34)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                    .tapArea(5)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Einen Satz mehr")
-        }
-    }
-
     @ViewBuilder private func setWork(_ it: LWItem) -> some View {
         let j = it.rows.firstIndex(where: { !$0.done })
         if allSets.contains(it.id) || j == nil {
-            sets(it)
+            sets(it).modifier(TileBack(inset: 14))
         } else if let j {
             let r = it.rows[j]
             VStack(spacing: 10) {
@@ -585,32 +569,12 @@ struct LiveWorkout: View {
             // Nach links wischen löscht diesen Satz (Jonas 2026-12-20), wie in der Satz-Tabelle
             .swipeReveal([
                 SwipeAction(label: "Satz löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
-            ], cornerRadius: 20)
+            ], cornerRadius: HomeTile.radius)
             .accessibilityAction(named: "Satz löschen") { act("GW.del(\(it.index),\(j))") }
-            HStack(spacing: 14) {
-                let prev = it.rows.prefix(j).filter(\.done)
-                if let last = prev.last {
-                    // Antippen öffnet alle Sätze zum Ändern, vorher tat die Zeile nichts (KI-Tester 2026-12-24)
-                    Button { withAnimation(.snappy) { _ = allSets.insert(it.id) } } label: {
-                        HStack(spacing: 5) {
-                            Text("Satz \(j) ").foregroundStyle(.secondary) + Text(Self.setText(last, it.fields)).fontWeight(.semibold)
-                            Image(systemName: "pencil").symbolA11y("pencil").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        .tapTall(12)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Öffnet alle Sätze zum Ändern")
-                }
-                Text(it.sub).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-            .font(.subheadline)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 4)
         }
     }
 
-    // Schwebender Hauptknopf unten: „Satz fertig“ bzw. „Erledigt“ (Glas nur schwebend)
+    // Hauptknopf: „Satz fertig“ bzw. „Erledigt“, daneben das Mikrofon
     @ViewBuilder private func mainButton(_ it: LWItem) -> some View {
         let j: Int? = it.kind == "ex" ? it.rows.firstIndex(where: { !$0.done }) : nil
         if it.kind != "ex" || j != nil {
@@ -619,14 +583,9 @@ struct LiveWorkout: View {
                 ticks += 1
             } label: {
                 Label(it.kind == "ex" ? "Satz fertig" : "Erledigt", systemImage: "checkmark")
-                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
             }
-            .glowStyle(prominent: true, floating: true)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(NowPrimaryStyle())
             .modifier(VoiceMicBeside())
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            .frame(maxWidth: 640)
         }
     }
 
@@ -651,66 +610,34 @@ struct LiveWorkout: View {
 
     // Leerer Plan: Training ohne Übungen gestartet
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional")
-                .font(.system(size: 34, weight: .semibold)).foregroundStyle(theme.day)
-                .frame(width: 68, height: 68)
-                .background(theme.day.opacity(0.12), in: Circle())
-            Text("Was machst du zuerst?").font(.title3.weight(.bold))
-            Text("Füge hinzu, was du gerade machst. Die Zeit läuft schon.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            VStack(spacing: 10) {
-                Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen", systemImage: "flame").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .glowStyle(prominent: true)
-                Button { act("GW.addEx()") } label: { Label("Übung", systemImage: "dumbbell").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .glowStyle(prominent: false)
-                Button { act("GW.addPrep('r')") } label: { Label("Reha und Mobilisation", systemImage: "cross.case").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .glowStyle(prominent: false)
-            }
-            .buttonBorderShape(.capsule)
-            .padding(.top, 4)
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: "Was machst du zuerst?", meaning: "Die Zeit läuft schon.", size: saySize)
+            Button("Übung wählen") { act("GW.addEx()") }.buttonStyle(NowPrimaryStyle())
+            prepRows
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    // Alles abgehakt
-    @ViewBuilder private func allDone(_ m: LWModel) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
-                .frame(width: 64, height: 64).background(Color.green, in: Circle())
-            Text(m.free ? "Was machst du als Nächstes?" : "Alles erledigt").font(.title3.weight(.bold))
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Text(m.free ? "Wähle die nächste Übung oder schließ das Training ab." : "Noch etwas dranhängen oder das Training abschließen.")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            // Direkt hier weitermachen statt über „…“ oben (Jonas 2026-12-19): im freien Training ist „Nächste Übung“
-            // der Hauptknopf, im Plan-Training „Training abschließen“.
-            let addFirst = m.free || !m.any
-            VStack(spacing: 10) {
-                Button { act("GW.addEx()") } label: {
-                    Label(m.free ? "Nächste Übung wählen" : "Übung hinzufügen", systemImage: "plus").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
-                }
-                .glowStyle(prominent: addFirst)
-                if m.any {
-                    Button { engine.closeLive(then: "openFinish()") } label: {
-                        Label("Training abschließen", systemImage: "flag.checkered").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
-                    }
-                    .glowStyle(prominent: !addFirst)
-                }
-                Menu {
-                    Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen", systemImage: "flame") }
-                    Button { act("GW.addPrep('r')") } label: { Label("Reha und Mobilisation", systemImage: "cross.case") }
-                } label: {
-                    Text("Aufwärmen oder Reha hinzufügen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).tapArea(6)
-                }
-                .foregroundStyle(.secondary)
-            }
-            .buttonBorderShape(.capsule)
-            .padding(.top, 4)
+    private var prepRows: some View {
+        RowCard(data: [("w", "Aufwärmen", "flame"), ("r", "Reha und Mobilisation", "cross.case")], id: \.0) { p in
+            Button { act("GW.addPrep('\(p.0)')") } label: { LineRow(title: p.1, symbol: p.2, chevron: true) }.buttonStyle(.plain)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    // Alles abgehakt. Im freien Training ist die nächste Übung der Hauptknopf, im Plan „Training abschließen“ (Jonas 2026-12-19).
+    @ViewBuilder private func allDone(_ m: LWModel) -> some View {
+        let addFirst = m.free || !m.any
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: m.free ? "Was kommt als Nächstes?" : "Alles geschafft.",
+                    meaning: m.free ? "Wähle eine Übung oder schließ das Training ab." : "Du kannst noch etwas dranhängen oder abschließen.", size: saySize)
+            if addFirst {
+                Button("Übung wählen") { act("GW.addEx()") }.buttonStyle(NowPrimaryStyle())
+                if m.any { Button("Training abschließen") { engine.closeLive(then: "openFinish()") }.buttonStyle(SoftButtonStyle()) }
+            } else {
+                Button("Training abschließen") { engine.closeLive(then: "openFinish()") }.buttonStyle(NowPrimaryStyle())
+                Button("Übung hinzufügen") { act("GW.addEx()") }.buttonStyle(SoftButtonStyle())
+            }
+            prepRows
+        }
     }
 
     // MARK: Als Nächstes
@@ -719,26 +646,28 @@ struct LiveWorkout: View {
         let list = m.upcoming
         if !list.isEmpty {
             let keys = list.compactMap(\.mv)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Als Nächstes").font(.title3.weight(.bold))
-                    Spacer()
-                    Text("ca. \(Self.minutes(list.reduce(0) { $0 + $1.sec }))").font(.footnote).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 4)
-                // einmal rechnen statt in jeder Zeile neu
-                let parts = Self.runs(list)
-                ForEach(Array(parts.enumerated()), id: \.element.first!.id) { n, part in
-                    let prev = n > 0 ? parts[n - 1].first?.phase : m.current?.phase
-                    if part[0].phase != prev {
-                        Text(Self.phaseName(part[0].phase)).font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 4).padding(.top, 6)
+            let phases: [String] = ["w", "t", "r"].filter { p in list.contains { $0.phase == p } }
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                ForEach(phases, id: \.self) { ph in
+                    let part: [LWItem] = list.filter { $0.phase == ph }
+                    HStack(alignment: .firstTextBaseline) {
+                        HomeSectionTitle(text: ph == phases.first ? "Als Nächstes" : Self.phaseName(ph))
+                        Spacer()
+                        Text(Self.minutes(part.reduce(0) { $0 + $1.sec })).font(.footnote).foregroundStyle(.secondary).padding(.trailing, 6)
                     }
-                    if part.count > 1 {
-                        supersetBox(part, keys: keys)
-                    } else {
-                        nextRow(part[0], keys: keys)
+                    // eine Karte je Teil, darin Zeilen; Supersätze mit kleiner Überschrift
+                    let runs = Self.runs(part)
+                    VStack(spacing: 0) {
+                        ForEach(Array(runs.enumerated()), id: \.element.first!.id) { n, run in
+                            VStack(spacing: 0) {
+                                if run.count > 1 { supersetHead(run) }
+                                ForEach(run) { it in nextRow(it, keys: keys) }
+                            }
+                            .overlay(alignment: .top) { if n > 0 { Divider().padding(.horizontal, 16) } }
+                        }
                     }
+                    .background(HomeTile.card)
+                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 }
             }
         }
@@ -753,37 +682,36 @@ struct LiveWorkout: View {
         return out
     }
 
-    @ViewBuilder private func supersetBox(_ part: [LWItem], keys: [String]) -> some View {
-        let color = theme.day
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "link").symbolA11y("link").font(.caption.weight(.bold)).foregroundStyle(color)
-                Text(part[0].groupName ?? "Supersatz").font(.subheadline.weight(.semibold))
-                Text("· im Wechsel").font(.subheadline).foregroundStyle(.secondary)
-                Spacer()
-                Button("Trennen") { act("GW.unlink([\(part.map { String($0.index) }.joined(separator: ","))])") }
-                    .font(.footnote.weight(.semibold)).buttonStyle(.borderless)
+    private func supersetHead(_ part: [LWItem]) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "link").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text("\(part[0].groupName ?? "Supersatz"), im Wechsel").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            Button { act("GW.unlink([\(part.map { String($0.index) }.joined(separator: ","))])") } label: {
+                Text("Trennen").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink).tapTall()
             }
-            .padding(.horizontal, 8).padding(.top, 4)
-            ForEach(part) { it in nextRow(it, keys: keys) }
+            .buttonStyle(.plain)
         }
-        .padding(6)
-        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 16).padding(.top, 8)
     }
 
     @ViewBuilder private func nextRow(_ it: LWItem, keys: [String]) -> some View {
         let expanded = opened.contains(it.id)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                thumb(it, side: 46)
+                thumb(it, side: 54)
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.snappy) { act("GW.focus('\(it.kind)',\(it.index))") }
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        Text(subLine(it)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if it.kind == "ex" { SetDashes(done: it.doneSets, total: it.sets).padding(.top, 3) }
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                            Text(subLine(it)).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if let kg = Self.kgText(it, it.rows.firstIndex { !$0.done } ?? 0) { Text(kg).monospacedDigit().foregroundStyle(.primary).fixedSize() }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -803,17 +731,17 @@ struct LiveWorkout: View {
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Aktionen für \(it.name)")
             }
             if expanded && it.kind == "ex" { sets(it) }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 12)
+        .background(HomeTile.card)
         // Wischen: Tauschen und Entfernen, bei Aufwärmen, Training und Reha (Jonas 2026-12-08)
         .swipeReveal((it.canSwap ? [SwipeAction(label: "Tauschen", symbol: "arrow.triangle.2.circlepath", tint: Color(uiColor: .systemGray)) { swap(it) }] : [])
-            + [SwipeAction(label: "Entfernen", symbol: "trash", tint: .red) { remove(it) }])
+            + [SwipeAction(label: "Entfernen", symbol: "trash", tint: .red) { remove(it) }], cornerRadius: 0)
         .modifier(ExerciseDragRow(mv: it.mv, keys: keys, label: it.name, drag: drag, perform: dropped))
     }
 
@@ -834,9 +762,7 @@ struct LiveWorkout: View {
     }
 
     private func subLine(_ it: LWItem) -> String {
-        guard it.kind == "ex" else { return it.sub }
-        let est = it.sec > 0 ? " · ca. \(Self.minutes(it.sec))" : ""
-        return it.doneSets > 0 ? "\(it.doneSets) von \(it.sets) Sätzen\(est)" : "\(it.sub)\(est)"
+        it.kind == "ex" && it.doneSets > 0 ? "\(it.doneSets) von \(it.sets) Sätzen" : it.sub
     }
 
     // Ergebnis des Ziehens an die Web-Logik, immer für den Tag des laufenden Trainings
@@ -848,35 +774,25 @@ struct LiveWorkout: View {
 
     // MARK: Hinzufügen und Erledigt
 
-    private var addButtons: some View {
-        HStack(spacing: 8) {
-            Button { act("GW.addEx()") } label: { Label("Übung", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
-            Button { act("GW.addPrep('w')") } label: { Label("Aufwärmen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
-            Button { act("GW.addPrep('r')") } label: { Label("Reha", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
-        }
-        .glowStyle(prominent: false)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-    }
-
     @ViewBuilder private func doneList(_ m: LWModel) -> some View {
         let list = m.finished
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Button { withAnimation(.snappy) { showDone.toggle() } } label: {
                     HStack {
-                        Text("Erledigt").font(.title3.weight(.bold)).foregroundStyle(.primary)
+                        Text("Erledigt").font(.title3.weight(.semibold)).foregroundStyle(.primary)
                         Text("\(list.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
                         Spacer()
                         Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .rotationEffect(.degrees(showDone ? 0 : -90))
                     }
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 6)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 if showDone {
-                    ForEach(list) { it in doneRow(it) }
+                    RowCard(list) { it in doneRow(it) }
                 }
             }
         }
@@ -886,14 +802,14 @@ struct LiveWorkout: View {
         let expanded = opened.contains(it.id)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Glow.ink).frame(width: 24).accessibilityHidden(true)
                 Button {
                     guard it.kind == "ex" else { return }
                     withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        Text(doneLine(it)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(doneLine(it)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -914,30 +830,20 @@ struct LiveWorkout: View {
             }
             if expanded && it.kind == "ex" { sets(it) }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.vertical, 12)
     }
 
     private func doneLine(_ it: LWItem) -> String {
         var parts: [String] = [it.kind == "ex" ? (it.sets == 1 ? "1 Satz" : "\(it.sets) Sätze") : it.sub]
         if let a = it.at, let e = it.end, e > a { parts.append(Self.clock(e.timeIntervalSince(a))) }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     // MARK: Bausteine
 
     @ViewBuilder private func thumb(_ it: LWItem, side: CGFloat) -> some View {
         Button { open(it) } label: {
-            ZStack {
-                if let img = data.thumbs[it.ex] {
-                    Image(uiImage: img).resizable().scaledToFill().accessibilityHidden(true)
-                } else {
-                    Image(systemName: it.kind == "warm" ? "flame" : "figure.strengthtraining.traditional").symbolA11y(it.kind == "warm" ? "flame" : "figure.strengthtraining.traditional").foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: side, height: side)
-            .background(Color(uiColor: .tertiarySystemFill))
-            .clipShape(RoundedRectangle(cornerRadius: side / 4, style: .continuous))
+            ExerciseThumb(image: data.thumbs[it.ex], size: side)
             .zoomSource("\(it.kind)-\(it.index)", in: zoom)
         }
         .buttonStyle(.plain)
@@ -987,8 +893,8 @@ struct LiveWorkout: View {
                     } label: {
                         Image(systemName: "checkmark").symbolA11y("checkmark").font(.headline)
                             .frame(width: 40, height: 38)
-                            .foregroundStyle(r.done ? Color.white : Color.secondary)
-                            .background(r.done ? AnyShapeStyle(Color.green) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
+                            .foregroundStyle(r.done ? Glow.onInk : Color.secondary)
+                            .background(r.done ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
                                         in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -1042,14 +948,14 @@ struct SetThread: View {
         let groups: [(done: Int, total: Int, cur: Bool)] = model.all.map { (min($0.doneSets, $0.sets), $0.sets, $0.id == model.cur) }
         let ticks = groups.reduce(0) { $0 + $1.total }
         let doneN = groups.reduce(0) { $0 + $1.done }
-        VStack(spacing: 6) {
+        VStack(spacing: 0) {
             Canvas { ctx, size in
                 guard ticks > 0 else { return }
                 let gaps = CGFloat(max(0, groups.count - 1))
                 // Breite pro Strich so, dass alles in eine Zeile passt
-                let unit = min(10, size.width / (CGFloat(ticks) * 1.75 + gaps * 1.5))
+                let unit = min(6, (size.width - 12) / (CGFloat(ticks) * 1.75 + gaps * 1.5))
                 let w = max(2, unit), gap = unit * 0.75, ggap = unit * 1.5
-                var x = (size.width - (CGFloat(ticks) * w + CGFloat(ticks - groups.count) * gap + gaps * ggap)) / 2
+                var x: CGFloat = 6
                 for g in groups {
                     for k in 0..<g.total {
                         let now = g.cur && k == g.done
@@ -1063,27 +969,10 @@ struct SetThread: View {
                 }
             }
             .frame(height: 22)
-            if model.left > 0 {
-                Text("Noch etwa \(LiveWorkout.minutes(model.left))").font(.footnote).foregroundStyle(.secondary)
-            }
         }
         .padding(.top, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(doneN) von \(ticks) Sätzen erledigt")
-    }
-}
-
-// Kleine Striche unter einer Übung: einer pro Satz
-struct SetDashes: View {
-    let done: Int
-    let total: Int
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<max(0, total), id: \.self) { k in
-                Capsule().fill(k < done ? Glow.ink : Color.secondary.opacity(0.3)).frame(width: 14, height: 3)
-            }
-        }
-        .accessibilityHidden(true)
+        .accessibilityLabel("\(doneN) von \(ticks) Sätzen erledigt" + (model.left > 0 ? ", noch etwa \(LiveWorkout.minutes(model.left))" : ""))
     }
 }
 
@@ -1100,7 +989,7 @@ struct StepTile: View {
             Button(action: edit) {
                 VStack(spacing: 0) {
                     Text(value.isEmpty ? "–" : value)
-                        .scaledFont(size: 44, weight: .semibold, design: .rounded)
+                        .scaledFont(size: 38, weight: .semibold)
                         .monospacedDigit()
                         .foregroundStyle(value.isEmpty ? .tertiary : .primary)
                         .lineLimit(1).minimumScaleFactor(0.5)
@@ -1117,16 +1006,16 @@ struct StepTile: View {
             pm("plus", 1)
         }
         .padding(10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .sensoryFeedback(.selection, trigger: value)
     }
 
     private func pm(_ sf: String, _ dir: Int) -> some View {
         Button { step(dir) } label: {
             Image(systemName: sf).symbolA11y(sf).font(.title2.weight(.medium))
-                .frame(width: 56, height: 56)
-                .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                .foregroundStyle(.primary)
+                .frame(width: 54, height: 54)
+                .background(Glow.soft, in: Circle())
+                .foregroundStyle(Glow.onSoft)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1139,7 +1028,6 @@ struct StepTile: View {
 struct ProgressCheck: View {
     let done: Int
     let total: Int
-    var color: Color = .green
     let action: () -> Void
 
     var body: some View {
@@ -1149,13 +1037,13 @@ struct ProgressCheck: View {
                 Circle().stroke(Color(uiColor: .tertiaryLabel), lineWidth: 2)
                 if total > 1 && !full {
                     Circle().trim(from: 0, to: CGFloat(done) / CGFloat(max(1, total)))
-                        .stroke(Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    if done > 0 { Text("\(done)").font(.caption2.weight(.bold)).foregroundStyle(.green).monospacedDigit() }
+                    if done > 0 { Text("\(done)").font(.caption2.weight(.bold)).foregroundStyle(Glow.ink).monospacedDigit() }
                 }
                 if full {
-                    Circle().fill(Color.green)
-                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                    Circle().fill(Glow.ink)
+                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Glow.onInk)
                 }
             }
             .frame(width: 30, height: 30)
@@ -1209,130 +1097,57 @@ struct SetCell: View {
     }
 }
 
-// Zeit-Karte: laufende Zeit groß, darunter Restzeit und der Balken je Teil (füllt sich mit)
-struct LiveClockCard: View {
-    let model: LWModel
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject private var theme = GlowTheme.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                    if let s = model.start {
-                        Text(s, style: .timer)
-                            .scaledFont(size: 44, weight: .bold, design: .rounded).monospacedDigit()
-                            .foregroundStyle(.primary)
-                    }
-                }
-                Spacer()
-            }
-            GeometryReader { g in
-                let shown = model.blocks.filter { !$0.items.isEmpty }
-                let sum = max(1, shown.reduce(0.0) { $0 + weight($1) })
-                let avail = max(0, g.size.width - CGFloat(max(0, shown.count - 1)) * 3)
-                HStack(spacing: 3) {
-                    ForEach(model.blocks.filter { !$0.items.isEmpty }) { b in
-                        let c: Color = theme.day
-                        let w = avail * CGFloat(weight(b) / sum)
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(c.opacity(0.22))
-                            Capsule().fill(c).frame(width: max(0, w * CGFloat(progress(b))))
-                        }
-                        .frame(width: w)
-                    }
-                }
-            }
-            .frame(height: 8)
-            HStack {
-                Text(model.left > 0 ? "Noch ca. \(LiveWorkout.minutes(model.left))" : "Gesamtzeit").font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(model.blocks.filter { !$0.items.isEmpty }.map { "\($0.title) \($0.items.filter(\.done).count)/\($0.items.count)" }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-            }
-        }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func weight(_ b: LWBlock) -> Double {
-        let i = b.id == "w" ? 0 : b.id == "t" ? 1 : 2
-        return max(60, model.dur.indices.contains(i) ? model.dur[i] : 60)
-    }
-
-    private func progress(_ b: LWBlock) -> Double {
-        let total = b.items.reduce(0) { $0 + $1.sets }
-        guard total > 0 else { return 0 }
-        return min(1, Double(b.items.reduce(0) { $0 + min($1.doneSets, $1.sets) }) / Double(total))
-    }
-}
-
-// MARK: - Schmerz-Abfrage am Ende (statt Schieberegler, der in der App fehlte)
-
 struct PainCheck: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     @State private var value = 1
 
-    private var light: (String, Color, String) {
-        value <= 2 ? ("Grün", .green, "Normal weitertrainieren. Gewicht steigern ist erlaubt.")
-        : value <= 4 ? ("Gelb", .orange, "Gewicht halten, nicht steigern. Morgen früh muss es wieder wie vorher sein, sonst gilt Rot.")
-        : ("Rot", .red, "Nächstes Mal 20–30 % leichter oder eine Variante wählen und die Physios informieren.")
+    // Wort und Folge statt Ampelfarben
+    private var level: (word: String, text: String) {
+        value <= 2 ? ("Weiter wie geplant", "Das ist unauffällig. Mehr Gewicht ist erlaubt.")
+        : value <= 4 ? ("Gewicht halten", "Nicht steigern. Morgen früh sollte es sich wieder wie vorher anfühlen.")
+        : ("Beim nächsten Mal leichter", "Nimm 20 bis 30 Prozent weniger oder eine andere Übung und sprich mit deiner Physio.")
     }
 
     var body: some View {
-        let l = light
-        VStack(spacing: 18) {
-            VStack(spacing: 6) {
-                Image(systemName: "cross.case.fill").symbolA11y("cross.case.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 56, height: 56).background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Text(node.str("q") ?? "Wie hat es sich angefühlt?").font(.title2.weight(.bold)).multilineTextAlignment(.center)
-                Text("Höchster Schmerz während oder direkt nach dem Training").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            .padding(.top, 8)
-            VStack(spacing: 4) {
-                Text("\(value)").scaledFont(size: 76, weight: .heavy, design: .rounded).monospacedDigit()
-                    .foregroundStyle(l.1).contentTransition(.numericText(value: Double(value)))
-                Text("Ampel \(l.0)").font(.headline).foregroundStyle(l.1)
-            }
-            HStack(spacing: 4) {
-                ForEach(0...10, id: \.self) { i in
-                    let c: Color = i <= 2 ? .green : i <= 4 ? .orange : .red
-                    Button { withAnimation(.snappy) { value = i } } label: {
-                        Text("\(i)").font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(value == i ? Color.white : c)
-                            .background(value == i ? c : c.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: node.str("q") ?? "Wie hat es sich angefühlt?", meaning: "Der stärkste Schmerz im Training oder direkt danach zählt.")
+            VStack(alignment: .leading, spacing: 14) {
+                ValueText(value: "\(value)", unit: "von 10", size: 56)
+                HStack(spacing: 4) {
+                    ForEach(0...10, id: \.self) { i in
+                        Button { withAnimation(.snappy) { value = i } } label: {
+                            VStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(i <= value ? Glow.ink : HomeTile.track)
+                                    .frame(height: 10 + CGFloat(i) * 3)
+                                Text("\(i)").font(.footnote.weight(value == i ? .bold : .regular)).monospacedDigit()
+                                    .foregroundStyle(value == i ? Color.primary : Color.secondary).fixedSize()
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 64, alignment: .bottom)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+                // VoiceOver: eine Skala zum Wischen nach oben/unten statt 11 einzelner Zahlen (HIG accessibility.md)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Schmerz von 0 bis 10")
+                .accessibilityValue("\(value), \(level.word)")
+                .accessibilityAdjustableAction { d in
+                    switch d {
+                    case .increment: if value < 10 { value += 1 }
+                    case .decrement: if value > 0 { value -= 1 }
+                    @unknown default: break
+                    }
                 }
             }
-            // VoiceOver: eine Skala zum Wischen nach oben/unten statt 11 einzelner Zahlen (HIG accessibility.md)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Schmerz von 0 bis 10")
-            .accessibilityValue("\(value), Ampel \(l.0)")
-            .accessibilityAdjustableAction { d in
-                switch d {
-                case .increment: if value < 10 { value += 1 }
-                case .decrement: if value > 0 { value -= 1 }
-                @unknown default: break
-                }
-            }
-            Text(l.2).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(14)
-                .background(l.1.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Button {
+            .modifier(TileBack())
+            NoteTile(title: level.word, text: level.text)
+            Button("Speichern und Zusammenfassung ansehen") {
                 engine.js("(function(){var r=document.getElementById('painR');if(r){r.value=\(value);painUI(\(value));}var b=document.getElementById('painSave');if(b)b.click();})()")
-            } label: {
-                Text("Speichern und Zusammenfassung ansehen").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
-            .glowStyle(prominent: true)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
+            .buttonStyle(NowPrimaryStyle())
         }
-        .padding(.horizontal, 4)
         .sensoryFeedback(.selection, trigger: value)
         .onAppear { value = Int(node.num("v") ?? 1) }
     }
@@ -1344,93 +1159,86 @@ struct SummaryHead: View {
     let node: UINode
 
     var body: some View {
-        let fresh = node.bool("fresh")
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Image(systemName: fresh ? "checkmark" : "figure.strengthtraining.traditional").symbolA11y(fresh ? "checkmark" : "figure.strengthtraining.traditional")
-                    .font(.system(size: 24, weight: .bold)).foregroundStyle(fresh ? Color.white : Glow.onInk)
-                    .frame(width: 56, height: 56)
-                    .background(fresh ? Color.green : Glow.ink, in: Circle())
-                    .symbolEffect(.bounce, value: fresh)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(fresh ? "\(node.str("day") ?? "Training") geschafft" : (node.str("day") ?? "Training"))
-                        .font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                    Text([node.str("focus"), node.str("when")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            // Bestwerte zuerst: das ist die Belohnung
-            let recs = node.list("recs")
-            if !recs.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(recs.count == 1 ? "Neuer Rekord" : "\(recs.count) neue Rekorde", systemImage: "trophy.fill")
-                        .font(.headline).foregroundStyle(.green)
-                    ForEach(Array(recs.enumerated()), id: \.offset) { _, r in
-                        HStack {
-                            Text(r.str("n") ?? "").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(r.str("v") ?? "").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(.green)
-                        }
-                    }
-                }
-                .padding(14)
-                .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            // Trainingsnotiz + Deine Woche (Jonas 2026-12-19, Idee aus Apples neuer Health-App, eigener Stil)
-            if node.has("note") { TrainingNote(node: node) }
-            // Ruhige Kennzahlen: alle in Graphit, Kalorien nur, wenn der Wert aussagekräftig ist
-            let kcal = Int(node.num("kcal") ?? 0)
-            HStack(spacing: 8) {
-                stat("clock", Self.hm(node.num("min") ?? 0), "Dauer")
-                stat("square.stack.3d.up", "\(Int(node.num("sets") ?? 0))", "Sätze")
-                stat("scalemass", Self.kg(node.num("vol") ?? 0), "Volumen")
-                if kcal >= 20 { stat("flame", "\(kcal)", node.bool("est") ? "kcal (ca.)" : "kcal") }
-            }
-            if !node.has("cmp"), let line = compare {
-                Label(line.text, systemImage: line.up ? "arrow.up.right" : "arrow.down.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(line.up ? Color.green : Color.secondary)
-            }
-            if let p = node.num("pain") {
-                let c: Color = p <= 2 ? .green : p <= 4 ? .orange : .red
-                Label("Schmerz \(Int(p))/10", systemImage: "cross.case.fill").font(.subheadline.weight(.semibold)).foregroundStyle(c)
-            }
+        let s = say
+        let recs: [UINode] = node.list("recs")
+        let known: Set<String> = Set(recs.compactMap { $0.str("ex") })
+        let ups: [UINode] = (node.node("cmp")?.list("ups") ?? []).filter { !known.contains($0.str("ex") ?? "") }
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageName(title: node.str("day") ?? "Training", sub: (node.str("when") ?? "").replacingOccurrences(of: " · ", with: ", "))
+            PageSay(fact: s.0, meaning: s.1)
+            tiles
+            if !recs.isEmpty { list(recs.count == 1 ? "Bestleistung" : "Bestleistungen", recs) }
+            if !ups.isEmpty { list("Stärker als beim letzten Mal", ups) }
             if let sid = node.str("sid"), let day = node.str("date") {
                 EffortPicker(sid: sid, day: day, initial: node.num("rpe").map { Int($0) })
             }
-            SummaryMuscles(node: node)
-            SummaryCompare(node: node)
+            if let p = node.num("pain") {
+                NoteTile(title: "Schmerz \(Int(p)) von 10", text: p <= 2 ? "Unauffällig. Beim nächsten Mal darfst du steigern."
+                         : p <= 4 ? "Halte beim nächsten Mal das Gewicht." : "Nimm beim nächsten Mal 20 bis 30 Prozent weniger und sprich mit deiner Physio.")
+            }
+            if node.has("note") { TrainingNote(node: node) }
         }
         .padding(.top, 6)
     }
 
-    // Volumen im Vergleich zum letzten gleichen Trainingstag (pvol aus der Web-App)
-    private var compare: (text: String, up: Bool)? {
-        guard let p = node.num("pvol"), p > 0, let v = node.num("vol"), v > 0 else { return nil }
-        let d = Int(((v - p) / p * 100).rounded())
-        guard abs(d) >= 1 else { return ("Volumen wie beim letzten \(node.str("day") ?? "Mal")", true) }
-        return ("\(d > 0 ? "+" : "−")\(abs(d)) % Volumen zum letzten \(node.str("day") ?? "Mal")", d > 0)
+    // „Zwei Bestleistungen. Und 0,6 t mehr bewegt als beim letzten Mal.“
+    private var say: (String, String) {
+        let n: Int = node.list("recs").count
+        let day: String = node.str("day") ?? "Training"
+        let fact: String = n == 1 ? "Eine Bestleistung." : n > 1 ? "\(CountWord.of(n, start: true)) Bestleistungen." : node.bool("fresh") ? "\(day) ist geschafft." : "\(day)."
+        let now: Double = node.num("vol") ?? 0
+        let before: Double = node.node("cmp")?.num("vol") ?? node.num("pvol") ?? 0
+        guard now > 0, before > 0 else { return (fact, "\(HomeDuration.text(minutes)) und \(Int(node.num("sets") ?? 0)) Sätze.") }
+        let d: Double = now - before
+        if abs(d) < max(20, before * 0.01) { return (fact, "So viel bewegt wie beim letzten Mal.") }
+        let v = VolumeText.parts(abs(d))
+        return (fact, "\(n > 0 && d > 0 ? "Und " : "")\(v.0)\u{00A0}\(v.1) \(d > 0 ? "mehr" : "weniger") bewegt als beim letzten Mal.")
     }
 
-    private func stat(_ sf: String, _ v: String, _ l: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: sf).symbolA11y(sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-            Text(v).scaledFont(size: 18, weight: .bold, design: .rounded).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-            Text(l).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+    private var minutes: Int { max(1, Int((node.num("min") ?? 0).rounded())) }
+
+    @ViewBuilder private var tiles: some View {
+        let vol: Double = node.num("vol") ?? 0
+        let v = VolumeText.parts(vol)
+        let hist: [Double] = (node.raw["hist"] as? [NSNumber] ?? []).map(\.doubleValue)
+        let kcal: Int = Int(node.num("kcal") ?? 0)
+        TileGrid {
+            SummaryMuscles(node: node)
+            VStack(spacing: HomeTile.gap) {
+                if vol > 0 {
+                    ValueTile(value: v.0, unit: v.1, label: "bewegt") {
+                        if hist.count > 1 {
+                            DayBars(bars: hist.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element) }, on: "\(hist.count - 1)", height: 28)
+                        }
+                    }
+                }
+                ValueTile(value: "\(minutes)", unit: "min", label: duration)
+            }
+            ValueTile(value: "\(Int(node.num("sets") ?? 0))", label: (node.num("sets") ?? 0) == 1 ? "Satz" : "Sätze")
+            // Kalorien nur, wenn der Wert aussagekräftig ist
+            if kcal >= 20 { ValueTile(value: "\(kcal)", unit: "kcal", label: node.bool("est") ? "geschätzt" : "verbraucht") }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    static func hm(_ m: Double) -> String {
-        let n = Int(m.rounded())
-        return n >= 60 ? "\(n / 60):\(String(format: "%02d", n % 60)) h" : "\(n) min"
+    private var duration: String {
+        guard let p = node.node("cmp")?.num("min"), p > 0 else { return "Dauer" }
+        let d: Int = minutes - Int(p.rounded())
+        return abs(d) < 2 ? "so lang wie zuletzt" : "\(abs(d))\u{00A0}min \(d < 0 ? "kürzer" : "länger") als zuletzt"
     }
 
-    static func kg(_ v: Double) -> String {
-        v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v)) kg"
+    private func list(_ title: String, _ rows: [UINode]) -> some View {
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            HomeSectionTitle(text: title)
+            RowCard(data: rows, id: \.uid) { r in
+                HStack(spacing: 12) {
+                    ExercisePicture(ex: r.str("ex") ?? "")
+                    LineRow(title: r.str("n") ?? "") {
+                        Text((r.str("v") ?? "").replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().fixedSize()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 
@@ -1466,27 +1274,23 @@ struct TrainingNote: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Trainingsnotiz").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Text(text ?? facts).font(.body).fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                if byAI {
-                    Label("Von deinem iPhone formuliert", systemImage: "sparkle").font(.caption).foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Fürs nächste Mal").font(.body.weight(.semibold))
+                Text(text ?? facts).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity)
+                if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(.tertiary).padding(.top, 2) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(TileBack())
             if let n = note {
                 let wd = Int(n.num("wd") ?? 0), wn = Int(n.num("wn") ?? 0), wr = Int(n.num("wr") ?? 0), st = Int(n.num("st") ?? 0)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Deine Woche").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        tile(wn > 0 ? "\(wd)/\(wn)" : "\(wd)", wd == 1 && wn <= 1 ? "Training" : "Trainings")
-                        tile("\(wr)", wr == 1 ? "Bestwert" : "Bestwerte")
-                        if st > 0 { tile("\(st)", st == 1 ? "Woche im Plan" : "Wochen am Stück") }
+                HomeSectionTitle(text: "Deine Woche")
+                TileGrid {
+                    ValueTile(value: "\(wd)", unit: wn > 0 ? "von \(wn)" : "", label: wd == 1 && wn <= 1 ? "Training" : "Trainings") {
+                        if wn > 0 { MeterBar(share: Double(wd) / Double(wn)) }
                     }
+                    if wr > 0 || st < 1 { ValueTile(value: "\(wr)", label: wr == 1 ? "Bestwert" : "Bestwerte") }
+                    else { ValueTile(value: "\(st)", label: st == 1 ? "Woche im Plan" : "Wochen am Stück") }
                 }
             }
         }
@@ -1499,17 +1303,6 @@ struct TrainingNote: View {
             }
         }
     }
-
-    private func tile(_ v: String, _ l: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(v).font(.title3.weight(.bold)).monospacedDigit().lineLimit(1).fixedSize()
-            Text(l).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
 }
 
 // MARK: - Anstrengung nach dem Training (Jonas 2026-12-09)
@@ -1520,35 +1313,23 @@ struct EffortPicker: View {
     let day: String
     let initial: Int?
     @EnvironmentObject var engine: GlowrepEngine
-    @State private var value: Int?
+    @State private var value = 0
+    // vier Worte stehen für 3, 6, 8 und 10 auf der Skala
+    private static let steps: [(Int, String)] = [(3, "Leicht"), (6, "Passend"), (8, "Schwer"), (10, "Am Limit")]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Wie anstrengend war es?").font(.subheadline.weight(.semibold))
-                Spacer()
-                if let v = value { Text(CoachRPE.word(v)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Wie anstrengend war es?").font(.body.weight(.semibold))
+            Picker("Wie anstrengend war es?", selection: Binding(get: { value }, set: { pick($0) })) {
+                ForEach(Self.steps, id: \.0) { Text($0.1).tag($0.0) }
             }
-            HStack(spacing: 4) {
-                ForEach(1...10, id: \.self) { i in
-                    Button { pick(i) } label: {
-                        Text("\(i)").font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .foregroundStyle(value == i ? Glow.onInk : Color.primary)
-                            .background(value == i ? Glow.ink : Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(i) von 10, \(CoachRPE.word(i))")
-                }
-            }
-            Text(value == nil ? "1 sehr leicht · 5 mittel · 10 maximal. celado rechnet damit deine Belastung genauer."
-                              : "Gespeichert. Deine Belastung für diesen Tag ist damit genauer.")
-                .font(.caption).foregroundStyle(.secondary)
+            .pickerStyle(.segmented)
+            Text(value == 0 ? "Damit rechnet celado deine Belastung genauer." : "Gespeichert, deine Belastung ist jetzt genauer.")
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .modifier(TileBack())
         .sensoryFeedback(.selection, trigger: value)
-        .onAppear { if value == nil { value = initial } }
+        .onAppear { if value == 0, let i = initial { value = i <= 4 ? 3 : i <= 6 ? 6 : i <= 8 ? 8 : 10 } }
     }
 
     private func pick(_ v: Int) {
@@ -1819,43 +1600,23 @@ struct VariantPicker: View {
         let cur = node.str("value")
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
-                    ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
-                        let v = o.str("v") ?? ""
-                        let on = v == cur
-                        Button {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            if !on { engine.set(node.str("act"), v) }
-                            dismiss()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ZStack {
-                                    Color(uiColor: .tertiarySystemFill)
-                                    if let img = thumbs[v] {
-                                        Image(uiImage: img).resizable().scaledToFill().accessibilityHidden(true)
-                                    } else {
-                                        Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .frame(height: 112)
-                                .frame(maxWidth: .infinity)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                HStack(alignment: .top, spacing: 6) {
-                                    Text(o.str("label") ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                        .multilineTextAlignment(.leading).lineLimit(2)
-                                    Spacer(minLength: 0)
-                                    if on { Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green) }
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: "Welche Variante?", meaning: "Verlauf und Gewichte merkt sich celado für jede einzeln.")
+                    TileGrid {
+                        ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
+                            let v = o.str("v") ?? ""
+                            Button {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                if v != cur { engine.set(node.str("act"), v) }
+                                dismiss()
+                            } label: {
+                                PictureTile(title: o.str("label") ?? "", selected: v == cur) {
+                                    if let img = thumbs[v] { Image(uiImage: img).resizable().scaledToFill() }
+                                    else { Image(systemName: "figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary) }
                                 }
                             }
-                            .padding(8)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .strokeBorder(on ? Color.green.opacity(0.7) : Color.clear, lineWidth: 2)
-                            }
+                            .buttonStyle(TilePress())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 .padding(16)
@@ -1888,140 +1649,25 @@ struct SummaryMuscles: View {
     let node: UINode
     @AppStorage(MuscleFigure.key) private var figure = "auto"
 
-    static let map: [String: String] = [
-        "chest": "chest", "delt": "delt", "rdelt": "delt", "bi": "bi", "tri": "tri", "abs": "abs", "oblique": "abs",
-        "lat": "back", "upback": "back", "ltrap": "back", "erector": "erector", "glute": "glute",
-        "quad": "quad", "adduct": "quad", "ham": "ham", "calf": "calf",
-    ]
-    static let names: [String: String] = [
-        "chest": "Brust", "delt": "Schultern", "bi": "Bizeps", "tri": "Trizeps", "back": "Rücken", "erector": "Unterer Rücken",
-        "abs": "Bauch", "glute": "Po", "quad": "Oberschenkel", "ham": "Beinbeuger", "calf": "Waden",
-    ]
-    static let order = ["chest", "delt", "back", "bi", "tri", "abs", "erector", "glute", "quad", "ham", "calf"]
-    static let light = Color(red: 1, green: 0.72, blue: 0.52)
-
     var body: some View {
-        let main = Set(node.strings("main").compactMap { Self.map[$0] })
-        let help = Set(node.strings("help").compactMap { Self.map[$0] }).subtracting(main)
-        let sex = MuscleFigure.resolve(figure)
-        if !main.isEmpty || !help.isEmpty {
-            HStack(alignment: .center, spacing: 14) {
-                ZStack {
-                    Image("mr_\(sex)_body_base").resizable().scaledToFit()
-                    ForEach(Self.order.filter { help.contains($0) }, id: \.self) { g in
-                        Image("mr_\(sex)_body_\(g)_l").resizable().scaledToFit()
-                    }
-                    ForEach(Self.order.filter { main.contains($0) }, id: \.self) { g in
-                        Image("mr_\(sex)_body_\(g)_o").resizable().scaledToFit()
-                    }
-                }
-                .padding(6)
-                .frame(width: 150, height: 196)
-                .background(RadialGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .tertiarySystemFill)], center: .center, startRadius: 20, endRadius: 140),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Trainierte Muskeln").font(.headline)
-                    group("Hauptarbeit", .orange, main)
-                    group("Haben mitgeholfen", Self.light, help)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(12)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        let main = ids("main"), help = ids("help").subtracting(main)
+        // Hauptarbeit dunkel, mitgeholfen heller, wie auf der Seite Muskel-Erholung
+        let groups: [MuscleGroupRecovery] = MuscleRecoveryData.order.compactMap { id, name, _ in
+            guard main.contains(id) || help.contains(id) else { return nil }
+            return MuscleGroupRecovery(id: id, name: name, pct: main.contains(id) ? 0 : 60, hours: 0, trained: true)
         }
-    }
-
-    @ViewBuilder private func group(_ title: String, _ color: Color, _ ids: Set<String>) -> some View {
-        if !ids.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    // Form statt nur Farbton: voll = Hauptarbeit, Ring = mitgeholfen (KI-Tester: zwei Gelbtöne kaum zu unterscheiden)
-                    if title == "Hauptarbeit" { Circle().fill(color).frame(width: 9, height: 9) }
-                    else { Circle().strokeBorder(Color.orange, lineWidth: 2).background(Circle().fill(color.opacity(0.5))).frame(width: 9, height: 9) }
-                    Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                // Ein Muskel je Zeile: in einer Zeile trennte iOS „Ober-schenkel“ (KI-Tester 2026-12-24)
-                ForEach(Self.order.filter { ids.contains($0) }.compactMap { Self.names[$0] }, id: \.self) { n in
-                    Text(n).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
-                }
+        let top: [String] = groups.filter { $0.pct == 0 }.map(\.name), side: [String] = groups.filter { $0.pct > 0 }.map(\.name)
+        if !groups.isEmpty {
+            PictureTile(title: top.isEmpty ? "Muskeln" : top.prefix(3).joined(separator: ", "),
+                        sub: side.isEmpty ? "" : "Dazu " + side.prefix(3).joined(separator: ", "), height: 172) {
+                MuscleBodyMap(groups: groups, sex: MuscleFigure.resolve(figure))
             }
         }
     }
-}
 
-// MARK: - Zusammenfassung: Vergleich zum letzten gleichen Trainingstag als Balken (heute gegen damals)
-
-struct SummaryCompare: View {
-    let node: UINode
-
-    var body: some View {
-        if let c = node.node("cmp") {
-            let vol = node.num("vol") ?? 0, sets = node.num("sets") ?? 0, min = node.num("min") ?? 0
-            let pVol = c.num("vol") ?? 0, pSets = c.num("sets") ?? 0, pMin = c.num("min") ?? 0
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Im Vergleich").font(.headline)
-                    Spacer()
-                    Text("zum \(c.str("date") ?? "letzten Mal")").font(.subheadline).foregroundStyle(.secondary)
-                }
-                row("Volumen", now: vol, then: pVol, text: SummaryHead.kg(vol), thenText: SummaryHead.kg(pVol),
-                    delta: vol == pVol ? "gleich" : "\(vol > pVol ? "+" : "−")\(SummaryHead.kg(abs(vol - pVol)))", good: vol >= pVol)
-                row("Sätze", now: sets, then: pSets, text: "\(Int(sets))", thenText: "\(Int(pSets))",
-                    delta: sets == pSets ? "gleich" : "\(sets > pSets ? "+" : "−")\(Int(abs(sets - pSets)))", good: sets >= pSets)
-                if abs(min - pMin) >= 2 {
-                    // kürzer ist weder gut noch schlecht: neutral
-                    row("Dauer", now: min, then: pMin, text: SummaryHead.hm(min), thenText: SummaryHead.hm(pMin),
-                        delta: "\(Int(abs(min - pMin).rounded())) min \(min < pMin ? "kürzer" : "länger")", good: nil)
-                }
-                let ups = c.list("ups")
-                if !ups.isEmpty {
-                    Divider()
-                    Label("Gesteigert", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
-                    ForEach(Array(ups.prefix(4).enumerated()), id: \.offset) { _, u in
-                        HStack {
-                            Text(u.str("n") ?? "").font(.subheadline)
-                            Spacer()
-                            Text(u.str("v") ?? "").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(.green)
-                        }
-                    }
-                    if ups.count > 4 { Text("und \(ups.count - 4) weitere").font(.footnote).foregroundStyle(.secondary) }
-                }
-            }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-    }
-
-    private func row(_ title: String, now: Double, then: Double, text: String, thenText: String, delta: String, good: Bool?) -> some View {
-        let top = max(now, then, 0.0001)
-        let tint: Color = good == nil ? .secondary : (good! ? .green : .orange)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(delta).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(tint)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(tint.opacity(0.12), in: Capsule())
-            }
-            bar("Heute", text, now / top, Glow.ink)
-            bar(nil, thenText, then / top, Color(uiColor: .systemGray3))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): heute \(text), damals \(thenText), \(delta)")
-    }
-
-    private func bar(_ label: String?, _ value: String, _ f: Double, _ color: Color) -> some View {
-        HStack(spacing: 8) {
-            GeometryReader { g in
-                Capsule().fill(color).frame(width: max(6, g.size.width * f), height: 8)
-                    .frame(maxHeight: .infinity, alignment: .center)
-            }
-            .frame(height: 10)
-            Text(value).font(.caption.weight(label == nil ? .regular : .semibold)).monospacedDigit()
-                .foregroundStyle(label == nil ? Color.secondary : Color.primary)
-                .frame(width: 64, alignment: .trailing)
-        }
+    private func ids(_ key: String) -> Set<String> {
+        let raw: [String] = node.strings(key)
+        return Set(MuscleRecoveryData.order.filter { o in o.2.contains { raw.contains($0) } }.map { $0.0 })
     }
 }
 

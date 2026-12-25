@@ -10,11 +10,12 @@ import SwiftUI
 struct PageSay: View {
     let fact: String
     var meaning = ""
+    var size: CGFloat = 28
     var body: some View {
         let a: Text = Text(fact).foregroundStyle(Color.primary)
         let b: Text = Text(meaning.isEmpty ? "" : " " + meaning).foregroundStyle(Color.secondary)
         (a + b)
-            .scaledFont(size: 28, weight: .semibold)
+            .scaledFont(size: size, weight: .semibold)
             .tracking(-0.4)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -527,4 +528,125 @@ struct WeightCurve: View {
     }
 
     static func month(_ d: Date) -> String { TrendFmt.date(GlowrepShared.day(d), "MMMM") }
+}
+
+// Zweiter Knopf in voller Breite, wenn es keinen dringenden Hauptweg gibt
+struct SoftButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(Glow.onSoft)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Glow.soft, in: Capsule())
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+// Ein Strich je Satz, gruppiert nach Übung. Bricht um, wenn es viele sind.
+struct SetTicks: View {
+    let groups: [(done: Int, total: Int)]
+    var height: CGFloat = 18
+    var body: some View {
+        Canvas { c, size in
+            let ticks: Int = groups.reduce(0) { $0 + $1.total }
+            guard ticks > 0 else { return }
+            let gaps: CGFloat = CGFloat(max(0, groups.count - 1))
+            let unit: CGFloat = min(5, size.width / (CGFloat(ticks) * 1.8 + gaps * 1.6))
+            var x: CGFloat = 0
+            for g in groups {
+                for k in 0..<g.total {
+                    let r = CGRect(x: x, y: 0, width: unit, height: size.height)
+                    c.fill(Path(roundedRect: r, cornerRadius: unit / 2), with: .color(k < g.done ? Glow.ink : HomeTile.track))
+                    x += unit * 1.8
+                }
+                x += unit * 1.6
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+// Vorschaubild einer Übung aus der 3D-Figur, einmal geladen
+struct ExercisePicture: View {
+    let ex: String
+    var size: CGFloat = 54
+    @EnvironmentObject private var engine: GlowrepEngine
+    @Environment(\.colorScheme) private var scheme
+    @State private var image: UIImage?
+    @MainActor private static var cache: [String: UIImage] = [:]
+
+    var body: some View {
+        ExerciseThumb(image: image, size: size)
+            .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
+                let key: String = "\(scheme == .dark)|\(ex)"
+                if let c = Self.cache[key] { image = c; return }
+                guard !ex.isEmpty, engine.ready else { return }
+                for _ in 0..<6 {
+                    if let img = await TodayAlt.thumbs(engine, [ex])[ex] { Self.cache[key] = img; image = img; return }
+                    try? await Task.sleep(nanoseconds: 700_000_000)   // das 3D-Modul lädt noch
+                    if Task.isCancelled { return }
+                }
+            }
+    }
+}
+
+// Auswahl rechts in einer Zeile: Haken im gefüllten Kreis oder leerer Kreis
+struct PickMark: View {
+    let on: Bool
+    var body: some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(.title2)
+            .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+            .accessibilityHidden(true)
+    }
+}
+
+// Kapsel zum Antippen, gewählt in Schieferblau
+struct ChoicePill: View {
+    let title: String
+    var on = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Glow.onInk : Color.primary)
+                .fixedSize()
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(on ? Glow.ink : HomeTile.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(TilePress())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// Graues Strichsymbol vor Zeilen in Einstellungen und Listen
+struct LineSymbol: View {
+    let name: String
+    var body: some View {
+        Image(systemName: name).font(.system(size: 18, weight: .regular)).foregroundStyle(.secondary).frame(width: 28).accessibilityHidden(true)
+    }
+}
+
+// Löschen und Entfernen: gleiche Form wie der Zweitknopf, rote Schrift
+struct DangerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline).foregroundStyle(.red).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Color.red.opacity(0.1), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+// Zwei Knopf-Stile in einem Ausdruck
+struct AnyButtonStyle: ButtonStyle {
+    private let make: @MainActor (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ s: S) { make = { AnyView(s.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
