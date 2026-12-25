@@ -484,6 +484,23 @@ struct TabScreen: View {
         planHead = w > 0 ? ("Woche \(w) von \(n)", nil) : ("Dein Plan", nil)
     }
 
+    // Plan steht in einer ScrollView wie Home, nicht in einer Liste: Die ganze Seite war dort eine einzige Zeile, deren Höhe
+    // beim Scrollen neu geschätzt wurde. Die Kacheln dehnten sich und die Liste sprang zurück (Jonas 2026-12-25, Video).
+    private func planPage(_ board: UINode, toolbar: [UINode]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                MorphTitle(title: tabTitle, sub: lage(week: nil), toolbar: toolbar, p: 0)
+                    .morphSource(morph, inList: true)
+                    .padding(.top, 8)
+                NodeRow(node: board, bare: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .readableWidth()
+        .scrollDismissesKeyboard(.interactively)
+    }
+
     @ViewBuilder private var webTab: some View {
         let screen = engine.screen(for: tabID)
         let back = screen?.node("back")
@@ -500,6 +517,11 @@ struct TabScreen: View {
                 // Fitness: Tageskopf direkt unter der Wochenleiste im Seitenkopf (engere Abstände als eine Listen-Sektion)
                 let listNodes = nodes(screen, back: back)
                 let hero: UINode? = tabID == "today" ? listNodes.first(where: { $0.t == "fithead" }) : nil
+                let board: UINode? = tabID == "setup" ? NodePrune.find(listNodes, { $0.t == "planBoard" }) : nil
+                Group {
+                if let board {
+                    planPage(board, toolbar: screen?.list("toolbar") ?? [])
+                } else {
                 NodeList(nodes: hero == nil ? listNodes : listNodes.filter { $0.t != "fithead" }, eyebrow: nil, showModeSwitch: false,
                          head: AnyView(VStack(alignment: .leading, spacing: 8) {
                              // Titel-Entwurf A (Jonas 2026-12-19): Seitenname groß, darunter grau, wo du stehst, rechts das Profil.
@@ -531,6 +553,8 @@ struct TabScreen: View {
                                  TrendsPage()
                              }
                          }))
+                }
+                }
                 // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
                 .scrollContentBackground(.hidden)
                 .morphScroll([morph, weekMorph])
@@ -2511,7 +2535,7 @@ struct StatsView: View {
     var body: some View {
         let all = Array(node.list("items").enumerated())
         VStack(spacing: 12) {
-            LazyVGrid(columns: Glow.columns(2, spacing: HomeTile.gap), spacing: HomeTile.gap) {
+            TileGrid {
                 ForEach(all.filter { !$0.element.bool("wide") }, id: \.offset) { e in
                     StatTile(item: e.element)
                 }

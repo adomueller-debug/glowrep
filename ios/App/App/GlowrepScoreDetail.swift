@@ -19,9 +19,10 @@ enum ScoreSay {
 
     static func hours(_ min: Double) -> String {
         let m = Int(min.rounded())
-        if m < 60 { return "\(m)\u{00A0}Minuten" }
+        if m < 60 { return "\(m)\u{00A0}\(m == 1 ? "Minute" : "Minuten")" }
         let h: String = m / 60 == 1 ? "1\u{00A0}Stunde" : "\(m / 60)\u{00A0}Stunden"
-        return m % 60 == 0 ? h : "\(h)\u{00A0}\(m % 60)"
+        if m % 60 == 0 { return h }
+        return "\(h) und \(m % 60)\u{00A0}\(m % 60 == 1 ? "Minute" : "Minuten")"
     }
 
     // Vergangenheit: „In dieser Nacht“ statt „heute“
@@ -115,7 +116,9 @@ struct ScoreDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(kind.title).font(.headline)
+                    // so groß wie die Titel von Fitness, Trends und Plan (MorphTitle)
+                    Text(kind.title).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
                     DateChevron(text: HealthDay.label(day), font: .subheadline) { calendar = true }
                 }
                 .padding(.horizontal, 6)
