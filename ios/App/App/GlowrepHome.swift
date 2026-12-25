@@ -707,6 +707,8 @@ enum CompactHead {
 // Technik: das Original in der Liste bleibt fast unsichtbar als Platzhalter (misst seine Lage), gezeichnet wird es
 // in einer Ebene über der Seite. Nur diese kleine Ebene rechnet pro Bild neu, nicht die ganze Seite.
 @MainActor
+// In der Seite immer mit @State halten, nie mit @StateObject: sonst rechnet die ganze Seite samt Liste bei jedem Bild neu
+// und das Scrollen ruckelt (Fitness, Jonas 2026-12-25, Video). Nur MorphSource und MorphLayer dürfen zuhören.
 final class MorphHead: ObservableObject {
     @Published var frame: CGRect = .zero    // Lage des Originals (global); .zero = gerade keins da
     var rest: CGFloat?                       // Lage vor dem Scrollen (Titel ganz oben), nur Ersatz vor iOS 18
@@ -716,11 +718,18 @@ final class MorphHead: ObservableObject {
     @Published var offset: CGFloat?
     // In Ruhe zeigt die Seite das echte Original (z. B. Tage-Leiste, die man wischen kann); erst beim Scrollen übernimmt die Ebene
     @Published var restVisible = false
+    // Unterkante des Kopfs darüber, wenn dieser hier darunter einrastet (Tage-Leiste unter dem Titel)
+    @Published var pin: CGFloat?
+    // Ab hier steht jeder Kopf fertig oben. Weiter melden würde ihn nur bei jedem Bild umsonst neu zeichnen
+    static let farOffset: CGFloat = 200
+    static let farY: CGFloat = -40
     static let home = MorphHead()
 
     private var owner: UUID?
-    func update(_ f: CGRect, from id: UUID) {
+    func update(_ g: CGRect, from id: UUID) {
         owner = id
+        var f = g
+        f.origin.y = max(Self.farY, g.minY)
         // Ruhelage nur aus einer ruhenden Seite nehmen (nicht mitten im Seitenwechsel von der Seite her)
         if rest == nil, f.minY > 0, f.minX >= 0, f.minX < 80 { rest = f.minY }
         if abs(f.minY - frame.minY) > 0.2 || abs(f.width - frame.width) > 0.5 || abs(f.minX - frame.minX) > 0.5 { frame = f }
@@ -742,7 +751,7 @@ extension View {
             self.onScrollGeometryChange(for: CGFloat.self) { g in
                 ((g.contentOffset.y + g.contentInsets.top) * 2).rounded() / 2
             } action: { _, y in
-                let v = max(0, y)
+                let v = min(MorphHead.farOffset, max(0, y))
                 for h in heads where h.offset != v { h.offset = v }
             }
         } else {
@@ -787,6 +796,7 @@ struct MorphLayer<Content: View>: View {
     var body: some View {
         let f = head.frame
         let y = f.minY - origin.y
+        let pin: CGFloat = head.pin ?? self.pin
         let p: CGFloat = {
             switch mode {
             case .fromRest(let d): return Self.ease((head.offset ?? ((head.rest ?? f.minY) - f.minY)) / d)

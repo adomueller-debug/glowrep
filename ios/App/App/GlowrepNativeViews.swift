@@ -362,10 +362,9 @@ struct TabScreen: View {
     @ObservedObject private var planFocus = PlanFocus.shared
     @ObservedObject private var sport = SportStore.shared   // „Gemacht“ auf Fitness
     // Titel, der beim Scrollen fließend zum schmalen Kopf wird (Jonas 2026-12-19), und Unterkante dieses Kopfs
-    @StateObject private var morph = MorphHead()
-    @State private var barBottom: CGFloat = 56
+    @State private var morph = MorphHead()   // @State: die Seite hört nicht zu, siehe MorphHead
     // Fitness: die Tage-Leiste wandert beim Scrollen unter den Titel und verwandelt sich dort fließend in die schmale Leiste
-    @StateObject private var weekMorph = MorphHead()
+    @State private var weekMorph = MorphHead()
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
     @State private var planHead: (String, String?)?  // Plan: „Woche 3 von 13“
@@ -657,14 +656,14 @@ struct TabScreen: View {
                 // scheint (Entwurf A „Ein Kopf“, Jonas 2026-12-25).
                 .overlay(alignment: .top) {
                     if let w = week {
-                        MorphLayer(head: weekMorph, mode: .fromRest(90), pin: barBottom, liveAtRest: true) { p in
+                        MorphLayer(head: weekMorph, mode: .fromRest(90), pin: 56, liveAtRest: true) { p in
                             // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe (KI-Tester „Fitness verschwommen“)
                             WeekView(node: w, showHeader: false, p: p).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 .overlay(alignment: .top) {
-                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, surface: week == nil, onBottom: { barBottom = $0 }) { p in
+                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, surface: week == nil, onBottom: { if weekMorph.pin != $0 { weekMorph.pin = $0 } }) { p in
                         MorphTitle(title: tabTitle, sub: lage(week: week), toolbar: screen?.list("toolbar") ?? [], p: p)
                     }
                 }
@@ -2545,22 +2544,31 @@ struct WeekView: View {
         let sported = sport.recent.contains { $0.day == b.id && $0.sport != "spazieren" && $0.minutes >= 10 }
         let done = (d.bool("logged") && f != .rest) || (f == .rest && sported)
         let ring: CGFloat = min(40, ringH)
-        let onCircle: CGFloat = done ? min(1, max(0, p * 2.5 - 0.75)) : 0   // Zahl wird hell, sobald der Kreis gefüllt ist
+        let grow: CGFloat = min(1, max(0, p * 1.4 - 0.2))   // erledigt: der Kreis wächst hinter der Zahl
         return Button { select(b.id) } label: {
             VStack(spacing: mix(5, 1)) {
                 // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)
                 Text(String((d.str("wd") ?? "").prefix(2)))
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.5)
-                ZStack {
-                    dayNumber(d, today: today)
-                        .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
-                        .opacity(1 - onCircle)
-                    if done { dayNumber(d, today: today).foregroundStyle(Glow.onInk).opacity(onCircle).accessibilityHidden(true) }
-                }
-                .scaleEffect(mix(1, 0.88))
-                .frame(height: mix(numH, ring))
-                .background { dayCircle(done: done, planned: f != .rest, size: ring).opacity(p) }
+                // Der Kreis wächst deckend, die Zahl ist darin hell und außerhalb dunkel: so bleibt sie immer lesbar.
+                // Überblenden machte 23 und 24 mittendrin zu grauen Flecken ohne Zahl (Jonas 2026-12-25, Video).
+                dayNumber(d, today: today)
+                    .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
+                    .scaleEffect(mix(1, 0.88))
+                    .frame(width: ring, height: mix(numH, ring))
+                    .background { if !done, f != .rest { Circle().strokeBorder(Glow.ink, lineWidth: 1.6).frame(width: ring, height: ring).opacity(p) } }
+                    .overlay {
+                        if done, grow > 0 {
+                            ZStack {
+                                Circle().fill(Glow.ink)
+                                dayNumber(d, today: today).foregroundStyle(Glow.onInk).scaleEffect(mix(1, 0.88))
+                            }
+                            .frame(width: ring, height: ring)
+                            .mask { Circle().scaleEffect(grow) }
+                            .accessibilityHidden(true)
+                        }
+                    }
                 // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
                 // Haken = erledigt, Ruhetag ohne Zeichen. Die Bedeutung steht zusätzlich in der Bedienungshilfe.
                 // In der schmalen Form übernimmt der Kreis um die Zahl das Zeichen.
@@ -2594,15 +2602,6 @@ struct WeekView: View {
             .font(.headline.monospacedDigit())
             .lineLimit(1).minimumScaleFactor(0.5)
             .fontWeight(today ? .heavy : nil)
-    }
-
-    // Schmale Form: gefüllt = erledigt, Ring = geplant, Ruhetag ohne Kreis
-    @ViewBuilder private func dayCircle(done: Bool, planned: Bool, size: CGFloat) -> some View {
-        if done {
-            Circle().fill(Glow.ink).frame(width: size, height: size)
-        } else if planned {
-            Circle().strokeBorder(Glow.ink, lineWidth: 1.6).frame(width: size, height: size)
-        }
     }
 
     // Die Auswahl bleibt in beiden Formen eine Karte mit Rand, die anderen Karten verschwinden beim Scrollen
