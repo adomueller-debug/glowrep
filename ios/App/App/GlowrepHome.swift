@@ -241,7 +241,11 @@ struct HomeScreen: View {
         }
         .task { await coach.loadIfNeeded() }
         .task(id: engine.ready) { if engine.ready { engine.watchTour(); GlowrepStage.shared.engine = engine; GlowrepStage.shared.preload(); await train.load(engine); await supps.load(engine); await week.load(engine); await now.load(engine); loadedOnce = true; await NowNotes.schedule(engine, force: true); try? await Task.sleep(for: .seconds(4)); await GlowrepHealth.shared.syncWeights(engine) } }
-        .onAppear { GlowrepUser.learn(from: greet?.str("title")); NowPhrase.shared.newVisit(); visit += 1 }
+        .onAppear { GlowrepUser.learn(from: greet?.str("title")); NowPhrase.shared.newVisit(); visit += 1
+            // Zurück auf Home (z. B. nach dem Training in Fitness): Stand frisch holen. Was sich änderte, während Home nicht zu sehen
+            // war, und danach wieder gleich ist (Blatt auf und zu), meldet onChange nicht.
+            if loadedOnce { Task { await train.load(engine, force: true); await week.load(engine); await now.load(engine) } }
+        }
         // Spätestens nach 2,5 s zeigen, auch wenn Health noch lädt
         .task { try? await Task.sleep(for: .seconds(2.5)); waited = true }
         .onChange(of: coach.today?.updated) { _, _ in
