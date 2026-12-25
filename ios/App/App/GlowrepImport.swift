@@ -282,6 +282,13 @@ struct PlanImportSheet: View {
     private func parse(_ text: String, from src: String) async {
         defer { busy = false }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Plan-Datei aus celado: eigener Weg (GlowrepPlanShare.swift), erst dieses Blatt schließen
+        if t.hasPrefix("{"), t.contains("\"celado\"") {
+            dismiss()
+            try? await Task.sleep(for: .milliseconds(700))
+            PlanInbox.shared.text = t
+            return
+        }
         guard !t.isEmpty, let o = await engine.json("GW_IMPORT.parse(\(jsString(t)))") as? [String: Any] else { failed = true; return }
         let s = o["src"] as? String
         source = (s == "strong" || s == "hevy") ? "CSV-Export" : src
