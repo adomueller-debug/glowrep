@@ -262,8 +262,6 @@ struct TabScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @ObservedObject private var sport = SportStore.shared   // „Gemacht“ auf Fitness
-    // Fitness: ist die Wochenleiste nach oben aus dem Bild gescrollt, bleibt sie fest unter der Kopfleiste stehen
-    @State private var pinWeek = false
     // Titel, der beim Scrollen fließend zum schmalen Kopf wird (Jonas 2026-12-19), und Unterkante dieses Kopfs
     @StateObject private var morph = MorphHead()
     @State private var barBottom: CGFloat = 56
@@ -531,12 +529,8 @@ struct TabScreen: View {
                                  .morphSource(morph, inList: true)
                                  .padding(.top, 8)
                              if let w = week {
-                                 WeekView(node: w, showHeader: false) { y in
-                                     // fest, sobald die Leiste die Unterkante des geschrumpften Titels erreicht
-                                     let p = y < barBottom
-                                     if p != pinWeek { pinWeek = p }
-                                 }
-                                 // gezeichnet in der Ebene über der Liste (WeekMorph), hier misst nur der Platzhalter
+                                 WeekView(node: w, showHeader: false)
+                                 // beim Scrollen gezeichnet in der Ebene über der Liste, hier misst nur der Platzhalter
                                  .morphSource(weekMorph, inList: true)
                              }
                              if let h = hero, let d = week?.list("days").first(where: { $0.bool("sel") })?.str("date") {
@@ -558,19 +552,19 @@ struct TabScreen: View {
                 // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
                 .scrollContentBackground(.hidden)
                 .morphScroll([morph, weekMorph])
-                .coordinateSpace(.named("fitList"))
-                // Whoop-artig (Jonas 2026-12-20, Aufnahme 2), eigener Stil: die Tage-Leiste selbst rückt nach oben, rastet
-                // unter dem Titel ein und geht beim Weiterscrollen fließend in die schmale Leiste über. Keine zweite Leiste, die aufpoppt.
+                // Die Tage-Leiste rückt beim Scrollen nach oben, rastet unter dem Titel ein und verwandelt sich dabei Tag für Tag
+                // in die schmale Form. Sie zeichnet auch die Fläche hinter dem Titel: ein Kopf, keine Naht, durch die der Inhalt
+                // scheint (Entwurf A „Ein Kopf“, Jonas 2026-12-25).
                 .overlay(alignment: .top) {
                     if let w = week {
-                        MorphLayer(head: weekMorph, mode: .fromRest(90), pin: barBottom, extendTop: 0, liveAtRest: true) { p in
-                            WeekMorph(node: w, p: p)
+                        MorphLayer(head: weekMorph, mode: .fromRest(90), pin: barBottom, liveAtRest: true) { p in
+                            // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe (KI-Tester „Fitness verschwommen“)
+                            WeekView(node: w, showHeader: false, p: p).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 .overlay(alignment: .top) {
-                    // Mit eingerasteter Tage-Leiste kein Strich zwischen Titel und Woche: beides ist ein Kopf (Jonas 2026-12-20)
-                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, divider: !pinWeek, onBottom: { barBottom = $0 }) { p in
+                    MorphLayer(head: morph, mode: .fromRest(64), pin: 2, surface: week == nil, onBottom: { barBottom = $0 }) { p in
                         MorphTitle(title: tabTitle, sub: lage(week: week), toolbar: screen?.list("toolbar") ?? [], p: p)
                     }
                 }
@@ -2130,7 +2124,7 @@ final class PlanFocus: ObservableObject {
 // Mitte steht. Dieser Tag ist dann gewählt. Zu den Rändern blenden die Tage aus. Ist heute nicht in der Mitte,
 // zeigt ein Pfeil an der Seite Richtung heute; antippen gleitet zurück. Tippen auf einen Tag gleitet dorthin.
 // Die Tage kommen aus der Web-App (GW_DAYS): festes Band heute ± 180 Tage, die Reihenfolge ändert sich nie.
-// compact: nur das Band, für die fixierte Leiste oben beim Scrollen (Jonas 2026-12-04).
+// p: 0 = große Pillen wie auf der Seite, 1 = schmale Form im Kopf beim Scrollen (gefüllter Kreis = erledigt, Ring = geplant).
 // Schwung bleibt erhalten, nur das Ziel wird auf den nächsten ganzen Tag gerundet
 private struct DaySnap: ScrollTargetBehavior {
     let step: CGFloat
@@ -2160,41 +2154,10 @@ struct ScrollTouch: ViewModifier {
     }
 }
 
-// Tage-Leiste im Fitness-Kopf: p = 0 groß wie in der Seite, p = 1 schmal. Dazwischen blendet die große Leiste aus
-// (etwas kleiner, leicht verwischt) und die schmale ein, die Höhe geht stufenlos mit, damit nichts springt.
-struct WeekMorph: View {
-    let node: UINode
-    let p: CGFloat
-    @State private var fullH: CGFloat = 0
-    @State private var smallH: CGFloat = 0
-
-    var body: some View {
-        let h: CGFloat? = fullH > 0 && smallH > 0 ? fullH + (smallH - fullH) * p : nil
-        ZStack(alignment: .top) {
-            WeekView(node: node, showHeader: false)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullH = $0 }
-                .scaleEffect(1 - 0.1 * p, anchor: .top)
-                .blur(radius: 3 * p)
-                .opacity(1 - p)
-                .allowsHitTesting(p < 0.5)
-            // nur so hoch wie die Leiste: das waagrechte ScrollView nahm sonst die ganze Höhe (KI-Tester „Fitness verschwommen“)
-            WeekView(node: node, compact: true)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { smallH = $0 }
-                .opacity(p)
-                .allowsHitTesting(p >= 0.5)
-        }
-        .frame(height: h, alignment: .top)
-        .clipped()
-    }
-}
-
 struct WeekView: View {
     let node: UINode
-    var compact = false
     var showHeader = true
-    var onPillsY: ((CGFloat) -> Void)? = nil
+    var p: CGFloat = 0
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var planFocus = PlanFocus.shared
     @ObservedObject private var sport = SportStore.shared
@@ -2214,13 +2177,17 @@ struct WeekView: View {
     // 1–2 Tage weiter und „Zu heute“ landete woanders (Jonas 2026-12-15, Video). Jetzt ändern sich nur Zeichen, nie die Reihenfolge.
     private static let span = 180
 
-    init(node: UINode, compact: Bool = false, showHeader: Bool = true, onPillsY: ((CGFloat) -> Void)? = nil) {
+    // Kreis um die Zahl in der schmalen Form, wächst mit der Schrift, bleibt aber in der festen Pillenbreite
+    @ScaledMetric(relativeTo: .headline) private var numH: CGFloat = 22
+    @ScaledMetric(relativeTo: .headline) private var ringH: CGFloat = 28
+
+    init(node: UINode, showHeader: Bool = true, p: CGFloat = 0) {
         self.node = node
-        self.compact = compact
         self.showHeader = showHeader
-        self.onPillsY = onPillsY
+        self.p = p
     }
 
+    private func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
     private var days: [UINode] { node.list("days") }
     private var selDay: String? { days.first(where: { $0.bool("sel") })?.str("date") }
     private var todayDay: String { Self.iso(Date()) }
@@ -2243,11 +2210,11 @@ struct WeekView: View {
     }
 
     var body: some View {
-        VStack(spacing: compact ? 0 : 6) {
-            if !compact && showHeader { header }
+        VStack(spacing: 6) {
+            if showHeader { header }
             strip
         }
-        .padding(.vertical, compact ? 0 : 4)
+        .padding(.vertical, mix(4, 0))
         .task { await planFocus.load(engine) }
         .task(id: signature) { await load() }
         .onChange(of: selDay) { _, s in
@@ -2284,8 +2251,8 @@ struct WeekView: View {
             .scrollTargetLayout()
             // Rand links und rechts je eine halbe Breite: so kann jeder Tag genau in die Mitte rücken
             .padding(.horizontal, max(0, (width - pillW) / 2))
-            .padding(.top, compact ? 4 : 6)
-            .padding(.bottom, compact ? 6 : 8)
+            .padding(.top, mix(6, 1))
+            .padding(.bottom, mix(8, 4))
         }
         // frei mit Schwung, am Ende rastet genau ein Tag in der Mitte ein
         .scrollTargetBehavior(DaySnap(step: pillW + gap))
@@ -2304,8 +2271,8 @@ struct WeekView: View {
             width = w
             if changed { recenter() }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("fitList")).minY } action: { y in onPillsY?(y) }
-        .sensoryFeedback(.selection, trigger: center) { old, new in old != nil && new != nil }
+        // nur die Leiste, die du gerade bewegst: die Ebene im Kopf gleitet still mit
+        .sensoryFeedback(.selection, trigger: center) { old, new in touched && old != nil && new != nil }
         .onChange(of: center) { _, c in
             guard let c else { return }
             // erst wenn das Band ruht, wird der Tag gewählt
@@ -2330,7 +2297,7 @@ struct WeekView: View {
                 Image(systemName: todayIsLeft ? "arrow.left" : "arrow.right").symbolA11y(todayIsLeft ? "arrow.left" : "arrow.right").font(.footnote.weight(.bold)).frame(width: 18, height: 18)
             }
             .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
-            .padding(.top, compact ? 4 : 8)
+            .padding(.top, 8)
             .transition(.opacity.combined(with: .scale(scale: 0.8)))
             .accessibilityLabel("Zu heute")
         }
@@ -2380,21 +2347,29 @@ struct WeekView: View {
         let sel = b.id == center, today = b.id == todayDay
         // Ruhetag mit aufgezeichnetem Sport zählt als erledigt, ein Spaziergang nicht
         let sported = sport.recent.contains { $0.day == b.id && $0.sport != "spazieren" && $0.minutes >= 10 }
+        let done = (d.bool("logged") && f != .rest) || (f == .rest && sported)
+        let ring: CGFloat = min(40, ringH)
+        let onCircle: CGFloat = done ? min(1, max(0, p * 2.5 - 0.75)) : 0   // Zahl wird hell, sobald der Kreis gefüllt ist
         return Button { select(b.id) } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: mix(5, 1)) {
                 // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)
                 Text(String((d.str("wd") ?? "").prefix(2)))
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.5)
-                Text(d.str("d") ?? "")
-                    .font(.headline.monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .fontWeight(today ? .heavy : nil)
-                    .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
+                ZStack {
+                    dayNumber(d, today: today)
+                        .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
+                        .opacity(1 - onCircle)
+                    if done { dayNumber(d, today: today).foregroundStyle(Glow.onInk).opacity(onCircle).accessibilityHidden(true) }
+                }
+                .scaleEffect(mix(1, 0.88))
+                .frame(height: mix(numH, ring))
+                .background { dayCircle(done: done, planned: f != .rest, size: ring).opacity(p) }
                 // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
                 // Haken = erledigt, Ruhetag ohne Zeichen. Die Bedeutung steht zusätzlich in der Bedienungshilfe.
+                // In der schmalen Form übernimmt der Kreis um die Zahl das Zeichen.
                 ZStack {
-                    if (d.bool("logged") && f != .rest) || (f == .rest && sported) {
+                    if done {
                         Circle().fill(Glow.ink).frame(width: 15, height: 15)
                         Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(Glow.onInk)
                     } else if f == .yoga || f == .activity {
@@ -2404,25 +2379,47 @@ struct WeekView: View {
                     }
                 }
                 .frame(width: 16, height: 16)
+                .opacity(max(0, 1 - p * 2))
+                .frame(height: mix(16, 0))
             }
-            .padding(.vertical, 9)
+            .padding(.top, mix(9, 4))
+            .padding(.bottom, mix(9, 2))
             .frame(maxWidth: .infinity)
-            .background {
-                // Die Auswahl gleitet von Tag zu Tag
-                if !sel {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.55))
-                } else {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                        .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 1.5))
-                }
-            }
+            .background { pillBack(sel: sel) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(today ? "Heute, " : "")\(d.str("wd") ?? "") \(d.str("d") ?? ""), \(f == .rest && sported ? "Sport" : f.title)\(d.bool("logged") || (f == .rest && sported) ? ", erledigt" : "")")
+        .accessibilityAddTraits(sel ? .isSelected : [])
+    }
+
+    private func dayNumber(_ d: UINode, today: Bool) -> some View {
+        Text(d.str("d") ?? "")
+            .font(.headline.monospacedDigit())
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .fontWeight(today ? .heavy : nil)
+    }
+
+    // Schmale Form: gefüllt = erledigt, Ring = geplant, Ruhetag ohne Kreis
+    @ViewBuilder private func dayCircle(done: Bool, planned: Bool, size: CGFloat) -> some View {
+        if done {
+            Circle().fill(Glow.ink).frame(width: size, height: size)
+        } else if planned {
+            Circle().strokeBorder(Glow.ink, lineWidth: 1.6).frame(width: size, height: size)
+        }
+    }
+
+    // Die Auswahl bleibt in beiden Formen eine Karte mit Rand, die anderen Karten verschwinden beim Scrollen
+    @ViewBuilder private func pillBack(sel: Bool) -> some View {
+        let card = Color(uiColor: .secondarySystemGroupedBackground)
+        let shape = RoundedRectangle(cornerRadius: mix(20, 17), style: .continuous)
+        if sel {
+            shape.fill(card)
+                .shadow(color: .black.opacity(Double(mix(0.10, 0.06))), radius: mix(6, 3), x: 0, y: mix(3, 1))
+                .overlay(shape.strokeBorder(Glow.ink.opacity(Double(mix(1, 0.35))), lineWidth: mix(1.5, 1)))
+        } else {
+            shape.fill(card.opacity(Double(mix(0.55, 0))))
+        }
     }
 }
 

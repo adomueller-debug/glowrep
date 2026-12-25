@@ -31,6 +31,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Text mit „…“ oder zerrissen** (38, 116, 136, 138, 142, 143): „Schla/f“, „13. D…“, „erho…“. Breite rechnen, umbrechen lassen, `ViewThatFits`, Listenzeilen nicht stauchen.
 - **Letzter Knopf unter der Leiste** (125, 143, 185, 192, 198): Mit der System-`TabView` stimmt der sichere Bereich. Feste Abstände nur für schwebende Zusätze.
 - **Seite verschwommen und nicht bedienbar** (118): waagrechte `ScrollView` ohne feste Höhe. `.fixedSize(horizontal: false, vertical: true)`.
+- **Spalt im Kopf beim Scrollen** (Jonas 2026-12-25, Fitness): Titel und Tage-Leiste hatten je eine eigene Glasfläche, an der Naht schien der Inhalt durch. Ein Kopf = eine Fläche: Liegen zwei `MorphLayer` übereinander, zeichnet nur die untere (`surface`).
+- **Titel bekommt nur die halbe Breite** (2026-12-25): `ViewThatFits` neben einem `Spacer` im `HStack` braucht `.layoutPriority(1)`, sonst wählt es zu früh die kurze Fassung.
 - **Weiße Balken oben und unten** (184): `.clipped()` auf Listen schnitt den Hintergrund ab.
 - **Inhalt springt** (146): Pausenkarte schob die Sätze nach unten. Vorübergehendes schwebt, statt Platz im Fluss zu nehmen.
 - **Leeres Balkendiagramm** (82): Zahl auf der x-Achse mit `.ratio`-Breite ergibt 0 px. Kategorie-Achse nutzen. Kam in `TrendCard` (Pausen je Satz) wieder vor, behoben 2026-12-24.

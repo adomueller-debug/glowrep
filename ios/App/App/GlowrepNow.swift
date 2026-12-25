@@ -1019,43 +1019,6 @@ struct NowSentence: View {
     }
 }
 
-// Marke als Moment-Zeichen: Herzschlag zeichnet sich, dann springt der Funke auf
-struct NowMark: View {
-    var color: Color
-    var width: CGFloat = 30
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var drawn = false
-    @State private var spark = false
-
-    var body: some View {
-        HStack(spacing: 3) {
-            NowBeat().trim(from: 0, to: drawn ? 1 : 0)
-                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                .frame(width: width, height: width * 0.55)
-            NowSpark().fill(color)
-                .frame(width: width * 0.32, height: width * 0.32)
-                .scaleEffect(spark ? 1 : 0.01)
-                .rotationEffect(.degrees(spark ? 0 : -90))
-        }
-        .accessibilityHidden(true)
-        .onAppear {
-            if still { drawn = true; spark = true; return }
-            withAnimation(.easeOut(duration: 0.6)) { drawn = true }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.55).delay(0.5)) { spark = true }
-        }
-    }
-}
-
-struct NowBeat: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let pts: [(CGFloat, CGFloat)] = [(0, 0.5), (0.3, 0.5), (0.42, 0.08), (0.58, 0.92), (0.7, 0.5), (1, 0.5)]
-        p.move(to: CGPoint(x: r.minX + pts[0].0 * r.width, y: r.minY + pts[0].1 * r.height))
-        for q in pts.dropFirst() { p.addLine(to: CGPoint(x: r.minX + q.0 * r.width, y: r.minY + q.1 * r.height)) }
-        return p
-    }
-}
-
 // Vierzackiger Funke mit leicht eingezogenen Seiten
 struct NowSpark: Shape {
     func path(in r: CGRect) -> Path {
