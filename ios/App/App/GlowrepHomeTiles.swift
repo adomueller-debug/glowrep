@@ -116,6 +116,14 @@ struct HomeTodayInfo: Equatable {
         return "sport_" + (known.contains(sport) ? sport : "joggen")
     }
 
+    // Vorschlag „Nur 10 Minuten“: die Kachel zeigt, was der Knopf darunter startet
+    func short(_ name: String?) -> HomeTodayInfo {
+        var x = self
+        x.title = (name ?? "Training") + ", kurz"
+        x.info = "2\u{00A0}Übungen, 10\u{00A0}min"
+        return x
+    }
+
     @MainActor
     static func make(train: HomeTraining, muscles: [MuscleGroupRecovery], sports: [SportSession], now: Date, said: Bool) -> HomeTodayInfo {
         // Reihenfolge des Tages: groß steht, was jetzt dran ist

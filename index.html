@@ -3109,9 +3109,12 @@ function itemFor(day, idx, date) {
   if (a && (a.lvl === 0 || a.lvl === 3) && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
   // Leichter wegen müder Muskeln nach einer Tour (GW_ENDUR): nur Übungen, deren Hauptmuskel müde ist
   else if (!a && !(ns > 0) && o.sets > 2 && legAdjFor(date, day, o)) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
+  // „Nur 10 Minuten“ (GW_MINI): zwei Übungen im Wechsel, je zwei Sätze, kurze Pause
+  if (a && a.lvl === 4 && o.type !== 'cardio' && o.sets > 2) o = Object.assign({}, o, { sets: 2, adj: 1 });
   const out = restAdj(o);
   // „Weniger Zeit“ (Home, Passt heute nicht): Pausen höchstens 75 s
-  return a && a.lvl === 3 && out && +out.rest > 75 ? Object.assign({}, out, { rest: 75 }) : out;
+  const cap = a ? { 3: 75, 4: 60 }[a.lvl] : 0;
+  return cap && out && +out.rest > cap ? Object.assign({}, out, { rest: cap }) : out;
 }
 // Tages-Anpassung aus der Erholung (iPhone Home, Jonas 2026-12-09): lvl 0 = ein Satz weniger und Gewicht −10 %, lvl 2 = Gewicht +5 %,
 // lvl 3 = weniger Zeit: ein Satz weniger, Pausen höchstens 75 s, Gewicht wie geplant (Passt heute nicht, 2026-12-15)
@@ -3119,6 +3122,7 @@ function dayAdj(dt, day) { const a = S.profile.dayAdj; return a && dt && a.date 
 function setDayAdj(lvl, min) {
   const td = today(), k = dayKeyFor(td), s0 = S.sessions[sidFor(td, k)];
   // Kürzung von vorhin zurücknehmen
+  if (s0 && s0.mini && lvl !== 4) miniUndo(s0);
   if (s0 && s0.short) { const m = Object.assign({}, s0.skip); s0.short.forEach(x => delete m[x]); s0.skip = m; delete s0.short; s0.updated = Date.now(); persist('session', sidFor(td, k)); }
   if (lvl == null || !(k in DAYS)) delete S.profile.dayAdj; else S.profile.dayAdj = Object.assign({ date: td, day: k, lvl: +lvl }, min ? { min: +min } : {});
   if (+lvl === 3 && min && k in DAYS) shortenDay(k, td, +min);
@@ -3134,6 +3138,53 @@ function shortenDay(k, td, min) {
   }
   if (out.length) s.short = out; s.updated = Date.now(); persist('session', sid);
 }
+/* „Nur 10 Minuten“ (Jonas 2026-12-25, Paket C): zwei Übungen des Tages im Wechsel, der erste Satz zum Aufwärmen. Der Tag bleibt der
+   Plan-Tag und zählt voll für die Woche. s.mini merkt sich, was die kurze Fassung in der Session geändert hat. */
+function miniUndo(s) {
+  const m = s.mini; if (m.ssx) s.ssx = m.ssx; else delete s.ssx; if (m.ord) s.ord = m.ord; else delete s.ord;
+  if (m.warm) delete s.noWarm; if (m.wskip) { s.wskip = Object.assign({}, s.wskip); m.wskip.forEach(x => delete s.wskip[x]); }
+  Object.keys(m.set || {}).forEach(ex => { if (!((s.ex || {})[ex] || []).some(q => q && q.d)) delete (s.ex || {})[ex]; });
+  delete s.mini;
+}
+window.GW_MINI = {
+  can() {
+    const td = today(), k = dayKeyFor(td), s = S.sessions[sidFor(td, k)];
+    return k in DAYS && !phaseOn(td) && !dayLogged(td) && !needsSetup() && !(s && (s.started || s.finished)) && this.pairs(k, td).length > 0;
+  },
+  // Paare: erst die wichtigste Übung, dazu die nächste für einen anderen Muskel. „Andere Übungen“ nimmt das nächste Paar.
+  pairs(k, td) {
+    const s = S.sessions[sidFor(td, k)], hide = new Set((s && s.mini && s.short) || []), L = dayItems(k, td);
+    const O = dayOrder(k, td, s).filter(i => L[i] && L[i].ex !== 'copen' && L[i].type !== 'cardio' && EX[L[i].ex] && (!isSkipped(s, i) || hide.has(slotKey(k, i)))), g = i => groupOf((itemFor0(k, i, td) || L[i]).ex), out = [], seen = new Set();
+    O.forEach((a, x) => { const R = O.slice(x + 1), b = R.find(j => g(j) !== g(a)); const c = b != null ? b : R[0]; if (c == null) return; const key = a + '-' + c; if (!seen.has(key)) { seen.add(key); out.push([a, c]); } });
+    return out;
+  },
+  on(ease, turn) {
+    if (!this.can()) return false;
+    setDayAdj(null);
+    const td = today(), k = dayKeyFor(td), sid = sidFor(td, k), P = this.pairs(k, td), pick = P[(+turn || 0) % P.length], s = sess(sid, k, td, true), L = dayItems(k, td);
+    s.mini = { turn: +turn || 0, set: {} }; if (s.ssx) s.mini.ssx = s.ssx; if (s.ord) s.mini.ord = s.ord; if (!s.noWarm) { s.noWarm = 1; s.mini.warm = 1; }
+    const w = PW(s).filter(x => wg(x) === 'r' && !(s.wskip && s.wskip[x.ex])).map(x => x.ex); if (w.length) { s.mini.wskip = w; s.wskip = Object.assign({}, s.wskip); w.forEach(x => { s.wskip[x] = 1; }); }
+    const out = L.map((_, i) => i).filter(i => !pick.includes(i) && !isSkipped(s, i)).map(i => slotKey(k, i)); s.skip = Object.assign({}, s.skip); out.forEach(x => { s.skip[x] = 1; }); s.short = out;
+    s.ord = pick.concat(L.map((_, i) => i).filter(i => !pick.includes(i))).map(i => ordKey(k, L, i)); s.ssx = Object.assign({}, s.ssx, Object.fromEntries(pick.map(i => [ordKey(k, L, i), 'mini'])));
+    S.profile.dayAdj = Object.assign({ date: td, day: k, lvl: 4, min: 10 }, ease ? { ease: 1 } : {}); SH.draft = {};
+    // Erster Satz der ersten Übung ist leicht: rund 60 % des Arbeitsgewichts
+    const it = itemFor(k, pick[0], td); if (it.type === 'w') { const v = prefill(it, sid, 0); if (num(v.kg) > 0) { const inc = incOf(it.ex, it.inc); s.ex = Object.assign({}, s.ex, { [it.ex]: [{ kg: Math.max(inc, roundTo(v.kg * .6, inc)), reps: v.reps, w: 1, d: 0 }] }); s.mini.set[it.ex] = 1; } }
+    s.updated = Date.now(); SH.draft = {}; persist('session', sid); persist('profile'); try { renderToday(); } catch (e) { } dataChanged(); return true;
+  },
+  off() { setDayAdj(null); dataChanged(); return true; },
+  info() {
+    const td = today(), k = dayKeyFor(td), sid = sidFor(td, k), s = S.sessions[sid]; if (!s || !s.mini) return null;
+    const a = dayAdj(td, k) || {}, G = []; let nx = null; for (let i = 1; i < 15 && !nx; i++) { const d = addDays(td, i); if (dayTrains(d)) nx = WD[parseISO(d).getDay()]; }
+    const items = ssVis(k, td, s).map(i => { const it = itemFor(k, i, td), warm = !!s.mini.set[it.ex], v = prefill(it, sid, warm ? 1 : 0); G.push(groupOf(it.ex)); return { ex: it.ex, n: EX[it.ex].n, sets: it.sets, reps: String(it.reps || ''), iso: it.type === 'iso', side: !!it.side, warm, kg: it.type === 'w' && num(v.kg) > 0 ? num(v.kg) : null }; });
+    return { title: dayName(k, td), items, groups: [...new Set(G)], ease: !!a.ease, next: nx, more: this.pairs(k, td).length > 1, turn: s.mini.turn, reha: !!s.mini.wskip };
+  },
+  // „Noch eine Übung“ direkt danach: das Training geht mit der nächsten Übung des Tages weiter
+  canMore(sid) { const s = S.sessions[sid]; return !!(s && s.mini && s.finished && s.date === today() && Date.now() - s.finished < 20 * 60000 && (s.short || []).length); },
+  more(sid) {
+    if (!this.canMore(sid)) return false; const s = S.sessions[sid], k = s.short[0];
+    s.short = s.short.slice(1); s.skip = Object.assign({}, s.skip); delete s.skip[k]; delete s.finished; s.updated = Date.now(); persist('session', sid); dataChanged(); liveOpen(); return true;
+  }
+};
 // Pausen aus den Einstellungen (Jonas 2026-12-08): eigene Pause je Übung (langes Drücken auf +15 s) vor
 // Standard für Grundübungen (Plan-Pause ab 1:40 oder 3+ beteiligte Muskeln) bzw. Isolationsübungen; sonst wie im Plan
 function restAdj(r) {
@@ -3875,7 +3926,7 @@ function prefill0(it, sid, i) {
   if (dr && !(dr.pre && it.type === 'w' && dr.kg == null)) return dr;
   const h = exHistory(it.ex, sid), last = h[h.length - 1];
   let v = {};
-  const prevToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d).pop() : null;
+  const prevToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d && !x.w).pop() : null;   // ein leichter Satz zum Aufwärmen gibt kein Gewicht vor
   if (last) { const a = last.all.filter(x => x && x.d); const src = a[i] || prevToday || a[a.length - 1]; v = Object.assign({}, src); v.d = 0; delete v.rir; if (!prevToday && it.type === 'w' && v.kg != null && painState(sid) === 'red') v.kg = Math.max(0, roundTo(v.kg * .8, incOf(it.ex, it.inc))); }
   else if (prevToday) v = Object.assign({}, prevToday);
   else { const b = baselineOf(it.ex); if (b) v = { kg: b.kg, reps: b.reps, sec: b.sec }; else if (it.type === 'w') { const k0 = startKg(it.ex); if (k0 != null) v = { kg: k0 }; } }
@@ -3886,7 +3937,7 @@ function prefill0(it, sid, i) {
   if (kgToday && v.kg != null) v.kg = kgToday.kg;
   // Tages-Anpassung von Home: Startgewicht −10 % (wenig erholt) oder +5 % (gut erholt)
   const da = dayAdj(s ? s.date : curDate(), s ? s.day : null);
-  if (da && (da.lvl === 0 || da.lvl === 2) && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 0 ? .9 : 1.05), incOf(it.ex, it.inc)));
+  if (da && (da.lvl === 0 || da.lvl === 2 || da.ease) && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last) v.kg = Math.max(0, roundTo(v.kg * (da.lvl === 2 ? 1.05 : .9), incOf(it.ex, it.inc)));
   if (!da && !kgToday && !prevToday && it.type === 'w' && v.kg != null && last && s && legAdjFor(s.date, s.day, it)) v.kg = Math.max(0, roundTo(v.kg * .9, incOf(it.ex, it.inc)));
   // Aufwärmsatz-Merkmal nie in den nächsten Satz kopieren (sonst wurde Satz 2 auch „AW“, KI-Tester 2026-12-24)
   delete v.w;

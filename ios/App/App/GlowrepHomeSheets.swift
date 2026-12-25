@@ -192,13 +192,16 @@ struct NowAdjustSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject var train: HomeTraining
     @ObservedObject var week: HomeWeek
+    let start: () -> Void
     @ObservedObject private var coach = GlowrepCoach.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @State private var phaseOpen = false
     @State private var altOpen = false
     @State private var orderOpen = false
-    @State private var shorter = false     // Auswahl 20 oder 30 Minuten
+    @State private var shorter = false     // Auswahl 10, 20 oder 30 Minuten
+    @State private var time = 20
+    @State private var mini = false
     @State private var move: PlanDay?
     @State private var days: [PlanDay] = []
 
@@ -211,23 +214,14 @@ struct NowAdjustSheet: View {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Was passt heute nicht?", meaning: "Dein Plan bleibt, celado ändert nur heute.")
                     HomeTileRow {
-                        tile("Weniger Zeit", "20 oder 30\u{00A0}min", .object("geraet_kurzhanteln"), on: train.adj == 3) { withAnimation(.snappy) { shorter.toggle() } }
+                        tile("Weniger Zeit", train.mini ? "Ab 10\u{00A0}min" : "20 oder 30\u{00A0}min", .object("geraet_kurzhanteln"), on: shorter || train.adj == 3 || train.adj == 4) {
+                            time = train.mini ? 10 : 20
+                            withAnimation(.snappy) { shorter.toggle() }
+                        }
                         tile("Andere Muskeln", "Du wählst selbst", .object(HomeSculpture.ruecken.image(MuscleFigure.resolve(figure)))) { altOpen = true }
                     }
                     if shorter {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Wie viel Zeit hast du?").font(.body.weight(.semibold))
-                            HStack(spacing: 8) {
-                                ForEach([20, 30], id: \.self) { m in
-                                    ChoicePill(title: "\(m)\u{00A0}min") { apply { engine.js("setDayAdj(3,\(m))") } }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            Text("Die wichtigsten Übungen bleiben, dazu kurze Pausen. Aufwärmen kommt noch dazu.").font(.footnote).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .modifier(TileBack())
-                        .transition(.opacity)
+                        timePick.transition(.opacity)
                     }
                     HomeTileRow {
                         tile("Lieber Sport", "Zählt für heute mit", .object("sport_joggen")) {
@@ -269,6 +263,13 @@ struct NowAdjustSheet: View {
             await PlanFocus.shared.load(engine)
             if let a = await engine.json("GW_PLAN.week(0)") as? [[String: Any]] { days = a.map { PlanDay($0, base: false) } }
         }
+        .background {
+            Color.clear.sheet(isPresented: $mini) {
+                // Erst beide Blätter schließen, dann öffnet das Training sein Vollbild
+                MiniSheet(train: train, week: week, ease: (coach.today?.level ?? 1) <= 0) { later(start) }.environmentObject(engine)
+                    .presentationDragIndicator(.visible)
+            }
+        }
         .background { Color.clear.sheet(isPresented: $altOpen, onDismiss: { Task { await reload() } }) { TodayAltSheet().environmentObject(engine).presentationDetents([.large]) } }
         .background { Color.clear.sheet(isPresented: $orderOpen) { FlowDaySheet(done: { await reload() }).environmentObject(engine).presentationDetents([.large]) } }
         .background { Color.clear.sheet(item: $move) { d in
@@ -276,6 +277,27 @@ struct NowAdjustSheet: View {
                       save: { to, every, hm in save(d, to, every, hm) }, skip: nil, showTraining: nil)
                 .presentationDetents([.large])
         } }
+    }
+
+    // Wie viel Zeit? 10 Minuten zeigen erst die zwei Übungen (GlowrepMini.swift), 20 und 30 kürzen gleich
+    private var timePick: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Wie viel Zeit hast du?").font(.body.weight(.semibold))
+            HStack(spacing: 8) {
+                ForEach(train.mini ? [10, 20, 30] : [20, 30], id: \.self) { m in
+                    ChoicePill(title: "\(m)\u{00A0}min", on: time == m) { time = m }
+                }
+                Spacer(minLength: 0)
+            }
+            Text(time == 10 ? "Zwei Übungen im Wechsel, der erste Satz ist zum Aufwärmen. Zählt voll für deine Woche."
+                 : "Die wichtigsten Übungen bleiben, dazu kurze Pausen. Aufwärmen kommt noch dazu.").font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(time == 10 ? "10\u{00A0}Minuten starten" : "Auf \(time)\u{00A0}Minuten kürzen") {
+                if time == 10 { mini = true } else { let m = time; apply { engine.js("setDayAdj(3,\(m))") } }
+            }
+            .buttonStyle(NowPrimaryStyle())
+        }
+        .modifier(TileBack())
     }
 
     private func tile(_ title: String, _ sub: String, _ picture: HomeTodayInfo.Picture, on: Bool = false, _ tap: @escaping () -> Void) -> some View {
