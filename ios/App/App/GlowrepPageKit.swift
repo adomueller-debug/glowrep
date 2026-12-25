@@ -105,7 +105,46 @@ struct TileGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let n: Int = typeSize >= .xxxLarge ? 1 : 2
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: n), spacing: spacing) { content() }
+        TileColumns(count: n, spacing: spacing) { content() }
+    }
+}
+
+// Gleich breite Spalten, Kacheln einer Reihe gleich hoch. Bewusst kein LazyVGrid: das kennt seine Höhe erst, wenn alles
+// einmal zu sehen war. In einer Listenzeile ändert sich dann beim Scrollen die Zeilenhöhe und die Seite springt.
+struct TileColumns: Layout {
+    let count: Int
+    let spacing: CGFloat
+
+    private func column(_ width: CGFloat) -> CGFloat { max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)) }
+
+    private func rows(_ width: CGFloat, _ views: Subviews) -> [CGFloat] {
+        let ask = ProposedViewSize(width: column(width), height: nil)
+        var out: [CGFloat] = []
+        for start in stride(from: 0, to: views.count, by: count) {
+            let row = views[start..<min(start + count, views.count)]
+            let heights: [CGFloat] = row.map { $0.sizeThatFits(ask).height }
+            out.append(heights.max() ?? 0)
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width: CGFloat = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 350, height: 0)).width
+        let list = rows(width, subviews)
+        let gaps: CGFloat = spacing * CGFloat(max(0, list.count - 1))
+        return CGSize(width: width, height: list.reduce(0, +) + gaps)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w: CGFloat = column(bounds.width)
+        var y: CGFloat = bounds.minY
+        for (r, h) in rows(bounds.width, subviews).enumerated() {
+            for c in 0..<count where r * count + c < subviews.count {
+                let x: CGFloat = bounds.minX + CGFloat(c) * (w + spacing)
+                subviews[r * count + c].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: w, height: h))
+            }
+            y += h + spacing
+        }
     }
 }
 
