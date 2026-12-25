@@ -65,9 +65,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor. Die Termine werden nur auf dem iPhone gelesen und nirgends gespeichert.</string>
+	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor. Wenn du willst, trägt celado deine Trainings in einen eigenen Kalender ein. Deine anderen Termine liest celado nur auf dem iPhone und ändert sie nicht.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor.</string>
+	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor. Wenn du willst, trägt celado deine Trainings in einen eigenen Kalender ein.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Damit du ein Gerät im Studio fotografieren, deine Bewegung prüfen und Fotos zum Vergleichen aufnehmen kannst. Alles bleibt auf dem iPhone, Fotos speichert celado nur, wenn du sie zum Vergleichen aufnimmst.</string>
 	<key>NSMicrophoneUsageDescription</key>

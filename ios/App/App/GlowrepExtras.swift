@@ -33,6 +33,17 @@ enum GlowrepExtras {
         // Tage aus JS begrenzen: Int(riesige Zahl/NaN) würde abstürzen
         let days = { (v: Double) -> Int in v.isFinite ? Int(min(3650, max(0, v))) : 0 }
         switch body["action"] as? String ?? "" {
+        // Feste Dateien (GlowrepStore.swift). Fehler gehen als abgelehnte Antwort an die Web-App, nie als „leer“
+        case "storeLoad":
+            let name: String = body["name"] as? String ?? ""
+            let text: String = try await Task.detached { try GlowrepStore.load(name) }.value
+            return ["ok": true, "text": text] as [String: Any]
+        case "storeSave":
+            let name: String = body["name"] as? String ?? ""
+            let text: String = body["data"] as? String ?? ""
+            let fresh: Bool = body["fresh"] as? Bool ?? false
+            try await Task.detached { try GlowrepStore.save(name, text, fresh: fresh) }.value
+            return ["ok": true] as [String: Any]
         // Mitteilungen
         case "notifyStatus": return await GlowrepReminders.shared.status()
         case "notifySync": return await GlowrepReminders.shared.sync(body)

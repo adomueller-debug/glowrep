@@ -1176,7 +1176,61 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   }
   const dbApi = { doc: docRef, collection: collRef };
   const userApi = { id: async () => session.user.id, email: async () => session.user.email };
-  window.claude = { use: async cap => cap === 'db' ? dbApi : cap === 'user' ? userApi : null };
+
+  /* ---------- Dateien auf dem iPhone (GlowrepStore.swift) ----------
+     localStorage kann iOS bei Platzmangel leeren, deshalb liegen Daten ohne Konto in einer festen Datei.
+     Ohne iPhone-App (Browser, Tests) steht alles im localStorage. Lesefehler werfen: nie als „leer“ behandeln, sonst überschreibt celado die Daten. */
+  const native = () => !!window.GLOWREP_SWIFTUI;
+  const STORE = (() => {
+    const wait = {}, busy = {}; let clean = 0; const ls = n => 'celado.datei.' + n;
+    const ask = b => { const W = window.webkit && webkit.messageHandlers; return W && W.glowrepAsk && native() ? W.glowrepAsk.postMessage(Object.assign({ type: 'extra' }, b)) : Promise.resolve(null); };
+    async function load(n) {
+      const r = await ask({ action: 'storeLoad', name: n });
+      if (r && r.ok) return r.text || '';
+      return localStorage.getItem(ls(n)) || '';
+    }
+    async function write(n, text) {
+      const r = await ask({ action: 'storeSave', name: n, data: text, fresh: Date.now() < clean });
+      if (r && r.ok) return;
+      if (text) localStorage.setItem(ls(n), text); else localStorage.removeItem(ls(n));
+    }
+    // Nur der neueste Stand zählt: Was während des Schreibens dazukommt, geht in einem Rutsch hinterher
+    async function run(n) {
+      if (busy[n]) return; busy[n] = 1;
+      await new Promise(r => setTimeout(r, 60));
+      while (wait[n]) {
+        const w = wait[n]; delete wait[n];
+        try { await write(n, typeof w.text === 'function' ? w.text() : w.text); w.done.forEach(f => f[0]()); } catch (e) { w.done.forEach(f => f[1](e)); }
+      }
+      delete busy[n];
+    }
+    // clean: Nach „Alles zurücksetzen“ darf auch die Tageskopie nicht liegen bleiben
+    return { load, clean: () => { clean = Date.now() + 5000; }, save: (n, text) => new Promise((ok, no) => { const w = wait[n] || (wait[n] = { done: [] }); w.text = text; w.done.push([ok, no]); run(n); }) };
+  })();
+
+  /* ---------- ohne Konto: dieselbe Schnittstelle, gespeichert wird in der Datei „daten“ ---------- */
+  const GKEY = 'celado.gast';
+  let guest = null;                     // Map: Pfad -> Inhalt
+  const guestText = () => JSON.stringify({ app: 'celado', v: 1, at: new Date().toISOString(), docs: Object.fromEntries(guest) });
+  const guestSave = () => STORE.save('daten', guestText).catch(() => { throw unavailable(); });
+  const guestRel = p => p.replace(/^data\/users\/local\//, '');
+  const soon = (load, cb) => { let on = true; setTimeout(() => { if (on) cb(load()); }, 0); return () => { on = false; }; };
+  function guestDoc(path) {
+    const p = guestRel(path), id = p.split('/').pop(), snap = () => docSnap(id, guest.has(p) ? { data: guest.get(p) } : null);
+    return {
+      id, set: data => { guest.set(p, JSON.parse(JSON.stringify(data))); return guestSave(); }, delete: () => { guest.delete(p); return guestSave(); },
+      get: async () => snap(), onSnapshot: cb => soon(snap, cb), collection: name => guestColl(path + '/' + name),
+    };
+  }
+  function guestColl(path) {
+    const p = guestRel(path) + '/';
+    return {
+      doc: id => guestDoc(path + '/' + id),
+      onSnapshot: cb => soon(() => { const docs = [...guest.keys()].filter(k => k.startsWith(p) && k.slice(p.length).indexOf('/') < 0).map(k => docSnap(k.slice(p.length), { data: guest.get(k) })); return { docs, empty: !docs.length, size: docs.length, metadata: { fromCache: false } }; }, cb),
+    };
+  }
+  const guestDb = { doc: guestDoc, collection: guestColl }, guestUser = { id: async () => 'local', email: async () => '' };
+  window.claude = { use: async cap => cap === 'db' ? (guest ? guestDb : dbApi) : cap === 'user' ? (guest ? guestUser : userApi) : null };
 
   /* ---------- login screen ---------- */
   const MSG = {
@@ -1187,7 +1241,12 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   const human = e => MSG[e && e.message] || (e && e.code === 'invite' ? 'Der Einladungscode stimmt nicht.' : e && /password/i.test(e.message) ? 'Das Passwort muss mindestens 6 Zeichen haben.' : e && /rate|security purposes/i.test(e.message) ? 'Zu viele Versuche. Bitte warte kurz und versuch es nochmal.' : e && e.status ? 'Das hat nicht geklappt. Bitte nochmal versuchen.' : 'Keine Verbindung. Bitte Internet prüfen.');
   let mode = 'login';
   function renderGate(note) {
+    GB.booting = false;
     const g = $('#gate'); g.hidden = false; document.body.classList.add('gated');
+    if (mode === 'start') { // iPhone-App ohne Anmeldung (Jonas 2026-12-25: Konto freiwillig)
+      g.innerHTML = `<div class="gate-in"><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">Ohne Anmeldung. Alles bleibt auf dem iPhone.</p><button class="btn pri" id="gbGuest" type="button">Loslegen</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" data-gm="login">Ich habe schon ein Konto</button><button type="button" id="gbPrivacy">Datenschutz</button></div></div>`;
+      return;
+    }
     if (mode === 'code') {
       g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Einladungscode</h1><p class="cap">celado ist gerade nur auf Einladung offen. Gib den Code ein, den du bekommen hast.</p><input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required><button class="btn pri" type="submit">Freischalten</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" id="gbLogout">Abmelden</button></div></form>`;
       return;
@@ -1203,17 +1262,24 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
       <button class="btn pri" type="submit">${forgot ? 'Link senden' : reg ? 'Konto anlegen' : 'Anmelden'}</button>
       <div class="gate-msg" id="gMsg">${note || ''}</div>
-      <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' + (reg ? '<button type="button" id="gbPrivacy">Datenschutzerklärung</button>' : '') : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button><button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
+      <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' + (reg ? '<button type="button" id="gbPrivacy">Datenschutzerklärung</button>' : '') : (native() ? '<button type="button" data-gm="start">Ohne Konto starten</button>' : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button>') + '<button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
   }
   const LOGO = '<img src="icon-192.png" alt="" width="72" height="72">';
+  function closeGate() { GB.booting = false; const g = $('#gate'); g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated'); }
+  function openGuest(docs) {
+    guest = new Map(Object.entries(docs || {})); GB.guest = true;
+    try { localStorage.setItem(GKEY, '1'); } catch (e) { }
+    closeGate(); readyResolve('local');
+  }
   function openApp() {
-    const g = $('#gate'); g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated');
+    closeGate();
     readyResolve(session.user.id);
     // accounts without invite code get the code screen; offline or not set up yet: just continue (the database enforces it)
     token().then(tk => rpc('glowrep_is_member', {}, tk)).then(ok => { if (ok === false) { mode = 'code'; renderGate(); } }).catch(() => { });
   }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-gm]'); if (b) { const m = $('#gMail'); window.__gbMail = m ? m.value : ''; mode = b.dataset.gm; renderGate(); return; }
+    if (e.target.closest('#gbGuest')) { openGuest(); guestSave().catch(() => { }); return; }
     if (e.target.closest('#gbLogout')) logout();
     if (e.target.closest('#gbDelete')) deleteAccount();
     if (e.target.closest('#gbPrivacy')) window.open(PRIVACY, '_blank');
@@ -1274,9 +1340,69 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
 
   /* ---------- account box in the "Daten" card ---------- */
   window.GB_ACCOUNT = () => session ? `<div class="cap" style="font-size:14px">Angemeldet als <b style="color:var(--ink)">${String(session.user.email || '').replace(/[<>&"]/g, '')}</b></div><button class="btn sec" id="gbLogout">Abmelden</button><button class="btn danger" id="gbDelete">${delAsk ? 'Wirklich Konto löschen? Tippen zum Bestätigen' : 'Konto löschen'}</button><div class="cap" style="font-size:13px">Löscht dein Konto und alle Daten auf dem Server endgültig. <a href="${PRIVACY}" target="_blank" rel="noopener">Datenschutzerklärung</a></div>` : '';
-  window.GB = { ready, logout, deleteAccount };
+
+  /* ---------- vom iPhone ins Konto (Blatt „Sichern und mitnehmen“, GlowrepAccount.swift) ----------
+     Antwort immer als Objekt: { ok } fertig, die Seite lädt neu; { msg } Hinweis; { ask } zwei Stände, danach joinPick(). */
+  const JKEY = 'celado.umzug';
+  let next = null;                      // angemeldet, aber noch nicht gewechselt: { s: Sitzung, server: Stand im Konto }
+  const serverState = rows => {
+    const o = { sessions: {}, baselines: {}, profile: null };
+    (rows || []).forEach(r => { if (r.path === 'profile') o.profile = r.data; else if (r.path === 'baselines') o.baselines = (r.data || {}).map || {}; else if (r.path.startsWith('log/sessions/')) o.sessions[r.path.slice(13)] = r.data; });
+    return o;
+  };
+  async function rowsOf(s) {            // alle Zeilen, seitenweise (die Datenbank liefert höchstens 1000 auf einmal)
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const r = await fetch(URL0 + '/rest/v1/' + TABLE + '?select=path,data&order=path', { headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, Range: from + '-' + (from + 999) } });
+      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+      const a = await r.json(); out.push(...a); if (a.length < 1000) return out;
+    }
+  }
+  async function join(kind, mail, pw, o) {
+    if (!guest) return { msg: 'Du bist schon angemeldet.' };
+    try {
+      let s = kind === 'new' ? await authCall('signup', { email: mail, password: pw }) : await authCall('token?grant_type=password', { email: mail, password: pw });
+      if (!s.access_token) return { msg: 'Fast geschafft. Bitte bestätige deine E-Mail über den Link im Postfach und melde dich dann hier an.', mail: 1 };
+      s = withExp(s);
+      const server = serverState(await rowsOf(s)), mine = window.GB_STATE(), full = x => Object.keys(x.sessions).length || (x.profile && x.profile.myPlan);
+      next = { s, server, share: o || null };
+      if (full(server) && full(mine)) return { ask: { here: Object.keys(mine.sessions).length, there: Object.keys(server.sessions).length, planHere: window.GB_PLANLINE(mine.profile), planThere: window.GB_PLANLINE(server.profile) } };
+      return await joinPick(full(server) ? 'konto' : 'iphone');
+    } catch (e) { return { msg: human(e) }; }
+  }
+  async function joinPick(plan) {
+    if (!next) return { msg: 'Bitte melde dich noch einmal an.' };
+    try {
+      await window.GB_MOVE(next.s.user.id, next.server, plan, next.share);
+      localStorage.setItem(JKEY, '1'); saveSession(next.s); next = null;
+      setTimeout(() => location.reload(), 60);
+      return { ok: 1 };
+    } catch (e) { return { msg: 'Das hat nicht geklappt. Deine Daten liegen weiter auf dem iPhone.' }; }
+  }
+  function joinCancel() { const n = next; next = null; if (n) authCall('logout', null, 'POST', n.s.access_token).catch(() => { }); }
+  // Erst wenn alles im Konto angekommen ist, verschwindet der Stand ohne Konto vom iPhone
+  async function moved() {
+    if (guest || !session || localStorage.getItem(JKEY) !== '1') return;
+    await STORE.save('daten', ''); await STORE.save('health-local', '');
+    localStorage.removeItem('gymbuch.v1.local'); localStorage.removeItem('gymbuch.v1.local.pend'); localStorage.removeItem(GKEY); localStorage.removeItem(JKEY);
+  }
+  async function forgot(mail) {
+    try { await authCall('recover', { email: mail, redirect_to: window.GB_APP_URL }); return { msg: 'Der Link ist unterwegs. Schau in dein Postfach, auch im Spam.' }; } catch (e) { return { msg: human(e) }; }
+  }
+  window.GB = { ready, logout, deleteAccount, store: STORE, join, joinPick, joinCancel, moved, forgot, guest: false, booting: false, mail: () => session && session.user ? session.user.email || '' : '' };
 
   /* ---------- start ---------- */
+  // iPhone ohne Anmeldung: Gibt es schon Daten ohne Konto? Ist die Datei nicht lesbar (iPhone noch gesperrt), warten statt leer zu starten.
+  async function boot(note) {
+    GB.booting = true;
+    for (let n = 0; ; n++) {
+      try {
+        const t = await STORE.load('daten'), d = t ? JSON.parse(t) : null;
+        if (d && d.docs) openGuest(d.docs); else if (localStorage.getItem(GKEY) === '1') openGuest(); else { mode = 'start'; renderGate(note); }
+        return;
+      } catch (e) { await new Promise(r => setTimeout(r, Math.min(5000, 500 * (n + 1)))); }
+    }
+  }
   function start() {
     const sm = /(?:^|[#&])stage=([^&]+)/.exec(location.hash); // iPhone-App: nur die 3D-Figur zeigen, ohne Anmeldung
     if (sm) { const go = () => window.GB_STAGE ? GB_STAGE(decodeURIComponent(sm[1])) : setTimeout(go, 30); go(); return; }
@@ -1290,10 +1416,13 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       }).catch(() => { saveSession(null); renderGate('Der Link ist abgelaufen. Bitte nochmal anfordern.'); });
       return;
     }
-    if (h.get('error_description')) { history.replaceState(null, '', location.pathname); renderGate('Der Link ist abgelaufen. Bitte nochmal anfordern.'); return; }
+    if (h.get('error_description') && !native()) { history.replaceState(null, '', location.pathname); renderGate('Der Link ist abgelaufen. Bitte nochmal anfordern.'); return; }
     try { session = JSON.parse(localStorage.getItem(AKEY) || 'null'); } catch (e) { }
     let gone = false; try { gone = sessionStorage.getItem('glowrep.deleted') === '1'; sessionStorage.removeItem('glowrep.deleted'); } catch (e) { }
-    if (session && session.user && session.refresh_token) openApp(); else renderGate(gone ? 'Dein Konto und deine Daten wurden gelöscht.' : undefined);
+    const note = gone ? 'Dein Konto und deine Daten wurden gelöscht.' : undefined;
+    if (session && session.user && session.refresh_token) openApp();
+    else if (native()) boot(note);
+    else renderGate(note);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
@@ -3051,8 +3180,157 @@ const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 /* ---------- state & storage ---------- */
 let LKEY = 'gymbuch.v1';
 const S = { sessions: {}, baselines: {}, profile: { goals: {}, bw: [], copen: 1 }, sync: 'loading', tab: 'today', selDate: null, weekOff: 0, override: {}, open: {} };
-function loadLocal() { hcClear(); try { const d = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (d) { S.sessions = d.sessions || {}; S.baselines = d.baselines || {}; S.profile = Object.assign(S.profile, d.profile || {}); } } catch (e) { } regCustoms(); }
-function saveLocal() { hcClear(); regCustoms(); try { localStorage.setItem(LKEY, JSON.stringify({ sessions: S.sessions, baselines: S.baselines, profile: S.profile })); } catch (e) { } }
+function loadLocal() { hcClear(); try { const d = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (d) { S.sessions = d.sessions || {}; S.baselines = d.baselines || {}; S.profile = PRV.inProfile(Object.assign(S.profile, d.profile || {})); Object.keys(S.sessions).forEach(id => PRV.inSession(id, S.sessions[id], S.profile)); } } catch (e) { } regCustoms(); }
+function saveLocal() { hcClear(); regCustoms(); try { localStorage.setItem(LKEY, JSON.stringify(PRV.all(S))); } catch (e) { } }
+
+/* Was auf dem iPhone bleibt (Jonas 2026-12-25). S enthält immer alles, gespeichert wird getrennt:
+   h = Puls und Gewicht aus Apple Health (eigene Datei, nicht im iPhone-Backup, lässt sich neu aus Health lesen)
+   c = Beschwerden und Schmerz (nur mit Konto, wenn dafür ausgeschaltet; Datei im iPhone-Backup)
+   S.profile.share = { hk: 0, pain: 0 | 1 }. Fehlt es (Konten von vor 2026-12-25), geht wie bisher alles ins Konto. */
+const PRV = {
+  uid: null, h: { bw: [], s: {} }, c: { p: {}, s: {} }, sent: {}, fresh: false,
+  local: () => PRV.uid === 'local',
+  cutH: P => PRV.local() || !!(P && P.share && P.share.hk === 0),
+  cutC: P => !PRV.local() && !!(P && P.share && P.share.pain === 0),
+  SICK: ['krank', 'verletzt'],
+  async load(uid) {
+    const get = async n => { const t = await GB.store.load(n + '-' + uid); return t ? JSON.parse(t) : null; };
+    const h = await get('health'), c = uid === 'local' ? null : await get('privat');
+    PRV.uid = uid; PRV.fresh = !h; PRV.h = Object.assign({ bw: [], s: {} }, h); PRV.c = Object.assign({ p: {}, s: {} }, c);
+    PRV.sent = { health: JSON.stringify(PRV.h), privat: JSON.stringify(PRV.c) };
+  },
+  /* -- trennen: [Rest, Health, Beschwerden] -- */
+  profile(P) {
+    const o = Object.assign({}, P), h = {}, c = {};
+    if (PRV.cutH(P)) {
+      const own = (P.bw || []).filter(x => x && x.src !== 'health'), hk = (P.bw || []).filter(x => x && x.src === 'health');
+      h.bw = hk;
+      if (hk.length) { o.bw = own; const d = hk.map(x => x.d).sort()[0]; if (!P.hkFrom || d < P.hkFrom) o.hkFrom = d; }
+      // Startgewicht nur aus Health: nur der Tag wird gespeichert, der Wert kommt wieder aus Health
+      const at = P.bwStart != null && !own.some(x => +x.kg === +P.bwStart) && hk.find(x => +x.kg === +P.bwStart);
+      if (at) { h.start = P.bwStart; delete o.bwStart; o.hkStart = at.d; }
+    }
+    if (PRV.cutC(P)) {
+      ['reha', 'rehaAreas', 'rehaLvl'].forEach(k => { if (P[k] !== undefined) { c[k] = P[k]; delete o[k]; } });
+      if (P.plan && P.plan.pain != null) { c.planPain = P.plan.pain; o.plan = Object.assign({}, P.plan); delete o.plan.pain; }
+      if ((P.checks || []).some(x => x && x.pain != null)) { c.checks = {}; o.checks = P.checks.map(x => { if (!x || x.pain == null) return x; const y = Object.assign({}, x); c.checks[x.d] = x.pain; delete y.pain; return y; }); }
+      if (P.phase && (PRV.SICK.includes(P.phase.kind) || P.phase.reha)) { c.phase = P.phase; delete o.phase; }
+      const old = (P.phases || []).filter(x => PRV.SICK.includes(x.kind)); if (old.length) { c.phases = old; o.phases = P.phases.filter(x => !PRV.SICK.includes(x.kind)); }
+    }
+    return [o, h, c];
+  },
+  session(s) {
+    let o = s, h = null, c = null; if (!s) return [s, h, c];
+    if (PRV.cutH(S.profile)) {
+      const x = {}; Object.keys(s.ex || {}).forEach(k => { const a = s.ex[k] || []; if (a.some(q => q && (q.hr != null || q.hrr != null))) x[k] = a.map(q => q && (q.hr != null || q.hrr != null) ? [q.hr, q.hrr] : 0); });
+      if (s.hr || Object.keys(x).length) {
+        h = { hr: s.hr, x }; o = Object.assign({}, o); delete o.hr;
+        if (Object.keys(x).length) { o.ex = Object.assign({}, s.ex); Object.keys(x).forEach(k => { o.ex[k] = s.ex[k].map(q => { if (!q || (q.hr == null && q.hrr == null)) return q; const y = Object.assign({}, q); delete y.hr; delete y.hrr; return y; }); }); }
+      }
+    }
+    if (PRV.cutC(S.profile)) {
+      const r = (Array.isArray(s.wadd) ? s.wadd : []).filter(w => w && w.g === 'r');
+      if (s.pain != null || r.length) { c = {}; o = Object.assign({}, o); if (s.pain != null) { c.pain = s.pain; delete o.pain; } if (r.length) { c.wadd = s.wadd; o.wadd = s.wadd.filter(w => !(w && w.g === 'r')); } }
+    }
+    return [o, h, c];
+  },
+  out: (kind, body) => kind === 'profile' ? PRV.profile(body)[0] : kind === 'session' ? PRV.session(body)[0] : body,
+  all(X) { const s = {}; Object.keys(X.sessions).forEach(id => { s[id] = PRV.session(X.sessions[id])[0]; }); return { sessions: s, baselines: X.baselines, profile: PRV.profile(X.profile)[0] }; },
+  /* -- merken: nur bei eigenen Änderungen (persist), nie beim Laden, sonst leert ein halb geladener Stand die Datei -- */
+  keep(kind, id) {
+    if (!PRV.uid) return;
+    if (kind === 'profile') { const [, h, c] = PRV.profile(S.profile); if (PRV.cutH(S.profile)) { PRV.h.bw = h.bw || []; PRV.h.start = h.start; } if (PRV.cutC(S.profile)) PRV.c.p = c; }
+    if (kind === 'session') {
+      const [, h, c] = PRV.session(S.sessions[id]);
+      if (PRV.cutH(S.profile)) { if (h) PRV.h.s[id] = h; else delete PRV.h.s[id]; }
+      if (PRV.cutC(S.profile)) { if (c) PRV.c.s[id] = c; else delete PRV.c.s[id]; }
+    }
+    PRV.save();
+  },
+  save() {
+    if (!PRV.uid) return;
+    const put = (n, o) => { const t = JSON.stringify(o); if (t === PRV.sent[n]) return; PRV.sent[n] = t; GB.store.save(n + '-' + PRV.uid, t).catch(() => { PRV.sent[n] = ''; clearTimeout(PRV.t); PRV.t = setTimeout(PRV.save, 3000); }); };
+    if (PRV.cutH(S.profile)) put('health', PRV.h);
+    if (PRV.cutC(S.profile)) put('privat', PRV.c);
+  },
+  /* -- wieder zusammensetzen (frisch geladene Daten) -- */
+  inProfile(P) {
+    if (!P) return P;
+    if (PRV.cutH(P)) {
+      const have = new Set((P.bw || []).map(x => x && x.d)), add = PRV.h.bw.filter(x => !have.has(x.d));
+      if (add.length) P.bw = (P.bw || []).concat(add).sort((a, b) => a.d < b.d ? -1 : 1);
+      if (P.bwStart == null && PRV.h.start != null) P.bwStart = PRV.h.start;
+    }
+    if (PRV.cutC(P)) {
+      const c = PRV.c.p; ['reha', 'rehaAreas', 'rehaLvl'].forEach(k => { if (c[k] !== undefined && P[k] === undefined) P[k] = c[k]; });
+      if (c.planPain != null && P.plan && P.plan.pain == null) P.plan.pain = c.planPain;
+      if (c.checks) (P.checks || []).forEach(x => { if (x && x.pain == null && c.checks[x.d] != null) x.pain = c.checks[x.d]; });
+      if (c.phase && !P.phase) P.phase = c.phase;
+      if (c.phases) { const ids = new Set((P.phases || []).map(x => x.id)); P.phases = (P.phases || []).concat(c.phases.filter(x => !ids.has(x.id))).sort((a, b) => a.from < b.from ? -1 : 1); }
+    }
+    return P;
+  },
+  inSession(id, s, P) {
+    if (!s) return s;
+    const h = PRV.cutH(P) && PRV.h.s[id], c = PRV.cutC(P) && PRV.c.s[id];
+    if (h) { if (!s.hr && h.hr) s.hr = h.hr; Object.keys(h.x || {}).forEach(k => ((s.ex || {})[k] || []).forEach((q, i) => { const v = h.x[k][i]; if (q && v && q.hr == null) { if (v[0] != null) q.hr = v[0]; if (v[1] != null) q.hrr = v[1]; } })); }
+    if (c) { if (s.pain == null && c.pain != null) s.pain = c.pain; if (c.wadd) s.wadd = c.wadd; }
+    return s;
+  },
+  /* -- Schalter in „Daten und Sicherung“: aus = beim nächsten Speichern fehlt es im Konto -- */
+  set(k, on) {
+    if (PRV.local()) return false;
+    S.profile.share = Object.assign({ hk: 1, pain: 1 }, S.profile.share, { [k]: on ? 1 : 0 });
+    const hit = Object.keys(S.sessions).filter(id => { const s = S.sessions[id]; return s && (k === 'pain' ? s.pain != null || (s.wadd || []).some(w => w && w.g === 'r') : s.hr || Object.values(s.ex || {}).some(a => (a || []).some(q => q && q.hr != null))); });
+    PRV.keep('profile'); hit.forEach(id => PRV.keep('session', id)); hit.forEach(id => persist('session', id)); persist('profile');
+    return true;
+  }
+};
+/* ---------- Umzug ins Konto ---------- */
+window.GB_STATE = () => ({ sessions: S.sessions, baselines: S.baselines, profile: S.profile });
+window.GB_PLANLINE = P => { const n = P && P.myPlan && P.myPlan.days ? Object.keys(P.myPlan.days).length : 0, d = P && P.myPlan && P.myPlan.start; return (n === 1 ? '1 Tag' : n + ' Tage') + (d ? ', seit ' + parseISO(d).getDate() + '. ' + MON_S[parseISO(d).getMonth()] : ''); };
+// Zwei Stände zu einem: Kein Training geht verloren, der Plan kommt aus dem gewählten Stand
+function mergeStates(server, mine, plan) {
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b), n = s => Object.values((s && s.ex) || {}).reduce((a, x) => a + (x || []).filter(q => q && q.d).length, 0);
+  const sessions = dclone(server.sessions), up = [];
+  Object.keys(mine.sessions).forEach(id => {
+    const a = sessions[id], b = dclone(mine.sessions[id]); if (!b) return;
+    if (!a) { sessions[id] = b; up.push(id); return; }
+    if (eq(a, b) || !n(b)) return;
+    if (!n(a)) { sessions[id] = b; up.push(id); return; }
+    let k = id + '-i', i = 2; while (sessions[k] && !eq(sessions[k], b)) k = id + '-i' + i++; sessions[k] = b; up.push(k);
+  });
+  const A = plan === 'iphone' ? mine : server, B = A === mine ? server : mine, P = dclone(A.profile || {}), Q = dclone(B.profile || {});
+  const byDay = (x, y) => { const have = new Set((x || []).map(e => e.d)); return (x || []).concat((y || []).filter(e => e && !have.has(e.d))).sort((a, b) => a.d < b.d ? -1 : 1); };
+  if (P.bw || Q.bw) P.bw = byDay(P.bw, Q.bw);
+  if (P.checks || Q.checks) P.checks = byDay(P.checks, Q.checks);
+  ['custom', 'goals'].forEach(k => { if (P[k] || Q[k]) P[k] = Object.assign({}, Q[k], P[k]); });
+  if (P.suppLog || Q.suppLog) { P.suppLog = Object.assign({}, P.suppLog); Object.keys(Q.suppLog || {}).forEach(d => { P.suppLog[d] = Object.assign({}, Q.suppLog[d], P.suppLog[d]); }); }
+  ['name', 'supps', 'sports', 'bwStart', 'exp'].forEach(k => { if (P[k] == null && Q[k] != null) P[k] = Q[k]; });
+  return { sessions, baselines: Object.assign({}, dclone(B.baselines), dclone(A.baselines)), profile: P, up };
+}
+window.GB_MOVE = async (uid, server, plan, share) => {
+  const known = !!server.profile, M = mergeStates(server, window.GB_STATE(), plan), mine = { uid: PRV.uid, h: PRV.h, c: PRV.c, sent: PRV.sent, P: S.profile };
+  if (known && server.profile.share) M.profile.share = server.profile.share; else if (known) delete M.profile.share; else M.profile.share = { hk: 0, pain: share && share.pain ? 1 : 0 };
+  delete M.profile.askAcc;
+  // Mit den Regeln des Kontos trennen und beides ablegen, dann erst wechseln
+  let old = { bw: [], s: {} }, oldC = { p: {}, s: {} };
+  try { const t = await GB.store.load('health-' + uid), c = await GB.store.load('privat-' + uid); if (t) old = Object.assign(old, JSON.parse(t)); if (c) oldC = Object.assign(oldC, JSON.parse(c)); } catch (e) { throw e; }
+  let pub, h = old, c = oldC;
+  try {
+    PRV.uid = uid; S.profile = M.profile;
+    PRV.h = old; PRV.c = oldC; PRV.inProfile(M.profile);
+    const p = PRV.profile(M.profile), s = {};
+    h = { bw: p[1].bw || [], start: p[1].start, s: Object.assign({}, old.s) }; c = { p: Object.assign({}, oldC.p, p[2]), s: Object.assign({}, oldC.s) };
+    Object.keys(M.sessions).forEach(id => { const x = PRV.session(M.sessions[id]); s[id] = x[0]; if (x[1]) h.s[id] = x[1]; if (x[2]) c.s[id] = x[2]; });
+    pub = { sessions: s, baselines: M.baselines, profile: p[0] };
+  } finally { PRV.uid = mine.uid; PRV.h = mine.h; PRV.c = mine.c; PRV.sent = mine.sent; S.profile = mine.P; }
+  await GB.store.save('health-' + uid, JSON.stringify(h)); await GB.store.save('privat-' + uid, JSON.stringify(c));
+  const pend = { 'profile:': 1, 'baselines:': 1 }; M.up.forEach(id => { pend['session:' + id] = 1; });
+  localStorage.setItem('gymbuch.v1.' + uid, JSON.stringify(pub)); localStorage.setItem('gymbuch.v1.' + uid + '.pend', JSON.stringify(pend));
+};
+// Ohne Konto: nach dem dritten Training einmal fragen, ob man zusätzlich sichern will (GlowrepAccount.swift)
+window.GB_OFFER = () => !!(GB.guest && S.syncSettled && !S.profile.askAcc && Object.values(S.sessions).filter(s => s && s.finished && Object.keys(s.ex || {}).some(k => doneSets(s, k).length)).length >= 3);
 
 const DB = { db: null, uid: null, ready: false, pending: {}, busy: {}, dirty: {}, readonly: false };
 // keys of changes not yet confirmed by the cloud, kept on the device so they survive closing the app offline
@@ -3067,7 +3345,7 @@ function ref(kind, id) {
   return DB.db.doc(base + '/' + kind);
 }
 function persist(kind, id) {
-  saveLocal(); pendMark(kind + ':' + (id || ''), 1);
+  PRV.keep(kind, id); saveLocal(); pendMark(kind + ':' + (id || ''), 1);
   if (kind === 'profile') { clearTimeout(DB.chgT); DB.chgT = setTimeout(dataChanged, 600); }
   if (kind === 'profile' && S.profile.cal && S.profile.cal.token) { clearTimeout(DB.calT); DB.calT = setTimeout(() => syncCalDoc(), 800); }
   if (!DB.ready && DB.db && !DB.readonly) { DB.early = DB.early || {}; DB.early[kind + ':' + (id || '')] = { kind, id, body: JSON.parse(JSON.stringify(kind === 'session' ? S.sessions[id] || null : kind === 'baselines' ? S.baselines : S.profile)) }; }
@@ -3081,7 +3359,7 @@ async function pump(key) {
   if (DB.busy[key] || !DB.pending[key]) return;
   const { kind, id } = DB.pending[key]; delete DB.pending[key];
   DB.busy[key] = true;
-  const body = kind === 'session' ? S.sessions[id] : kind === 'baselines' ? { map: S.baselines } : S.profile;
+  const body = PRV.out(kind, kind === 'session' ? S.sessions[id] : kind === 'baselines' ? { map: S.baselines } : S.profile);
   try {
     if (kind === 'session' && !body) await ref(kind, id).delete();
     else await ref(kind, id).set(JSON.parse(JSON.stringify(body)));
@@ -3106,7 +3384,7 @@ async function initSync() {
   const localSnap = { sessions: Object.assign({}, S.sessions), baselines: Object.assign({}, S.baselines), profile: JSON.parse(JSON.stringify(S.profile)) };
   const got = { s: false, b: false, p: false };
   const timer = setTimeout(() => { if (!(got.s && got.b && got.p)) { S.sync = 'slow'; renderSync(); } }, 10000);
-  const done = () => { if (got.s && got.b && got.p) { clearTimeout(timer); DB.ready = true; S.sync = 'synced'; S.syncSettled = true; renderSync(); checkPlanLink(); flushEarly(); newAccount(); rerender(); dataChanged(); } };
+  const done = () => { if (got.s && got.b && got.p) { clearTimeout(timer); DB.ready = true; S.sync = 'synced'; S.syncSettled = true; renderSync(); checkPlanLink(); flushEarly(); newAccount(); rerender(); dataChanged(); movedCheck(); } };
   const fail = e => { clearTimeout(timer); S.sync = 'local'; renderSync(); };
   ref('baselines').onSnapshot(snap => {
     if (snap.exists && !DB.dirty['baselines:']) S.baselines = dclone(snap.data().map) || {};
@@ -3114,12 +3392,12 @@ async function initSync() {
     saveLocal(); rerender();
   }, fail);
   ref('profile').onSnapshot(snap => {
-    if (snap.exists && !DB.dirty['profile:']) S.profile = Object.assign({ goals: {}, bw: [], copen: 1 }, dclone(snap.data()));
+    if (snap.exists && !DB.dirty['profile:']) { S.profile = Object.assign({ goals: {}, bw: [], copen: 1 }, PRV.inProfile(dclone(snap.data()))); Object.keys(S.sessions).forEach(id => PRV.inSession(id, S.sessions[id], S.profile)); }
     if (!snap.metadata.fromCache && !got.p) { got.p = true; if (!snap.exists && (Object.keys(localSnap.profile.goals || {}).length || (localSnap.profile.bw || []).length || localSnap.profile.bwStart)) { S.profile = localSnap.profile; DB.ready = true; persist('profile'); } done(); }
     saveLocal(); rerender();
   }, fail);
   DB.db.doc('data/users/' + uid + '/log').collection('sessions').onSnapshot(snap => {
-    const m = {}; snap.docs.forEach(d => { if (d.exists) m[d.id] = dclone(d.data()); });
+    const m = {}; snap.docs.forEach(d => { if (d.exists) m[d.id] = PRV.inSession(d.id, dclone(d.data()), S.profile); });
     if (!snap.metadata.fromCache && !got.s) {
       got.s = true;
       if (snap.empty && Object.keys(localSnap.sessions).length) { Object.assign(m, localSnap.sessions); S.sessions = m; DB.ready = true; Object.keys(localSnap.sessions).forEach(id => persist('session', id)); }
@@ -3130,6 +3408,8 @@ async function initSync() {
     saveLocal(); rerender();
   }, fail);
 }
+// Umzug ins Konto: fertig, sobald nichts mehr auf das Hochladen wartet
+function movedCheck() { if (GB.guest) return; if (Object.keys(pendGet()).length) { setTimeout(movedCheck, 2000); return; } GB.moved().catch(() => { }); }
 function flushEarly() {
   const E = DB.early; DB.early = null; if (!E) return;
   Object.values(E).forEach(({ kind, id, body }) => {
@@ -3147,6 +3427,7 @@ function savedPing(cloud) {
 }
 function renderSync() { const el = $('#sync'); if (el) el.textContent = syncText(); }
 function syncText() {
+  if (window.GB && GB.guest) return 'Ohne Konto: Alles bleibt auf diesem iPhone';
   return { nodb: 'Nicht angemeldet: Eingaben bleiben auf diesem Gerät', local: 'Gerade keine Verbindung: Eingaben werden auf dem Gerät gesichert und später übertragen', loading: 'Verbinde mit deinem Konto …', slow: 'Verbindung dauert. Eingaben werden auf dem Gerät gesichert und später übertragen.', synced: '✓ Alles in deinem Konto gespeichert, auch nach dem Schließen' }[S.sync] || '';
 }
 
@@ -4184,7 +4465,7 @@ async function exportBackup() {
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = fn; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast('Export hier nicht möglich'); }
 }
 // Alles löschen außer dem Konto; gefragt wird vorher (Web: #reset, iPhone: Daten und Sicherung)
-function resetAll() { const ids = Object.keys(S.sessions); S.sessions = {}; S.baselines = {}; S.profile = { goals: {}, bw: [], copen: 1 }; S.confirmReset = false; ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile'); renderSetup(); toast('Alle Daten gelöscht'); }
+function resetAll() { if (window.GB && GB.store) GB.store.clean(); const ids = Object.keys(S.sessions); const share = S.profile.share; S.sessions = {}; S.baselines = {}; S.profile = { goals: {}, bw: [], copen: 1 }; if (share) S.profile.share = share; S.confirmReset = false; ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile'); renderSetup(); toast('Alle Daten gelöscht'); }
 // Tabelle für Numbers oder Excel: je Satz eine Zeile, danach die Gewichte (Semikolon und Komma wie im Deutschen)
 function tableCSV() {
   const c = v => { const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -4205,7 +4486,7 @@ function importBackup(file) {
   r.onload = () => {
     let d; try { d = JSON.parse(r.result); } catch (e) { toast('Datei ist kein gültiges Backup'); return; }
     if (!d || d.app !== 'gymbuch') { toast('Datei ist kein celado-Backup'); return; }
-    const ids = Object.keys(d.sessions || {});
+    const ids = Object.keys(d.sessions || {}); if (d.profile) delete d.profile.share; // was ins Konto geht, bestimmt dieses iPhone
     Object.assign(S.sessions, d.sessions || {}); S.baselines = Object.assign({}, S.baselines, d.baselines || {}); S.profile = Object.assign({}, S.profile, d.profile || {}); if (d.profile && !d.profile.myPlan) { delete S.profile.myPlan; delete S.profile.setup; }
     ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile');
     toast(`${ids.length} Trainings importiert`); rerender();
@@ -4440,10 +4721,10 @@ function calFirst(wd, from) {
 // Programm der Ausnahme: ganztägig, weil es dort keine festen Uhrzeiten gibt; freie Tage bleiben leer
 function calPhase() {
   const p = S.profile.phase; if (!p) return [];
-  return phaseDates(p.from, p.to).filter(d => phaseSess(d)).map(d => {
-    const s = phaseSess(d), n = dayName(FREE, d), dur = dayDur(FREE, d), L = [`${n}, ca. ${fmtMin(dur.total)}`, ''];
+  return phaseDates(p.from, p.to).filter(d => phaseSess(d) && dayItems(FREE, d).length).map(d => {
+    // Reha und Krankheit stehen nie im Kalender: Der Link ist für jeden lesbar, der ihn kennt (Jonas 2026-12-25)
+    const n = dayName(FREE, d), dur = dayDur(FREE, d), L = [`${n}, ca. ${fmtMin(dur.total)}`, ''];
     dayItems(FREE, d).forEach((it, i) => { const e = EX[it.ex]; if (e) L.push(`${i + 1}. ${e.n}: ${it.sets} × ${it.reps}${it.type === 'iso' ? ' s' : ''}${it.side ? ' pro Seite' : ''}`); });
-    const R = (s.wadd || []).filter(w => EX[w.ex]); if (R.length) L.push(...(dayItems(FREE, d).length ? ['', 'Reha:'] : []), ...R.map(w => `${EX[w.ex].n}${w.dose ? ': ' + w.dose : ''}`));
     L.push('', 'Abhaken in celado.');
     return { d, start: d.replace(/-/g, ''), end: addDays(d, 1).replace(/-/g, ''), title: `celado · ${n}`, desc: L.join('\n') };
   });
@@ -4455,7 +4736,7 @@ function calEvents() {
     const d = calFirst(+wd);
     const hm = calT('k:' + k) || (+wd === 0 || +wd === 6 ? T.we : T.wk), dur = dayDur(k), mn = Math.max(15, Math.round(dur.total / 60 / 5) * 5);
     const end = new Date(d); const [h, m] = hm.split(':').map(Number); end.setHours(h, m + mn, 0, 0);
-    const lines = [dayName(k), `Dauer ca. ${fmtMin(dur.total)} (Aufwärmen ${fmtMin(dur.warm)}${dur.reha ? `, Reha ${fmtMin(dur.reha)}` : ''}, Training ${fmtMin(dur.train)})`, ''];
+    const lines = [dayName(k), `Dauer ca. ${fmtMin(dur.total)}`, ''];
     D.items.forEach((it, i) => { const e = EX[it.ex]; if (!e) return; const u = it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''; lines.push(`${i + 1}. ${e.n}: ${it.type === 'cardio' ? it.reps : `${it.sets} × ${it.reps}${u}${it.side ? ' pro Seite' : ''}${it.rir && it.rir !== '–' ? ` · RIR ${it.rir}` : ''}`}${it.ss ? ' (Supersatz)' : ''}`); });
     lines.push('', 'Sätze abhaken in celado.');
     out.push({ k, wd: +wd, start: icsDT(d, hm), end: iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00', title: `celado · ${dayName(k)}`, desc: lines.join('\n'), mn });
@@ -4467,6 +4748,20 @@ function calEvents() {
   });
   return out.sort((a, b) => ((a.wd + 6) % 7) - ((b.wd + 6) % 7));
 }
+// Eigener Kalender „celado“ auf dem iPhone, ohne Konto (GlowrepCalendarWrite.swift): echte Tage statt Wiederholungen,
+// damit Verschobenes, Ausgelassenes und Ausnahmen stimmen
+window.GW_CAL = {
+  days(n, sport) {
+    const out = [], td = today(), hm = (d, a) => calT('a:' + a.id) || ([0, 6].includes(parseISO(d).getDay()) ? calTimes().we : calTimes().wk);
+    const notes = (k, d) => dayItems(k, d).filter(it => EX[it.ex] && it.ex !== 'copen').map((it, i) => `${i + 1}. ${EX[it.ex].n}${it.type === 'cardio' ? '' : `: ${it.sets} × ${it.reps}${it.type === 'iso' ? ' s' : ''}`}`).join('\n');
+    for (let i = 0; i < n; i++) {
+      const d = addDays(td, i), k = dayKeyFor(d), ph = phaseOn(d);
+      if (dayTrains(d) && k in DAYS && dayItems(k, d).length) out.push({ id: d + '|t', d, hm: ph && !(S.profile.ovt || {})[d] ? null : dayTime(d, k), min: dayMin(k, d), title: dayName(k, d), notes: notes(k, d) });
+      if (sport) actsFor(d).forEach(a => out.push({ id: d + '|' + a.id, d, hm: hm(d, a), min: clamp(Math.round(+a.min || 60), 5, 600), title: actName(a), notes: '' }));
+    }
+    return out;
+  }
+};
 function buildICS() {
   const now = new Date(), st = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//celado//Trainingsplan//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:celado Training'];
@@ -4487,7 +4782,7 @@ async function exportCalendar() {
   } catch (e) { if (e && e.name === 'AbortError') return; toast('Export hier nicht möglich'); }
 }
 /* calendar subscription (web edition: Supabase function serves the stored .ics) */
-const calSubOK = () => !!(window.GB_CONFIG && GB_CONFIG.url);
+const calSubOK = () => !!(window.GB_CONFIG && GB_CONFIG.url && !(window.GB && GB.guest));   // der Link braucht ein Konto
 function calToken() {
   let c = S.profile.cal || {}; if (c.token && c.token.length >= 24) return c.token;
   const b = new Uint8Array(28); crypto.getRandomValues(b); const tok = Array.from(b, x => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join('');
@@ -5860,7 +6155,7 @@ function nativeUIStart(post) {
     return st;
   }
   let last = '', pend = null;
-  function send() { pend = null; let st; try { st = build(); } catch (e) { post({ type: 'uiError', msg: String(e && e.stack || e) }); return; } const j = JSON.stringify(st); if (j !== last) { last = j; post(st); } }
+  function send() { pend = null; if (window.GB && GB.booting) return; let st; try { st = build(); } catch (e) { post({ type: 'uiError', msg: String(e && e.stack || e) }); return; } const j = JSON.stringify(st); if (j !== last) { last = j; post(st); } }
   NUI.schedule = () => { if (!pend) pend = setTimeout(send, 30); };
   NUI.now = () => { last = ''; send(); };
 
@@ -6032,10 +6327,12 @@ html.native-btns #shBotIn{visibility:hidden}
   async function hkSync() {
     if (!HK.on || !S.syncSettled) return;
     try {
-      const got = await hk('readWeights', { days: 60 }); let add = 0;
+      // Neues iPhone oder Backup eingespielt: Die Health-Werte lagen nicht im Backup, einmal ab dem ersten Tag neu lesen
+      const cut = PRV.cutH(S.profile), back = cut && !PRV.h.bw.length && S.profile.hkFrom ? clamp(Math.round((parseISO(today()) - parseISO(S.profile.hkFrom)) / 864e5) + 1, 60, 3650) : 60;
+      const got = await hk('readWeights', { days: back }); let add = 0;
       const have = new Set((S.profile.bw || []).map(x => x.d));
       (got || []).forEach(x => { if (x && x.d && x.kg && !have.has(x.d) && x.d <= today()) { S.profile.bw = (S.profile.bw || []).concat([{ d: x.d, kg: Math.round(x.kg * 10) / 10, src: 'health' }]); add++; } });
-      if (add) { if (S.profile.bwStart == null) S.profile.bwStart = bwNow(); webPersist('profile'); rerender(); }
+      if (add) { if (S.profile.bwStart == null) { const at = S.profile.hkStart && S.profile.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1).find(x => x.d >= S.profile.hkStart); S.profile.bwStart = at ? at.kg : bwNow(); } webPersist('profile'); rerender(); }
       const own = (S.profile.bw || []).filter(x => x && x.src !== 'health' && x.d >= addDays(today(), -60));
       const sent = JSON.parse(lsGet('glowrep.health.bw') || '{}'), next = {};
       for (const x of own) { next[x.d] = x.kg; if (sent[x.d] !== x.kg) await hk('saveWeight', { date: x.d, kg: x.kg }); }
@@ -6315,7 +6612,8 @@ function newDayKey(P) { // day letters stay fixed once used, so logged trainings
 }
 function savePlan() { applyPlan(); persist('profile'); rerender(); dataChanged(); }
 // Neues Konto ohne Daten: sofort als neu markieren, damit nie Jonas' Startplan, Supplements oder Name durchscheinen
-function newAccount() { if (needsSetup() && !S.profile.isNew) { S.profile.isNew = 1; applyPlan(); persist('profile'); } }
+// Neue Konten: Puls und Gewicht aus Apple Health sowie Beschwerden bleiben auf dem iPhone, bis man es anders einstellt
+function newAccount() { if (needsSetup() && !S.profile.isNew) { S.profile.isNew = 1; if (!GB.guest && !S.profile.share) S.profile.share = { hk: 0, pain: 0 }; applyPlan(); persist('profile'); } }
 // iPhone-App: Home (nativ) soll Plan, Rhythmus und Supplements neu laden
 function dataChanged() { try { window.webkit.messageHandlers.glowrepNative.postMessage({ type: 'data' }); } catch (e) { } }
 function hasData() { const p = S.profile; return Object.keys(S.sessions).length || Object.keys(S.baselines).length || Object.keys(p.goals || {}).length || (p.bw || []).length || p.plan || p.bwStart != null || (p.checks || []).length; }
@@ -8281,7 +8579,11 @@ $('#shBot').addEventListener('click', e => {
 });
 
 /* ---------- boot ---------- */
-GB.ready.then(uid => { LKEY = 'gymbuch.v1.' + uid; loadLocal(); renderToday(); initSync(); setTimeout(restRestore, 600); });
+GB.ready.then(async uid => {
+  LKEY = 'gymbuch.v1.' + uid;
+  for (let n = 0; ; n++) { try { await PRV.load(uid); break; } catch (e) { await new Promise(r => setTimeout(r, Math.min(5000, 500 * (n + 1)))); } } // Datei noch gesperrt: warten
+  loadLocal(); renderToday(); initSync(); setTimeout(restRestore, 600);
+});
 
 /* ---------- variant choice (v31) ---------- */
 // Zurück zur Art, von der schon Sätze erledigt sind: die beiden Hälften wieder zu einer Übung zusammenlegen, statt sie doppelt zu zeigen
@@ -9402,7 +9704,8 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   let hrBusy = false;
   async function hrBackfill() {
     if (!healthOn() || !S.syncSettled || hrBusy) return; hrBusy = true;
-    const from = addDays(today(), -7), now = Date.now();
+    const lost = PRV.fresh && PRV.cutH(S.profile); PRV.fresh = false;   // Puls lag nicht im Backup: einmal ein Jahr zurück neu lesen
+    const from = addDays(today(), lost ? -365 : -7), now = Date.now();
     for (const [sid, s] of sessionsSorted()) {
       if (s.date < from || !(s.day in DAYS)) continue;
       const ts = setTs(s); if (!ts.length) continue;

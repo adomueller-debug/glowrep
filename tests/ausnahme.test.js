@@ -167,8 +167,8 @@ test('Kalender in der Ausnahme: Plan-Termine und Kurse fallen aus, das Programm 
   assert.deepStrictEqual(W.map(e => [e.uid, e.start, e.ex.join()]), [
     ['tag-A', '20261228T163000', '20261221T163000'], ['tag-B', '20261230T163000', '20261223T163000'], ['act-y', '20261231T163000', '20261224T163000'],
     ['tag-C', '20270101T163000', '20261225T163000'], ['tag-D', '20270103T110000', '20261227T110000']]);
-  const prog = await p.evaluate(() => GW_PHASE.state().days.filter(d => d.what !== 'rest').map(d => [d.d.replace(/-/g, ''), d.what]));
-  assert.deepStrictEqual(D.map(e => [e.start, /Ganzkörper ohne Geräte/.test(e.sum) ? 'train' : 'reha']), prog);
+  const prog = await p.evaluate(() => GW_PHASE.state().days.filter(d => d.what !== 'rest' && d.what !== 'reha').map(d => [d.d.replace(/-/g, ''), d.what]));
+  assert.deepStrictEqual(D.map(e => [e.start, /Ganzkörper ohne Geräte/.test(e.sum) ? 'train' : '?']), prog); // Reha steht bewusst nie im Kalender
   assert.ok(D.every(e => !e.alarm && e.desc.length > 20)); assert.strictEqual(D[0].end, '20261222');
   assert.strictEqual(new Set(L.map(e => e.uid)).size, L.length);
 });

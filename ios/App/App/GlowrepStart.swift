@@ -71,6 +71,9 @@ struct LoginScreen: View {
                         Button(l.str("label") ?? "") { engine.tap(l.str("act")) }.buttonStyle(PlainLinkStyle())
                     }
                 }
+                if submit?.str("label") == "Loslegen" {
+                    SmallPrint("Ohne Anmeldung. Alles bleibt auf dem iPhone.").multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                }
                 // Der Hinweis zum Datenschutz muss beim Anlegen des Kontos sichtbar bleiben
                 if submit?.str("label") == "Konto anlegen", let t = gate?.str("text") { SmallPrint(t) }
             }
@@ -84,6 +87,7 @@ struct LoginScreen: View {
 
     private static func say(title: String, text: String, button: String) -> (String, String) {
         switch button {
+        case "Loslegen": return ("Schön, dass du da bist.", "Dein Plan ist in drei Minuten fertig.")
         case "Konto anlegen": return ("Schön, dass du da bist.", "Dein Plan ist in drei Minuten fertig.")
         case "Anmelden": return ("Schön, dass du da bist.", text)
         case "Link senden": return ("Passwort vergessen?", text)
