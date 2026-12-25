@@ -89,7 +89,6 @@ struct MainTabs: View {
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
                             .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
-                            .background { AskTabGuard(title: Self.askTitle) { askOpen = true } }
                     }
                 }
                 // Frag celado als eigener schwebender Glas-Kreis rechts neben der Leiste (Jonas 2026-12-20).
@@ -103,6 +102,7 @@ struct MainTabs: View {
             }
             .tint(theme.day)
             .animation(.smooth(duration: 0.6), value: theme.tone)
+            .background { AskTabGuard(title: Self.askTitle) { askOpen = true } }
         } else {
             legacyTabView
         }
@@ -263,31 +263,36 @@ struct MainTabs: View {
 // die Seite dahinter flackerte (Jonas 2026-12-25). Hier wird der Wechsel vorher abgelehnt. Alles andere geht
 // unverändert an SwiftUI weiter, das Aussehen der Leiste bleibt unberührt. Greift das einmal nicht, öffnet `selection` das Blatt.
 @available(iOS 18, *)
-private struct AskTabGuard: UIViewControllerRepresentable {
+private struct AskTabGuard: UIViewRepresentable {
     let title: String
     let open: () -> Void
 
-    func makeUIViewController(context: Context) -> Probe { Probe() }
-    func updateUIViewController(_ probe: Probe, context: Context) {
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        return probe
+    }
+    func updateUIView(_ probe: Probe, context: Context) {
         probe.title = title
         probe.open = open
         probe.attach()
     }
 
-    final class Probe: UIViewController {
+    // Liegt einmal hinter der ganzen TabView, nie in einer Tab-Seite: Eine Hilfsansicht dort schaltet den Tipp
+    // auf den aktiven Tab ab (nach oben scrollen, zurück zur Wurzel).
+    final class Probe: UIView {
+        var title: String?
         var open: () -> Void = {}
         private var gate: Gate?
 
-        override func loadView() {
-            view = UIView()
-            view.isUserInteractionEnabled = false
-        }
-        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); attach() }
-        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); attach() }
+        override func didMoveToWindow() { super.didMoveToWindow(); attach() }
 
-        func attach() {
-            guard let title, let tabs = tabBarController else { return }
-            if let current = tabs.delegate as? Gate {   // schon da (auch von einem anderen Tab gesetzt)
+        // Erst im nächsten Durchlauf: Dann hat SwiftUI den UITabBarController sicher angelegt
+        func attach() { DispatchQueue.main.async { [weak self] in self?.hook() } }
+
+        private func hook() {
+            guard window != nil, let title, let tabs = findTabs() else { return }
+            if let current = tabs.delegate as? Gate {
                 current.open = open
                 gate = current
                 return
@@ -295,6 +300,18 @@ private struct AskTabGuard: UIViewControllerRepresentable {
             let fresh = Gate(original: tabs.delegate, title: title, open: open)
             gate = fresh   // delegate hält nur schwach
             tabs.delegate = fresh
+        }
+
+        private func findTabs() -> UITabBarController? {
+            var next: UIResponder? = self
+            while let now = next, !(now is UIViewController) { next = now.next }
+            var queue = (next as? UIViewController).map { [$0] } ?? []
+            while !queue.isEmpty {
+                let page = queue.removeFirst()
+                if let tabs = page as? UITabBarController { return tabs }
+                queue += page.children
+            }
+            return nil
         }
     }
 
