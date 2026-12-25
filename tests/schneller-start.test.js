@@ -27,5 +27,13 @@ const assert = require('assert'), path = require('path'), { chromium } = require
   await check('Selbst geänderter Plan bleibt beim Beantworten stehen', async p => {
     const r = await p.evaluate(a => { GW_QUICK.save(a); const k = Object.keys(S.profile.myPlan.days)[0]; S.profile.myPlan.days[k].items.splice(1); const w = JSON.stringify(S.profile.myPlan.days); GW_QUICK.first(4, 90); return w === JSON.stringify(S.profile.myPlan.days); }, A); assert.ok(r);
   });
+  await check('Reha-Bereiche direkt nach der Einrichtung: Fitness zeigt weiter Fitness, nicht Plan', async p => {
+    const r = await p.evaluate(a => { GW_QUICK.save(a); setRehaAreas(() => ['knee']); const t = document.querySelector('#app h1').textContent; setTab('setup'); setRehaAreas(() => []); return [t, document.querySelector('#app h1').textContent, S.tab]; }, A);
+    assert.notStrictEqual(r[0], 'Plan'); assert.deepStrictEqual(r.slice(1), ['Plan', 'setup']);
+  });
+  await check('Freies Training ohne Übung: Leiste sagt „Übung wählen“, nicht „erledigt“', async p => {
+    const r = await p.evaluate(a => { GW_QUICK.save(a); delete S.profile.quick; S.selDate = today(); freeStart(); const L = liveInfo(); return [L.name, L.next]; }, A);
+    assert.deepStrictEqual(r, ['Freies Training', 'Übung wählen']);
+  });
   await b.close(); process.exit(fail ? 1 : 0);
 })();

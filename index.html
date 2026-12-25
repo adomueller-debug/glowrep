@@ -4519,6 +4519,9 @@ function restSetupHTML() {
   return `<div class="card pad" style="display:flex;flex-direction:column;gap:12px;margin-top:12px"><div class="row-name">Pausenzeiten</div>${sel('restC', 'Grundübungen', 'Kniebeuge, Bankdrücken, Rudern und Co. Länger, weil viele Muskeln arbeiten.', [90, 120, 150, 180, 240], S.profile.restC)}${sel('restI', 'Isolationsübungen', 'Seitheben, Curls, Waden und Co.', [45, 60, 75, 90, 120], S.profile.restI)}<div class="cap" style="font-size:13px">Für eine einzelne Übung: in der Pause „+15 s“ lange drücken, dann merkt sich die App die Länge.${n ? ` Gerade ${n === 1 ? 'eine Übung' : n + ' Übungen'} mit eigener Pause.` : ''}</div>${n ? '<button class="btn sec" id="restExReset">Eigene Pausen zurücksetzen</button>' : ''}</div>`;
 }
 function renderSetup() {
+  // Aufruf von einer iPhone-Seite aus (z. B. Reha-Bereiche direkt nach der Einrichtung): Ist hier gerade Fitness offen, würde
+  // Fitness sonst den Inhalt von „Plan“ zeigen
+  if (S.tab === 'today' || S.tab === 'progress') { rerender(); return; }
   hcClear();
   let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><div class="eyebrow">Trainingsplan, Ziele und Einstellungen</div><h1>Plan</h1></div></div>`;
   const pl = S.profile.plan;
@@ -5519,6 +5522,8 @@ function liveInfo() {
   const s = S.sessions[sid], key = s.day; if (!(key in DAYS)) return null;
   const st = liveStep(s, key, s.date);
   try { liveMark(s, st); } catch (e) { }
+  // Freies Training ohne Übung: noch nichts erledigt
+  if (!st && !dayItems(key, s.date).length && !Object.keys(s.ex || {}).some(k => doneSets(s, k).length)) return { sid, key, idx: null, ex: null, phase: null, name: 'Freies Training', next: 'Übung wählen', start: s.started };
   if (!st) return { sid, key, idx: null, ex: null, phase: null, name: 'Alle Übungen erledigt', next: 'Tippen und Training abschließen', start: s.started };
   if (st.warm != null) {
     const P = PW(s), w = P[st.warm], cur = warmEx(s, w), grp = P.filter(x => wg(x) === st.g && !warmSkipped(s, x));

@@ -118,6 +118,7 @@ struct HomeScreen: View {
     @State private var route: HealthRoute?
     // Aufgeklappt (iPhone Duo quer): Detailseite rechts neben Home, anfangs Erholung
     @Environment(\.wideLayout) private var wide
+    @Environment(\.barRoom) private var barRoom
     @State private var wideKind: CoachKind = .recovery
     @State private var wideDay: String?
     @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
@@ -203,7 +204,8 @@ struct HomeScreen: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 90)   // die schwebende Tab-Leiste verdeckt sonst die letzte Karte (KI-Tester)
+                // die schwebende Tab-Leiste verdeckt sonst die letzte Karte (KI-Tester), im Training auch die Live-Leiste darüber
+                .padding(.bottom, max(90, barRoom + 24))
             }
             .morphScroll([MorphHead.home])
             .readableWidth()

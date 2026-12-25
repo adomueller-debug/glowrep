@@ -147,6 +147,7 @@ struct ScoreDetail: View {
         }
         .coordinateSpace(name: "scoreDetail")
         .readableWidth()
+        .barRoom()
         .background(Glow.bg.ignoresSafeArea())
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
