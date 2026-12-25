@@ -235,7 +235,7 @@ struct QuickStart: View {
         RowCard(p.days) { d in
             NavigationLink { QuickDayPage(day: d).environmentObject(engine) } label: {
                 HStack(spacing: 12) {
-                    ExercisePicture(ex: d.ex, fallback: TrainingPicture.image(d.title))
+                    ExercisePicture(ex: d.ex)
                     LineRow(title: CalendarSettings.dayName(d.wd), sub: d.names, chevron: true)
                 }
             }
@@ -282,7 +282,7 @@ struct QuickDayPage: View {
             if !rows.isEmpty {
                 RowCard(rows) { r in
                     HStack(spacing: 12) {
-                        ExercisePicture(ex: r.id, fallback: TrainingPicture.image(day.title))
+                        ExercisePicture(ex: r.id)
                         LineRow(title: r.name, sub: r.sets)
                     }
                 }
@@ -293,37 +293,6 @@ struct QuickDayPage: View {
             let expr = "((S.profile.myPlan.days[\(jsString(day.id))]||{}).items||[]).filter(function(i){return EX[i.ex];}).map(function(i){return [i.ex,EX[i.ex].n,i.type==='cardio'?'':i.sets+' × '+i.reps+(i.type==='iso'?' Sekunden':'')];})"
             let raw: [[String]] = await engine.json(expr) as? [[String]] ?? []
             rows = raw.map { Row(id: $0[0], name: $0[1], sets: $0[2]) }
-        }
-    }
-}
-
-// Kleines Bild einer Übung mit der Figur. Bis es da ist, steht dort das Bild der Trainingsart.
-struct ExercisePicture: View {
-    let ex: String
-    let fallback: String
-    var size: CGFloat = 54
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(width: size, height: size)
-                    .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            } else {
-                RowPicture(name: fallback, size: size)
-            }
-        }
-        .accessibilityHidden(true)
-        .task(id: ex) {
-            // Die Figur rendert erst kurz nach dem Start, deshalb ein paar Versuche
-            for _ in 0..<6 {
-                if let u = await engine.json("GW.poster(\(jsString(ex)))") as? String, let i = GlowrepEngine.image(fromDataURL: u) { image = i; return }
-                try? await Task.sleep(for: .seconds(1))
-                if Task.isCancelled { return }
-            }
         }
     }
 }
