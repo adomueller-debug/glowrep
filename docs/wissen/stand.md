@@ -17,7 +17,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Navigation
 
-- Tabs Home, Fitness, Trends, Plan in der System-Leiste (198). „Frag celado“ als runder Knopf daneben, ab iOS 27 per Tab-Rolle `.prominent` (211).
+- Tabs Home, Fitness, Trends, Plan in der System-Leiste (198). „Frag celado“ als runder Knopf daneben, ab iOS 27 per Tab-Rolle `.prominent` (211). Er öffnet nur das Blatt, `AskTabGuard` lehnt den Tab-Wechsel ab.
 - Seitenkopf entsteht beim Scrollen aus dem Inhalt (`MorphLayer`, 187, 215). Entwurf „Ein Kopf“ (Jonas 2026-12-25): eine Fläche in der Seitenfarbe mit weichem Rand, kein Glas und kein Strich. Fitness, Trends und Plan zeigen Name und Lage in einer Zeile, auf Fitness stehen die Tage direkt darunter und verwandeln sich einzeln (`WeekView(p:)`: gefüllter Kreis = erledigt, Ring = geplant).
 - iPhone Duo: volle Breite, ab 800 pt Liste links und Detail rechts (200, 202). Siehe `ios/IPHONE-DUO.md`.
 
