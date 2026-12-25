@@ -35,7 +35,8 @@ struct NowMoment: Equatable {
 }
 
 // Knopf zum Moment „flow“: Sport abhaken, Training starten, kurze Fassung starten, Reha öffnen
-enum NowStep: Equatable { case tick(FlowItem), start, short, reha }
+// mini: „Nur 10 Minuten“ ansehen, more: danach noch eine Übung (GlowrepMini.swift)
+enum NowStep: Equatable { case tick(FlowItem), start, short, reha, mini, more }
 
 struct NowWeg: Equatable {
     var frac: Double
@@ -73,6 +74,9 @@ struct NowSession: Equatable {
     var sets: Int
     var volume: Double
     var best: NowBest?
+    var mini = false             // „Nur 10 Minuten“
+    var ease = false             // wegen schwacher Tagesform leichter
+    var more = false             // direkt danach: noch eine Übung möglich
     var past: [Double] = []      // Minuten der letzten Male mit demselben Training, das heutige zuletzt
 }
 
@@ -129,7 +133,7 @@ final class NowState: ObservableObject {
           Object.keys(S.sessions).forEach(function(id){var s=S.sessions[id];if(s&&s.date===td&&s.finished&&(!fin||s.finished>S.sessions[fin].finished))fin=id;});
           var ses=null;
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
-            ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day,s.date):'Training',past:sessionsSorted().filter(function(x){return x[1].day===s.day&&x[1].date<=td;}).map(function(x){return trSess(x[1]).min||0;}).filter(function(v){return v>0;}).slice(-4),min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
+            ses={sid:fin,title:(s.day&&DAYS[s.day]?dayName(s.day,s.date):'Training')+(s.mini?', kurz':''),mini:!!s.mini,ease:!!(dayAdj(td)||{}).ease,more:GW_MINI.canMore(fin),past:sessionsSorted().filter(function(x){return x[1].day===s.day&&x[1].date<=td;}).map(function(x){return trSess(x[1]).min||0;}).filter(function(v){return v>0;}).slice(-4),min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
               best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg',s:(function(){try{var b0=baselineOf(rec.ex),m=b0?metricOf(b0,rec.t):null;if(m==null){var h=exHistory(rec.ex);m=h.length?metricOf(h[0].best,rec.t):null;}return m;}catch(e){return null;}})()}:null};}
           // Gewicht geglättet (Gemini-Abgleich): Mittel der letzten 7 Tage bis zur letzten Messung, dazu der Schnitt 14 Tage davor
           var lastD=bw.length?bw[bw.length-1].d:null;
@@ -191,6 +195,7 @@ final class NowState: ObservableObject {
             session = NowSession(sid: sid, title: s["title"] as? String ?? "Training", minutes: Int(n(s["min"]) ?? 0),
                                  sets: Int(n(s["sets"]) ?? 0), volume: n(s["vol"]) ?? 0,
                                  best: b.map { NowBest(name: $0["n"] as? String ?? "", value: n($0["v"]) ?? 0, unit: $0["u"] as? String ?? "kg", delta: n($0["d"]) ?? 0, start: n($0["s"])) },
+                                 mini: s["mini"] as? Bool ?? false, ease: s["ease"] as? Bool ?? false, more: s["more"] as? Bool ?? false,
                                  past: (s["past"] as? [NSNumber] ?? []).map(\.doubleValue))
         } else {
             session = nil
@@ -355,6 +360,11 @@ enum NowEngine {
             case .some(-1): rest = "Gut gemacht. Jede Einheit bringt dich zurück auf Kurs."
             default: rest = "Gut gemacht."
             }
+            if s.mini {
+                var m = NowMoment(kind: .reward, label: "Geschafft", lead: "Geschafft.", rest: s.miniLine, action: "Training ansehen")
+                if s.more { m.action = "Noch eine Übung"; m.step = .more; m.links = ["Fertig für heute"] }
+                return m
+            }
             return NowMoment(kind: .reward, label: s.best != nil ? "Neuer Bestwert" : "Geschafft", lead: "\(s.title) geschafft.",
                              rest: rest, action: "Training ansehen")
         }
@@ -455,8 +465,11 @@ enum NowEngine {
                                        rest: t?.advice ?? "Dein Körper braucht Ruhe.", action: "Training ansehen")
             default: rest = train.shownTime.map { "Um \($0) Uhr steht es im Plan." } ?? "Es steht heute im Plan."
             }
+            // Schwache Tagesform: zwei Übungen statt absagen (Jonas 2026-12-25, Entwurf C1)
+            if t?.level == 0, train.adj == nil, !train.eased, train.mini { return miniMoment(train, t: t, label: greeting(now)) }
             // Selbst angepasst über „Passt heute nicht“: der Satz bestätigt die neue Version
             switch train.adj {
+            case .some(4): rest = "Zwei Übungen im Wechsel, rund zehn Minuten. Das zählt voll für deine Woche."
             case .some(3): rest = "Kurze Version: ein Satz weniger, kürzere Pausen."
             case .some(0): rest = "Leichtere Version: ein Satz weniger, etwas weniger Gewicht."
             default: if train.eased { rest = "Leichtere Version: Deine müden Muskeln bekommen einen Satz weniger und etwas weniger Gewicht." }
@@ -496,6 +509,21 @@ enum NowEngine {
             rest = l >= 1 ? "Ein Spaziergang hält dich locker. Plane heute \(need) Schlaf ein." : "Dein Körper holt auf. Geh heute früh ins Bett."
         }
         return NowMoment(kind: .rest, label: "Ruhetag", lead: "Heute ist Wachstumstag.", rest: rest)
+    }
+
+    // Kurze Nacht oder müder Körper: „Heute reichen zehn Minuten.“
+    static func miniMoment(_ train: HomeTraining, t: CoachToday?, label: String) -> NowMoment {
+        var rest = "Dein Körper ist noch müde. Zwei Übungen halten dich im Plan."
+        let slept: Double = t?.night?.asleep ?? 0
+        let need: Double = t?.sleepNeed ?? 480
+        let hours = Int((slept / 60).rounded())
+        let words = ["", "einer Stunde", "zwei", "drei", "vier", "fünf", "sechs"]
+        if slept >= 60, slept < need - 60, hours >= 1, hours <= 6 {
+            rest = "Nach \(hours == 1 ? words[1] : words[hours] + " Stunden") Schlaf halten dich zwei Übungen im Plan."
+        }
+        let full: String = train.minutes.map { "Ganzes Training, \(HomeDuration.short($0))" } ?? "Ganzes Training"
+        return NowMoment(kind: .training, label: label, lead: "Heute reichen zehn Minuten.", rest: rest,
+                         action: "10\u{00A0}Minuten starten", links: [full], step: .mini)
     }
 
     // Reihenfolge des Tages (GlowrepFlowSay.swift). nil: nur ein Punkt oder alles geschafft
@@ -625,6 +653,7 @@ struct NowHome: View {
     @State private var why = false         // Begründung des Coach-Satzes
     @State private var tourPlan: TourHint?   // „Plan anpassen lassen“ nach einer Tour
     @State private var adjust = false      // „Passt heute nicht?“
+    @State private var mini = false        // „Nur 10 Minuten“ ansehen und starten
     @State private var order = false       // „Was machst du heute zuerst?“
     @State private var endAsk = false      // „Pause beenden“ fragt nach, es löscht das ganze Programm
     @State private var nightAsk = false    // Fragen zur Nacht ohne Uhr laufen gerade (an Stelle des Moments)
@@ -657,7 +686,7 @@ struct NowHome: View {
         .modifier(TourSheetHost(hint: $tourPlan) { await train.load(engine, force: true); await week.load(engine) })
         .background {
             Color.clear.sheet(isPresented: $adjust) {
-                NowAdjustSheet(train: train, week: week).environmentObject(engine)
+                NowAdjustSheet(train: train, week: week, start: startTraining).environmentObject(engine)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
@@ -666,6 +695,12 @@ struct NowHome: View {
             Color.clear.sheet(isPresented: $order) {
                 FlowDaySheet(more: { swap() }, done: { await refresh() }).environmentObject(engine)
                     .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
+        .background {
+            Color.clear.sheet(isPresented: $mini) {
+                MiniSheet(train: train, week: week, ease: true) { mini = false; startLater() }.environmentObject(engine)
                     .presentationDragIndicator(.visible)
             }
         }
@@ -714,7 +749,8 @@ struct NowHome: View {
     @ViewBuilder private func tiles(_ m: NowMoment) -> some View {
         let t = coach.today
         let day = t?.carryDay ?? HealthDay.today
-        let today = HomeTodayInfo.make(train: train, muscles: muscles.groups, sports: sessions.recent, now: Date(), said: m.kind == .flow)
+        let plain = HomeTodayInfo.make(train: train, muscles: muscles.groups, sports: sessions.recent, now: Date(), said: m.kind == .flow)
+        let today = m.step == .mini ? plain.short(train.name) : plain
         let big: FlowItem? = train.flow?.main(said: m.kind == .flow, running: train.started != nil && train.finished == nil)
         VStack(spacing: 10) {
             HomeTileRow {
@@ -769,6 +805,10 @@ struct NowHome: View {
     private func swap() {
         order = false
         Task { try? await Task.sleep(for: .milliseconds(600)); adjust = true }
+    }
+
+    private func startLater() {
+        Task { try? await Task.sleep(for: .milliseconds(600)); startTraining() }
     }
 
     private func startTraining() {
@@ -881,6 +921,9 @@ struct NowHome: View {
                             withAnimation(.smooth) {
                                 if let s = m.sport {
                                     state.ack(NowEngine.sportID(s))
+                                } else if m.step == .mini { startTraining()
+                                } else if m.kind == .reward {
+                                    if let s = state.session { state.ack("r|" + s.sid) }
                                 } else if m.kind == .sleepAsk {
                                     CoachManual.later(GlowrepShared.day(Date()))
                                     coach.recompute()
@@ -957,6 +1000,13 @@ struct NowHome: View {
         case .live:
             // „Weiter trainieren“ öffnet direkt das Training, nicht die Fitness-Übersicht (Jonas 2026-12-20)
             engine.js("(function(){try{liveOpen();}catch(e){}})()")
+        case .reward where m.step == .more:
+            guard let s = state.session else { return }
+            Task {
+                _ = await engine.json("GW_MINI.more(\(jsString(s.sid)))")
+                await train.load(engine, force: true)
+                await state.load(engine)     // nach 20 Minuten geht es nicht mehr weiter, dann verschwindet der Knopf
+            }
         case .reward, .done:
             if let s = state.session {
                 state.ack("r|" + s.sid)
@@ -968,6 +1018,7 @@ struct NowHome: View {
             state.ack("w|" + week.week)
             review = true
         case .training, .open, .gym:
+            if m.step == .mini { mini = true; return }
             // „Training starten“ startet wirklich, nicht erst in Fitness (KI-Tester 2026-12-24). „Training ansehen“ zeigt nur.
             guard m.action == "Training starten" else { showToday(); return }
             startTraining()
@@ -1114,7 +1165,7 @@ struct NowRewardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            NowSentence(lead: "\(session.title) geschafft.", rest: facts).padding(.horizontal, 4).padding(.top, 10)
+            NowSentence(lead: session.mini ? "Geschafft." : "\(session.title) geschafft.", rest: session.mini ? session.miniLine : facts).padding(.horizontal, 4).padding(.top, 10)
             if let b = session.best { best(b) }
         }
         .overlay(alignment: .top) {
