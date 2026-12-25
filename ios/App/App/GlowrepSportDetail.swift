@@ -479,7 +479,7 @@ struct SportTrendPage: View {
         for s in l { by[(Calendar.current.component(.weekday, from: s.start) + 5) % 7, default: 0] += s.minutes }
         let names: [String] = ["M", "D", "M", "D", "F", "S", "S"]
         let bars: [DayBars.Bar] = names.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: $0.element, value: by[$0.offset] ?? 0) }
-        let top: Int? = by.max { $0.value < $1.value }?.key
+        let top: Int? = by.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key   // bei Gleichstand der frühere Tag
         return ValueTile(value: t.0, unit: t.1, label: "nach Wochentag") { DayBars(bars: bars, on: top.map { "\($0)" }, height: 86) }
     }
 }
@@ -493,7 +493,8 @@ struct SportSum: Identifiable {
         let t = SportMath.time(minutes), time = "\(t.0)\u{00A0}\(t.1)"
         return meters >= 1000 ? "\(SportMath.km(meters))\u{00A0}km, \(time)" : time
     }
-    // Häufigste Sportart zuerst
+    // Häufigste Sportart zuerst, bei Gleichstand die mit mehr Zeit, dann nach Name. Ein Dictionary hat keine feste
+    // Reihenfolge: ohne eindeutige Regel wechselt das Ergebnis bei jedem Zeichnen.
     static func of(_ l: [SportSession]) -> [SportSum] {
         var d: [String: SportSum] = [:]
         for s in l {
@@ -501,7 +502,11 @@ struct SportSum: Identifiable {
             g.n += 1; g.minutes += s.minutes; g.meters += s.meters ?? 0
             d[s.name] = g
         }
-        return d.values.sorted { $0.n != $1.n ? $0.n > $1.n : $0.id < $1.id }
+        return d.values.sorted { a, b in
+            if a.n != b.n { return a.n > b.n }
+            if a.minutes != b.minutes { return a.minutes > b.minutes }
+            return a.id < b.id
+        }
     }
     // „3 Läufe, 2 Skitage“, höchstens zwei Sportarten, dann „und mehr“
     static func line(_ l: [SportSession]) -> String {
