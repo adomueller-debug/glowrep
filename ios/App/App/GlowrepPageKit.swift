@@ -10,11 +10,12 @@ import SwiftUI
 struct PageSay: View {
     let fact: String
     var meaning = ""
+    var size: CGFloat = 28
     var body: some View {
         let a: Text = Text(fact).foregroundStyle(Color.primary)
         let b: Text = Text(meaning.isEmpty ? "" : " " + meaning).foregroundStyle(Color.secondary)
         (a + b)
-            .scaledFont(size: 28, weight: .semibold)
+            .scaledFont(size: size, weight: .semibold)
             .tracking(-0.4)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

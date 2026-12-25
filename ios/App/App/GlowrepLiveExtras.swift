@@ -45,6 +45,8 @@ struct PadTarget: Equatable {
     let title: String
     let fields: [String]     // kg, Wdh, Sek, Min, m
     let values: [String]
+    var last: [String] = []  // derselbe Satz beim letzten Mal
+    var inc: Double? = nil   // Gewichtsschritt
     let start: Int           // angetippter Wert
 }
 
@@ -94,7 +96,7 @@ struct SetPad: View {
     var body: some View {
         GeometryReader { g in
             // Kleine iPhones: Tasten schrumpfen, damit alles ohne Scrollen passt
-            let h = max(40, min(60, (g.size.height - 284) / 5))
+            let h = max(40, min(60, (g.size.height - 330) / 5))
             ZStack(alignment: .bottom) {
                 Color.black.opacity(0.35).ignoresSafeArea()
                     .contentShape(Rectangle())
@@ -102,6 +104,7 @@ struct SetPad: View {
                     .accessibilityHidden(true)
                 VStack(spacing: 12) {
                     valueCard
+                    chips
                     keys(h)
                     mainKey(h)
                 }
@@ -145,9 +148,37 @@ struct SetPad: View {
                 ForEach(target.fields.indices, id: \.self) { valueTile($0) }
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
+
+    // Schnellwahl: Wert vom letzten Mal, beim Gewicht ein Schritt mehr
+    @ViewBuilder private var chips: some View {
+        let field: String = target.fields[active]
+        let before: String = target.last.indices.contains(active) ? target.last[active] : ""
+        HStack(spacing: 8) {
+            if !before.isEmpty { chip("Letztes Mal \(before)") { set(before) } }
+            if field == "kg", let inc = target.inc {
+                chip("+\u{00A0}\(ProfileEditor.fmt(inc))") {
+                    let now: Double = Double(texts[active].replacingOccurrences(of: ",", with: ".")) ?? 0
+                    set(ProfileEditor.fmt(now + inc))
+                }
+                .accessibilityLabel("\(ProfileEditor.fmt(inc)) Kilogramm mehr")
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 44)
+    }
+
+    private func chip(_ text: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(.subheadline).monospacedDigit().foregroundStyle(.primary).fixedSize()
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(HomeTile.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(TilePress())
+    }
+
+    private func set(_ v: String) { texts[active] = v; fresh = true; presses += 1 }
 
     private func valueTile(_ i: Int) -> some View {
         let on = i == active
@@ -155,14 +186,15 @@ struct SetPad: View {
         return Button { select(i) } label: {
             VStack(spacing: 0) {
                 Text(texts[i].isEmpty ? "–" : texts[i])
-                    .scaledFont(size: 48, weight: .bold, design: .rounded).monospacedDigit()
+                    .scaledFont(size: 40, weight: .semibold).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Text(unit).font(.footnote).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .foregroundStyle(on ? Glow.onSoft : Color.primary)
+            .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8).padding(.horizontal, 6)
-            .background(on ? Glow.soft : Color.clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.vertical, 12).padding(.horizontal, 6)
+            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .overlay { if on { RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -185,7 +217,7 @@ struct SetPad: View {
             Group {
                 if k == PadInput.delete { Image(systemName: "delete.left").symbolA11y("delete.left") } else { Text(k) }
             }
-            .font(.system(size: 26, weight: .semibold, design: .rounded))
+            .font(.system(size: 24, weight: .medium))
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity).frame(height: h)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -208,8 +240,8 @@ struct SetPad: View {
             .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(Glow.onInk)
             .frame(maxWidth: .infinity).frame(height: h)
-            .background(Glow.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .contentShape(Rectangle())
+            .background(Glow.ink, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(TilePress())
         .disabled(texts[active].isEmpty)
@@ -228,5 +260,107 @@ struct SetPad: View {
         if !isLast { select(active + 1) }
         else if !resting, let empty = texts.firstIndex(where: \.isEmpty) { select(empty) }   // z. B. noch kein Gewicht
         else { close(changed, !resting) }
+    }
+}
+
+// MARK: - Pause
+
+// Bogen aus feinen Strichen: läuft mit der Pause leer, in der Mitte die Restzeit
+struct RestDial: View {
+    let node: UINode
+    var body: some View {
+        let end: Double = (node.num("end") ?? 0) / 1000
+        let total: Double = max(1, node.num("total") ?? 1)
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let left: Double = max(0, end - ctx.date.timeIntervalSince1970)
+            VStack(spacing: 0) {
+                Ticks(share: left / total)
+                    .aspectRatio(1.9, contentMode: .fit)
+                    .frame(maxWidth: 300)
+                    .overlay(alignment: .bottom) {
+                        VStack(spacing: 0) {
+                            RestLeft(node: node).scaledFont(size: 56, weight: .semibold).fixedSize()
+                            Text("von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }
+            }
+            .frame(maxWidth: .infinity)
+            .sensoryFeedback(trigger: left <= 0) { _, over in over ? .impact(weight: .heavy, intensity: 1) : nil }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Pause")
+    }
+
+    static func clock(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+
+    private struct Ticks: View {
+        let share: Double
+        var body: some View {
+            Canvas { c, size in
+                let n = 61
+                let r: CGFloat = min(size.width / 2, size.height) - 2
+                let mid = CGPoint(x: size.width / 2, y: size.height - 2)
+                for i in 0..<n {
+                    let at: Double = Double(i) / Double(n - 1)
+                    let a: Double = Double.pi * (1 + at)
+                    let dx: CGFloat = CGFloat(cos(a)), dy: CGFloat = CGFloat(sin(a))
+                    var line = Path()
+                    line.move(to: CGPoint(x: mid.x + dx * (r - 16), y: mid.y + dy * (r - 16)))
+                    line.addLine(to: CGPoint(x: mid.x + dx * r, y: mid.y + dy * r))
+                    c.stroke(line, with: .color(at < share ? Glow.ink : HomeTile.track), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+struct SoftPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.semibold)).foregroundStyle(Glow.onSoft)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Glow.soft, in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+// „Wie schwer war der Satz?“ merkt die Wiederholungen in Reserve
+struct SetEffort: View {
+    let last: LWLast
+    let pick: (Int) -> Void
+    @State private var value = -1
+    private static let steps: [(Int, String)] = [(4, "Leicht"), (2, "Passend"), (1, "Schwer"), (0, "Am Limit")]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Wie schwer war der Satz?").font(.body.weight(.semibold))
+            Picker("Wie schwer war der Satz?", selection: Binding(get: { value }, set: { v in value = v; pick(v) })) {
+                ForEach(Self.steps, id: \.0) { Text($0.1).tag($0.0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        .modifier(TileBack())
+        .onAppear { value = last.rir.map { $0 == 3 ? 2 : min(4, $0) } ?? -1 }
+        .sensoryFeedback(.selection, trigger: value)
+    }
+}
+
+// Aufwärmen und Reha: Restzeit der Übung, läuft ab dem Moment, in dem sie dran ist
+struct PrepClock: View {
+    let start: Date
+    let total: Double
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let gone: Double = max(0, ctx.date.timeIntervalSince(start))
+            let left: Double = max(0, total - gone)
+            VStack(alignment: .leading, spacing: 12) {
+                if left > 0 { ValueText(value: RestDial.clock(left.rounded(.up)), unit: "übrig", size: 32) }
+                else { Text("Zeit geschafft").scaledFont(size: 26, weight: .semibold) }
+                MeterBar(share: min(1, gone / max(1, total)))
+            }
+            .modifier(TileBack())
+        }
+        .accessibilityElement(children: .combine)
     }
 }

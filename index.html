@@ -3371,6 +3371,15 @@ function rowKg(it, s, sid) {
   const kg = now || (l ? num(l.best && l.best.kg) : b ? num(b.kg) : 0);
   return kg ? fmt(kg) + ' kg' : '';
 }
+// „8 mal 28 kg“ für ganze Sätze
+function setSay(x, t) {
+  const n = v => fmt(num(v) || 0, 2);
+  if (t === 'w') return x.kg ? `${n(x.reps)} mal ${n(x.kg)} kg` : `${n(x.reps)} Wiederholungen`;
+  if (t === 'iso') return `${n(x.sec)} Sekunden`;
+  if (t === 'carry') return `${n(x.kg)} kg getragen`;
+  if (t === 'cardio') return `${n(x.min)} Minuten`;
+  return +x.reps === 1 ? 'eine Wiederholung' : `${n(x.reps)} Wiederholungen`;
+}
 function exRow(it, i, s, sid) {
   const done = s ? doneSets(s, it.ex).length : 0;
   return `<button class="row" data-ex="${i}" data-sets="${done}/${it.sets}" data-plan="${esc(rowPlan(it))}" data-kg="${esc(rowKg(it, s, sid))}"><span class="thumb">${figSVG(it.ex)}</span><span class="row-txt"><div class="row-name">${esc(EX[it.ex].n)}</div><div class="row-meta">${it.type === 'cardio' ? esc(it.reps) : `${it.sets} × ${esc(it.reps)}${it.type === 'iso' ? ' s' : it.type === 'carry' ? ' m' : ''}${it.side ? ' pro Seite' : ''}${it.rir !== '–' ? ' · RIR ' + esc(it.rir) : ''}`} · ca. ${fmtMin(exSec(it))}</div>${(() => { const l = lastLine(it.ex, sid); return l ? `<div class="row-last">${l}</div>` : ''; })()}</span>${done >= it.sets ? `<span class="val num sc-done" aria-label="Alle ${it.sets} Sätze erledigt">✓ ${done}/${it.sets}</span>` : done ? `<span class="val num sc-part" aria-label="${done} von ${it.sets} Sätzen">${done}/${it.sets}</span>` : ''}</button>`;
@@ -5076,8 +5085,29 @@ const GW = window.GW = {
     const arr = (s.ex || {})[it.ex] || [], n = setN(it, arr), fl = fieldsFor(it.type);
     const lab = setLabels(Array.from({ length: n }, (_, j) => arr[j] || null));
     const rows = Array.from({ length: n }, (_, j) => { const x = arr[j], v = prefill(it, sid, j) || {}; return { lab: lab[j], d: !!(x && x.d), w: !!(x && x.w), v: fl.map(([f]) => v[f] == null ? '' : fmt(v[f], 2)) }; });
-    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: it.type === 'cardio' ? String(it.reps) : `${it.sets} × ${it.reps} ${unitOf(it.type)}${it.side ? ' pro Seite' : ''}`, fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null };
+    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: rowPlan(it), fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null, ...GW.before(it, sid, rows, fl) };
   },
+  // Derselbe Satz beim letzten Mal: als Text für den Satz oben und als Werte für den Ziffernblock
+  before(it, sid, rows, fl) {
+    const h = exHistory(it.ex, sid), a = h.length ? h[h.length - 1].all.filter(x => x && x.d && !x.w) : [];
+    const j = rows.filter((x, k) => !x.w && k < Math.max(0, rows.findIndex(y => !y.d))).length, x = a[j] || a[a.length - 1];
+    return { inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, last: x ? setSay(x, it.type) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
+  },
+  // zuletzt abgehakter Satz: Satz in der Pause und „Wie schwer war der Satz?“
+  lastSet(s, items) {
+    let b = null;
+    items.forEach(x => ((s.ex || {})[x.ex] || []).forEach((y, j) => { if (y && y.d && y.ts && (!b || y.ts > b.ts)) b = { i: x.i, j, ex: x.ex, ts: y.ts, y }; }));
+    if (!b) return null;
+    const ty = (TRACK[b.ex] || {}).type || 'w', h = exHistory(b.ex, liveSid()), l = h.length ? h[h.length - 1].best : null, v = metricOf(b.y, ty), o = l ? metricOf(l, ty) : null;
+    return { i: b.i, j: b.j, ts: b.ts, say: setSay(b.y, ty), rir: b.y.rir == null ? null : +b.y.rir, ask: (ty === 'w' || ty === 'bw') && !b.y.w && S.profile.rirAsk !== false, up: v != null && o != null && v > o };
+  },
+  // Wiederholungen in Reserve zum fertigen Satz merken (Leicht 4, Passend 2, Schwer 1, Am Limit 0)
+  effort(i, j, v) {
+    const L = GW.live(); if (!L) return; const it = itemFor(L.key, i, L.d), x = it && (L.s.ex[it.ex] || [])[j]; if (!x || !x.d) return;
+    if (v == null) delete x.rir; else x.rir = v; GW.touch(L);
+  },
+  // Pause um so viele Sekunden länger oder kürzer
+  restBy(sec) { const n = Math.round(Math.abs(sec) / 15); for (let i = 0; i < n; i++) sec > 0 ? GW.restPlus() : GW.restMinus(); },
   warmItem(L, w, i) {
     const cur = warmEx(L.s, w), dn = L.s.warm && L.s.warm[w.ex];
     return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, swap: w.ex !== 'warmsets', done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (isFree(L.s.day) ? 0 : WARM.length) ? 1 : 0 };
@@ -5105,7 +5135,7 @@ const GW = window.GW = {
     return { sid: L.sid, key, title: dayName(key), free: isFree(key), start: s.started, phase: st ? st.g : null, cur,
       left: lf == null ? dd.total : lf, total: dd.total, dur: [dd.warm, dd.train, rehaIn(s) ? dd.reha : 0],
       rest: on && TM.end ? { end: TM.end, total: TM.total, name: TM.name || '' } : null, focus: s.focus || null,
-      blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length), skipped: skipCount(s) + Object.values(s.wskip || {}).filter(Boolean).length };
+      lastSet: GW.lastSet(s, T.concat(R.filter(x => x.kind === 'ex'))), blocks: blk, any: Object.keys(s.ex || {}).some(k => doneSets(s, k).length), skipped: skipCount(s) + Object.values(s.wskip || {}).filter(Boolean).length };
   },
   touch(L) { L.s.updated = Date.now(); persist('session', L.sid); try { hcClear(); renderToday(); } catch (e) { } liveSig = ''; try { liveTick(); } catch (e) { } },
   // Aufwärm-/Reha-Übung abhaken (ein Tipp)

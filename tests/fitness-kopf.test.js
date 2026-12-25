@@ -42,6 +42,22 @@ test('alle Tage der nächsten Wochen liefern etwas', async p => {
   const bad = await p.evaluate(() => Array.from({ length: 40 }, (_, i) => addDays(today(), i - 20)).filter(d => !GW_FIT(d)));
   assert.deepStrictEqual(bad, []);
 });
+test('Live: letztes Mal je Satz, letzter Satz, Anstrengung und Pause', async p => {
+  const o = await p.evaluate(() => {
+    const k = dayKeyFor(today()), prev = addDays(today(), -7), sid = sidFor(today(), k), it = itemFor(k, 0, today());
+    TRACK[it.ex] = Object.assign({}, TRACK[it.ex], { type: 'w' });
+    const st = (kg, reps, m) => ({ d: 1, kg, reps, ts: Date.now() - m * 60000 });
+    S.sessions = { [sidFor(prev, k)]: { date: prev, day: k, started: 1, finished: 2, ex: { [it.ex]: [st(26, 8, 9), st(26, 7, 8)] } },
+      [sid]: { date: today(), day: k, started: Date.now() - 600000, ex: { [it.ex]: [st(28, 8, 1)] } } }; hcClear();
+    const m = GW.model(), x = m.blocks.find(b => b.g === 't').items.find(y => y.i === 0);
+    GW.effort(m.lastSet.i, m.lastSet.j, 1);
+    TM.end = Date.now() + 90000; TM.total = 90; GW.restBy(30); const a = TM.total; GW.restBy(-30); clearInterval(TM.id);
+    return { x, l: m.lastSet, r: S.sessions[sid].ex[it.ex][0].rir, a, b: TM.total };
+  });
+  assert.strictEqual(o.x.last, '7 mal 26 kg'); assert.ok(o.x.lastV.includes('26'));
+  assert.strictEqual(o.l.say, '8 mal 28 kg'); assert.ok(o.l.up && o.l.ask); assert.strictEqual(o.r, 1);
+  assert.deepStrictEqual([o.a, o.b], [120, 90]);
+});
 
 (async () => {
   const b = await chromium.launch(); let fail = 0;
