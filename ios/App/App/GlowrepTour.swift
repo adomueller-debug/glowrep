@@ -356,30 +356,26 @@ struct SportMuscleEffect: View {
     struct Row: Identifiable { let id: String; let load: Double; let hours: Int }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
             if !rows.isEmpty {
-                HomeSectionTitle(text: "Das spüren deine Muskeln noch")
-                HomeCard {
-                    VStack(spacing: 12) {
-                        ForEach(rows) { r in
-                            HStack(spacing: 10) {
-                                Text(r.id).font(.subheadline.weight(.semibold)).fixedSize()
-                                Spacer(minLength: 8)
-                                Text(r.hours == 0 ? "bereit" : "noch " + MuscleGroupRecovery.duration(r.hours, dative: false))
-                                    .font(.subheadline).foregroundStyle(.secondary).fixedSize()
-                                Circle().fill(r.load > 0.5 ? Color.orange : r.load > 0.15 ? Color.yellow : Color.green)
-                                    .frame(width: 10, height: 10).accessibilityHidden(true)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
+                HomeSectionTitle(text: "Für dein Training")
+                RowCard(rows) { r in
+                    HStack(spacing: 12) {
+                        Text(r.id).font(.body.weight(.semibold)).fixedSize()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !Glow.largeText { TickBar(share: 1 - r.load, count: 14, height: 16).frame(width: 84) }
+                        Text(r.hours == 0 ? "bereit" : "noch " + MuscleGroupRecovery.duration(r.hours, dative: false))
+                            .font(.subheadline).foregroundStyle(.secondary).fixedSize()
                     }
+                    .frame(minHeight: 52)
+                    .accessibilityElement(children: .combine)
                 }
+                SmallPrint("So lange zählen diese Muskeln in deinem Plan noch als müde.")
                 Button(easy ? "Doch voll zählen" : "War locker, weniger zählen") {
                     TourEasy.set(session.id.uuidString, !easy)
                     Task { await load() }
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .buttonStyle(PlainLinkStyle())
             }
         }
         .task { await load() }

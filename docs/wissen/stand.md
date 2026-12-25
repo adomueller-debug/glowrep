@@ -1,6 +1,6 @@
 # Stand der App: Funktionen und Entscheidungen
 
-Vor jeder Aufgabe lesen. Beschreibt, was heute gilt (Stand 2026-12-24), nicht den Weg dorthin. Zahlen in Klammern sind PRs.
+Vor jeder Aufgabe lesen. Beschreibt, was heute gilt (Stand 2026-12-25), nicht den Weg dorthin. Zahlen in Klammern sind PRs.
 Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen früheren Entwurf nie wiederherstellen.
 
 ## Grundsätze
@@ -10,6 +10,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Farben: Light Mode Nebelblau `#4A6A8F` (123), Dark Mode Graphit und unverändert. Farbe zeigt die Tagesform, Orange nur Belastung (115). Glas nur bei Schwebendem.
 - Tage heißen nach Trainingsart, nie A/B/C (`dayName()`, 126).
 - Gewichtskurve: beim Abnehmen nach unten, beim Aufbau nach oben.
+- **Home ist das Vorbild für jede Seite und jedes Blatt** (Jonas 2026-12-24, alle Entwürfe freigegeben 2026-12-25). Bausteine in `GlowrepPageKit.swift`, neue Seiten nur damit bauen: `PageSay` (schwarz = Tatsache, grau = was es heißt; auf Blättern ist der Satz die Frage), `TileGrid`/`ValueTile` (Zahl zuerst, Grafik unten), `PictureTile` (Wahl mit Rahmen), `RowCard`/`LineRow`, `NoteTile`, `SmallPrint`, `SpanPicker`, `SheetClose`. Ein Hauptknopf (`NowPrimaryStyle`), darunter höchstens ein Textlink (`PlainLinkStyle`). Einstellungen: nur Titel und graue Strichsymbole. Farbe nur für den heutigen Wert, Vergleich immer mit dem eigenen Normalbereich (`OwnRange`).
+- Übungsfigur in der iPhone-App: Schieferblau auf hellem Grund, im dunklen Modus kühles Grau, aktive Muskeln orange (`LOOKS` in index.html, gilt für Vorschaubilder, `GW.poster` und die Live-Figur). Die Web-Seite behält ihre Farben.
 - „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
 
 ## Navigation
@@ -40,7 +42,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Schlaf-Tipps am Abend (`SleepTips`): Coach-Satz, Mitteilung und „Warum?“ nennen dieselbe Zahl, 16 bis 18 °C. Grundlage: Umweltbundesamt (nicht unter 16 °C, Schimmel), Sleep Foundation (etwa 18 °C, bis 20 °C), PMC10529213 (50 ältere Menschen, bester Schlaf bei 20 bis 25 °C, starke Unterschiede je Person, deshalb „auch 20 °C in Ordnung“), Licht PMC8929548, Bildschirm fpsyt.2025.1548273 (nur Zusammenhang, keine Ursache), warme Dusche PubMed 31102877.
 - „Gut zu wissen“ (Jonas 2026-12-24): 46 geprüfte Fakten mit Quelle in `GlowrepFactData.swift` (nur Foundation), Ansicht in `GlowrepFacts.swift`. Auf Home eine Zeile am Tag, der Coach-Satz bleibt kurz. Dazu passende Fakten auf Schlaf, Erholung, Belastung, Training und Ziel & Gewicht. In der Satzpause ein Satz: ab 60 Sekunden, je Übung einmal am Tag, erst ab 840 pt Höhe und nicht bei großer Schrift, weil die Leiste sonst Werte verdeckt.
   - Regeln: Jede Zahl steht so in der Quelle, Zusammenhänge heißen auch so. Apple KI schreibt nie Fakten, sie formuliert nur „Für dich heute“ um (`CeladoAI.rephrase`, gleiche Zahlen). Ein Fakt kommt frühestens nach 28 Tagen wieder, „Interessiert mich nicht“ blendet ihn aus und macht sein Thema seltener. Alles nur auf dem Gerät. Fakten zu einzelnen Übungen (`words`) stehen nicht auf Home. Test: `node tests/fakten.test.js`.
-- Trends-Unterseiten: Der Titel oben erscheint erst beim Scrollen (`trendPage`). Seiten ohne `TrendHeader` brauchen `header: false`.
+- Trends-Unterseiten: Der Titel oben erscheint erst beim Scrollen (`trendPage`).
 - Plan für zuhause (`S.profile.bk.place`): keine Studio-Frage auf Home, beim Tauschen stehen Übungen mit fehlenden Geräten unter „Braucht andere Geräte“.
 - „Training abschließen“ fragt nach, solange Übungen offen sind. Nach Ablauf steht neben dem Minus „Pause vorbei“. Antippen des letzten Satzes öffnet alle Sätze zum Ändern.
 - „Restliches Aufwärmen überspringen“ zählt offene Aufwärmübungen als nicht gemacht (Jonas 2026-12-24).
@@ -65,9 +67,10 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 ## Trends
 
 - „Ziel & Gewicht“: Start ist überall `S.profile.bwStart` (Plan, Home, Trends). „pro Woche“ erst ab 3 Messungen über 10 Tage. Knopf „Gewicht eintragen“ direkt auf der Seite. Kraftziele zeigen die Werte aus `goalVals()`, genau wie `goalFrac()` rechnet.
-- Zeitraum für die ganze Seite; oben eine Antwort als Satz mit Kraft, Rhythmus, Vergleich (127). Darunter Liste mit Detailseiten (82).
-- Bewegtes Gewicht als Hantelscheiben-Stapel, aufklappbar, unter den Wischkarten (235).
-- Fitnessalter, „Aufgefallen“, Muskel-Erholung mit Figur (80, 190).
+- Aufbau: ein Satz, Kachel Gewicht, dann je zwei Kacheln (Kraft, Trainings, Muskeln, bewegtes Gewicht, Fitnessalter, Sport, Schlaf), „Aufgefallen“, darunter Zeilen zu den Unterseiten. Der Zeitraum gilt für die ganze Seite. Wischkarten, Scheibenstapel und Bestwerte-Liste gibt es nicht mehr.
+- Muskel-Erholung: Skulpturen je Bereich, müde Muskeln schieferblau, bereite hell (`MuscleArea`, `MuscleTint`; Jonas 2026-12-25). Kein Grün, Gelb, Rot.
+- Körperwerte (Körperfett, Muskeln, Bauch, Oberarm) von Hand: `BodyStore` in `GlowrepBody.swift`, nur auf dem Gerät.
+- Wochenrückblick (`WeekReviewSheet`) steht sonntags und montags in Trends.
 - **Gewicht pro Woche** rechnen Plan und Trends gemeinsam über `WeightPace` (Trend der letzten 6 Wochen, ab 3 Messungen über 10 Tage).
 
 ## Plan

@@ -158,7 +158,6 @@ struct NightAskFlow: View {
     let day: String
     var onDone: () -> Void = {}
     @ObservedObject private var coach = GlowrepCoach.shared
-    @ObservedObject private var theme = GlowTheme.shared
     @State private var step = 0
     @State private var bed = Date()
     @State private var wake = Date()
@@ -176,8 +175,12 @@ struct NightAskFlow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(step + 1) VON 3").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+            MeterBar(share: Double(step + 1) / 3, height: 4)
+                .animation(.snappy, value: step)
+                .accessibilityHidden(false)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Frage \(step + 1) von 3")
+                .padding(.bottom, 14)
             Group {
                 switch step {
                 case 0: timesStep
@@ -186,19 +189,10 @@ struct NightAskFlow: View {
                 }
             }
             .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
-            HStack(spacing: 6) {
-                ForEach(0..<3) { i in
-                    Capsule().fill(i == step ? theme.day : Color(uiColor: .tertiarySystemFill))
-                        .frame(width: i == step ? 20 : 7, height: 7)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 18)
-            .accessibilityHidden(true)
             if step > 0 {
                 Button("Zurück") { withAnimation(.snappy) { step -= 1 } }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(PlainLinkStyle())
+                    .padding(.top, 4)
             }
         }
         .animation(.snappy, value: step)
@@ -217,61 +211,59 @@ struct NightAskFlow: View {
     }
 
     private var timesStep: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Wann hast du geschlafen?").font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            HStack(spacing: 10) {
+        let need: Double = coach.today?.sleepNeed ?? coach.sleepNeed
+        return VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: "Wann hast du geschlafen?", meaning: day == HealthDay.today ? "Deine Uhr war heute Nacht nicht dabei." : "Für diese Nacht fehlen Messwerte.")
+            HomeTileRow {
                 timeCard("Eingeschlafen", $bed)
                 timeCard("Aufgewacht", $wake)
             }
-            .padding(.top, 18)
-            if !touched {
-                Label(source, systemImage: "iphone").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-            }
-            Group {
-                if valid {
-                    Text("Das sind ") + Text(CoachMath.hm(span)).bold() + Text(" im Bett. Bedarf: \(CoachMath.hm(coach.today?.sleepNeed ?? coach.sleepNeed)).")
-                } else {
-                    Text("Die Zeiten passen nicht zusammen. Zwischen Einschlafen und Aufwachen sollten 2 bis 16 Stunden liegen.")
+            if valid {
+                ValueTile(value: CoachMath.hm(span), unit: "im Bett", label: "Dein Bedarf ist \(CoachMath.hm(need))") {
+                    MeterBar(share: need > 0 ? span / need : 0, color: ScoreTile.color(.sleep))
                 }
+            } else {
+                Text("Die Zeiten passen nicht zusammen. Zwischen Einschlafen und Aufwachen sollten 2 bis 16 Stunden liegen.")
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .modifier(TileBack())
             }
-            .font(.subheadline).foregroundStyle(valid ? Color.primary : Color.red)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 12)
+            if !touched {
+                Text(source + ".").font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
+            }
             Button(touched ? "Weiter" : "Stimmt so") { withAnimation(.snappy) { step = 1 } }
                 .buttonStyle(NowPrimaryStyle())
                 .disabled(!valid)
                 .opacity(valid ? 1 : 0.4)
-                .padding(.top, 22)
+                .padding(.top, 8)
         }
     }
 
     private func timeCard(_ title: String, _ value: Binding<Date>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+        VStack(spacing: 8) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary).fixedSize()
             DatePicker(title, selection: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0; touched = true }),
                        displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 .datePickerStyle(.compact)
+                .scaleEffect(1.25)
+                .frame(minHeight: 50)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .modifier(TileBack())
     }
 
     private var qualityStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Wie hast du geschlafen?").font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+            PageSay(fact: "Wie hast du geschlafen?")
             HStack(spacing: 6) {
                 ForEach(1...5, id: \.self) { q in
                     choice(CoachManual.qualityWords[q - 1], on: quality == q) { quality = q }
                 }
             }
             .padding(.top, 18)
-            Text("Wie oft warst du wach?").font(.headline).padding(.top, 24)
+            Text("Wie oft warst du wach?").font(.title3.weight(.semibold)).padding(.horizontal, 6).padding(.top, 24)
             HStack(spacing: 6) {
                 ForEach(0..<3, id: \.self) { w in
                     choice(CoachManual.wakeWords[w], on: wakes == w) { wakes = w }
@@ -286,20 +278,17 @@ struct NightAskFlow: View {
 
     private var feelStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(day == HealthDay.today ? "Und wie fühlst du dich jetzt?" : "Wie hast du dich an dem Tag gefühlt?").font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            Text("Ohne Uhr fehlen Puls und HRV der Nacht. Dein Gefühl ersetzt sie zum Teil.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+            PageSay(fact: day == HealthDay.today ? "Und wie fühlst du dich jetzt?" : "Wie ging es dir an dem Tag?",
+                    meaning: "Dein Gefühl ersetzt zum Teil den Puls der Nacht.")
             VStack(spacing: 8) {
                 ForEach(CoachFeel.allCases) { f in
                     Button { feel = f } label: {
                         Text(f.title).font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                             .padding(.horizontal, 14)
                             .foregroundStyle(feel == f ? Glow.onInk : Color.primary)
                             .background(feel == f ? Glow.ink : Color(uiColor: .secondarySystemGroupedBackground),
-                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(feel == f ? .isSelected : [])
@@ -322,7 +311,7 @@ struct NightAskFlow: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
                 .background(on ? Glow.ink : Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -355,18 +344,15 @@ struct NightAskSheet: View {
                             dismiss()
                         } label: {
                             Text(isToday ? "Heute ohne Werte" : "Ohne Werte lassen")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlainLinkStyle())
                     }
                 }
-                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 30)
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 30)
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(isToday ? "Letzte Nacht" : HealthDay.label(day)).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.large])
     }
@@ -399,9 +385,8 @@ private struct NightRow: View {
     var body: some View {
         HomeCard {
             HStack(spacing: 12) {
-                Image(systemName: "moon").symbolA11y("moon").foregroundStyle(Glow.onSoft)
-                    .frame(width: 32, height: 32)
-                    .background(Glow.soft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Image(systemName: "moon").font(.system(size: 18)).foregroundStyle(.secondary)
+                    .frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)

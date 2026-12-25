@@ -1,7 +1,6 @@
 import SwiftUI
 
-// Trends: bewegtes Gewicht der letzten vier Wochen als Stapel aus Hantelscheiben (Jonas 2026-12-23, Entwurf celado/sapientaste).
-// Zugeklappt nur ein Satz, ein Tipp klappt die Stapel an Ort und Stelle auf.
+// Trends: bewegtes Gewicht, also Gewicht mal Wiederholungen
 
 struct VolumeWeek: Identifiable, Equatable {
     let id: String      // Montag der Woche, „2026-12-21“
@@ -22,122 +21,99 @@ enum VolumeText {
         let s = String(format: "%.1f", kg / 1000)
         return (s.hasSuffix(".0") ? String(s.dropLast(2)) : s).replacingOccurrences(of: ".", with: ",")
     }
-    /// Gewicht einer Scheibe: so groß, dass der höchste Stapel in die Karte passt
-    static func plate(_ top: Double) -> Double {
-        let sizes: [Double] = [50, 100, 250, 500, 1000, 2500, 5000]
-        return sizes.first { top / $0 <= 18 } ?? (top / 18).rounded(.up)
+    /// Zahl und Einheit getrennt: („8,5“, „t“)
+    static func parts(_ kg: Double) -> (String, String) {
+        kg.rounded() < 1000 ? ("\(Int(kg.rounded()))", "kg") : (tons(kg), "t")
     }
-    /// Vergleich mit der Vorwoche bis zum selben Wochentag: sonst stünde montags immer „weniger“
-    static func compare(now: Double, before: Double, last: Double) -> String {
-        if now <= 0 { return last > 0 ? "Letzte Woche waren es \(amount(last))" : "Die letzten vier Wochen ansehen" }
-        if before <= 0 { return last > 0 ? "Letzte Woche insgesamt \(amount(last))" : "Die letzten vier Wochen ansehen" }
-        let d = now - before
-        if abs(d) < max(50, before * 0.02) { return "So viel wie letzte Woche um diese Zeit" }
-        return "\(amount(abs(d))) \(d > 0 ? "mehr" : "weniger") als letzte Woche um diese Zeit"
+    /// Etwas zum Vorstellen, erst ab einer Tonne
+    static func picture(_ kg: Double) -> String? {
+        let things: [(Double, String, String)] = [(150_000, "ein Blauwal", "Blauwale"), (40_000, "ein voll beladener Lastzug", "Lastzüge"), (18_000, "ein Linienbus", "Linienbusse"),
+                                                  (6_000, "ein Elefant", "Elefanten"), (1_200, "ein Kleinwagen", "Kleinwagen")]
+        guard let t = things.first(where: { kg >= $0.0 * 0.9 }) else { return nil }
+        let n = Int((kg / t.0).rounded())
+        return n <= 1 ? "Etwa so viel wie \(t.1)." : "Etwa so viel wie \(CountWord.of(n)) \(t.2)."
     }
 }
 
-struct VolumeCard: View {
-    let weeks: [VolumeWeek]     // vier Wochen, die letzte ist die laufende
-    let before: Double          // Vorwoche bis zum selben Wochentag
-    @State private var open = false
-    @State private var stacked = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+// Seite „Bewegtes Gewicht“ (Jonas 2026-12-25, Entwurf D6): vier gleich lange Abschnitte, der laufende zuletzt
+struct VolumePage: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @AppStorage(TrendsPeriod.key) private var storedDays = 30
+    @State private var parts: [VolumeWeek] = []
+    @State private var groups: [(String, Double)] = []
+    @State private var loaded = false
 
-    private var now: Double { weeks.last?.kg ?? 0 }
-    private var last: Double { weeks.count > 1 ? weeks[weeks.count - 2].kg : 0 }
+    private var days: Int { TrendsSpan.valid(storedDays) }
+    private var now: Double { parts.last?.kg ?? 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: toggle) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Bewegtes Gewicht").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(now > 0 ? "\(VolumeText.amount(now)) diese Woche" : "Diese Woche noch kein Gewicht bewegt")
-                        .scaledFont(size: 22, weight: .bold).tracking(-0.3)
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 4)
-                    HStack(spacing: 10) {
-                        Text(VolumeText.compare(now: now, before: before, last: last))
-                            .font(.subheadline.weight(.semibold))
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.footnote.weight(.bold))
-                            .rotationEffect(.degrees(open ? 180 : 0))
+        ScrollView {
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                if loaded { PageSay(fact: say.0, meaning: say.1) }
+                SpanPicker(days: Binding(get: { days }, set: { storedDays = $0 }))
+                if loaded {
+                    chart
+                    let list = groups.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }
+                    if !list.isEmpty {
+                        HomeSectionTitle(text: "Wohin das Gewicht ging")
+                        RowCard(data: list, id: \.0) { g in
+                            HStack(spacing: 12) {
+                                Text(g.0).font(.body.weight(.semibold)).fixedSize().frame(minWidth: 92, alignment: .leading)
+                                if Glow.largeText { Spacer(minLength: 4) } else { MeterBar(share: g.1 / max(1, list[0].1)) }
+                                Text(VolumeText.short(g.1)).font(.body).monospacedDigit().fixedSize().frame(minWidth: 62, alignment: .trailing)
+                            }
+                            .frame(minHeight: 52)
+                            .accessibilityElement(children: .combine)
+                        }
+                        SmallPrint("Gewicht mal Wiederholungen. Übungen mit mehreren Muskeln zählen bei jedem anteilig, die Summe kann deshalb höher sein.")
                     }
-                    .foregroundStyle(Glow.onSoft)
-                    .padding(.horizontal, 14).padding(.vertical, 11)
-                    .frame(minHeight: 44)
-                    .background(Glow.soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .padding(.top, 12)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(open ? "ausgeklappt" : "eingeklappt")
-            .sensoryFeedback(.selection, trigger: open)
-            if open { stacks.padding(.top, 18).transition(.opacity) }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .clipped()
-    }
-
-    private func toggle() {
-        withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
-        stacked = reduceMotion && open
-        guard open, !reduceMotion else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(120))
-            stacked = open
-        }
-    }
-
-    private var stacks: some View {
-        let unit = VolumeText.plate(weeks.map(\.kg).max() ?? 0)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .bottom, spacing: 8) {
-                ForEach(Array(weeks.enumerated()), id: \.element.id) { i, w in
-                    stack(w, i, unit)
                 }
             }
-            Text("Eine Scheibe steht für \(VolumeText.amount(unit)).")
-                .font(.footnote).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
         }
+        .readableWidth()
+        .task(id: "\(days)|\(engine.ready)|\(engine.dataRev)") { if engine.ready { await load() } }
+        .trendPage("Bewegtes Gewicht")
     }
 
-    private func stack(_ w: VolumeWeek, _ i: Int, _ unit: Double) -> some View {
-        let isNow = i == weeks.count - 1
-        let n = w.kg > 0 ? max(1, Int((w.kg / unit).rounded())) : 0
-        let date = isNow ? "Diese Woche" : TrendFmt.date(w.id, "d.M.")
-        return VStack(spacing: 8) {
-            Text(w.kg > 0 ? VolumeText.short(w.kg) : "–").font(.subheadline.weight(.semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.7)
-            VStack(spacing: 2) {
-                ForEach(0..<n, id: \.self) { k in
-                    let fromBottom = n - 1 - k
-                    // Scheiben unterschiedlich groß, wie auf einem echten Stapel
-                    plate(isNow, width: [60, 54, 60, 48, 60][fromBottom % 5])
-                        .offset(y: stacked ? 0 : -22)
-                        .opacity(stacked ? 1 : 0)
-                        .animation(stacked && !reduceMotion ? .spring(duration: 0.35, bounce: 0.3).delay(Double(i) * 0.07 + Double(fromBottom) * 0.022) : nil, value: stacked)
-                }
-            }
-            Text(date).font(.caption).foregroundStyle(isNow ? .primary : .secondary)
-                .lineLimit(1).minimumScaleFactor(0.65)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(isNow ? "Diese Woche" : "Woche ab \(TrendFmt.date(w.id, "d. MMMM"))"): \(VolumeText.amount(w.kg))")
+    private var say: (String, String) {
+        if now <= 0 { return ("Noch kein Gewicht bewegt.", "Hier zählt jede Wiederholung mit Gewicht.") }
+        let a: String = VolumeText.amount(now)
+        return (a + " bewegt.", VolumeText.picture(now) ?? "Jede Wiederholung zählt mit.")
     }
 
-    private func plate(_ isNow: Bool, width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 3, style: .continuous)
-            .fill(isNow ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color.secondary.opacity(0.4)))
-            .frame(maxWidth: width).frame(height: 8)
+    private var chart: some View {
+        let v: (String, String) = VolumeText.parts(now)
+        let before: Double = parts.count >= 2 ? parts[parts.count - 2].kg : 0
+        let d: Double = now - before
+        let label: String = before <= 0 ? "in diesem Zeitraum" : abs(d) < max(50, before * 0.02) ? "so viel wie im Zeitraum davor" : "\(VolumeText.short(abs(d))) \(d > 0 ? "mehr" : "weniger") als im Zeitraum davor"
+        let bars: [DayBars.Bar] = parts.map { w in
+            let until: String = CoachMath.addDays(w.id, days - 1)
+            return DayBars.Bar(id: w.id, label: w.id == parts.last?.id ? "Bis heute" : "bis " + TrendFmt.date(until, "d.M."), value: w.kg)
+        }
+        return VStack(alignment: .leading, spacing: 1) {
+            ValueText(value: v.0, unit: v.1, size: 40)
+            Text(label).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            DayBars(bars: bars, on: parts.last?.id, height: 120).padding(.top, 18)
+        }
+        .modifier(TileBack())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func load() async {
+        let js = """
+        (function(n){try{var td=today(),o=[];for(var i=3;i>=0;i--){var to=addDays(td,-n*i),from=addDays(to,-(n-1));
+          o.push([from,trSessions(from,to).reduce(function(a,x){return a+trSess(x[1]).vol;},0)]);}
+          return JSON.stringify({p:o,g:radarData(String(n),'v').map(function(a){return [a.label,a.v];})});}catch(e){return '';}})(\(days))
+        """
+        guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { loaded = true; return }
+        func pairs(_ v: Any?) -> [(String, Double)] {
+            (v as? [[Any]] ?? []).map { ($0.first as? String ?? "", ($0.count > 1 ? $0[1] as? NSNumber : nil)?.doubleValue ?? 0) }
+        }
+        parts = pairs(o["p"]).map { VolumeWeek(id: $0.0, kg: $0.1) }
+        groups = pairs(o["g"])
+        loaded = true
     }
 }

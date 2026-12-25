@@ -4,9 +4,9 @@ import HealthKit
 // MARK: - Trends: Muskel-Erholung pro Muskelgruppe
 // Rechnet nichts selbst: die Web-App schätzt aus den Sätzen der letzten 14 Tage, wie belastet jeder Muskel noch ist
 // (recovery() in app.js: große Muskeln ~72 h, kleine ~48 h, Hilfsmuskeln zählen halb). Hier wird daraus
-// pro Gruppe eine Prozentzahl (100 % = voll erholt) mit Ampelfarbe: Orange frisch trainiert, Gelb erholt sich, Grün bereit.
-// Bilder: natürliche 3D-Figur, Mann oder Frau passend zum Nutzer, je Gruppe in drei Farben (Assets.xcassets/MuscleRecovery,
-// mr_<m|w>_…). Körper aus den freien CC0-Modellen von MakeHuman, gerendert mit gymbuch/muskel-erholung-v2/ in den Projektdateien.
+// pro Gruppe eine Prozentzahl (100 % = voll erholt). Farben (Jonas 2026-12-25): müde schieferblau, erholt sich hellblau, bereit hell.
+// Bilder: Skulpturen je Bereich (HomeBody) und die 3D-Figur, Mann oder Frau passend zum Nutzer. Ihre gefärbten Ebenen
+// (Assets.xcassets/MuscleRecovery, mr_<m|w>_…) tönt MuscleTint um. Körper aus den freien CC0-Modellen von MakeHuman, gerendert mit gymbuch/muskel-erholung-v2/ in den Projektdateien.
 
 // Welche Figur gezeigt wird: automatisch aus Apple Health (biologisches Geschlecht), sonst wie im Profil gewählt
 enum MuscleFigure {
@@ -31,10 +31,6 @@ struct MuscleGroupRecovery: Identifiable, Equatable {
 
     enum Level: String { case fresh = "o", recovering = "y", ready = "g" }
     var level: Level { pct < 50 ? .fresh : pct < 85 ? .recovering : .ready }
-    var color: Color { MuscleGroupRecovery.color(level) }
-    static func color(_ l: Level) -> Color { l == .fresh ? .orange : l == .recovering ? .yellow : .green }
-
-    func icon(_ sex: String) -> String { "mr_\(sex)_\(id)_\(level.rawValue)" }
     func overlay(_ sex: String) -> String { "mr_\(sex)_body_\(id)_\(level.rawValue)" }
 
     var when: String {
@@ -131,156 +127,198 @@ final class MuscleRecoveryData: ObservableObject {
     }
 }
 
-struct MuscleRecoveryCard: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @StateObject private var data = MuscleRecoveryData()
-    @Environment(\.openTrend) private var openTrend
-    @AppStorage(MuscleFigure.key) private var figure = "auto"
-    private var sex: String { MuscleFigure.resolve(figure) }
+// MARK: - Farben: müde schieferblau, erholt sich hellblau, bereit hell
 
-    var body: some View {
-        HomeCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Muskel-Erholung").font(.headline)
-                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    Spacer(minLength: 4)
-                }
-                // Legende in eigener Zeile: neben dem Titel wurde „erholt sich“ zu „erholt…“ gekürzt (KI-Tester)
-                if data.anyTrained {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 14) {
-                            legend(.fresh, "frisch trainiert")
-                            legend(.recovering, "erholt sich")
-                            legend(.ready, "bereit")
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            legend(.fresh, "frisch trainiert")
-                            legend(.recovering, "erholt sich")
-                            legend(.ready, "bereit")
-                        }
-                    }
-                    .padding(.top, -6)
-                }
-                if !data.loaded {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
-                } else if !data.anyTrained {
-                    HStack(spacing: 14) {
-                        MuscleBodyMap(groups: [], sex: sex).frame(width: 110, height: 140)
-                        Text("Nach deinem ersten Training siehst du hier, wie erholt jeder Muskel ist.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                } else {
-                    hero
-                    rings
-                    if let t = data.tip {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "sparkle").symbolA11y("sparkle").foregroundStyle(.orange)
-                            Text(LocalizedStringKey(t)).font(.subheadline)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                }
-            }
-        }
-        // Tipp auf die Kachel: alle Muskelgruppen im Detail (GlowrepTrendsDetail.swift)
-        .contentShape(Rectangle())
-        .onTapGesture { openTrend(.muscles) }
-        .accessibilityAddTraits(.isButton)
-        .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
-        .onAppear { if engine.ready { Task { await data.load(engine) } } }
-        .onChange(of: engine.live == nil) { if engine.ready { Task { await data.load(engine) } } }
-    }
-
-    private var hero: some View {
-        HStack(alignment: .center, spacing: 12) {
-            MuscleBodyMap(groups: data.groups, sex: sex)
-                .frame(width: 150, height: 184)
-                .background(RadialGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .tertiarySystemFill)], center: .center, startRadius: 20, endRadius: 130),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .contextMenu {
-                    Picker("Figur", selection: $figure) {
-                        Text("Automatisch (Apple Health)").tag("auto")
-                        Text("Mann").tag("m")
-                        Text("Frau").tag("w")
-                    }
-                }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Heute bereit").font(.subheadline.weight(.bold))
-                Text(data.readyText).font(.subheadline)
-                if let w = data.waitText { Text(w).font(.footnote).foregroundStyle(.secondary).padding(.top, 2) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+enum MuscleTint {
+    // Ebene der Figur (vorher entfärbt und aufgehellt)
+    static func body(_ l: MuscleGroupRecovery.Level, dark: Bool) -> Color {
+        switch l {
+        case .fresh: return dark ? rgb(84, 118, 160) : rgb(74, 106, 143)
+        case .recovering: return rgb(140, 168, 202)
+        case .ready: return dark ? rgb(205, 214, 228) : rgb(225, 231, 240)
         }
     }
-
-    private func legend(_ l: MuscleGroupRecovery.Level, _ t: String) -> some View {
-        HStack(spacing: 4) {
-            // Form statt nur Farbe (Farbsehschwäche, KI-Tester aylin): voll = frisch, halb = erholt sich, Haken = bereit
-            Image(systemName: l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill").symbolA11y(l == .fresh ? "circle.fill" : l == .recovering ? "circle.lefthalf.filled" : "checkmark.circle.fill")
-                .font(.system(size: 9, weight: .bold)).foregroundStyle(MuscleGroupRecovery.color(l))
-                .accessibilityHidden(true)
-            Text(t).font(.caption2).foregroundStyle(.secondary)
+    // Skulptur aus hellem Gips
+    static func sculpture(_ l: MuscleGroupRecovery.Level, dark: Bool) -> Color {
+        switch l {
+        case .fresh: return rgb(110, 140, 175)
+        case .recovering: return rgb(150, 175, 205)
+        case .ready: return dark ? .white : rgb(235, 239, 246)
         }
     }
+    static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r / 255, green: g / 255, blue: b / 255) }
+}
 
-    private var rings: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(data.sorted) { g in MuscleRing(group: g, sex: sex) }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 2)
-        }
-        .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
-        .padding(.horizontal, -16)
-        .scrollClipDisabled()
+// MARK: - Bereiche: mehrere Muskeln, eine Skulptur
+
+struct MuscleArea: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let many: Bool                       // „Schultern sind“, „Brust ist“
+    let part: HomeSculpture
+    let groups: [MuscleGroupRecovery]
+
+    // Der müdeste Muskel bestimmt den Bereich
+    private var last: MuscleGroupRecovery? { groups.min { $0.pct < $1.pct } }
+    var level: MuscleGroupRecovery.Level { last?.level ?? .ready }
+    var hours: Int { groups.map(\.hours).max() ?? 0 }
+    var state: String {
+        level == .ready ? "bereit" : "noch " + MuscleGroupRecovery.duration(hours, dative: false).replacingOccurrences(of: " ", with: "\u{00A0}")
+    }
+
+    static let plan: [(String, String, Bool, HomeSculpture, [String])] = [
+        ("brust", "Brust", false, .brust, ["chest"]),
+        ("ruecken", "Rücken", false, .ruecken, ["back", "erector"]),
+        ("schulter", "Schultern", true, .schulter, ["delt"]),
+        ("arm", "Arme", true, .arm, ["bi", "tri"]),
+        ("bauch", "Bauch", false, .bauch, ["abs"]),
+        ("bein", "Beine", true, .bein, ["quad", "ham", "glute", "calf"]),
+    ]
+
+    static func all(_ g: [MuscleGroupRecovery]) -> [MuscleArea] {
+        plan.map { p in MuscleArea(id: p.0, name: p.1, many: p.2, part: p.3, groups: g.filter { p.4.contains($0.id) }) }
     }
 }
 
-struct MuscleRing: View {
-    let group: MuscleGroupRecovery
+extension MuscleRecoveryData {
+    var areas: [MuscleArea] { MuscleArea.all(groups) }
+    var readyCount: Int { groups.filter { $0.level == .ready }.count }
+
+    // Was bereit ist, dann was noch wie lange braucht
+    var say: (fact: String, meaning: String) {
+        guard anyTrained else { return ("Alle Muskeln sind bereit.", "Nach deinem ersten Training siehst du hier, was sich noch erholt.") }
+        let ok = areas.filter { $0.level == .ready }, wait = areas.filter { $0.level != .ready }
+        if wait.isEmpty { return ("Alle Muskeln sind bereit.", "Heute passt jedes Training.") }
+        let h: Int = wait.map(\.hours).max() ?? 0
+        // nur nennen, was wirklich so lange braucht
+        let slow = wait.filter { $0.hours >= h - 12 }
+        let verb: String = slow.count == 1 && !slow[0].many ? "braucht" : "brauchen"
+        let time: String = MuscleGroupRecovery.duration(h, dative: false).replacingOccurrences(of: " ", with: "\u{00A0}")
+        let rest = "\(Self.list(slow.map(\.name))) \(verb) noch etwa \(time)."
+        if ok.isEmpty { return ("Heute erholt sich alles.", rest) }
+        if ok.count > 3 {
+            let w: String = Self.list(wait.map(\.name))
+            let v: String = wait.count == 1 && !wait[0].many ? "erholt" : "erholen"
+            return ("\(w) \(v) sich noch.", "Der Rest ist bereit.")
+        }
+        return ("\(Self.list(ok.map(\.name))) \(ok.count == 1 && !ok[0].many ? "ist" : "sind") bereit.", rest)
+    }
+}
+
+// Skulptur eines Bereichs, getönt nach Zustand. Müde Muskeln im hellen Modus: das schieferblaue Original von Home.
+struct MuscleSculpture: View {
+    let area: MuscleArea
+    let sex: String
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let dark: Bool = scheme == .dark
+        let plain: Bool = area.level == .fresh && !dark
+        Image(area.part.image(sex)).resizable().scaledToFit()
+            .environment(\.colorScheme, plain ? .light : .dark)
+            .colorMultiply(plain ? .white : MuscleTint.sculpture(area.level, dark: dark))
+            .shadow(color: .black.opacity(area.level == .ready && !dark ? 0.14 : 0), radius: 6, y: 3)   // heller Gips braucht eine Kante
+            .padding(.vertical, 10)
+            .accessibilityHidden(true)
+    }
+}
+
+struct MuscleAreaTile: View {
+    let area: MuscleArea
     let sex: String
     var body: some View {
-        VStack(spacing: 3) {
-            ZStack {
-                Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 6)
-                Circle().trim(from: 0, to: max(0.02, Double(group.pct) / 100))
-                    .stroke(group.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Image(group.icon(sex)).resizable().scaledToFill()
-                    .scaleEffect(1.08)
-                    .frame(width: 68, height: 68)
-                    .background(Color(uiColor: .systemBackground))
-                    .clipShape(Circle())
-            }
-            .frame(width: 84, height: 84)
-            .padding(.bottom, 4)
-            Text("\(group.pct) %").font(.system(.headline, design: .rounded).weight(.bold)).monospacedDigit()
-            Text(group.name).font(.caption.weight(.semibold)).lineLimit(1)
-            Text(group.when).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(width: 88)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(group.name), \(group.pct) Prozent erholt, \(group.when)")
+        PictureTile(title: area.name, sub: area.state, height: 128) { MuscleSculpture(area: area, sex: sex) }
     }
 }
 
-// Ganzer Körper vorne und hinten: graue Figur, darüber je Gruppe nur die gefärbte Fläche (transparente Ebenen)
+// Kachel auf Trends und Erholung: Figur mit müden Muskeln, darunter wie viele bereit sind
+struct MuscleTile: View {
+    @ObservedObject var data: MuscleRecoveryData
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+    var body: some View {
+        PictureTile(title: "Muskeln", sub: "\(data.readyCount) von \(data.groups.count) bereit", height: 172) {
+            MuscleBodyMap(groups: data.groups, sex: MuscleFigure.resolve(figure))
+        }
+        .accessibilityHint("Zeigt jeden Muskel")
+    }
+}
+
+// Ganzer Körper vorne und hinten: ruhige Figur, darüber je trainierter Gruppe die getönte Fläche
 struct MuscleBodyMap: View {
     let groups: [MuscleGroupRecovery]
     let sex: String
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
+        let dark: Bool = scheme == .dark
         ZStack {
             Image("mr_\(sex)_body_base").resizable().scaledToFit()
+                .saturation(0)
+                .colorMultiply(dark ? MuscleTint.rgb(200, 208, 220) : .white)
             ForEach(groups.filter { $0.trained }) { g in
                 Image(g.overlay(sex)).resizable().scaledToFit()
+                    .saturation(0).brightness(0.25)
+                    .colorMultiply(MuscleTint.body(g.level, dark: dark))
             }
         }
         .animation(.easeInOut(duration: 0.25), value: sex)
         .padding(6)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Seite Muskel-Erholung (Jonas 2026-12-25: Übersicht wie beim spontanen Training, heller, müde Muskeln schieferblau)
+
+struct MuscleRecoveryDetail: View {
+    @EnvironmentObject var engine: GlowrepEngine
+    @StateObject private var data = MuscleRecoveryData()
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                if data.loaded {
+                    PageSay(fact: data.say.fact, meaning: data.say.meaning)
+                    TileGrid {
+                        ForEach(data.areas) { MuscleAreaTile(area: $0, sex: MuscleFigure.resolve(figure)) }
+                    }
+                    HomeSectionTitle(text: "Jeder Muskel")
+                    RowCard(data.sorted) { row($0) }
+                    if let t = data.tip { NoteTile(title: "Heute passt", text: t) }
+                    NoteTile(title: "So rechnet celado", text: "Jeder Satz belastet die beteiligten Muskeln, Hilfsmuskeln zählen halb. Große Muskeln brauchen etwa 72 Stunden, kleine etwa 48 Stunden, bis sie wieder voll bereit sind.")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
+        }
+        .readableWidth()
+        .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Figur", selection: $figure) {
+                        Text("Automatisch (Apple Health)").tag("auto")
+                        Text("Mann").tag("m")
+                        Text("Frau").tag("w")
+                    }
+                } label: { Image(systemName: "figure.stand") }
+                .accessibilityLabel("Figur wählen")
+            }
+        }
+        .trendPage("Muskel-Erholung")
+    }
+
+    private func row(_ g: MuscleGroupRecovery) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(g.name).font(.body.weight(.semibold))
+                Text(g.when).font(.footnote).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            TickBar(share: Double(g.pct) / 100, count: 16, height: 16).frame(width: 96)
+            Text("\(g.pct)\u{00A0}%").font(.body).monospacedDigit().fixedSize().frame(minWidth: 52, alignment: .trailing)
+        }
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(g.name), \(g.pct) Prozent erholt, \(g.when)")
     }
 }

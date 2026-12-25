@@ -159,29 +159,56 @@ struct SportDetailPage: View {
     var body: some View {
         let d = model.drawn
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                TrendHeader(title: session.title, sub: Self.when(session))
-                SportFactsRow(facts: facts)
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                PageSay(fact: say.0, meaning: say.1)
+                if d.path.count > 1, !ski {
+                    SportMap(path: d.path)
+                    SmallPrint(Self.when(session))
+                } else {
+                    PictureTile(title: session.title, sub: Self.when(session), height: 170) {
+                        Image(HomeTodayInfo.image(session.sport)).resizable().scaledToFit().padding(12)
+                    }
+                }
                 if !d.lines.isEmpty {
                     SkiProfile(profile: d.profile, lines: d.lines, longest: d.lines.max { Self.drop($0.pts) < Self.drop($1.pts) }?.id)
-                } else if d.path.count > 1 {
-                    SportMap(path: d.path)
+                }
+                TileGrid {
+                    ForEach(facts) { f in ValueTile(value: f.value, unit: f.unit, label: f.label) }
+                    if let hr = session.avgHR, !facts.contains(where: { $0.label.contains("Puls") }) {
+                        ValueTile(value: "\(Int(hr.rounded()))", label: "Puls im Schnitt")
+                    }
                 }
                 if !d.splits.isEmpty { SportSplits(session: session, splits: d.splits, ski: ski) }
                 if model.pulse.count >= 10 { SportPulse(session: session, pulse: model.pulse) }
                 SportMuscleEffect(session: session)
-                if let c = model.compare {
-                    Text(c).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-                }
             }
-            .padding(16)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
         }
         .trendPage(session.title)
         .task(id: session.id) { await model.load(session) }
     }
 
     private var facts: [SportFact] { session.facts(runs: ski ? model.drawn.splits : []) }
+
+    // Was es war, dann der Vergleich mit den letzten Malen
+    private var say: (String, String) {
+        let runs = model.drawn.splits
+        let fact: String
+        if ski, runs.count > 1 {
+            fact = "\(CountWord.of(runs.count, start: true)) Abfahrten."
+            let top: Double? = runs.compactMap(\.topSpeed).max()
+            let down: Double = session.down ?? runs.compactMap(\.down).reduce(0, +)
+            let speed: String = top.map { ", die schnellste mit \(SportMath.num($0 * 3.6))\u{00A0}km/h" } ?? ""
+            return (fact, down > 0 ? "\(SportMath.num(down))\u{00A0}Meter bergab\(speed)." : model.compare ?? "")
+        }
+        let time: String = HomeDuration.text(Int(session.minutes.rounded()))
+        if let m = session.meters, m >= 1000 { fact = "\(SportMath.km(m))\u{00A0}km in \(session.minutes < 60 ? time : HomeDuration.short(Int(session.minutes.rounded())))." } else { fact = "\(time) \(session.title)." }
+        if let c = model.compare { return (fact, c.hasSuffix(".") ? c : c + ".") }
+        let km = runs
+        if !ski, km.count >= 3, let best = km.min(by: { $0.seconds < $1.seconds }) { return (fact, best.index == km.last?.index ? "Der letzte Kilometer war der schnellste." : "Kilometer \(best.index) war der schnellste.") }
+        return (fact, "")
+    }
 
     private static func drop(_ p: [SportDetailModel.Alt]) -> Double { (p.first?.alt ?? 0) - (p.last?.alt ?? 0) }
 
@@ -194,32 +221,6 @@ struct SportDetailPage: View {
     }
 }
 
-// Drei große Zahlen nebeneinander, bei großer Schrift untereinander
-struct SportFactsRow: View {
-    let facts: [SportFact]
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) { items.frame(maxWidth: .infinity, alignment: .leading) }
-            VStack(alignment: .leading, spacing: 10) { items }
-        }
-        .padding(.horizontal, 4)
-    }
-    private var items: some View {
-        ForEach(facts) { f in
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(f.value).font(.title.weight(.bold)).monospacedDigit()
-                    Text(f.unit).font(.footnote.weight(.semibold))
-                }
-                .fixedSize()
-                Text(f.label).font(.footnote).foregroundStyle(.secondary).fixedSize()
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(f.label): \(f.text)")
-        }
-    }
-}
-
 private struct SportMap: View {
     let path: [CLLocationCoordinate2D]
     var body: some View {
@@ -227,8 +228,9 @@ private struct SportMap: View {
             MapPolyline(coordinates: path).stroke(Glow.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .frame(height: 200)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(height: 220)
+        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+        .modifier(TileBack(inset: 6))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Karte mit deiner Strecke")
     }
@@ -243,19 +245,20 @@ private struct SkiProfile: View {
     var body: some View {
         let lo = profile.map(\.alt).min() ?? 0, hi = max(lo + 1, profile.map(\.alt).max() ?? 1)
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(SportMath.num(hi))\u{00A0}m").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ValueText(value: SportMath.num(hi), unit: "m")
+            Text("höchster Punkt").font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 10)
             chart(lo, hi)
             HStack {
                 Text(profile.first.map { CoachMath.clock($0.t) } ?? "")
                 Spacer()
                 Text(profile.last.map { CoachMath.clock($0.t) } ?? "")
             }
-            .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+            .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
             Text(lines.count > 1 ? "Jede Linie ist eine Abfahrt. Die längste ist dicker." : "Die Linie ist deine Abfahrt.")
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
         }
-        .padding(.horizontal, 4)
+        .modifier(TileBack())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Höhenprofil, höchster Punkt \(SportMath.num(hi)) Meter, \(lines.count) \(lines.count == 1 ? "Abfahrt" : "Abfahrten")")
     }
@@ -294,20 +297,13 @@ private struct SportSplits: View {
     @State private var all = false
 
     var body: some View {
-        let shown = all ? splits : Array(splits.prefix(5))
-        HomeCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(ski ? "Abfahrten" : "Kilometer").font(.headline)
-                ForEach(shown) { s in row(s) }
-                if splits.count > 5 {
-                    Button { withAnimation(.snappy) { all.toggle() } } label: {
-                        Text(all ? "Weniger anzeigen" : "Alle \(splits.count) anzeigen")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+        let shown = all ? splits : Array(splits.prefix(ski ? 3 : 6))
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            HomeSectionTitle(text: ski ? "Abfahrten" : "Kilometer")
+            RowCard(data: shown, id: \.index) { row($0) }
+            if splits.count > shown.count || all && splits.count > 6 {
+                Button(all ? "Weniger zeigen" : "Alle \(CountWord.of(splits.count)) zeigen") { withAnimation(.snappy) { all.toggle() } }
+                    .buttonStyle(PlainLinkStyle())
             }
         }
     }
@@ -328,22 +324,22 @@ private struct SportSplits: View {
     }
 
     private func row(_ s: SportSplit) -> some View {
-        let avg = splits.map(weight).reduce(0, +) / Double(max(1, splits.count))
-        let strong = ski ? weight(s) == best : weight(s) >= avg
-        return HStack(spacing: 10) {
-            Text("\(s.index)").font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize()
+        let top: Bool = splits.count > 1 && weight(s) == best
+        return HStack(spacing: 12) {
+            Text("\(s.index)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                 .frame(minWidth: 22, alignment: .leading)
             if Glow.largeText {
                 Spacer(minLength: 0)
             } else {
                 GeometryReader { g in
-                    Capsule().fill(Glow.ink.opacity(strong ? 1 : 0.4))
+                    Capsule().fill(top ? Glow.ink : HomeTile.track)
                         .frame(width: max(8, g.size.width * CGFloat(weight(s) / best)))
                 }
                 .frame(height: 8)
             }
-            Text(text(s)).font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize()
+            Text(text(s)).font(.body.weight(top ? .semibold : .regular)).monospacedDigit().fixedSize()
         }
+        .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(ski ? "Abfahrt" : "Kilometer") \(s.index): \(text(s))\(ski || session.sport == "rad" ? "" : " Minuten")")
     }
@@ -358,34 +354,28 @@ private struct SportPulse: View {
         let avg = session.avgHR ?? CoachMath.mean(pulse.map(\.1))
         let top = session.maxHR ?? pulse.map(\.1).max() ?? avg
         let zones = split()
-        HomeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Puls").font(.headline)
-                Text("Im Schnitt \(Int(avg.rounded())), höchstens \(Int(top.rounded()))").font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let z = zones {
-                    GeometryReader { g in
-                        let used = z.filter { $0.1 > 0 }, sum = Double(max(1, used.map(\.1).reduce(0, +)))
-                        let free = g.size.width - CGFloat(max(0, used.count - 1)) * 3
-                        HStack(spacing: 3) {
-                            ForEach(used, id: \.0) { x in
-                                Capsule().fill(Glow.ink.opacity(x.2)).frame(width: max(3, free * CGFloat(Double(x.1) / sum)))
-                            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Puls").font(.body.weight(.semibold))
+            Text("Im Schnitt \(Int(avg.rounded())), höchstens \(Int(top.rounded()))").font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let z = zones {
+                GeometryReader { g in
+                    let used = z.filter { $0.1 > 0 }, sum: Double = Double(max(1, used.map(\.1).reduce(0, +)))
+                    let free: CGFloat = g.size.width - CGFloat(max(0, used.count - 1)) * 3
+                    HStack(spacing: 3) {
+                        ForEach(used, id: \.0) { x in
+                            Capsule().fill(ScoreTile.color(.strain).opacity(x.2)).frame(width: max(3, free * CGFloat(Double(x.1) / sum)))
                         }
-                    }
-                    .frame(height: 10)
-                    ForEach(z, id: \.0) { x in
-                        HStack(spacing: 8) {
-                            Circle().fill(Glow.ink.opacity(x.2)).frame(width: 9, height: 9)
-                            Text(x.0).font(.subheadline)
-                            Spacer(minLength: 8)
-                            Text("\(x.1)\u{00A0}min").font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize()
-                        }
-                        .accessibilityElement(children: .combine)
                     }
                 }
+                .frame(height: 8)
+                .padding(.top, 10)
+                AxisLabels(list: z.map { "\($0.0) \($0.1)\u{00A0}min" })
             }
         }
+        .modifier(TileBack())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Puls im Schnitt \(Int(avg.rounded())), höchstens \(Int(top.rounded()))" + (zones.map { ". " + $0.map { "\($0.0) \($0.1) Minuten" }.joined(separator: ", ") } ?? ""))
     }
 
     // (Name, Minuten, Deckkraft). nil ohne Ruhepuls: dann lassen sich die Zonen nicht bestimmen
@@ -406,22 +396,13 @@ struct SportRow: View {
     let session: SportSession
     var date = false           // Trends: Datum statt nur der Uhrzeit
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: session.symbol).font(.body.weight(.semibold)).foregroundStyle(Glow.onSoft)
-                .frame(width: 40, height: 40)
-                .background(Glow.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(session.title).font(.body.weight(.semibold))
-                Text((date ? SportDetailPage.day(session.day) + ", " : "") + CoachMath.clock(session.start) + " Uhr").font(.footnote).foregroundStyle(.secondary)
-                Text(session.line).font(.footnote).foregroundStyle(.secondary)
+        HStack(spacing: 13) {
+            RowPicture(name: HomeTodayInfo.image(session.sport))
+            LineRow(title: session.title, sub: (date ? SportDetailPage.day(session.day) + ", " : "") + "\(CoachMath.clock(session.start))\u{00A0}Uhr", chevron: !date) {
+                Text(session.line).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 12).padding(.horizontal, 16)
-        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
@@ -437,13 +418,9 @@ struct SportDayList: View {
         VStack(alignment: .leading, spacing: 8) {
             if !list.isEmpty {
                 HomeSectionTitle(text: "Gemacht")
-                VStack(spacing: 0) {
-                    ForEach(list) { s in
-                        if s.id != list.first?.id { Divider().padding(.leading, 68) }
-                        Button { openSport(s) } label: { SportRow(session: s) }.buttonStyle(.plain)
-                    }
+                RowCard(list) { s in
+                    Button { openSport(s) } label: { SportRow(session: s) }.buttonStyle(.plain)
                 }
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
         }
         .task(id: day) { await store.loadDay(day) }
@@ -461,49 +438,49 @@ struct SportTrendPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                TrendHeader(title: "Sport", sub: "Alles außer deinen Trainings in celado")
-                Picker("Zeitraum", selection: Binding(get: { days }, set: { storedDays = $0 })) {
-                    ForEach(TrendsSpan.all, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                .pickerStyle(.segmented)
-                if let l = list {
-                    if l.isEmpty {
-                        Text("In diesem Zeitraum hat Apple Health keinen Sport aufgezeichnet.").font(.subheadline).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-                    } else {
-                        sums(l)
-                        HomeSectionTitle(text: "Alle Einheiten")
-                        LazyVStack(spacing: 0) {
-                            ForEach(l) { s in
-                                if s.id != l.first?.id { Divider().padding(.leading, 68) }
-                                NavigationLink(value: s) { SportRow(session: s, date: true) }.buttonStyle(.plain)
-                            }
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                if let l = list { PageSay(fact: say(l).0, meaning: say(l).1) }
+                SpanPicker(days: Binding(get: { days }, set: { storedDays = $0 }))
+                if let l = list, !l.isEmpty {
+                    hours(l)
+                    let kinds = SportSum.of(l)
+                    if kinds.count > 1 {
+                        HomeSectionTitle(text: "Sportarten")
+                        RowCard(kinds) { g in
+                            LineRow(title: SportMath.count(g.n, g.id)) { Text(g.text).font(.body).monospacedDigit().fixedSize() }
                         }
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
+                    HomeSectionTitle(text: "Einheiten")
+                    RowCard(l) { s in NavigationLink(value: s) { SportRow(session: s, date: true) }.buttonStyle(.plain) }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
         }
         .trendPage("Sport")
         .navigationDestination(for: SportSession.self) { SportDetailPage(session: $0).environmentObject(engine) }
         .task(id: days) { list = await SportStore.shared.period(days) }
     }
 
-    private func sums(_ l: [SportSession]) -> some View {
-        HomeCard {
-            VStack(spacing: 14) {
-                ForEach(SportSum.of(l)) { g in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(SportMath.count(g.n, g.id)).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Text(g.text).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
+    private func say(_ l: [SportSession]) -> (String, String) {
+        if l.isEmpty { return ("Kein Sport in diesem Zeitraum.", "Was deine Uhr aufzeichnet, erscheint hier von selbst.") }
+        let min: Double = l.map(\.minutes).reduce(0, +), h = Int((min / 60).rounded())
+        let fact: String = h >= 2 ? "\(CountWord.of(h, start: true)) Stunden Sport." : "\(HomeDuration.text(Int(min.rounded()))) Sport."
+        let g = SportSum.of(l)
+        guard let a = g.first else { return (fact, "") }
+        let b: String = g.count > 1 ? ", dazu \(SportMath.count(g[1].n, g[1].id))" : ""
+        return (fact, "Vor allem \(SportMath.count(a.n, a.id))\(b).")
+    }
+
+    // Zeit je Wochentag, der stärkste in Farbe
+    private func hours(_ l: [SportSession]) -> some View {
+        let t = SportMath.time(l.map(\.minutes).reduce(0, +))
+        var by: [Int: Double] = [:]
+        for s in l { by[(Calendar.current.component(.weekday, from: s.start) + 5) % 7, default: 0] += s.minutes }
+        let names: [String] = ["M", "D", "M", "D", "F", "S", "S"]
+        let bars: [DayBars.Bar] = names.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: $0.element, value: by[$0.offset] ?? 0) }
+        let top: Int? = by.max { $0.value < $1.value }?.key
+        return ValueTile(value: t.0, unit: t.1, label: "nach Wochentag") { DayBars(bars: bars, on: top.map { "\($0)" }, height: 86) }
     }
 }
 

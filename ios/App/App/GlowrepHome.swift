@@ -15,98 +15,23 @@ enum CoachKind: String, Hashable, CaseIterable {
 // MARK: - Farben der Ringe
 
 enum CoachColors {
+    // Erste Farbe heller (Verläufe), letzte = Farbe des Werts
     static func colors(_ kind: CoachKind, _ value: Int?) -> [Color] {
         switch kind {
-        case .sleep: return [Color(red: 0.39, green: 0.82, blue: 1.0), Color(red: 0.37, green: 0.36, blue: 0.90)]
-        case .strain: return [Color(red: 1.0, green: 0.84, blue: 0.04), Color(red: 1.0, green: 0.58, blue: 0.0)]
-        case .recovery: return [Color(red: 0.64, green: 0.88, blue: 0.35), Color(red: 0.19, green: 0.82, blue: 0.35)]
+        case .sleep: return [both(0x9A93F0, 0xB4AFFF), both(0x6A62DC, 0x8F88FF)]
+        case .strain: return [both(0xF0B066, 0xFFC26E), both(0xE08A2A, 0xFF9F2E)]
+        case .recovery: return [both(0x7CC79A, 0x7FD3A2), both(0x35A060, 0x3DAE6E)]
         }
+    }
+    private static func both(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(UIColor { t in
+            let v: UInt32 = t.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+        })
     }
     static func tone(_ t: Int) -> Color { t > 0 ? .green : t < 0 ? .orange : .secondary }
 }
 
-// MARK: - Plastischer Ring (Rille, Bogen mit Verlauf und Glanz, Endkappe mit Schatten, gewölbte Scheibe)
-
-struct Ring3D: View {
-    let value: Int?
-    let colors: [Color]
-    var size: CGFloat = 104
-    var line: CGFloat = 11
-    var unit = "%"
-    var band: ClosedRange<Int>? = nil   // Zielbereich als helles Stück in der Rille (Belastung)
-    @State private var p: Double = 0
-
-    private var target: Double { Double(min(100, max(0, value ?? 0))) / 100 }
-    private var end: Color { colors.last ?? .blue }
-
-    var body: some View {
-        ZStack {
-            // Sockel, leicht erhaben
-            Circle()
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.10), radius: 8, x: 0, y: 5)
-            ZStack {
-                // Rille, nach innen gewölbt
-                Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: line)
-                Circle().stroke(LinearGradient(colors: [.black.opacity(0.10), .clear, .white.opacity(0.35)],
-                                               startPoint: .top, endPoint: .bottom), lineWidth: line)
-                if let b = band {
-                    Circle()
-                        .trim(from: CGFloat(b.lowerBound) / 100, to: CGFloat(min(100, b.upperBound)) / 100)
-                        .stroke(end.opacity(0.25), style: StrokeStyle(lineWidth: line, lineCap: .butt))
-                        .rotationEffect(.degrees(-90))
-                }
-                if p > 0.002 {
-                    Circle()
-                        .trim(from: 0, to: p)
-                        .stroke(AngularGradient(gradient: Gradient(colors: colors), center: .center,
-                                                startAngle: .degrees(0), endAngle: .degrees(360 * p)),
-                                style: StrokeStyle(lineWidth: line, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .shadow(color: end.opacity(0.35), radius: 3, x: 0, y: 2)
-                    // Glanz oben, Schatten unten: wirkt wie ein runder Schlauch
-                    LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0), .black.opacity(0.10)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .mask(
-                            Circle()
-                                .trim(from: 0, to: p)
-                                .stroke(style: StrokeStyle(lineWidth: line * 0.6, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                        )
-                        .opacity(0.7)
-                    // Endkappe mit eigenem Schatten (überlappt den Anfang, wie bei den Aktivitätsringen)
-                    Circle()
-                        .fill(end)
-                        .frame(width: line, height: line)
-                        .shadow(color: .black.opacity(0.28), radius: 2, x: 0, y: 1)
-                        .offset(y: -(size - line) / 2)
-                        .rotationEffect(.degrees(360 * p))
-                }
-            }
-            .padding(line / 2)
-            // gewölbte Scheibe in der Mitte
-            Circle()
-                .fill(RadialGradient(colors: [Color(uiColor: .secondarySystemGroupedBackground), Glow.bg],
-                                     center: UnitPoint(x: 0.35, y: 0.28), startRadius: 0, endRadius: size * 0.42))
-                .padding(line + 4)
-                .shadow(color: .black.opacity(0.13), radius: 5, x: 0, y: 3)
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(value.map(String.init) ?? "–")
-                    .font(.system(size: size * 0.27, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(value ?? 0)))
-                    .animation(.snappy, value: value)
-                if value != nil && !unit.isEmpty {
-                    Text(unit).font(.system(size: size * 0.12, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
-                }
-            }
-            .minimumScaleFactor(0.6)
-        }
-        .frame(width: size, height: size)
-        .onAppear { withAnimation(.spring(response: 1.1, dampingFraction: 0.85)) { p = target } }
-        .onChange(of: value) { _, _ in withAnimation(.spring(response: 0.8, dampingFraction: 0.85)) { p = target } }
-    }
-}
 
 // MARK: - Initialen-Button (oben rechts, schwebend wie Glas)
 
@@ -230,7 +155,7 @@ struct HomeScreen: View {
 
     var body: some View {
         WideSplit(wide: wide) { homeStack } right: {
-            WidePane { ScoreDetail(kind: wideKind, day: wideDay ?? coach.today?.carryDay) }
+            WidePane { ScoreDetail(kind: wideKind, day: wideDay ?? coach.today?.carryDay).environmentObject(engine) }
                 .id("\(wideKind.rawValue)-\(wideDay ?? "")")
         }
         .onChange(of: route) { _, r in
@@ -384,7 +309,7 @@ struct HomeCard<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
@@ -392,48 +317,7 @@ struct HomeSectionTitle: View {
     let text: String
     var body: some View {
         // Satzanfang groß wie in Health/Fitness (HIG-Prüfung 2026-12-14: Versalien nur noch nirgends)
-        Text(text).font(.title3.weight(.semibold)).foregroundStyle(.primary).padding(.horizontal, 4).padding(.top, 6)
-    }
-}
-
-// Schlafphasen der Nacht als Balken
-struct SleepStages: View {
-    let night: CoachNight
-    var body: some View {
-        let unspecified = max(0, night.asleep - night.deep - night.rem - night.core)
-        let parts: [(String, Double, Color)] = [
-            ("Wach", night.awake, Color.orange),
-            ("REM", night.rem, Color(red: 0.39, green: 0.82, blue: 1.0)),
-            ("Kern", night.core + unspecified, Color(red: 0.2, green: 0.5, blue: 1.0)),
-            ("Tief", night.deep, Color(red: 0.37, green: 0.36, blue: 0.90))
-        ].filter { $0.1 > 0 }
-        let total = max(1, parts.reduce(0) { $0 + $1.1 })
-        return HomeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("\(CoachMath.clock(night.bed)) – \(CoachMath.clock(night.wake))").font(.headline).monospacedDigit()
-                    Spacer()
-                    Text(CoachMath.hm(night.asleep) + " geschlafen").font(.subheadline).foregroundStyle(.secondary)
-                }
-                GeometryReader { geo in
-                    HStack(spacing: 2) {
-                        ForEach(parts, id: \.0) { p in
-                            RoundedRectangle(cornerRadius: 4).fill(p.2).frame(width: max(3, (geo.size.width - CGFloat(parts.count - 1) * 2) * p.1 / total))
-                        }
-                    }
-                }
-                .frame(height: 12)
-                HStack(spacing: 14) {
-                    ForEach(parts, id: \.0) { p in
-                        HStack(spacing: 4) {
-                            Circle().fill(p.2).frame(width: 8, height: 8)
-                            Text("\(p.0) \(CoachMath.hm(p.1))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                }
-                .minimumScaleFactor(0.8)
-            }
-        }
+        Text(text).font(.title3.weight(.semibold)).foregroundStyle(.primary).padding(.horizontal, 6).padding(.top, 14)
     }
 }
 
@@ -1051,146 +935,7 @@ final class HomeSupps: ObservableObject {
 // Ein Zeitraum für die ganze Trends-Seite
 enum TrendsPeriod { static let key = "glowrep.trends.days" }
 
-struct TrendGain: Identifiable {
-    let id: String
-    let name: String
-    let delta: Double
-    let unit: String
-    let pct: Double
-}
-
-@MainActor
-final class TrendsData: ObservableObject {
-    @Published var total: [String: Double] = [:]
-    @Published var series: [String: [Double]] = [:]
-    @Published var labels: [String] = []
-    @Published var avg: [String: Double] = [:]
-    @Published var muscles: [(String, Double)] = []
-    @Published var goalPct: Double?
-    @Published var goalCount = 0
-    @Published var goalDone = 0
-    @Published var weights: [(Date, Double)] = []
-    @Published var bwGoal: Double?
-    @Published var gains: [TrendGain] = []
-    @Published var loaded = false
-
-    func load(_ engine: GlowrepEngine, days: Int) async {
-        let js = """
-        (function(p){try{var R=trRange(p),tot={n:0,min:0,kcal:0,vol:0,sets:0};trSessions(R.from,R.to).forEach(function(x){var r=trSess(x[1]);tot.n++;tot.min+=r.min;tot.kcal+=r.kcal;tot.vol+=r.vol;tot.sets+=r.sets;});
-          var td={},lab=[];['min','vol','sets','kcal'].forEach(function(m){var t=trendData(p,m);td[m]={v:t.vals,a:t.avg};lab=t.labels;});
-          var rd=radarData(p,'s').map(function(a){return [a.label,a.v];}),ov=overall();
-          var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}).map(function(x){return [x.d,+x.kg];});
-          var g=[];Object.keys(TRACK).forEach(function(ex){var t=TRACK[ex].type;if(t==='cardio'||!EX[ex])return;var h=exHistory(ex),inR=h.filter(function(x){return x.date>=R.from&&x.date<=R.to;});if(!inR.length)return;
-            var bef=h.filter(function(x){return x.date<R.from;}),b0=bef.length?bef[bef.length-1].best:(baselineOf(ex)||inR[0].best),v0=metricOf(b0,t),v1=Math.max.apply(null,inR.map(function(x){return metricOf(x.best,t)||0;}));
-            if(v0==null||!(v1>v0))return;g.push({ex:ex,n:EX[ex].n,d:v1-v0,u:t==='iso'?'s':t==='bw'?'Wdh.':'kg',p:v0>0?(v1-v0)/v0:0});});
-          g.sort(function(a,b){return b.p-a.p;});
-          return JSON.stringify({tot:tot,td:td,lab:lab,rd:rd,ov:ov.pct,ovn:ov.n,ovd:ov.done,bw:bw,goal:bwGoalVal(),g:g.slice(0,3)});
-        }catch(e){return '';}})(\(jsString(String(days))))
-        """
-        guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
-              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
-        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
-        total = (o["tot"] as? [String: Any] ?? [:]).compactMapValues { n($0) }
-        var se: [String: [Double]] = [:], av: [String: Double] = [:]
-        for (k, v) in o["td"] as? [String: Any] ?? [:] {
-            let x = v as? [String: Any] ?? [:]
-            se[k] = (x["v"] as? [Any] ?? []).map { n($0) ?? 0 }
-            av[k] = n(x["a"]) ?? 0
-        }
-        series = se; avg = av
-        labels = (o["lab"] as? [Any] ?? []).map { $0 as? String ?? "" }
-        muscles = (o["rd"] as? [[Any]] ?? []).map { ($0.first as? String ?? "", n($0.count > 1 ? $0[1] : nil) ?? 0) }
-        goalPct = n(o["ov"])
-        goalCount = Int(n(o["ovn"]) ?? 0)
-        goalDone = Int(n(o["ovd"]) ?? 0)
-        weights = (o["bw"] as? [[Any]] ?? []).compactMap { a in
-            guard let day = a.first as? String, let date = GlowrepShared.date(day, time: "12:00"), let kg = n(a.count > 1 ? a[1] : nil) else { return nil }
-            return (date, kg)
-        }
-        bwGoal = n(o["goal"])
-        gains = (o["g"] as? [[String: Any]] ?? []).map {
-            TrendGain(id: $0["ex"] as? String ?? "", name: $0["n"] as? String ?? "", delta: n($0["d"]) ?? 0, unit: $0["u"] as? String ?? "", pct: n($0["p"]) ?? 0)
-        }
-        loaded = true
-    }
-}
-
-struct TrendsBoard: View {
-    let recovery: UINode?          // nicht mehr genutzt: Muskel-Erholung ist jetzt MuscleRecoveryCard (GlowrepMuscleRecovery.swift)
-    @EnvironmentObject var engine: GlowrepEngine
-    @AppStorage(TrendsPeriod.key) private var days = 7
-    @AppStorage("glowrep.trends.metric") private var metric = "min"
-    @StateObject private var data = TrendsData()
-    @Environment(\.openTrend) private var openTrend
-
-    private static let metrics: [(String, String)] = [("min", "Zeit"), ("vol", "Volumen"), ("sets", "Sätze"), ("kcal", "Kalorien")]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Training").font(.title3.bold()).padding(.top, 4)
-            // Jede Kachel öffnet ihre eigene Detailseite (GlowrepTrendsDetail.swift)
-            trainingTile
-                .contentShape(Rectangle())
-                .onTapGesture { openTrend(.training) }
-                .accessibilityAddTraits(.isButton)
-            MuscleRecoveryCard()
-            if data.muscles.contains(where: { $0.1 > 0 }) {
-                Button { openTrend(.balance) } label: { muscleTile }.buttonStyle(TilePress())
-            }
-            Button { openTrend(.goal) } label: { goalTile }.buttonStyle(TilePress())
-            gainsTile
-        }
-        .task(id: "\(days)-\(engine.ready)-\(engine.dataRev)") { if engine.ready { await data.load(engine, days: days) } }   // dataRev: z. B. Gewicht im Profil geändert (KI-Tester nora)
-        .onAppear { if engine.ready { Task { await data.load(engine, days: days) } } }
-    }
-
-    // Diagramm + 4 Zahlen
-    private var trainingTile: some View {
-        let vals = data.series[metric] ?? []
-        let a = data.avg[metric] ?? 0
-        return HomeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(Self.metrics.first { $0.0 == metric }?.1 ?? "").font(.headline)
-                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    Spacer()
-                    Menu {
-                        Picker("Wert", selection: $metric) {
-                            ForEach(Self.metrics, id: \.0) { m in Text(m.1).tag(m.0) }
-                        }
-                    } label: {
-                        HStack(spacing: 3) { Text("Wert"); Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true) }.font(.subheadline)
-                    }
-                    // VoiceOver las „Wert, auf- und abwärtszeigende Chevrons“ (KI-Tester aylin)
-                    .accessibilityLabel("Wert wählen")
-                    .accessibilityValue(Self.metrics.first { $0.0 == metric }?.1 ?? "")
-                }
-                Text(Self.fmt(metric, data.total[metric] ?? 0)).scaledFont(size: 30, weight: .bold, design: .rounded).monospacedDigit()
-                if vals.contains(where: { $0 > 0 }) {
-                    TrainingBars(vals: vals, labels: data.labels, avg: a)
-                } else {
-                    Text("In diesem Zeitraum noch kein Training.").font(.footnote).foregroundStyle(.secondary)
-                }
-                Divider()
-                HStack(spacing: 0) {
-                    stat("\(Int(data.total["n"] ?? 0))", Int(data.total["n"] ?? 0) == 1 ? "Training" : "Trainings")
-                    stat(Self.fmt("min", data.total["min"] ?? 0), "Zeit")
-                    stat(Self.fmt("vol", data.total["vol"] ?? 0), "Volumen")
-                    stat(Self.fmt("kcal", data.total["kcal"] ?? 0), "kcal")
-                }
-            }
-        }
-        .sensoryFeedback(.selection, trigger: metric)
-    }
-
-    private func stat(_ v: String, _ l: String) -> some View {
-        VStack(spacing: 2) {
-            Text(v).font(.subheadline.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(l).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
+enum TrendsBoard {
     static func fmt(_ m: String, _ v: Double) -> String {
         switch m {
         case "min":
@@ -1200,120 +945,6 @@ struct TrendsBoard: View {
         case "kcal": return CoachMath.thousands(v)
         default: return "\(Int(v.rounded()))"
         }
-    }
-
-    // Sätze je Muskelgruppe als Balken; was deutlich weniger bekommt, wird markiert
-    private var muscleTile: some View {
-        let mx = max(1, data.muscles.map(\.1).max() ?? 1)
-        let low = data.muscles.filter { $0.1 < mx * 0.45 }.map(\.0)
-        return HomeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Muskelbalance").font(.headline)
-                    Spacer()
-                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                ForEach(data.muscles, id: \.0) { m in
-                    HStack(spacing: 10) {
-                        Text(m.0).font(.subheadline).frame(width: 78, alignment: .leading)
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                                Capsule().fill(low.contains(m.0) ? Color.orange : Glow.ink)
-                                    .frame(width: max(6, g.size.width * m.1 / mx))
-                            }
-                        }
-                        .frame(height: 10)
-                        Text("\(Int(m.1))").font(.footnote.weight(.semibold)).monospacedDigit().frame(width: 30, alignment: .trailing)
-                    }
-                }
-                Text(low.isEmpty ? "Sätze je Muskelgruppe. Alles ziemlich ausgeglichen." : "Sätze je Muskelgruppe. Etwas zu kurz kommen: \(low.joined(separator: ", ")).")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    // Zielring + Gewicht mit Kurve
-    private var goalTile: some View {
-        let since = Calendar.current.date(byAdding: .day, value: -max(days, 30), to: Date()) ?? Date()
-        let pts = data.weights.filter { $0.0 >= since }
-        let shown = pts.count >= 2 ? pts : Array(data.weights.suffix(8))
-        return HomeCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Ziel & Gewicht").font(.headline)
-                    Spacer()
-                    Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                HStack(spacing: 16) {
-                    ZStack {
-                        Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 9)
-                        Circle().trim(from: 0, to: data.goalPct ?? 0)
-                            .stroke(Glow.ink, style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        VStack(spacing: 0) {
-                            Text(data.goalPct.map { "\(Int(($0 * 100).rounded()))" } ?? "–").font(.title2.bold()).monospacedDigit()
-                            Text("%").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: 78, height: 78)
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let w = data.weights.last {
-                            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                Text(ProfileEditor.fmt(w.1)).font(.title2.bold()).monospacedDigit()
-                                Text("kg").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        if let g = data.bwGoal { Text("Ziel \(ProfileEditor.fmt(g)) kg").font(.subheadline).foregroundStyle(.secondary) }
-                        Text(data.goalCount > 0 ? "\(data.goalDone) von \(data.goalCount) Zielen erreicht" : "Noch keine Ziele").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                if shown.count >= 2 {
-                    Chart {
-                        ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
-                            LineMark(x: .value("Tag", p.0), y: .value("kg", p.1)).interpolationMethod(.catmullRom).foregroundStyle(Glow.ink)
-                            PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(18).foregroundStyle(Glow.ink)
-                        }
-                        if let g = data.bwGoal {
-                            RuleMark(y: .value("Ziel", g)).foregroundStyle(Color.green.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                        }
-                    }
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .frame(height: 90)
-                }
-            }
-        }
-    }
-
-    // Top 3 Steigerungen im Zeitraum. Ein Tipp öffnet „Fortschritt“: alle Übungen mit Verlauf (Jonas 2026-12-08)
-    private var gainsTile: some View {
-        Button { openTrend(.progress) } label: {
-            HomeCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Stärkste Steigerungen").font(.headline)
-                        Spacer()
-                        Text("Alle").font(.subheadline).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    if data.gains.isEmpty {
-                        Text("In diesem Zeitraum noch keine Steigerung. Tippe hier, um alle Übungen mit ihrem Verlauf zu sehen.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    ForEach(Array(data.gains.enumerated()), id: \.element.id) { i, g in
-                        HStack(spacing: 12) {
-                            Text("\(i + 1)").font(.subheadline.weight(.bold)).foregroundStyle(Glow.onInk)
-                                .frame(width: 26, height: 26).background(Glow.ink, in: Circle())
-                            Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Spacer()
-                            Text("+\(ProfileEditor.fmt(g.delta)) \(g.unit)").font(.subheadline.weight(.bold)).foregroundStyle(.green).monospacedDigit()
-                        }
-                    }
-                }
-            }
-        }
-        .buttonStyle(TilePress())
     }
 }
 

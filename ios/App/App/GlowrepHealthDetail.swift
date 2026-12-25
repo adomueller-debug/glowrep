@@ -363,19 +363,23 @@ struct MetricTrends: View {
     let kind: CoachKind
     let day: String
     var latest = false      // Trends: letzter vorhandener Wert statt „Keine Daten“, wenn heute (z. B. nachts) noch nichts gemessen ist
+    var skipScore = false   // Detailseite: der Wert selbst steht schon oben
     @ObservedObject private var coach = GlowrepCoach.shared
     @State private var open: HealthMetric?
 
     private struct Row: Identifiable { let metric: HealthMetric; let points: [CoachValuePoint]; var id: String { metric.rawValue } }
 
     var body: some View {
-        let list = HealthMetric.of(kind).map { Row(metric: $0, points: CoachHistory.shared.series($0)) }.filter { !$0.points.isEmpty }
+        let metrics: [HealthMetric] = HealthMetric.of(kind).filter { !skipScore || $0.scoreKind == nil }
+        let list: [Row] = metrics.map { Row(metric: $0, points: CoachHistory.shared.series($0)) }.filter { !$0.points.isEmpty }
         if !list.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HomeSectionTitle(text: "Trends")
-                ForEach(list) { row in
-                    Button { open = row.metric } label: { MetricTile(metric: row.metric, points: row.points, day: latest ? MetricTile.lastDay(row.points, day) : day) }
-                        .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                HomeSectionTitle(text: "Verlauf")
+                TileGrid {
+                    ForEach(list) { row in
+                        Button { open = row.metric } label: { MetricTile(metric: row.metric, points: row.points, day: latest ? MetricTile.lastDay(row.points, day) : day) }
+                            .buttonStyle(TilePress())
+                    }
                 }
             }
             .sheet(item: $open) { m in MetricDetail(metric: m, day: day) }
@@ -395,39 +399,14 @@ struct MetricTile: View {
 
     var body: some View {
         let st = MetricStats(metric, points, day: day)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: metric.symbol).symbolA11y(metric.symbol).font(.caption.weight(.semibold)).frame(width: 16)
-                Text(metric.title).font(.footnote.weight(.semibold))
-                Spacer()
-                Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .foregroundStyle(.secondary)
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let v = st.value {
-                        let f = metric.format(v)
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text(f.0).font(.title2.bold()).monospacedDigit()
-                            if !f.1.isEmpty { Text(f.1).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
-                        }
-                    } else {
-                        Text("–").font(.title2.bold()).foregroundStyle(.secondary)
-                    }
-                    Label(st.text(metric), systemImage: st.symbol)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(st.color(metric))
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 8)
-                Sparkline(metric: metric, points: points, day: day, band: st.band)
-                    .frame(width: 128, height: 46)
+        let f: (String, String) = st.value.map { metric.format($0) } ?? ("–", "")
+        ValueTile(value: f.0, unit: f.1, label: metric.title) {
+            VStack(alignment: .leading, spacing: 8) {
+                Sparkline(metric: metric, points: points, day: day, band: st.band).frame(height: 36)
+                Text(st.text(metric)).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -442,28 +421,28 @@ struct Sparkline: View {
     var body: some View {
         let from = CoachMath.addDays(day, -(days - 1))
         let pts = points.filter { $0.day >= from && $0.day <= day }
-        let color = CoachColors.colors(metric.kind, nil).last ?? Glow.ink
+        let color = ScoreTile.color(metric.kind)
         let vals = pts.map(\.v) + (band.map { [$0.lowerBound, $0.upperBound] } ?? [])
         let lo = vals.min() ?? 0, hi = vals.max() ?? 1
         let pad = max(0.0001, (hi - lo) * 0.12)
-        let x0 = HealthDay.date(from).addingTimeInterval(-6 * 3600), x1 = HealthDay.date(day).addingTimeInterval(6 * 3600)
+        let x0 = HealthDay.date(from).addingTimeInterval(-6 * 3600), x1 = HealthDay.date(day).addingTimeInterval(20 * 3600)
         Chart {
             if let b = band {
                 RectangleMark(xStart: .value("von", x0), xEnd: .value("bis", x1),
                               yStart: .value("unten", b.lowerBound), yEnd: .value("oben", b.upperBound))
-                    .foregroundStyle(Color.primary.opacity(0.07))
-                    .cornerRadius(4)
+                    .foregroundStyle(HomeTile.tray)
+                    .cornerRadius(5)
             }
             ForEach(pts) { p in
                 LineMark(x: .value("Tag", HealthDay.date(p.day)), y: .value(metric.title, p.v))
                     .interpolationMethod(.monotone)
                     .foregroundStyle(color)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
             }
             if let last = pts.last(where: { $0.day == day }) {
                 PointMark(x: .value("Tag", HealthDay.date(last.day)), y: .value(metric.title, last.v))
                     .foregroundStyle(color)
-                    .symbolSize(48)
+                    .symbolSize(56)
             }
         }
         .chartXAxis(.hidden)
@@ -473,17 +452,17 @@ struct Sparkline: View {
         .chartYScale(domain: (lo - pad)...(hi + pad))
         // Unter 2 Werten gibt es keine Kurve: Hinweis statt leerem Band
         .opacity(pts.count >= 2 ? 1 : 0)
-        .overlay {
+        .overlay(alignment: .bottomLeading) {
             if pts.count < 2 {
-                Text("Noch zu wenig Werte").font(.caption2).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                Text("Kurve ab 2 Werten").font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityHidden(true)
     }
 }
 
-// Große Ansicht einer Kennzahl: Zeitraum wählbar, Schnitt, Spannweite, Normalbereich, Erklärung
+// Große Ansicht einer Kennzahl: Satz, Zeitraum, Kurve, Schnitt und Spannweite, Normalbereich, Erklärung
 struct MetricDetail: View {
     let metric: HealthMetric
     let day: String
@@ -494,29 +473,18 @@ struct MetricDetail: View {
         let all = CoachHistory.shared.series(metric)
         let from = CoachMath.addDays(day, -(range - 1))
         let pts = all.filter { $0.day >= from && $0.day <= day }
-        let st = MetricStats(metric, all, day: day)
-        let color = CoachColors.colors(metric.kind, nil).last ?? Glow.ink
+        // Heute noch nichts gemessen: der letzte vorhandene Wert zählt
+        let at = MetricTile.lastDay(all, day)
+        let st = MetricStats(metric, all, day: at)
+        let color = ScoreTile.color(metric.kind)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let v = st.value {
-                            let f = metric.format(v)
-                            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                Text(f.0).scaledFont(size: 44, weight: .bold, design: .rounded).monospacedDigit()
-                                Text(f.1).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-                            }
-                        }
-                        HStack(spacing: 8) {
-                            Text(HealthDay.label(day)).foregroundStyle(.secondary)
-                            Label(st.text(metric), systemImage: st.symbol).foregroundStyle(st.color(metric))
-                        }
-                        .font(.subheadline.weight(.semibold))
-                    }
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: Self.fact(metric, st), meaning: Self.meaning(metric, st, at: at, today: day))
                     Picker("Zeitraum", selection: $range) {
-                        Text("7 Tage").tag(7)
-                        Text("30 Tage").tag(30)
-                        Text("90 Tage").tag(90)
+                        Text("Woche").tag(7)
+                        Text("Monat").tag(30)
+                        Text("3 Monate").tag(90)
                     }
                     .pickerStyle(.segmented)
                     HomeCard {
@@ -524,96 +492,104 @@ struct MetricDetail: View {
                             Text("Noch zu wenige Werte in diesem Zeitraum.").font(.subheadline).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, minHeight: 120)
                         } else {
-                            Chart {
-                                if let b = st.band {
-                                    RectangleMark(xStart: .value("von", HealthDay.date(from).addingTimeInterval(-12 * 3600)),
-                                                  xEnd: .value("bis", HealthDay.date(day).addingTimeInterval(12 * 3600)),
-                                                  yStart: .value("unten", b.lowerBound), yEnd: .value("oben", b.upperBound))
-                                        .foregroundStyle(Color.primary.opacity(0.07))
-                                }
-                                ForEach(pts) { p in
-                                    LineMark(x: .value("Tag", HealthDay.date(p.day)), y: .value(metric.title, p.v))
-                                        .interpolationMethod(.monotone)
-                                        .foregroundStyle(color)
-                                        .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                                    if range <= 30 {
-                                        PointMark(x: .value("Tag", HealthDay.date(p.day)), y: .value(metric.title, p.v))
-                                            .foregroundStyle(p.day == day ? color : color.opacity(0.45))
-                                            .symbolSize(p.day == day ? 70 : 18)
-                                    }
-                                }
-                            }
-                            .chartYScale(domain: .automatic(includesZero: false))
-                            .chartXAxis {
-                                if range == 7 {
-                                    AxisMarks(values: .stride(by: .day)) { _ in
-                                        AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
-                                        AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
-                                    }
-                                } else {
-                                    AxisMarks(values: .stride(by: .day, count: range == 30 ? 7 : 21)) { _ in
-                                        AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
-                                        AxisValueLabel(format: .dateTime.day().month(.defaultDigits))
-                                    }
-                                }
-                            }
-                            .frame(height: 200)
+                            chart(pts, from: from, band: st.band, color: color)
                         }
                     }
                     if pts.count >= 2 {
                         let vs = pts.map(\.v)
-                        HStack(spacing: 10) {
+                        HomeTileRow {
                             stat("Schnitt", metric.format(CoachMath.mean(vs)))
                             stat("Tiefster", metric.format(vs.min() ?? 0))
                             stat("Höchster", metric.format(vs.max() ?? 0))
                         }
                     }
-                    if let b = st.band {
-                        HomeCard {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Dein Normalbereich").font(.headline)
-                                let lo = metric.format(b.lowerBound), hi = metric.format(b.upperBound)
-                                Text("\(lo.0) bis \(hi.0) \(hi.1)").font(.title3.weight(.semibold)).monospacedDigit()
-                                Text("Schnitt ± Streuung deiner 30 Tage davor. Werte im grauen Band sind für dich normal.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                    if let b = st.band, let v = st.value {
+                        let lo = metric.format(b.lowerBound), hi = metric.format(b.upperBound)
+                        ValueTile(value: "\(lo.0) bis \(hi.0)", unit: hi.1, label: "Dein Normalbereich der letzten 30 Tage") {
+                            OwnRange(pos: OwnRange.place(v, b), color: color, dot: 16)
                         }
                     }
                     HomeCard {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("Was ist das?", systemImage: "info.circle.fill").font(.headline)
-                            Text(metric.about).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Was ist das?").font(.body.weight(.semibold))
+                            Text(metric.about).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Text("Aus deinen Apple-Health-Daten, direkt auf dem iPhone. Kein medizinischer Rat.")
-                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                    Text("Aus deinen Apple-Health-Daten, direkt auf dem iPhone. Kein Ersatz für ärztlichen Rat.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
             .readableWidth()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(metric.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.large])
     }
 
-    private func stat(_ label: String, _ v: (String, String)) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(v.0).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                Text(v.1).font(.caption).foregroundStyle(.secondary)
+    private static func fact(_ m: HealthMetric, _ st: MetricStats) -> String {
+        guard let v = st.value else { return "\(m.title): noch keine Messung." }
+        let f = m.format(v)
+        return m.title + ": " + f.0 + (f.1.isEmpty ? "" : "\u{00A0}" + f.1) + "."
+    }
+
+    private static func meaning(_ m: HealthMetric, _ st: MetricStats, at: String, today: String) -> String {
+        guard let v = st.value else { return "Sobald ein Wert da ist, siehst du hier deinen Verlauf." }
+        let when: String = at == today ? "" : " Gemessen am \(TrendFmt.date(at, "d. MMMM"))."
+        guard let b = st.band else { return "Dein Normalbereich folgt nach ein paar Messungen." + when }
+        let d: Double = v - (b.lowerBound + b.upperBound) / 2
+        // Werte mit Vorzeichen (Bilanz, Temperatur) tragen den Abstand schon in sich
+        let signed: Bool = m == .temp || m == .sleepBalance
+        let f = m.format(abs(d))
+        let gap: String = signed || f.0 == "0" || f.0 == "0,0" || f.0 == "0 h" ? "" : ", \(f.0)\(f.1.isEmpty ? "" : "\u{00A0}" + f.1) \(d > 0 ? "mehr" : "weniger") als dein Schnitt"
+        switch st.status {
+        case .high: return "Über deinem Normalbereich\(gap)." + when
+        case .low: return "Unter deinem Normalbereich\(gap)." + when
+        default: return "Das ist für dich normal." + when
+        }
+    }
+
+    private func chart(_ pts: [CoachValuePoint], from: String, band: ClosedRange<Double>?, color: Color) -> some View {
+        Chart {
+            if let b = band {
+                RectangleMark(xStart: .value("von", HealthDay.date(from).addingTimeInterval(-12 * 3600)),
+                              xEnd: .value("bis", HealthDay.date(day).addingTimeInterval(12 * 3600)),
+                              yStart: .value("unten", b.lowerBound), yEnd: .value("oben", b.upperBound))
+                    .foregroundStyle(HomeTile.tray)
+                    .cornerRadius(8)
+            }
+            ForEach(pts) { p in
+                LineMark(x: .value("Tag", HealthDay.date(p.day)), y: .value(metric.title, p.v))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(color)
+                    .lineStyle(StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+            }
+            if let last = pts.last {
+                PointMark(x: .value("Tag", HealthDay.date(last.day)), y: .value(metric.title, last.v))
+                    .foregroundStyle(color).symbolSize(90)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .chartYScale(domain: .automatic(includesZero: false))
+        .chartYAxis { AxisMarks(position: .trailing) { _ in AxisValueLabel() } }
+        .chartXAxis {
+            if range == 7 {
+                AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true) }
+            } else {
+                AxisMarks(values: .stride(by: .day, count: range == 30 ? 7 : 21)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
+            }
+        }
+        .frame(height: 200)
+    }
+
+    private func stat(_ label: String, _ v: (String, String)) -> some View {
+        ValueTile(value: v.0, unit: v.1, label: label)
     }
 }
 
-// MARK: - Monatskalender: jeder Tag als kleiner Ring, oben die Kategorie, Monate untereinander
+// MARK: - Monatskalender: jeder Tag mit kleinem Balken, der neueste Monat oben, ältere klappen auf
 
 struct CalMonth: Identifiable {
     let year: Int
@@ -658,6 +634,7 @@ struct HealthCalendar: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage("glowrep.calendar.kind") private var lastKind = CoachKind.recovery.rawValue
+    @State private var open: Set<String> = []
 
     private static let weekdays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -665,66 +642,31 @@ struct HealthCalendar: View {
         let today = HealthDay.today
         // mindestens die letzten 3 Monate zeigen, auch wenn es noch weniger Daten gibt
         let first = min(CoachHistory.shared.firstDay, CoachMath.addDays(today, -62))
-        let months = CalMonth.range(from: first, to: today)
+        let months: [CalMonth] = CalMonth.range(from: first, to: today).reversed()
         let scores = CoachHistory.shared.scores(kind)
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Wert", selection: $kind) {
-                    ForEach(CoachKind.allCases, id: \.self) { Text($0.title).tag($0) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: fact(months, scores), meaning: meaning(months, scores))
+                    Picker("Wert", selection: $kind) {
+                        ForEach(CoachKind.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    ForEach(months) { mo in month(mo, scores: scores, today: today) }
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 10)
-                HStack(spacing: 0) {
-                    ForEach(Self.weekdays, id: \.self) { Text($0).frame(maxWidth: .infinity) }
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
-                Divider()
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
-                            ForEach(months) { mo in
-                                Section {
-                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 10) {
-                                        ForEach(Array(mo.cells.enumerated()), id: \.offset) { _, d in
-                                            if let d {
-                                                dayCell(d, value: scores[d], today: today)
-                                            } else {
-                                                Color.clear.frame(height: 58)
-                                            }
-                                        }
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .id(mo.id)
-                                } header: {
-                                    monthHeader(mo, scores: scores)
-                                }
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                    .defaultScrollAnchor(.bottom)
-                    .onAppear {
-                        // ein älterer Tag ist gewählt: zu seinem Monat springen, sonst unten (aktueller Monat) bleiben
-                        if !selected.hasPrefix(String(today.prefix(7))) { proxy.scrollTo(String(selected.prefix(7)), anchor: .center) }
-                    }
-                }
+                .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+            .readableWidth()
+            .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Verlauf")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Heute") { pick(today) }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
-                }
+                SheetClose { dismiss() }
+                ToolbarItem(placement: .confirmationAction) { Button("Heute") { pick(today) } }
             }
             .onChange(of: kind) { _, k in lastKind = k.rawValue }
+            .onAppear { open = [String(today.prefix(7)), String(selected.prefix(7))] }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -736,56 +678,93 @@ struct HealthCalendar: View {
         dismiss()
     }
 
-    private func monthHeader(_ mo: CalMonth, scores: [String: Int]) -> some View {
-        let vals = scores.filter { $0.key.hasPrefix(mo.id) }.map(\.value)
-        return HStack(alignment: .firstTextBaseline) {
-            Text(mo.title).font(.title3.bold())
-            Spacer()
-            if !vals.isEmpty {
-                Text("Ø \(Int((Double(vals.reduce(0, +)) / Double(vals.count)).rounded())) %")
-                    .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+    private func average(_ mo: CalMonth?, _ scores: [String: Int]) -> Int? {
+        guard let mo else { return nil }
+        let vals: [Int] = scores.filter { $0.key.hasPrefix(mo.id) }.map(\.value)
+        guard !vals.isEmpty else { return nil }
+        return Int((Double(vals.reduce(0, +)) / Double(vals.count)).rounded())
+    }
+
+    private func name(_ mo: CalMonth) -> String { mo.title.split(separator: " ").first.map(String.init) ?? mo.title }
+
+    private func fact(_ months: [CalMonth], _ scores: [String: Int]) -> String {
+        guard let now = months.first else { return "Noch kein Verlauf." }
+        guard let a = average(now, scores) else { return "\(name(now)), noch kein Wert." }
+        return "\(name(now)), im Schnitt \(a)\u{00A0}%."
+    }
+
+    private func meaning(_ months: [CalMonth], _ scores: [String: Int]) -> String {
+        guard months.count > 1, let a = average(months[0], scores), let b = average(months[1], scores) else { return "Tippe auf einen Tag, um ihn zu öffnen." }
+        let last: String = name(months[1])
+        if abs(a - b) < 2 { return "Etwa so wie im \(last)." }
+        switch kind {
+        case .sleep: return "Du schläfst \(a > b ? "besser" : "schlechter") als im \(last)."
+        case .recovery: return "Du erholst dich \(a > b ? "besser" : "schlechter") als im \(last)."
+        case .strain: return "\(a > b ? "Mehr" : "Weniger") Belastung als im \(last)."
+        }
+    }
+
+    private func month(_ mo: CalMonth, scores: [String: Int], today: String) -> some View {
+        let isOpen: Bool = open.contains(mo.id)
+        let avg: Int? = average(mo, scores)
+        return HomeCard {
+            VStack(spacing: 14) {
+                Button {
+                    withAnimation(.snappy) { if isOpen { open.remove(mo.id) } else { open.insert(mo.id) } }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(mo.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        if let avg { Text("Schnitt \(avg)\u{00A0}%").font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
+                    }
+                    .tapTall(12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isOpen ? "aufgeklappt" : "zugeklappt")
+                if isOpen {
+                    HStack(spacing: 4) {
+                        ForEach(Self.weekdays, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 8) {
+                        ForEach(Array(mo.cells.enumerated()), id: \.offset) { _, d in
+                            if let d { dayCell(d, value: scores[d], today: today) } else { Color.clear.frame(height: 54) }
+                        }
+                    }
+                }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .systemBackground))
+    }
+
+    private func barColor(_ v: Int) -> Color {
+        kind == .recovery ? GlowTone.from(recovery: v).color : ScoreTile.color(kind)
     }
 
     private func dayCell(_ d: String, value: Int?, today: String) -> some View {
         let future = d > today
         let isToday = d == today, isSel = d == selected
         let num = Int(d.suffix(2)) ?? 0
-        let colors = CoachColors.colors(kind, value)
         return Button { pick(d) } label: {
-            // Ruhiger als die alten Ringe (Jonas 2026-12-15, Bild 6): Zahl, darunter ein kurzer Balken mit dem Wert
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Text("\(num)")
-                    .font(.subheadline.weight(isToday || isSel ? .bold : .medium))
+                    .font(.subheadline.weight(isToday || isSel ? .bold : .regular))
                     .monospacedDigit().lineLimit(1).fixedSize()
                     .foregroundStyle(isSel ? Glow.onInk : .primary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 28, height: 28)
                     .background { if isSel { Circle().fill(Glow.ink) } }
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                    if let v = value, v > 0 {
-                        Capsule().fill(colors.last ?? Glow.ink)
-                            .frame(width: max(4, 26 * CGFloat(min(100, v)) / 100))
-                    }
-                }
-                .frame(width: 26, height: 4)
-                .opacity(isToday && value == nil ? 0 : 1)
-                .overlay { if isToday && value == nil { DayDot(size: 5) } }
+                MeterBar(share: Double(value ?? 0) / 100, color: barColor(value ?? 0), height: 5).frame(width: 30)
                 Text(value.map { "\($0)" } ?? " ").font(.caption2).monospacedDigit().lineLimit(1).fixedSize()
                     .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 58)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(future)
         .opacity(future ? 0.3 : 1)
         .accessibilityLabel("\(HealthDay.label(d)), \(kind.title) \(value.map { "\($0) Prozent" } ?? "keine Daten")")
+        .accessibilityAddTraits(isSel ? .isSelected : [])
     }
 }
 
@@ -873,13 +852,112 @@ enum SleepPlan {
     }
 }
 
+// „Heute Nacht“: Ins Bett, Schlaf, Aufstehen. Tipp öffnet das Blatt zum Anpassen.
 struct SleepPlanCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(SleepPlan.wakeKey) private var wake = 420
     @AppStorage(SleepPlan.windKey) private var wind = 30
-    @AppStorage(SleepPlan.remindKey) private var remind = false
     @State private var editing = false
+
+    var body: some View {
+        let need = SleepPlan.tonight()
+        let t = SleepPlan.times(wake: wake, wind: wind, need: need.total)
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            HomeSectionTitle(text: "Heute Nacht")
+            Button { editing = true } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    let tall: Bool = typeSize >= .xxxLarge
+                    let cols: AnyLayout = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                    cols {
+                        column("Ins Bett", CoachMath.clock(t.bed), .leading)
+                        if !tall { Spacer(minLength: 0) }
+                        column("Schlaf", CoachMath.hm(need.total).replacingOccurrences(of: " min", with: ""), tall ? .leading : .center)
+                        if !tall { Spacer(minLength: 0) }
+                        column("Aufstehen", CoachMath.clock(t.wake), tall ? .leading : .trailing)
+                    }
+                    NightBar(wind: t.wind, bed: t.bed, wake: t.wake).padding(.top, 18)
+                    Text(note(need, t.wind)).font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
+                .modifier(TileBack())
+            }
+            .buttonStyle(TilePress())
+            .accessibilityHint("Zeiten, Schlafbedarf und Erinnerung anpassen")
+        }
+        .sheet(isPresented: $editing) { SleepPlanSheet() }
+    }
+
+    private func note(_ n: SleepPlan.Need, _ wind: Date) -> String {
+        // Tagschlaf: sagen, wo die Zeiten zur Schicht passen (KI-Tester 2026-12-24)
+        if coach.today?.night?.byDay == true { return "Du hast tagsüber geschlafen. Stell hier ein, wann du aufstehst, dann passt die Zeit zu deiner Schicht." }
+        let start: String = self.wind > 0 ? "Ab \(CoachMath.clock(wind)) abschalten. " : ""
+        let more: Double = n.total - n.base
+        if more < 5 { return start + "Das ist dein Grundbedarf." }
+        let why: String = n.debt > 0 && n.strain > 0 ? "weil dir Schlaf fehlt und heute anstrengend war" : n.debt > 0 ? "weil dir Schlaf fehlt" : "weil heute anstrengend war"
+        return start + "\(HomeDuration.short(Int(more.rounded()))) länger als sonst, \(why)."
+    }
+
+    private func column(_ label: String, _ value: String, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 1) {
+            ValueText(value: value)
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// Zeitleiste der Nacht von 20 bis 8 Uhr (bei Schicht um die Aufstehzeit): Abschalten hell, Schlaf kräftig
+struct NightBar: View {
+    let wind: Date
+    let bed: Date
+    let wake: Date
+
+    var body: some View {
+        let hour: Double = 3600
+        let cal = Calendar.current
+        let night: Date = cal.date(bySettingHour: 20, minute: 0, second: 0, of: wake.addingTimeInterval(-86400)) ?? wake
+        // passt die Nacht nicht in 20 bis 8 Uhr, wandert die Leiste mit
+        let fits: Bool = wind >= night && wake <= night.addingTimeInterval(12 * hour)
+        let from: Date = fits ? night : Date(timeIntervalSince1970: (wind.timeIntervalSince1970 / hour).rounded(.down) * hour)
+        let span: Double = fits ? 12 * hour : max(12 * hour, ((wake.timeIntervalSince(from) / hour).rounded(.up)) * hour)
+        let color: Color = ScoreTile.color(.sleep)
+        let labels: [String] = (0...3).map { i in
+            let h: Int = cal.component(.hour, from: from.addingTimeInterval(span * Double(i) / 3))
+            return i == 0 || i == 3 ? "\(h) Uhr" : "\(h)"
+        }
+        VStack(spacing: 0) {
+            GeometryReader { g in
+                let w: CGFloat = g.size.width
+                let a: CGFloat = place(wind, from, span) * w, b: CGFloat = place(bed, from, span) * w, c: CGFloat = place(wake, from, span) * w
+                ZStack(alignment: .leading) {
+                    Capsule().fill(HomeTile.track)
+                    Capsule().fill(color.opacity(0.35)).frame(width: max(12, c - a)).offset(x: a)
+                    Capsule().fill(color).frame(width: max(12, c - b)).offset(x: b)
+                }
+            }
+            .frame(height: 12)
+            AxisLabels(list: labels)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func place(_ d: Date, _ from: Date, _ span: Double) -> CGFloat {
+        CGFloat(min(1, max(0, d.timeIntervalSince(from) / span)))
+    }
+}
+
+// Schlafzeiten anpassen: Aufstehen, Abschalten, Schlafbedarf, Erinnerung
+struct SleepPlanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var coach = GlowrepCoach.shared
+    @AppStorage(SleepPlan.wakeKey) private var wake = 420
+    @AppStorage(SleepPlan.windKey) private var wind = 30
+    @AppStorage(SleepPlan.remindKey) private var remind = false
+    @State private var base: Double = 480
+    @State private var typing = false
 
     private var wakeDate: Binding<Date> {
         Binding(get: { Calendar.current.date(bySettingHour: wake / 60, minute: wake % 60, second: 0, of: Date()) ?? Date() },
@@ -889,414 +967,111 @@ struct SleepPlanCard: View {
     var body: some View {
         let need = SleepPlan.tonight()
         let t = SleepPlan.times(wake: wake, wind: wind, need: need.total)
-        VStack(alignment: .leading, spacing: 6) {
-            HomeSectionTitle(text: "Schlafplan für heute Nacht")
-            HomeCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    // Große Schrift: Zeiten als Zeilen untereinander, sonst brachen Etikett und Uhrzeit (KI-Tester 2026-12-24)
-                    let cols: AnyLayout = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
-                    cols {
-                        column("Abschalten", t.wind, symbol: "sparkles")
-                        column("Schlafenszeit", t.bed, symbol: "bed.double.fill")
-                        column("Aufwachen", t.wake, symbol: "alarm.fill")
-                    }
-                    NightBar(wind: t.wind, bed: t.bed, wake: t.wake)
-                        .frame(height: 34)
-                    // Tagschlaf: sagen, wo die Zeiten zur Schicht passen (KI-Tester 2026-12-24)
-                    if coach.today?.night?.byDay == true {
-                        Text("Du hast tagsüber geschlafen. Stell unter „Zeiten anpassen“ ein, wann du aufstehst, dann passt die Schlafenszeit zu deiner Schicht.")
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Divider()
-                    DisclosureGroup(isExpanded: $editing) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            DatePicker("Aufwachen um", selection: wakeDate, displayedComponents: .hourAndMinute)
-                            Stepper(value: $wind, in: 0...90, step: 15) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("Abschalten").font(.subheadline)
-                                    Text(wind == 0 ? "ohne Vorlauf" : "\(wind) min vor dem Schlafen").font(.caption).foregroundStyle(.secondary)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: "Wann stehst du auf?", meaning: "Die Zeit fürs Bett rechnet celado jeden Tag neu.")
+                    HomeCard {
+                        VStack(spacing: 8) {
+                            HStack(spacing: 8) {
+                                StepButton(symbol: "minus", label: "15 Minuten früher") { shift(-15) }
+                                Button { withAnimation(.snappy) { typing.toggle() } } label: {
+                                    VStack(spacing: 0) {
+                                        ValueText(value: String(format: "%d:%02d", wake / 60, wake % 60), size: 38)
+                                        Text("Aufstehen").font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Genaue Uhrzeit wählen")
+                                StepButton(symbol: "plus", label: "15 Minuten später") { shift(15) }
                             }
-                            Toggle(isOn: $remind) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("Erinnern").font(.subheadline)
-                                    Text("Mitteilung zum Abschalten und zur Schlafenszeit").font(.caption).foregroundStyle(.secondary)
-                                }
+                            if typing {
+                                DatePicker("Aufstehen um", selection: wakeDate, displayedComponents: .hourAndMinute)
+                                    .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
                             }
-                            .tint(Glow.toggle)
-                            Text("Die Schlafenszeit rechnet celado jeden Tag neu aus deinem Bedarf. Den Wecker selbst stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
-                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.top, 10)
-                    } label: {
-                        Text("Zeiten anpassen").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
-                    .tint(.secondary)
+                    ValueTile(value: CoachMath.clock(t.bed), label: "Dann heute ins Bett") { NightBar(wind: t.wind, bed: t.bed, wake: t.wake) }
+                    VStack(spacing: 0) {
+                        Stepper(value: $wind, in: 0...90, step: 15) {
+                            LineRow(title: "Abschalten", sub: wind == 0 ? "Ohne Vorlauf" : "\(wind) min vorher, Licht dimmen, Handy weg")
+                        }
+                        Divider()
+                        Stepper(value: $base, in: 360...600, step: 15) {
+                            LineRow(title: "Schlafbedarf \(CoachMath.hm(base))", sub: "Womit du dich ausgeschlafen fühlst, meist 7 bis 9 Stunden")
+                        }
+                        Divider()
+                        Toggle(isOn: $remind) { LineRow(title: "Erinnern", sub: "Zum Abschalten und zur Schlafenszeit") }.tint(Glow.toggle)
+                    }
+                    .padding(.horizontal, 16)
+                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    HomeSectionTitle(text: "So viel Schlaf brauchst du heute")
+                    VStack(spacing: 0) {
+                        part("Grundbedarf", need.base, first: true)
+                        part("Fehlender Schlaf, ein Viertel davon", need.debt)
+                        part("Anstrengender Tag", need.strain)
+                    }
+                    .padding(.horizontal, 16)
+                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    Text("Den Wecker stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
+            .background(Glow.bg.ignoresSafeArea())
+            .navigationTitle("Schlafzeiten").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } }
         }
+        .sensoryFeedback(.selection, trigger: wake)
+        .onAppear { base = coach.sleepNeed }
+        .onChange(of: base) { _, v in if v != coach.sleepNeed { coach.sleepNeed = v; reschedule() } }
         .onChange(of: wake) { _, _ in reschedule() }
         .onChange(of: wind) { _, _ in reschedule() }
         .onChange(of: remind) { _, _ in reschedule() }
+    }
+
+    private func shift(_ m: Int) { withAnimation(.snappy) { wake = (wake + m + 1440) % 1440 } }
+
+    private func part(_ name: String, _ v: Double, first: Bool = false) -> some View {
+        LineRow(title: name) {
+            Text(first ? CoachMath.hm(v) : v >= 1 ? "+\(HomeDuration.short(Int(v.rounded())))" : "0\u{00A0}min").monospacedDigit().foregroundStyle(.primary).fixedSize()
+        }
+        .overlay(alignment: .top) { if !first { Divider() } }
+        .accessibilityElement(children: .combine)
     }
 
     private func reschedule() {
         let t = SleepPlan.times(wake: wake, wind: wind, need: SleepPlan.tonight().total)
         Task { await SleepPlan.schedule(on: remind, wind: t.wind, bed: t.bed) }
     }
+}
 
-    @ViewBuilder private func column(_ label: String, _ d: Date, symbol: String) -> some View {
-        let time = Text(CoachMath.clock(d)).font(.title2.bold()).monospacedDigit()
-            .contentTransition(.numericText())
-            .animation(.snappy, value: d)
-        if typeSize >= .xxxLarge {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                time.fixedSize()
-            }
-        } else {
-            VStack(spacing: 3) {
-                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                time
-            }
-            .frame(maxWidth: .infinity)
+// Runder Knopf für mehr oder weniger
+struct StepButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Glow.onSoft)
+                .frame(width: 46, height: 46).background(Glow.soft, in: Circle()).contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .accessibilityLabel(label)
     }
 }
 
-// Zeitleiste der Nacht von 18 bis 12 Uhr: Abschalten (hell), Schlaf (Verlauf), Mond und Sonne an den Enden
-struct NightBar: View {
-    let wind: Date
-    let bed: Date
-    let wake: Date
-
-    var body: some View {
-        let cal = Calendar.current
-        let start = cal.date(bySettingHour: 18, minute: 0, second: 0, of: wake.addingTimeInterval(-86400)) ?? wake
-        let span = 18.0 * 3600
-        func x(_ d: Date, _ w: CGFloat) -> CGFloat { w * CGFloat(min(1, max(0, d.timeIntervalSince(start) / span))) }
-        let colors = CoachColors.colors(.sleep, nil)
-        return GeometryReader { geo in
-            let w = geo.size.width
-            ZStack(alignment: .topLeading) {
-                Capsule().fill(Color(uiColor: .tertiarySystemFill)).frame(height: 12).offset(y: 4)
-                Capsule().fill(Color.primary.opacity(0.18))
-                    .frame(width: max(6, x(bed, w) - x(wind, w)), height: 12)
-                    .offset(x: x(wind, w), y: 4)
-                Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(12, x(wake, w) - x(bed, w)), height: 12)
-                    .offset(x: x(bed, w), y: 4)
-                HStack {
-                    Text("18 Uhr")
-                    Spacer()
-                    Text("0 Uhr")
-                    Spacer()
-                    Text("6 Uhr")
-                    Spacer()
-                    Text("12 Uhr")
-                }
-                .font(.caption2).foregroundStyle(.tertiary)
-                .offset(y: 20)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-struct SleepNeedCard: View {
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @State private var base: Double = 480
-    @State private var open = false
-
-    var body: some View {
-        let n = SleepPlan.tonight()
-        HomeCard {
-            VStack(alignment: .leading, spacing: 0) {
-                Button { withAnimation(.snappy) { open.toggle() } } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Schlafbedarf heute Nacht").font(.headline)
-                            Text(n.debt > 0 ? "mehr als sonst, dir fehlt Schlaf" : n.strain > 0 ? "mehr als sonst, heute war anstrengend" : "dein Grundbedarf").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(CoachMath.hm(n.total)).font(.title3.bold()).monospacedDigit()
-                        Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                if open {
-                    VStack(spacing: 10) {
-                        Divider().padding(.top, 12)
-                        row("Grundbedarf", "+\(CoachMath.hm(n.base))")
-                        row("Schlafmangel mit letzter Nacht (ein Viertel)", n.debt > 0 ? "+\(CoachMath.hm(n.debt))" : "0 min")
-                        row("Harte Belastung heute", n.strain > 0 ? "+\(CoachMath.hm(n.strain))" : "0 min")
-                        Divider()
-                        Stepper(value: $base, in: 360...600, step: 15) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Grundbedarf \(CoachMath.hm(base))").font(.subheadline.weight(.semibold)).monospacedDigit()
-                                Text("Die meisten Erwachsenen brauchen 7–9 Stunden. Stell ein, womit du dich ausgeschlafen fühlst.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .onChange(of: base) { _, v in coach.sleepNeed = v }
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }
-        }
-        .onAppear { base = coach.sleepNeed }
-    }
-
-    private func row(_ l: String, _ v: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(l).font(.subheadline).foregroundStyle(.secondary)
-            Spacer()
-            Text(v).font(.subheadline.weight(.semibold)).monospacedDigit()
-        }
-    }
-}
-
-// MARK: - Belastung: Pulszonen als Balken mit Pulsbereich, Trainings des Tages
-
-struct ZoneBars: View {
-    let t: CoachToday
-    let day: String
-    @ObservedObject private var coach = GlowrepCoach.shared
-
-    var body: some View {
-        let z = t.zones
-        let zones: [(String, Int, Double, Double)] = [
-            ("Locker", z.easy, 0.2, 0.5), ("Mittel", z.mid, 0.5, 0.7), ("Hart", z.hard, 0.7, 1.0)
-        ]
-        let maxMin = max(1, zones.map(\.1).max() ?? 1)
-        let colors = CoachColors.colors(.strain, nil)
-        let bpm = Self.range(coach.raw, day: day)
-        VStack(alignment: .leading, spacing: 6) {
-            HomeSectionTitle(text: "Pulszonen")
-            HomeCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(zones.enumerated()), id: \.offset) { i, zn in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(zn.0).font(.subheadline.weight(.semibold))
-                                if let b = bpm {
-                                    Text("\(Int((b.0 + b.1 * zn.2).rounded()))–\(Int((b.0 + b.1 * zn.3).rounded())) S/min")
-                                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                                }
-                                Spacer()
-                                Text("\(zn.1) min").font(.subheadline.weight(.semibold)).monospacedDigit()
-                            }
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                                    Capsule().fill(colors[min(i, colors.count - 1)].opacity(0.55 + 0.2 * Double(i)))
-                                        .frame(width: zn.1 == 0 ? 0 : max(8, geo.size.width * CGFloat(zn.1) / CGFloat(maxMin)))
-                                }
-                            }
-                            .frame(height: 8)
-                        }
-                    }
-                    // Alltag (Schritte) und, falls vorhanden, der Ausgleich fürs Krafttraining
-                    ForEach(t.strain.factors.filter { $0.name.hasPrefix("Alltag") || $0.name.hasPrefix("Kraft") }) { f in
-                        Divider()
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(f.name.hasPrefix("Alltag") ? "Alltag" : "Krafttraining", systemImage: f.name.hasPrefix("Alltag") ? "figure.walk" : "dumbbell.fill")
-                                .font(.subheadline.weight(.semibold))
-                            Text(f.detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Ruhepuls und Pulsreserve wie bei der Belastungsrechnung
+// Ruhepuls und Pulsreserve wie bei der Belastungsrechnung
+enum ZoneBars {
     static func range(_ raw: CoachRaw?, day: String) -> (Double, Double)? {
         guard let raw else { return nil }
         let base = CoachMath.baseline(raw.rhr, before: day)
         let rest = raw.rhr[day] ?? (base.isEmpty ? 0 : CoachMath.mean(base))
         guard rest > 0 else { return nil }
         return (rest, max(40, raw.hrMax - rest))
-    }
-}
-
-struct WorkoutsCard: View {
-    let workouts: [CoachWorkout]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HomeSectionTitle(text: "Trainings")
-            HomeCard {
-                VStack(spacing: 0) {
-                    ForEach(Array(workouts.enumerated()), id: \.element.id) { i, w in
-                        if i > 0 { Divider().padding(.vertical, 9) }
-                        HStack(spacing: 12) {
-                            Image(systemName: w.symbol).symbolA11y(w.symbol)
-                                .font(.system(size: 15, weight: .semibold))
-                                .frame(width: 34, height: 34)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(w.name).font(.subheadline.weight(.semibold))
-                                Text("\(CoachMath.clock(w.start))–\(CoachMath.clock(w.end))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                            }
-                            Spacer()
-                            Text(CoachMath.hm(w.end.timeIntervalSince(w.start) / 60)).font(.subheadline).monospacedDigit()
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Detailseite eines Werts
-
-struct ScoreDetail: View {
-    @State private var kind: CoachKind
-    @State private var day: String
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @State private var calendar = false
-    @State private var scrolled = false
-    @State private var editNight = false
-
-    init(kind: CoachKind, day: String? = nil) {
-        _kind = State(initialValue: kind)
-        _day = State(initialValue: day ?? HealthDay.today)
-    }
-
-    var body: some View {
-        let t = CoachHistory.shared.day(day)
-        let isToday = day == HealthDay.today
-        let s: CoachScore? = t.map { kind == .sleep ? $0.sleep : kind == .recovery ? $0.recovery : $0.strain }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // Eigener Kopf statt großem Navigationstitel: der große Titel rutschte beim
-                // halben Zurückwischen in den Ring (Jonas 2026-12-04, Bild 11)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(kind.title).font(.largeTitle.bold())
-                    DateChevron(text: HealthDay.label(day), font: .subheadline.weight(.semibold)) { calendar = true }
-                }
-                .padding(.horizontal, 4)
-                .padding(.top, 2)
-                .onGeometryChange(for: Bool.self) { $0.frame(in: .named("scoreDetail")).maxY < 0 } action: { scrolled = $0 }
-
-                VStack(spacing: 6) {
-                    Ring3D(value: s?.value, colors: CoachColors.colors(kind, s?.value), size: 190, line: 18,
-                           unit: kind == .strain ? "%" : "", band: kind == .strain ? t?.strainTarget : nil)
-                    if kind != .strain, s?.estimated == true {
-                        // Von Hand geschätzt (Uhr nachts nicht getragen): Hinweis + Ändern, solange es um heute geht
-                        HStack(spacing: 10) {
-                            Label("Von dir geschätzt · ohne Uhr", systemImage: "moon")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(Glow.onSoft)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Glow.soft, in: Capsule())
-                                .fixedSize()
-                            if CoachManual.get(day) != nil {
-                                Button { editNight = true } label: {
-                                    Text("Ändern").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
-                                        .fixedSize()
-                                        .frame(minHeight: 44).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    } else if kind != .strain, CoachManual.missing(base: coach.base ?? CoachRaw(), day: day, skippedToo: true, anyone: true) {
-                        Button { editNight = true } label: {
-                            Label("Nacht nachtragen", systemImage: "moon")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.onSoft)
-                                .padding(.horizontal, 16).frame(minHeight: 44)
-                                .background(Glow.soft, in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    } else if kind == .recovery, s?.provisional == true {
-                        Label("Vorläufig · ohne HRV der Nacht", systemImage: "clock.badge.questionmark")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    if kind == .strain, let tg = t?.strainTarget {
-                        Text("Zielbereich \(tg.lowerBound)–\(tg.upperBound) %").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-
-                if let s = s, !s.summary.isEmpty {
-                    HomeCard { Text(s.summary).font(.body).fixedSize(horizontal: false, vertical: true) }
-                }
-                if kind == .sleep, let n = t?.night { SleepStages(night: n) }
-                if kind == .sleep, isToday {
-                    SleepPlanCard()
-                    SleepNeedCard()
-                }
-                if kind == .strain, let t = t, t.strain.value != nil {
-                    ZoneBars(t: t, day: day)
-                    if isToday, !t.workouts.isEmpty { WorkoutsCard(workouts: t.workouts) }
-                }
-                if kind != .strain, let s = s, !s.factors.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HomeSectionTitle(text: "So setzt sich der Wert zusammen")
-                        HomeCard {
-                            VStack(spacing: 0) {
-                                ForEach(Array(s.factors.enumerated()), id: \.element.id) { i, f in
-                                    if i > 0 { Divider().padding(.vertical, 9) }
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(f.name).font(.subheadline)
-                                            Text(f.detail).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: f.effect > 0 ? "plus.circle.fill" : f.effect < 0 ? "minus.circle.fill" : "equal.circle.fill").symbolA11y(f.effect > 0 ? "plus.circle.fill" : f.effect < 0 ? "minus.circle.fill" : "equal.circle.fill")
-                                            .foregroundStyle(f.effect > 0 ? Color.green : f.effect < 0 ? Color.red : Color.secondary)
-                                            .font(.title3)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if isToday { FactRows(topics: kind == .sleep ? [.sleep] : kind == .recovery ? [.recovery] : [.endurance, .daily]) }
-                MetricTrends(kind: kind, day: day)
-                Text(Self.method(kind)).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 30)
-        }
-        .coordinateSpace(name: "scoreDetail")
-        .readableWidth()
-        .background(Glow.bg.ignoresSafeArea())
-        .navigationTitle(kind.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(kind.title).font(.headline).opacity(scrolled ? 1 : 0).animation(.easeOut(duration: 0.15), value: scrolled)
-            }
-        }
-        .toolbar(.visible, for: .navigationBar)
-        .sheet(isPresented: $editNight) { NightAskSheet(day: day) }
-        .sheet(isPresented: $calendar) {
-            HealthCalendar(kind: kind, selected: day) { k, d in
-                withAnimation(.snappy) { kind = k; day = d }
-            }
-        }
-    }
-
-    static func weekday(_ day: String) -> String {
-        guard let d = GlowrepShared.date(day, time: "12:00") else { return day }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "EE"
-        return f.string(from: d).replacingOccurrences(of: ".", with: "")
-    }
-
-    static func method(_ kind: CoachKind) -> String {
-        switch kind {
-        case .recovery: return "So rechnet celado: Jeder Baustein wird mit deinem eigenen Normalbereich verglichen. HRV der letzten Nacht 35 % (gegen 60 Tage), HRV-Trend der letzten 7 Nächte 15 %, Ruhepuls 20 %, Schlaf 20 %, Belastung der letzten 7 Tage im Verhältnis zu 4 Wochen 10 %. Erhöhte Atemfrequenz, Hauttemperatur oder ein deutlich höherer Ruhepuls ziehen ab (frühe Infekt-Zeichen). Ein normaler Tag liegt bei etwa 58. Über den Tag zieht deine Belastung etwas ab. Grundlagen: Plews et al. 2012/2013 (HRV-Trend), Buchheit 2014 (Ruhepuls), Williams et al. 2017 (Lastverhältnis), Mishra et al. 2020 (Infekt-Zeichen)."
-        case .sleep: return "So rechnet celado: Dauer im Verhältnis zu deinem Bedarf 40 Punkte, Schlafmangel der letzten 7 Nächte 10, Effizienz 15 (ab 85 % voll), Wachzeit und Aufwachen 10 (bis 20 min voll), Tief- und REM-Anteil 10 (Tiefschlaf-Norm nach Alter), Regelmäßigkeit der Schlafzeiten 15. Grundlagen: AASM-Empfehlung 2015, National Sleep Foundation 2017 (Ohayon et al.), Van Dongen et al. 2003 (Schlafmangel), Windred et al. 2024 (Regelmäßigkeit)."
-        case .strain: return "So rechnet celado: Jede Minute mit erhöhtem Puls zählt, gewichtet nach Höhe in deiner Pulsreserve (Trainingsimpuls nach Banister). Beim Krafttraining unterschätzt der Puls die Belastung, deshalb zählt eine Krafteinheit mindestens wie 60 % Pulsreserve über die ganze Dauer. Dazu kommen Schritte ohne erhöhten Puls (1.000 Schritte ≈ 1 %). Das Ziel richtet sich nach deiner Erholung und deinem typischen Trainingstag der letzten 4 Wochen und sinkt, wenn die letzten 7 Tage deutlich über deinem 4-Wochen-Schnitt lagen."
-        }
     }
 }
