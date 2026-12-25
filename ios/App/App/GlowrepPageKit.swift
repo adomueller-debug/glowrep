@@ -403,6 +403,7 @@ struct PlainLinkStyle: ButtonStyle {
             .font(.callout.weight(.semibold))
             .foregroundStyle(Glow.ink)
             .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)   // umbrechen statt „…“ bei großer Schrift
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
@@ -576,6 +577,8 @@ struct SoftButtonStyle: ButtonStyle {
             .font(.headline)
             .foregroundStyle(Glow.ink)
             .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)   // umbrechen statt „…“ bei großer Schrift
+            .padding(.horizontal, 12).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(HomeTile.button, in: Capsule())
             .contentShape(Capsule())

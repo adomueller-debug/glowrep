@@ -250,6 +250,7 @@ extension UINode {
 struct PhaseHead: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var ex = ""
 
     private var sw: Bool? { node.raw["sw"] as? Bool }
@@ -266,31 +267,23 @@ struct PhaseHead: View {
 
     var body: some View {
         let done: Double = node.num("prog") ?? 0
-        HStack(spacing: 12) {
-            Button { if sw != false { withAnimation(.snappy) { engine.tap(node.str("act")) } } } label: {
-                HStack(spacing: 12) {
-                    ExercisePicture(ex: ex)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(node.str("title") ?? "").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        Text(line).font(.footnote).foregroundStyle(.secondary)
+        Group {
+            // Sehr große Schrift: Bild und Schalter oben, der Text darunter über die ganze Breite
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        ExercisePicture(ex: ex)
+                        Spacer(minLength: 6)
+                        toggle
                     }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if done >= 1 { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Glow.ink).accessibilityLabel("Erledigt") }
-                    if sw != false {
-                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
-                    }
+                    fold { texts; marks(done) }
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(sw == false ? "" : open ? "Übungen ausblenden" : "Übungen zeigen")
-            if let on = sw {
-                Toggle("Aufwärmen", isOn: Binding(get: { on }, set: { v in withAnimation(.snappy) { engine.js("GW.warmOn(\(v))") } }))
-                    .labelsHidden().tint(Glow.toggle)
-                    .accessibilityLabel("Aufwärmen heute")
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            } else {
+                HStack(spacing: 12) {
+                    fold { ExercisePicture(ex: ex); texts; marks(done) }
+                    toggle
+                }
             }
         }
         .padding(.vertical, 4)
@@ -298,6 +291,40 @@ struct PhaseHead: View {
         .task(id: "\(engine.ready)|\(engine.dataRev)|\(node.str("title") ?? "")") {
             let key: String = (node.str("title") ?? "").hasPrefix("Reha") ? "reha" : "warm"
             if let e = await engine.json("(GW_FIT(curDate())||{}).\(key)||''") as? String { ex = e }
+        }
+    }
+
+    private func fold<L: View>(@ViewBuilder _ label: () -> L) -> some View {
+        Button { if sw != false { withAnimation(.snappy) { engine.tap(node.str("act")) } } } label: {
+            HStack(spacing: 12) { label() }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(sw == false ? "" : open ? "Übungen ausblenden" : "Übungen zeigen")
+    }
+
+    private var texts: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(node.str("title") ?? "").font(.body.weight(.semibold)).foregroundStyle(.primary)
+            Text(line).font(.footnote).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func marks(_ done: Double) -> some View {
+        if done >= 1 { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Glow.ink).accessibilityLabel("Erledigt") }
+        if sw != false {
+            Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var toggle: some View {
+        if let on = sw {
+            Toggle("Aufwärmen", isOn: Binding(get: { on }, set: { v in withAnimation(.snappy) { engine.js("GW.warmOn(\(v))") } }))
+                .labelsHidden().tint(Glow.toggle)
+                .accessibilityLabel("Aufwärmen heute")
         }
     }
 }
