@@ -111,7 +111,21 @@ struct HomeTodayInfo: Equatable {
     }
 
     @MainActor
-    static func make(train: HomeTraining, muscles: [MuscleGroupRecovery], sports: [SportSession], now: Date) -> HomeTodayInfo {
+    static func make(train: HomeTraining, muscles: [MuscleGroupRecovery], sports: [SportSession], now: Date, said: Bool) -> HomeTodayInfo {
+        // Reihenfolge des Tages: groß steht, was jetzt dran ist
+        let running: Bool = train.started != nil && train.finished == nil
+        if !running, let f = train.flow, let x = f.main(said: said, running: false), !x.done {
+            let len: String = HomeDuration.short(f.hard?.minutes ?? x.minutes) + (x.plus ? " mit Reha" : "")
+            switch x.kind {
+            case .act:
+                return HomeTodayInfo(picture: .object(image(x.sport)), title: x.title, info: x.info(phase: f.phase), goto: .training)
+            case .reha:
+                return HomeTodayInfo(picture: .object("sport_yoga"), title: x.name, info: len, goto: .training)
+            case .train:
+                if let c = f.hard { return HomeTodayInfo(picture: .sculpture(c.area == "up" ? .bauch : .beine), title: c.title, info: len, goto: .training) }
+                return HomeTodayInfo(picture: train.part, title: x.name, info: x.time.map { FlowSay.clock($0) + ", " + len } ?? len, goto: .training)
+            }
+        }
         if train.dayKey != nil {
             let rehaDone = train.phase?.active == true && train.phase?.today?.what == "reha" && train.phase?.rehaDone == true
             let done = train.finished != nil || rehaDone
@@ -120,8 +134,7 @@ struct HomeTodayInfo: Equatable {
                 info = [train.shownTime.map { "\($0)\u{00A0}Uhr" }, train.minutes.map { HomeDuration.short($0) }]
                     .compactMap { $0 }.joined(separator: ", ")
             }
-            let part = HomeSculpture.pick(train.muscles)
-            return HomeTodayInfo(picture: train.gear ? .object(part.gear) : .sculpture(part), title: train.title ?? "Training", info: info, done: done, goto: .training)
+            return HomeTodayInfo(picture: train.part, title: train.name ?? "Training", info: info, done: done, goto: .training)
         }
         if let i = train.acts.firstIndex(where: { !$0.done }) ?? train.acts.indices.first {
             let a = train.acts[i]

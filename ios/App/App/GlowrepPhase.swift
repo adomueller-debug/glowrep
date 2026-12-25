@@ -62,6 +62,8 @@ struct PhaseState: Equatable {
     var sportName = ""
     var today: PhaseDay?
     var days: [PhaseDay] = []
+    var order = "null"       // Reihenfolge des Tages als JS: null (nichts gewählt), 'any' (egal) oder Liste
+    var hard = true           // nach einem harten Tag kürzer vorschlagen
 
     init?(_ v: Any?) {
         guard let o = v as? [String: Any], let k = o["kind"] as? String else { return nil }
@@ -78,16 +80,21 @@ struct PhaseState: Equatable {
         sportName = s("spn")
         today = PhaseDay(o["today"] as? [String: Any])
         days = (o["days"] as? [[String: Any]] ?? []).compactMap { PhaseDay($0) }
+        hard = o["hard"] as? Bool ?? true
+        if o["flow"] as? String == "any" { order = "'any'" }
+        else if let f = o["flow"] as? [[String: Any]], !f.isEmpty {
+            order = "[" + f.map { "{k:\(jsString($0["k"] as? String ?? "")),t:\(jsString($0["t"] as? String ?? ""))}" }.joined(separator: ",") + "]"
+        }
     }
 
     @MainActor static func load(_ engine: GlowrepEngine) async -> PhaseState? { PhaseState(await engine.json("GW_PHASE.state()")) }
 
     // „Urlaub, noch 4 Tage“
     var badge: String { left <= 1 ? "\(label), letzter Tag" : "\(label), noch \(left) Tage" }
-    // „Ohne Geräte, Reha und Ski“
+    // „Ganzkörper, Reha und Ski“
     var program: String {
         var p: [String] = []
-        if days.contains(where: { $0.what == "train" }) { p.append("Ohne Geräte") }
+        if days.contains(where: { $0.what == "train" }) { p.append("Ganzkörper") }
         if days.contains(where: \.reha) { p.append("Reha") }
         if !sportName.isEmpty { p.append(sportName) }
         guard let last = p.last else { return "Kein Training, deine Serie bleibt" }
@@ -103,7 +110,10 @@ struct PhaseSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var step = 0             // 0 Anlass, 1 Zeitraum und Programm
+    @State private var step = 0             // 0 Anlass, 1 Zeitraum und Programm, 2 Reihenfolge
+    @State private var flow: [FlowItem] = []   // was zuerst kommt
+    @State private var order = "null"          // gespeicherte Reihenfolge (PhaseState.order)
+    @State private var hard = true
     @State private var picked = "urlaub"
     @State private var from = Date()
     @State private var to = Date()
@@ -134,7 +144,7 @@ struct PhaseSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    if step == 0 { reasons } else {
+                    if step == 0 { reasons } else if step == 2 { ordering } else {
                         PageSay(fact: fact, meaning: meaning)
                         period
                         program
@@ -152,13 +162,22 @@ struct PhaseSheet: View {
                     SheetClose { dismiss() }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { withAnimation(.snappy) { step = 0 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { withAnimation(.snappy) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
+                if step == 2 {
+                    VStack(spacing: 0) {
+                        Button("Übernehmen") { Task { await apply(FlowItem.js(flow)) } }.buttonStyle(NowPrimaryStyle())
+                        Button("Reihenfolge egal") { Task { await apply("'any'") } }.buttonStyle(PlainLinkStyle())
+                    }
+                    .disabled(busy)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Glow.bg)
+                }
                 if step == 1 {
-                    Button(["urlaub", "auszeit"].contains(picked) ? "\(PhaseKind.of(picked).title) starten" : "Übernehmen") { Task { await apply() } }
+                    Button(asksOrder ? "Weiter" : ["urlaub", "auszeit"].contains(picked) ? "\(PhaseKind.of(picked).title) starten" : "Übernehmen") { Task { await advance() } }
                         .buttonStyle(NowPrimaryStyle())
                         .disabled(busy || days.isEmpty).opacity(days.isEmpty ? 0.4 : 1)
                         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -171,6 +190,37 @@ struct PhaseSheet: View {
         .task(id: input) { if ready { await preview() } }
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: edits)
+    }
+
+    // Was kommt zuerst? Nur, wenn es neben der Sportart noch Training oder Reha gibt
+    @ViewBuilder private var ordering: some View {
+        PageSay(fact: "Was kommt zuerst?", meaning: "So läuft jeder Tag, bis du etwas änderst.")
+        FlowOrderList(items: $flow, sub: orderSub)
+        SmallPrint("Zieh eine Zeile an den Strichen nach oben oder unten. Tippe auf die Tageszeit, um sie zu ändern.")
+        if flow.contains(where: { $0.kind == .train }) {
+            LineCard { SwitchRow(title: "Nach einem harten Tag kürzer", sub: "celado schlägt es vor, du entscheidest", on: $hard) }
+        }
+    }
+
+    private func orderSub(_ x: FlowItem) -> String {
+        let n: String = x.days == length ? "jeden Tag" : x.days == 1 ? "1 Tag" : "\(x.days) Tage"
+        if x.minutes > 0 { return "\(HomeDuration.short(x.minutes)), \(n)" }
+        return String(n.prefix(1)).uppercased() + String(n.dropFirst())
+    }
+
+    // Neben der Sportart gibt es noch Training oder Reha
+    private var asksOrder: Bool { !sport.isEmpty && days.contains { $0.what != "rest" } }
+
+    private func advance() async {
+        if asksOrder {
+            let list = FlowItem.parse(await engine.json("GW_FLOW.plan(\(Self.js(input, flow: order, hard: hard)))"))
+            if list.count > 1 {
+                flow = list
+                withAnimation(.snappy) { step = 2 }
+                return
+            }
+        }
+        await apply(order)
     }
 
     private func head(_ t: String) -> some View { HomeSectionTitle(text: t) }
@@ -365,6 +415,8 @@ struct PhaseSheet: View {
             min = s.min >= 45 ? 45 : 30
             reha = s.reha
             sport = s.sport ?? ""
+            order = s.order
+            hard = s.hard
             if !sport.isEmpty, !sports.contains(where: { $0.id == sport }) { sports.append(PhaseSport(id: sport, name: s.sportName)) }
             // Selbst geänderte Tage wiederfinden: dort weicht das Programm vom Vorschlag ab
             let plain = await fetch(input).days
@@ -381,10 +433,10 @@ struct PhaseSheet: View {
         await preview()
     }
 
-    private static func js(_ i: Input) -> String {
+    private static func js(_ i: Input, flow: String = "null", hard: Bool = true) -> String {
         let sp: String = i.sport.isEmpty ? "null" : jsString(i.sport)
         let e: String = i.edits.map { "\(jsString($0.key)):\(jsString($0.value))" }.joined(separator: ",")
-        return "{kind:\(jsString(i.kind)),from:\(jsString(i.from)),to:\(jsString(i.to)),train:\(i.train),min:\(i.min),reha:\(i.reha),sp:\(sp),days:{\(e)}}"
+        return "{kind:\(jsString(i.kind)),from:\(jsString(i.from)),to:\(jsString(i.to)),train:\(i.train),min:\(i.min),reha:\(i.reha),sp:\(sp),flow:\(flow),hard:\(hard),days:{\(e)}}"
     }
 
     private func fetch(_ i: Input) async -> (days: [PhaseDay], next: String, why: String) {
@@ -398,12 +450,13 @@ struct PhaseSheet: View {
         withAnimation(.snappy(duration: 0.2)) { days = r.days; next = r.next; why = r.why }
     }
 
-    private func apply() async {
+    private func apply(_ flow: String) async {
         busy = true
         defer { busy = false }
-        guard await engine.json("GW_PHASE.start(\(Self.js(input)))") as? Bool == true else {
+        guard await engine.json("GW_PHASE.start(\(Self.js(input, flow: flow, hard: hard)))") as? Bool == true else {
             why = "Das hat gerade nicht geklappt. Versuch es bitte noch einmal."
             days = []
+            step = 1
             return
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)

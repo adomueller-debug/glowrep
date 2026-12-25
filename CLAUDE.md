@@ -92,4 +92,5 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 ## Alltag anders? (Ausnahmen)
 
 - `GW_PHASE` (index.html, Swift `GlowrepPhase.swift`) ist die einzige Schnittstelle für Urlaub, unterwegs, krank, verletzt und Auszeit. Der Plan bleibt unberührt: Jeder Tag bekommt `ovr` und eine Session mit `s.today`, `s.wadd` und `s.phase`. Eine eigene „Pause“ daneben gibt es nicht mehr.
+- Reihenfolge eines Tages (erst Ski, dann Training) kommt nur aus `GW_FLOW`, Sätze dazu aus `FlowSay`. Weggelassene Sportarten filtert `actsFor()`. Tests: `node tests/reihenfolge.test.js`.
 - Ob ein Tag als Training oder Pause zählt, sagen nur `dayTrains(dt)` und `dayPauses(dt)`, nie `dayKeyFor(dt) in DAYS` allein. Tage einer Ausnahme verschiebt niemand (`phaseLock`). Reha für einen Tag prüft `rehaIn(s)`, nicht `rehaOn()`. Tests: `node tests/ausnahme.test.js`.

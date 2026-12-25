@@ -427,6 +427,17 @@ final class HomeTraining: ObservableObject {
     @Published var phase: PhaseState?   // „Alltag anders?“: Urlaub, krank … (GlowrepPhase.swift)
     @Published var back: Int?           // erster Trainingstag danach: Tage ohne Krafttraining, dann leichter anfangen anbieten
     @Published var eased = false        // deshalb schon leichter gestellt
+    @Published var flow: DayFlow?       // Reihenfolge des Tages: erst Ski, dann Training (GlowrepFlow.swift)
+    @Published var left = false         // heute wurde etwas weggelassen: Weg zum Zurückholen zeigen
+    // „Ganzkörper“ statt „Ganzkörper ohne Geräte“ (Jonas 2026-12-25)
+    var name: String? { title?.replacingOccurrences(of: " ohne Geräte", with: "") }
+    var part: HomeTodayInfo.Picture { let p = HomeSculpture.pick(muscles); return gear ? .object(p.gear) : .sculpture(p) }
+    func picture(_ sex: String) -> String {
+        switch part {
+        case .object(let n): return n
+        case .sculpture(let p): return p.image(sex)
+        }
+    }
     private var loadedAt = Date.distantPast
 
     func load(_ engine: GlowrepEngine, force: Bool = false) async {
@@ -446,7 +457,7 @@ final class HomeTraining: ObservableObject {
           if(d)dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).forEach(function(i){
             var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;gn++;if((i.type||VT[i.ex]||'w')==='w')gw++;
             [[pm[0],1],[pm[1],.5]].forEach(function(q){(q[0]||[]).forEach(function(g){mus[g]=(mus[g]||0)+q[1]*(+i.sets||1);});});});
-          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),back:GW_PHASE.back(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),flow:GW_FLOW.today(),left:GW_FLOW.edit().off.length>0,back:GW_PHASE.back(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
@@ -463,6 +474,9 @@ final class HomeTraining: ObservableObject {
             UserDefaults.standard.set(n, forKey: GlowrepUser.key)
         }
         phase = PhaseState(o["phase"])
+        let order = DayFlow(o["flow"])
+        if order != flow { flow = order }
+        left = o["left"] as? Bool ?? false
         back = ((o["back"] as? [String: Any])?["days"] as? NSNumber)?.intValue
         time = phase?.active == true ? nil : o["time"] as? String   // Programm der Ausnahme hat keine feste Uhrzeit
         timeSet = (o["timeSet"] as? Bool) ?? false
