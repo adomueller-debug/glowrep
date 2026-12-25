@@ -277,10 +277,14 @@ struct RestDial: View {
                 Ticks(share: left / total)
                     .aspectRatio(1.9, contentMode: .fit)
                     .frame(maxWidth: 300)
-                    .overlay(alignment: .bottom) {
-                        VStack(spacing: 0) {
-                            RestLeft(node: node).scaledFont(size: 56, weight: .semibold).fixedSize()
-                            Text("von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    .overlay {
+                        // Auf dem iPhone SE ist der Bogen flacher: Die Zahl wächst mit ihm, sonst ragt sie über die Striche
+                        GeometryReader { g in
+                            VStack(spacing: 0) {
+                                RestLeft(node: node).scaledFont(size: min(56, max(24, g.size.height * 0.36)), weight: .semibold).fixedSize()
+                                Text("von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         }
                     }
             }

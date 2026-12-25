@@ -76,7 +76,7 @@ struct PlanBoard: View {
         .task(id: "\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await reload() }
         .onChange(of: rehaOn) { _, v in
             guard d.loaded, v != d.reha else { return }
-            engine.saveProfile("S.profile.reha=\(v);syncCopen()")
+            engine.saveProfile("rehaSwitch(\(v));syncCopen()")
             Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
         }
         .modifier(sheets)

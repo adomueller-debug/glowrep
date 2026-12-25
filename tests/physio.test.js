@@ -27,7 +27,7 @@ const assert = require('assert'), path = require('path'), { chromium } = require
   });
   await check('Beschwerden neu eingeschaltet: nur die gewählte Stelle, nicht die Leiste', async p => {
     const r = await p.evaluate(() => { const P = S.profile, on = v => { rehaSwitch(v); buildPrep(); };
-      P.reha = false; delete P.rehaAreas; on(true); const leer = WARM.filter(w => wg(w) === 'r').length; setRehaAreas(L => L.concat('knee')); const neu = P.rehaAreas.slice();
+      P.reha = false; delete P.rehaAreas; if (rehaPicked().length) return ['Auswahl nicht leer']; on(true); const leer = WARM.filter(w => wg(w) === 'r').length; setRehaAreas(L => L.concat('knee')); const neu = P.rehaAreas.slice();
       delete P.rehaAreas; P.reha = true; on(false); on(true); return [leer, neu, rehaLegacy()]; }); // wer den alten Block hatte, behält ihn
     assert.deepStrictEqual(r, [0, ['knee'], true]);
   });

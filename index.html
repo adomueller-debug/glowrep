@@ -1930,9 +1930,9 @@ function exSec(it) {
   if (it.type === 'cardio') return hiNum(it.reps) * 60 + 60;
   const sides = it.side ? 2 : 1;
   const work = it.type === 'iso' ? hiNum(it.reps) * sides + 10 : it.type === 'carry' ? 45 : hiNum(it.reps) * 3 * sides + 15;
-  return it.sets * work + Math.max(0, it.sets - 1) * (it.rest || 0) + 75;
+  return (it.sets + (it.aw || 0)) * work + Math.max(0, (it.sets + (it.aw || 0)) - 1) * (it.rest || 0) + 75;
 }
-function setSec(it) { return it.sets ? (exSec(it) - 75) / it.sets : 0; }
+function setSec(it) { return it.sets ? (exSec(it) - 75) / (it.sets + (it.aw || 0)) : 0; }
 const mins = sec => Math.max(1, Math.round(sec / 60));
 const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + '\u00a0min' : ''}`.trim() : m + '\u00a0min'; };
 function dayDur(key, date) {
@@ -3114,8 +3114,8 @@ function restGo(key, d, s, i, it) {
   if (!s || !s.started || s.finished || d !== today()) { if (TM.over) stopTimer(); return; }
   const g = it && it.ex !== 'copen' && i != null ? ssGroupOf(key, d, s, i) : null;
   if (g) {
-    const n = doneSets(s, it.ex).length, others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
-    if (others.some(x => { const dn = doneSets(s, x.ex).length; return dn < n && dn < x.sets; })) { if (TM.over) stopTimer(); return; }
+    const n = roundSets(s, it.ex), others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
+    if (others.some(x => { const dn = roundSets(s, x.ex); return dn < n && dn < x.sets + (x.aw || 0); })) { if (TM.over) stopTimer(); return; }
     const sec = Math.max(0, ...g.map(j => +itemFor(key, j, d).rest || 0)) || (TRACK[it.ex] || {}).rest || 90;
     startTimer(sec, SS_NAME(g.length)); TM.ex = null; return;
   }
@@ -3129,8 +3129,9 @@ function itemFor(day, idx, date) {
   if (a && (a.lvl === 0 || a.lvl === 3) && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
   // Leichter wegen müder Muskeln nach einer Tour (GW_ENDUR): nur Übungen, deren Hauptmuskel müde ist
   else if (!a && !(ns > 0) && o.sets > 2 && legAdjFor(date, day, o)) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
-  // „Nur 10 Minuten“ (GW_MINI): zwei Übungen im Wechsel, je zwei Sätze, kurze Pause
-  if (a && a.lvl === 4 && o.type !== 'cardio' && o.sets > 2) o = Object.assign({}, o, { sets: 2, adj: 1 });
+  // „Nur 10 Minuten“ (GW_MINI): zwei Übungen im Wechsel, je zwei Sätze, kurze Pause.
+  // Der leichte Satz ist hier einer der zwei: setN() zählt Aufwärmsätze dazu, deshalb bleibt ein Arbeitssatz (aw: 1 für die Dauer)
+  if (a && a.lvl === 4 && o.type !== 'cardio') { const n = Math.min(2, o.sets), f = ((s && s.ex || {})[o.ex] || [])[0], aw = s && s.mini && f && f.w && n > 1 ? 1 : 0; if (aw || n < o.sets) o = Object.assign({}, o, { sets: n - aw, adj: 1 }, aw ? { aw } : {}); }
   const out = restAdj(o);
   // „Weniger Zeit“ (Home, Passt heute nicht): Pausen höchstens 75 s
   const cap = a ? { 3: 75, 4: 60 }[a.lvl] : 0;
@@ -3173,8 +3174,9 @@ window.GW_MINI = {
   },
   // Paare: erst die wichtigste Übung, dazu die nächste für einen anderen Muskel. „Andere Übungen“ nimmt das nächste Paar.
   pairs(k, td) {
-    const s = S.sessions[sidFor(td, k)], hide = new Set((s && s.mini && s.short) || []), L = dayItems(k, td);
-    const O = dayOrder(k, td, s).filter(i => L[i] && L[i].ex !== 'copen' && L[i].type !== 'cardio' && EX[L[i].ex] && (!isSkipped(s, i) || hide.has(slotKey(k, i)))), g = i => groupOf((itemFor0(k, i, td) || L[i]).ex), out = [], seen = new Set();
+    const s = S.sessions[sidFor(td, k)], hide = new Set((s && s.mini && s.short) || []), L = dayItems(k, td), kneeBad = rehaOn() && rehaAreas().some(a => a === 'knee' || a === 'patella');
+    let O = dayOrder(k, td, s).filter(i => L[i] && L[i].ex !== 'copen' && L[i].type !== 'cardio' && EX[L[i].ex] && (!isSkipped(s, i) || hide.has(slotKey(k, i)))), ex = i => (itemFor0(k, i, td) || L[i]).ex, g = i => groupOf(ex(i)), out = [], seen = new Set();
+    if (kneeBad) { const mild = O.filter(i => !kneeHeavy(ex(i))); if (mild.length > 1) O = mild; }   // Knie-Beschwerden: keine Kniebeugen, solange zwei andere da sind
     O.forEach((a, x) => { const R = O.slice(x + 1), b = R.find(j => g(j) !== g(a)); const c = b != null ? b : R[0]; if (c == null) return; const key = a + '-' + c; if (!seen.has(key)) { seen.add(key); out.push([a, c]); } });
     return out;
   },
@@ -3195,7 +3197,7 @@ window.GW_MINI = {
   info() {
     const td = today(), k = dayKeyFor(td), sid = sidFor(td, k), s = S.sessions[sid]; if (!s || !s.mini) return null;
     const a = dayAdj(td, k) || {}, G = []; let nx = null; for (let i = 1; i < 15 && !nx; i++) { const d = addDays(td, i); if (dayTrains(d)) nx = WD[parseISO(d).getDay()]; }
-    const items = ssVis(k, td, s).map(i => { const it = itemFor(k, i, td), warm = !!s.mini.set[it.ex], v = prefill(it, sid, warm ? 1 : 0); G.push(groupOf(it.ex)); return { ex: it.ex, n: EX[it.ex].n, sets: it.sets, reps: String(it.reps || ''), iso: it.type === 'iso', side: !!it.side, warm, kg: it.type === 'w' && num(v.kg) > 0 ? num(v.kg) : null }; });
+    const items = ssVis(k, td, s).map(i => { const it = itemFor(k, i, td), warm = !!s.mini.set[it.ex], v = prefill(it, sid, warm ? 1 : 0); G.push(groupOf(it.ex)); return { ex: it.ex, n: EX[it.ex].n, sets: it.sets + (it.aw || 0), reps: String(it.reps || ''), iso: it.type === 'iso', side: !!it.side, warm, kg: it.type === 'w' && num(v.kg) > 0 ? num(v.kg) : null }; });
     return { title: dayName(k, td), items, groups: [...new Set(G)], ease: !!a.ease, next: nx, more: this.pairs(k, td).length > 1, turn: s.mini.turn, reha: !!s.mini.wskip };
   },
   // „Noch eine Übung“ direkt danach: das Training geht mit der nächsten Übung des Tages weiter
@@ -3510,6 +3512,9 @@ function sessionsSorted() { if (HC.ss) return HC.ss; return HC.ss = Object.entri
 // Aufwärmsätze kommen zu den geplanten Sätzen dazu, sie ersetzen keinen Arbeitssatz (Jonas 2026-12-14)
 function setN(it, arr) { arr = arr || []; return Math.max(it.sets + arr.filter(x => x && x.w).length, arr.length); }
 function doneSets(sess, ex) { return ((sess.ex || {})[ex] || []).filter(x => x && x.d && !x.w); }
+// „Nur 10 Minuten“: Dort ist der leichte Satz einer der geplanten. Zähler, Wechsel und Pausen zählen ihn mit, Bestwerte und Gewichte nicht
+const miniWarm = (sess, ex) => sess && sess.mini ? ((sess.ex || {})[ex] || []).filter(x => x && x.d && x.w).length : 0;
+const roundSets = (sess, ex) => doneSets(sess, ex).length + miniWarm(sess, ex);
 function bestOf(sets, type) {
   if (!sets.length) return null;
   if (type === 'w' || type === 'carry') {
@@ -4374,7 +4379,7 @@ const MON_S = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', '
 const DOW_S = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 function trSess(s) {
   let sets = 0, reps = 0, vol = 0; const ts = [];
-  Object.keys(s.ex || {}).forEach(ex => { const t = (TRACK[ex] || {}).type; doneSets(s, ex).forEach(x => { sets++; const r = num(x.reps) || 0; if (t !== 'iso' && t !== 'cardio') reps += r; if (t === 'w') vol += (num(x.kg) || 0) * r; if (x.ts) ts.push(x.ts); }); });
+  Object.keys(s.ex || {}).forEach(ex => { const t = (TRACK[ex] || {}).type; doneSets(s, ex).forEach(x => { sets++; const r = num(x.reps) || 0; if (t !== 'iso' && t !== 'cardio') reps += r; if (t === 'w') vol += (num(x.kg) || 0) * r; if (x.ts) ts.push(x.ts); }); sets += miniWarm(s, ex); });
   let min = ts.length > 1 ? (Math.max(...ts) - Math.min(...ts)) / 60000 + 3 : sets * 2.5;
   if (s.started && s.finished && s.finished > s.started) min = (s.finished - s.started) / 60000;
   min = Math.round(Math.min(min, 240));
@@ -5440,7 +5445,7 @@ function trainOpenIdx(s, key, d, copen) {
   if (copen || r.length < 2) return r;
   // Supersatz: im Wechsel – innerhalb der Gruppe ist die Übung mit den wenigsten Sätzen dran (A1, B1, A2, B2 …)
   const G = ssGroups(key, d, s); if (!G.length) return r;
-  const cnt = i => s ? doneSets(s, itemFor(key, i, d).ex).length : 0, out = [], seen = new Set();
+  const cnt = i => s ? roundSets(s, itemFor(key, i, d).ex) : 0, out = [], seen = new Set();
   r.forEach(i => {
     if (seen.has(i)) return; const g = G.find(x => x.includes(i));
     const grp = g ? g.filter(j => r.includes(j)).sort((x, y) => cnt(x) - cnt(y) || g.indexOf(x) - g.indexOf(y)) : [i];
@@ -5563,7 +5568,7 @@ const GW = window.GW = {
     const arr = (s.ex || {})[it.ex] || [], n = setN(it, arr), fl = fieldsFor(it.type);
     const lab = setLabels(Array.from({ length: n }, (_, j) => arr[j] || null));
     const rows = Array.from({ length: n }, (_, j) => { const x = arr[j], v = prefill(it, sid, j) || {}; return { lab: lab[j], d: !!(x && x.d), w: !!(x && x.w), v: fl.map(([f]) => v[f] == null ? '' : fmt(v[f], 2)) }; });
-    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: rowPlan(it), fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null, ...GW.before(it, sid, rows, fl) };
+    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: rowPlan(it), fields: fl.map(f => f[1]), rows, sets: it.sets + (it.aw || 0), done: roundSets(s, it.ex), ss: it.ss || null, ...GW.before(it, sid, rows, fl) };
   },
   // Derselbe Satz beim letzten Mal: als Text für den Satz oben und als Werte für den Ziffernblock
   before(it, sid, rows, fl) {
@@ -7150,7 +7155,8 @@ window.GW_QUICK = {
   ask(key) { return !!(window.GLOWREP_SWIFTUI && S.profile.quick && key !== FREE && !Object.values(S.sessions).some(s => s && Object.values(s.ex || {}).some(x => (x || []).some(q => q && q.d)))); },
   // Antworten vor dem ersten Training. xp 1–4 wie in den Fragen, kg nur wenn angegeben. Ohne Angaben startet es ohne Vorschlag.
   first(xp, kg, health) {
-    const P = S.profile, was = P.quick || {}; delete P.quick;
+    const P = S.profile, was = P.quick || {}, td0 = today(), s0 = S.sessions[sidFor(td0, dayKeyFor(td0))], mini = s0 && s0.mini ? { turn: s0.mini.turn, ease: !!(P.dayAdj || {}).ease } : null; delete P.quick;
+    if (mini) GW_MINI.off();   // „Nur 10 Minuten“ danach neu setzen: Plan und Gewichte können sich hier ändern
     if (xp) {
       const e = { 1: '1', 2: '1', 3: '2', 4: '3' }[xp] || '1'; P.exp = e; if (P.plan) P.plan = Object.assign({}, P.plan, { exp: e });
       // Nur ein noch unveränderter Plan passt sich der Erfahrung an, sonst bleiben eigene Änderungen
@@ -7160,7 +7166,7 @@ window.GW_QUICK = {
     const w = num(kg);
     if (w != null && w >= 30 && w <= 250 && w !== bwNow()) P.bw = (P.bw || []).filter(x => x.d !== today()).concat([Object.assign({ d: today(), kg: w, t: Date.now() }, health ? { src: 'health' } : {})]);   // src: Wert aus Health bleibt auf dem iPhone (PRV)
     if (bwNow() != null) { if (P.bwStart == null) P.bwStart = num(bwNow()); if (P.plan && P.bwGoal == null) P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
-    applyPlan(); persist('profile'); S.selDate = today(); liveStart(); dataChanged(); return true;
+    applyPlan(); persist('profile'); if (mini) GW_MINI.on(mini.ease, mini.turn); S.selDate = today(); liveStart(); dataChanged(); return true;
   }
 };
 // warm-up and reha settings (Ziele tab)
@@ -7245,6 +7251,8 @@ function rehaSwitch(on) {
   if (!Array.isArray(P.rehaAreas)) { if (on && !P.rehaOld && !legacy()) P.rehaAreas = []; else if (!on && rehaOn()) P.rehaOld = 1; }
   P.reha = on;
 }
+// Auswahl für die Einstellungen: ohne Liste nur dann die Leiste, wenn der alte Block wirklich galt
+const rehaPicked = () => Array.isArray(S.profile.rehaAreas) || rehaOn() || S.profile.rehaOld || legacy() ? rehaAreas() : [];
 function setRehaAreas(fn) { const a = fn(rehaLegacy() ? ['groin'] : rehaAreas().slice()); S.profile.rehaAreas = a; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 2; syncCopen(); persist('profile'); renderSetup(); }
 
 // plan editor (Ziele tab)
@@ -7930,7 +7938,8 @@ function loggedDay(dt) {
     try { const t = dayType('__lg'), e = dayEmph('__lg'); lt = t === 'Ganzkörper' && e ? t + ' · ' + e : t; } finally { delete DAYS.__lg; } }
   return { lt, n: exs.length, min: trSess(s).min || 0 };
 }
-const dayMin = (k, date) => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k, date).total / 60 / 5) * 5);
+// Ohne Datum: Dauer im Plan. Nächste Woche statt heute, sonst zählt eine Kürzung nur für heute mit
+const dayMin = (k, date) => k === 'Y' ? 60 : Math.max(15, Math.round(dayDur(k, date || addDays(today(), 7)).total / 60 / 5) * 5);
 window.GW_PLAN = {
   // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
   week(off) {
