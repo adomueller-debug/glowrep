@@ -243,8 +243,8 @@ struct FitRows: View {
     }
 }
 
-private extension UINode {
-    var uid: String { str("act") ?? str("label") ?? "" }
+extension UINode {
+    var uid: String { str("act") ?? str("label") ?? str("ex") ?? "" }
 }
 
 // Aufwärmen und Reha: Bild, Name, Bereiche und Dauer. Vor dem Start mit Schalter, sonst mit Stand. Tippen klappt die Übungen auf.
