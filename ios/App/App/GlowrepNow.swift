@@ -494,8 +494,10 @@ enum NowEngine {
     static func phaseMoment(_ p: PhaseState, train: HomeTraining, planned: Bool) -> NowMoment? {
         guard let d = p.today, train.finished == nil else { return nil }
         if d.what == "train", planned {
-            return NowMoment(kind: .phase, label: p.badge, lead: "Heute \(d.min) Minuten ohne Geräte.",
-                             rest: (d.reha ? "Danach deine Reha. " : "") + "Das geht auch im Zimmer.",
+            // Gleiche Dauer wie in der Heute-Kachel, also mit Reha (Jonas 2026-12-25: oben 30, in der Kachel 40 Minuten)
+            let time: String = HomeDuration.text(train.minutes ?? d.min)
+            return NowMoment(kind: .phase, label: p.badge, lead: "Heute \(time) ohne Geräte.",
+                             rest: (d.reha ? "Deine Reha ist schon mitgerechnet. " : "") + "Das geht auch im Zimmer.",
                              meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
         }
         if d.what == "reha" {
@@ -1219,7 +1221,12 @@ final class NowPhrase: ObservableObject {
     private var plain: Set<String> = []
     func newVisit() { plain = [] }
 
+    // Diese Sätze bleiben immer, wie sie sind. Aus „Danach deine Reha“ machte das Modell „Mach zuerst ohne Geräte“
+    // (Jonas 2026-12-25), deshalb gilt das auch für das Programm der Ausnahme.
+    static func mayRephrase(_ m: NowMoment) -> Bool { !m.asks && ![.reward, .sport, .phase].contains(m.kind) }
+
     func line(_ m: NowMoment) -> (String, String, Bool) {
+        guard Self.mayRephrase(m) else { return (m.lead, m.rest, false) }
         let k = id(m)
         if plain.contains(k) { return (m.lead, m.rest, false) }
         guard !UserDefaults.standard.bool(forKey: Self.offKey), let l = lines[k], l.count == 3 else { plain.insert(k); return (m.lead, m.rest, false) }
@@ -1242,7 +1249,7 @@ final class NowPhrase: ObservableObject {
 
     func refine(_ m: NowMoment) async {
         let k = id(m)
-        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), m.kind != .reward, !m.asks, m.kind != .sport else { return }
+        guard lines[k] == nil, !busy.contains(k), !UserDefaults.standard.bool(forKey: Self.offKey), Self.mayRephrase(m) else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         #if canImport(FoundationModels)
