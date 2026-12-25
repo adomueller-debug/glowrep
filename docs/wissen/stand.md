@@ -10,8 +10,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Farben: Light Mode Nebelblau `#4A6A8F` (123), Dark Mode Graphit und unverändert. Farbe zeigt die Tagesform, Orange nur Belastung (115). Glas nur bei Schwebendem.
 - Tage heißen nach Trainingsart, nie A/B/C (`dayName()`, 126).
 - Gewichtskurve: beim Abnehmen nach unten, beim Aufbau nach oben.
-- **Home ist das Vorbild für jede Seite und jedes Blatt** (Jonas 2026-12-24, alle Entwürfe freigegeben 2026-12-25). Bausteine in `GlowrepPageKit.swift`, neue Seiten nur damit bauen: `PageSay` (schwarz = Tatsache, grau = was es heißt; auf Blättern ist der Satz die Frage), `TileGrid`/`ValueTile` (Zahl zuerst, Grafik unten), `PictureTile` (Wahl mit Rahmen), `RowCard`/`LineRow`, `NoteTile`, `SmallPrint`, `SpanPicker`, `SheetClose`; aus `GlowrepPlan.swift` dazu `LineCard`, `RowLine`, `OpenRow`, `SwitchRow`, `DayPills`. Ein Hauptknopf (`NowPrimaryStyle`), darunter höchstens ein Textlink (`PlainLinkStyle`). Einstellungen: nur Titel und graue Strichsymbole. Farbe nur für den heutigen Wert, Vergleich immer mit dem eigenen Normalbereich (`OwnRange`).
+- **Home ist das Vorbild für jede Seite und jedes Blatt** (Jonas 2026-12-24, alle Entwürfe freigegeben 2026-12-25). Bausteine in `GlowrepPageKit.swift`, neue Seiten nur damit bauen: `PageSay` (schwarz = Tatsache, grau = was es heißt; auf Blättern ist der Satz die Frage), `TileGrid`/`ValueTile` (Zahl zuerst, Grafik unten), `PictureTile` (Wahl mit Rahmen), `RowCard`/`LineRow`, `NoteTile`, `SmallPrint`, `SpanPicker`, `SheetClose`; aus `GlowrepPlan.swift` dazu `LineCard`, `RowLine`, `OpenRow`, `SwitchRow`, `DayPills`. Ein Hauptknopf (`NowPrimaryStyle`), darunter höchstens ein Textlink (`PlainLinkStyle`). Einstellungen: nur Titel und graue Strichsymbole. Dafür gibt es `SettingsPage`, `PageRow`, `PickRow` (Menü), `NumberRow`, `TimeRow` und `KeyboardDone`. Farbe nur für den heutigen Wert, Vergleich immer mit dem eigenen Normalbereich (`OwnRange`).
 - Übungsfigur in der iPhone-App: Schieferblau auf hellem Grund, im dunklen Modus kühles Grau, aktive Muskeln orange (`LOOKS` in index.html, gilt für Vorschaubilder, `GW.poster` und die Live-Figur). Die Web-Seite behält ihre Farben.
+- Dunkle Ansicht: Grund schwarz, Karten dunkelgrau, nur der Hauptknopf ist hell. Zweitknöpfe und runde Schließen-Knöpfe nehmen `HomeTile.button`, nie `Glow.soft` (im Dunkeln fast weiß).
 - „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
 
 ## Navigation
@@ -95,6 +96,16 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.
 - Abonnierter Kalender: Plan-Termine und Kurse fallen an den Tagen der Ausnahme aus (`EXDATE`), ihr Programm steht ganztägig da (`calPhase()`). Die Termine erzeugt `buildICS()` in der App, die Supabase-Funktion liefert sie nur aus.
+
+## Einstellungen, Anmelden, Einrichtung
+
+- Jede Einstellung ist eine eigene Seite in `GlowrepSettingsPages.swift` (`SettingsScreen` ist die Übersicht: Training, Alltag, Verbunden, App). `GlowrepSettings.swift` enthält nur noch die Plan-Teile. Bunte Symbol-Kacheln gibt es nicht mehr.
+- Aussehen hell, dunkel oder automatisch: `GlowLook`. `SceneDelegate` setzt den Stil am Fenster, damit auch Blätter folgen.
+- Vorrat je Supplement: `stock:{n,d,b}` mit `suppStock`, `suppLeft`, `suppMerge` (index.html). `suppMerge` rechnet um, bevor das Protokoll gekürzt wird, sonst springt der Vorrat nach oben.
+- „Deine Daten“: Sicherung teilen und einspielen, Trainings als Tabelle (`tableCSV()`), zurücksetzen. Einspielen und Zurücksetzen fragen vorher nach.
+- Erinnerungen enthalten den Wochenrückblick am Sonntag um 18 Uhr (`NowNotes.weekKey`).
+- Laden, Anmelden, Einrichtung, Einführung und Health-Frage stehen in `GlowrepStart.swift`. Die Einrichtung kommt als Knoten `picks` (Schlüssel wie „wzg:muscle“ wählen das Bild) und `trainTiles` aus index.html. Tests: `node tests/einrichtung.test.js`.
+- Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur vor einem Großbuchstaben oder „, sonst bricht es bei „ca. 5“.
 
 ## Apple-KI, Siri, Kamera
 

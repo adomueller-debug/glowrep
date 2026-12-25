@@ -46,31 +46,6 @@ final class GlowTheme: ObservableObject {
     var day: Color { tone.color }
 }
 
-// Kleiner Punkt in der Tagesfarbe (z. B. vor dem Datum auf Home)
-struct DayDot: View {
-    @ObservedObject private var theme = GlowTheme.shared
-    var size: CGFloat = 8
-    var body: some View {
-        Circle().fill(theme.day).frame(width: size, height: size)
-            .animation(.smooth, value: theme.tone)
-    }
-}
-
-// Hauptknopf: Graphit mit weißer Schrift, groß und rund (Liquid Glass ab iOS 26)
-struct InkButtonLabel: View {
-    let title: String
-    var symbol: String? = nil
-    var body: some View {
-        HStack(spacing: 8) {
-            if let s = symbol { Image(systemName: s) }
-            Text(title)
-        }
-        .font(.headline)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-    }
-}
-
 // MARK: - Zoom-Übergänge (ab iOS 18): eine Karte wächst in die Seite hinein, die sie öffnet.
 // Vor iOS 18 bleibt der normale Übergang.
 

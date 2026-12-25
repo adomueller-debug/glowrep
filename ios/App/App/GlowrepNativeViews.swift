@@ -49,117 +49,6 @@ struct NativeRootView: View {
     }
 }
 
-// Einmalige Frage nach Apple Health (nach dem Einrichten bzw. beim ersten Start), jetzt nativ statt Web-Ansicht
-struct HealthPrompt: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var busy = false
-
-    private struct Point: Identifiable {
-        let id = UUID(); let symbol: String; let color: Color; let title: String; let text: String
-    }
-    private let points: [Point] = [
-        Point(symbol: "figure.strengthtraining.traditional", color: .orange, title: "Workouts",
-              text: "Deine Trainings landen in Health und zählen für deine Aktivitätsringe."),
-        Point(symbol: "heart.text.square.fill", color: .pink, title: "Schlaf, Erholung und Belastung",
-              text: "Aus Schlaf, Puls und HRV berechnet celado deine Tageswerte, direkt auf dem iPhone."),
-        Point(symbol: "scalemass.fill", color: .teal, title: "Gewicht",
-              text: "Wird abgeglichen, auch von deiner Waage oder anderen Apps."),
-        Point(symbol: "lock.fill", color: .gray, title: "Du entscheidest",
-              text: "Freigaben änderst du jederzeit in der Health-App."),
-    ]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 22) {
-                    Image(systemName: "heart.fill").symbolA11y("heart.fill")
-                        .font(.system(size: 46))
-                        .foregroundStyle(Color(red: 1, green: 0.18, blue: 0.33))
-                        .frame(width: 92, height: 92)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .shadow(color: .black.opacity(0.10), radius: 12, y: 6)
-                        .padding(.top, 48)
-                    Text("Mit Apple Health verbinden")
-                        .font(.largeTitle.bold())
-                        .multilineTextAlignment(.center)
-                    VStack(alignment: .leading, spacing: 18) {
-                        ForEach(points) { p in
-                            HStack(alignment: .top, spacing: 14) {
-                                Image(systemName: p.symbol).symbolA11y(p.symbol)
-                                    .font(.title2)
-                                    .foregroundStyle(p.color)
-                                    .frame(width: 34)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.title).font(.headline)
-                                    Text(p.text).font(.subheadline).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-                .padding(.horizontal, 28)
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
-            }
-            VStack(spacing: 12) {
-                Button {
-                    busy = true
-                    engine.healthAnswer(true)
-                } label: {
-                    Group {
-                        if busy { ProgressView() } else { Text("Verbinden").fontWeight(.semibold) }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 30)
-                }
-                .glowStyle(prominent: true)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .disabled(busy)
-                Button("Später") { engine.healthAnswer(false) }
-                    .font(.body.weight(.medium))
-                    .disabled(busy)
-            }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 480)
-        }
-        .background(Glow.bg.ignoresSafeArea())
-        .interactiveDismissDisabled()
-    }
-}
-
-// Start: kurz ein Ladekreis. Meldet sich die Web-App nach 12 s nicht (Fehler beim Laden),
-// gibt es eine Erklärung und "Neu laden" statt eines endlosen Kreisels.
-struct LoadingScreen: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @State private var slow = false
-    var body: some View {
-        ZStack {
-            Glow.bg.ignoresSafeArea()
-            if slow {
-                VStack(spacing: 14) {
-                    Image(systemName: "wifi.exclamationmark").symbolA11y("wifi.exclamationmark").font(.system(size: 36)).foregroundStyle(.secondary)
-                    Text("celado lädt nicht").font(.title3.weight(.semibold))
-                    Text("Prüf deine Internetverbindung und versuch es noch einmal.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Neu laden") { slow = false; engine.reload() }
-                        .glowStyle(prominent: true).buttonBorderShape(.capsule).padding(.top, 4)
-                }
-                .padding(32)
-            } else {
-                ProgressView()
-            }
-        }
-        .task(id: slow) {
-            guard !slow else { return }
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
-            if !engine.ready { withAnimation { slow = true } }
-        }
-    }
-}
-
 struct RouteExercise: Identifiable { let id: String; let name: String }
 
 struct MainTabs: View {
@@ -700,37 +589,6 @@ struct TabScreen: View {
     }
 }
 
-// Kopf der Fitness-Seite: Datum klein darüber, „Heute“ groß, rechts der Initialen-Button
-struct TodayHeader: View {
-    let eyebrow: String
-    let title: String
-    let ring: UINode
-    @EnvironmentObject var engine: GlowrepEngine
-    var body: some View {
-        // Ziel-Ring entfällt (Ziele gibt es unter Plan), rechts der Initialen-Button zu den Einstellungen.
-        // Feste Höhe je Zeile, damit die Liste die Texte nicht zusammendrückt (sonst wird „Heute“ abgeschnitten).
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(eyebrow)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: false, vertical: true)
-                // Umbrechen statt mit „…“ abschneiden (schmale iPhones, große Schrift)
-                Text(title)
-                    .font(.largeTitle.bold())
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .layoutPriority(1)
-            Spacer(minLength: 8)
-            InitialsButton()
-        }
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
 struct ToolbarButton: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
@@ -850,7 +708,7 @@ struct SheetScreen: View {
             let shown: [UINode] = now ? nodes.filter { $0.t != "stage" } : nodes
             let hint: String? = SheetSay.hint(shown)
             NodeList(nodes: hint == nil ? shown : Array(shown.dropFirst()), eyebrow: nil, showModeSwitch: false,
-                     head: title.isEmpty ? nil : AnyView(PageSay(fact: SheetSay.fact(title), meaning: hint ?? "")))
+                     head: title.isEmpty ? nil : AnyView(StepHead(step: engine.sheet?.str("sub") ?? "", title: SheetSay.fact(title), hint: hint ?? "")))
         }
     }
 }
@@ -868,84 +726,6 @@ enum SheetSay {
     }
 }
 
-// MARK: - Login
-
-struct LoginScreen: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    // App-Logo aus der Web-App (public/icon-192.png)
-    private static let logo: UIImage? = Bundle.main.url(forResource: "icon-192", withExtension: "png", subdirectory: "public")
-        .flatMap { try? Data(contentsOf: $0) }.flatMap { UIImage(data: $0) }
-
-    var body: some View {
-        let gate = engine.gate
-        // iPhone SE: Kopf klein halten, sonst liegt das Passwortfeld unter der Tastatur (KI-Tester 2026-12-24)
-        let small = UIScreen.main.bounds.height < 700
-        ScrollView {
-            VStack(spacing: 0) {
-                Group {
-                    if let logo = Self.logo {
-                        Image(uiImage: logo).resizable().scaledToFit().accessibilityLabel("Celado")
-                    } else {
-                        Image(systemName: "bolt.heart.fill").resizable().symbolA11y("bolt.heart.fill").scaledToFit().padding(18).foregroundStyle(.orange)
-                    }
-                }
-                .frame(width: small ? 56 : 96, height: small ? 56 : 96)
-                .clipShape(RoundedRectangle(cornerRadius: small ? 13 : 22, style: .continuous))
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-                .padding(.top, small ? 12 : 56)
-
-                Text(gate?.str("title") ?? "celado")
-                    .font(small ? .title.bold() : .largeTitle.bold())
-                    .padding(.top, small ? 10 : 20)
-                if let t = gate?.str("text") {
-                    Text(t).font(.body).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 6)
-                        .padding(.horizontal, 24)
-                }
-
-                VStack(spacing: 0) {
-                    ForEach(Array((gate?.list("fields") ?? []).enumerated()), id: \.offset) { i, f in
-                        if i > 0 { Divider().padding(.leading, 16) }
-                        FieldView(node: f.with(["label": ""]))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 50)
-                    }
-                }
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(.top, small ? 16 : 28)
-
-                if let msg = gate?.str("msg") {
-                    Text(msg).font(.footnote).foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 12)
-                }
-
-                if let submit = gate?.node("submit") {
-                    GlowButton(node: submit.with(["style": "pri"]))
-                        .padding(.top, 20)
-                }
-
-                VStack(spacing: 0) {
-                    ForEach(Array((gate?.list("links") ?? []).enumerated()), id: \.offset) { _, l in
-                        // Mindestens 44 pt hoch (HIG accessibility.md › Controls), vorher nur die Schrifthöhe (~18 pt)
-                        Button { engine.tap(l.str("act")) } label: {
-                            Text(l.str("label") ?? "").frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .font(.subheadline.weight(.medium))
-                    }
-                }
-                .padding(.top, 18)
-            }
-            .padding(.horizontal, 20)
-            .frame(maxWidth: 440)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Glow.bg.ignoresSafeArea())
-    }
-}
-
 // MARK: - Liste aus Bausteinen (wie die Einstellungen-App)
 
 struct Block: Identifiable {
@@ -958,7 +738,7 @@ struct Block: Identifiable {
 
 enum Blocks {
     // ohne Kartenhintergrund
-    static let bareTypes: Set<String> = ["hrEx", "fitrows", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage"]
+    static let bareTypes: Set<String> = ["hrEx", "fitrows", "week", "pills", "planBoard", "planWeek", "planActs", "greet", "title", "chips", "tiles", "stats", "button", "buttons", "text", "muscles", "grid", "pager", "seg", "stage", "picks", "trainTiles"]
     // Einstellungs-Zeilen: hintereinander in EINE Karte
     static let controlTypes: Set<String> = ["menu", "stepper", "select", "toggle", "field", "fieldsRow", "times"]
     static let fieldTypes: Set<String> = ["seg", "field", "select", "sets", "chips", "toggle", "stepper", "menu", "times"]
@@ -1719,6 +1499,8 @@ struct NodeRow: View {
         case "liveCard": LiveCard(node: node)
         case "fitrows": FitRows(node: node)
         case "stats": StatsView(node: node)
+        case "picks": PickList(node: node)
+        case "trainTiles": TrainTiles(node: node)
         case "trend": TrendCard(node: node)
         case "woHead": WoHead(node: node)
         case "woTH": WoTableHead(node: node)
@@ -2228,31 +2010,6 @@ enum DayFocus: String {
         case .rest: return "zzz"
         }
     }
-    var tintName: String {
-        switch self {
-        case .full: return "orange"
-        case .upper, .shoulders: return "blue"
-        case .lower, .legs: return "green"
-        case .back: return "teal"
-        case .chest: return "red"
-        case .arms, .yoga: return "purple"
-        case .activity: return "pink"
-        case .rest: return "gray"
-        }
-    }
-    var color: Color {
-        switch self {
-        case .full: return .orange
-        case .upper, .shoulders: return .blue
-        case .lower, .legs: return .green
-        case .back: return .teal
-        case .chest: return .red
-        case .arms: return .purple
-        case .yoga: return .mint
-        case .activity: return .pink
-        case .rest: return .gray
-        }
-    }
 
     static let groups: [(String, DayFocus)] = [("Rücken", .back), ("Brust", .chest), ("Schultern", .shoulders), ("Arme", .arms), ("Beine", .legs)]
 
@@ -2646,9 +2403,9 @@ struct RingView: View {
     var body: some View {
         let pct = node.num("pct") ?? 0
         ZStack {
-            Circle().stroke(Color.orange.opacity(0.2), lineWidth: line)
+            Circle().stroke(HomeTile.track, lineWidth: line)
             Circle().trim(from: 0, to: max(0.001, pct))
-                .stroke(Color.orange, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .stroke(Glow.ink, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             if size > 40 { Text("\(Int((pct * 100).rounded())) %").font(.caption.weight(.bold)) }
         }
@@ -2744,17 +2501,16 @@ struct DurView: View {
 
 struct StatsView: View {
     let node: UINode
-    static let tints: [Color] = [.orange, .blue, .green, .purple, .pink]
     var body: some View {
         let all = Array(node.list("items").enumerated())
         VStack(spacing: 12) {
-            LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
+            LazyVGrid(columns: Glow.columns(2, spacing: HomeTile.gap), spacing: HomeTile.gap) {
                 ForEach(all.filter { !$0.element.bool("wide") }, id: \.offset) { e in
-                    StatTile(item: e.element, tint: Self.tints[e.offset % Self.tints.count])
+                    StatTile(item: e.element)
                 }
             }
             ForEach(all.filter { $0.element.bool("wide") }, id: \.offset) { e in
-                StatTile(item: e.element, tint: Self.tints[e.offset % Self.tints.count])
+                StatTile(item: e.element)
             }
         }
     }
@@ -2762,22 +2518,19 @@ struct StatsView: View {
 
 struct StatTile: View {
     let item: UINode
-    let tint: Color
     var body: some View {
         let parts = (item.str("big") ?? "").split(separator: "/", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item.str("label") ?? "")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
+        VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(parts.first ?? "").font(.title.bold()).monospacedDigit()
+                Text(parts.first ?? "").scaledFont(size: 26, weight: .semibold).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
-                if parts.count > 1 { Text("/ " + parts[1]).font(.headline).foregroundStyle(.secondary) }
+                if parts.count > 1 { Text("/ " + parts[1]).font(.subheadline).foregroundStyle(.secondary) }
             }
+            Text(item.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .modifier(TileBack())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -3205,7 +2958,7 @@ struct SetRow: View {
         HStack(spacing: 10) {
             Button { engine.tap(node.str("wact")) } label: {
                 Text(node.str("i") ?? "").font(.headline).monospacedDigit().frame(width: 36, height: 36, alignment: .leading)
-                    .foregroundStyle(node.bool("warm") ? AnyShapeStyle(.orange) : done ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(done ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.secondary))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -3739,7 +3492,7 @@ struct PlanDayHeader: View {
             // Symbol und Name klappen den Tag auf und zu; der Wochentag rechts bleibt ein eigenes Menü
             Button { toggle?() } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(f.color)
+                    Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
                         .frame(width: 34, height: 34).background(f.color.opacity(0.16), in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
@@ -3996,7 +3749,7 @@ struct WoTableRow: View {
             Button { engine.tap(node.str("act")) } label: {
                 Text(node.str("label") ?? "")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(warm ? Color.orange : Color.primary)
+                    .foregroundStyle(warm ? Color.secondary : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 34)
                     .contentShape(Rectangle())
             }
@@ -4842,7 +4595,6 @@ struct PlanGenRun: View {
     @State private var start = Date()
     @State private var stage = -1
     @State private var finished = false
-    @ObservedObject private var theme = GlowTheme.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Fact: Identifiable { let id: Int; let stage: Int; let text: String }
@@ -4912,7 +4664,7 @@ struct PlanGenRun: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                                 .foregroundStyle(hot ? Glow.onInk : Color.primary)
-                                .background(hot ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                                .background(hot ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(HomeTile.card), in: Capsule())
                                 .overlay(Capsule().strokeBorder(hot ? Color.clear : Color.primary.opacity(0.08)))
                                 .opacity(!on ? 0.0 : done ? 0.42 : hot ? 1 : 0.9)
                                 .blur(radius: on || reduceMotion ? 0 : 6)
@@ -4948,15 +4700,15 @@ struct PlanGenRun: View {
         .onAppear { start = Date() }
     }
 
-    // „Plan wird erstellt“: ruhiger Graphit-Ring, der sich in der Tagesfarbe füllt (HIG-Prüfung 2026-12-14,
+    // „Plan wird erstellt“: ruhiger Ring, der sich füllt (HIG-Prüfung 2026-12-14,
     // vorher ein glühender oranger Ball mit Unschärfe, der nicht zur Graphit-Welt passte)
     private func orb(progress p: Double, label: String, date: Date) -> some View {
         ZStack {
-            Circle().fill(Color(uiColor: .secondarySystemGroupedBackground))
+            Circle().fill(HomeTile.card)
                 .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
             Circle().stroke(Glow.ink.opacity(0.12), lineWidth: 10).padding(9)
             Circle().trim(from: 0, to: max(0.001, p))
-                .stroke(theme.day, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .stroke(Glow.ink, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(9)
             VStack(spacing: 2) {
@@ -4964,8 +4716,8 @@ struct PlanGenRun: View {
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .contentTransition(.opacity)
-                (Text("\(Int((p * 100).rounded()))").font(.system(size: 40, weight: .bold, design: .rounded))
-                 + Text("%").font(.system(size: 20, weight: .bold, design: .rounded)))
+                (Text("\(Int((p * 100).rounded()))").font(.system(size: 40, weight: .bold))
+                 + Text("%").font(.system(size: 20, weight: .bold)))
                     .foregroundStyle(Glow.ink).monospacedDigit()
             }
             .padding(.horizontal, 22)
@@ -4980,7 +4732,6 @@ struct PlanGenRun: View {
 struct PlanGraph: View {
     let node: UINode
     @State private var reveal: CGFloat = 0
-    @ObservedObject private var theme = GlowTheme.shared
 
     private var down: Bool { node.bool("down") }
     private var weeks: Int { Int(node.num("weeks") ?? 7) }
@@ -5022,19 +4773,19 @@ struct PlanGraph: View {
                 Text(node.str("span") ?? "").font(.subheadline).foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
-                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(theme.day).frame(width: 14, height: 4) }
+                Label { Text("Mit deinem Plan") } icon: { Capsule().fill(Glow.ink).frame(width: 14, height: 4) }
                 Label { Text("Ohne Plan") } icon: { Capsule().stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 14, height: 4) }
             }
             .font(.caption).foregroundStyle(.secondary)
             Chart {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     AreaMark(x: .value("Woche", p.0), yStart: .value("Basis", down ? -0.08 : -0.08), yEnd: .value("Wert", p.1))
-                        .foregroundStyle(LinearGradient(colors: [theme.day.opacity(0.28), theme.day.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .foregroundStyle(LinearGradient(colors: [Glow.ink.opacity(0.28), Glow.ink.opacity(0)], startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.monotone)
                 }
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     LineMark(x: .value("Woche", p.0), y: .value("Wert", p.1), series: .value("Linie", "Plan"))
-                        .foregroundStyle(theme.day)
+                        .foregroundStyle(Glow.ink)
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                         .interpolationMethod(.monotone)
                 }
@@ -5046,7 +4797,7 @@ struct PlanGraph: View {
                 ForEach(Array(milestones.enumerated()), id: \.offset) { _, m in
                     PointMark(x: .value("Woche", m.0 * Double(weeks)), y: .value("Wert", y(at: m.0)))
                         .symbolSize(60)
-                        .foregroundStyle(theme.day)
+                        .foregroundStyle(Glow.ink)
                         // links vom Punkt, weg von der Kurve: lag sonst auf der Linie bzw. unter „+23 % Kraft“ (KI-Tester 2026-12-23)
                         .annotation(position: down ? .bottomLeading : .topLeading, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
@@ -5054,17 +4805,17 @@ struct PlanGraph: View {
                 }
                 PointMark(x: .value("Woche", Double(weeks)), y: .value("Wert", down ? 0.0 : 1.0))
                     .symbolSize(110)
-                    .foregroundStyle(theme.day)
+                    .foregroundStyle(Glow.ink)
                     .annotation(position: down ? .top : .bottom, alignment: .trailing, spacing: 6, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                         // Hintergrundfarbe statt Weiß: im Dunkelmodus ist die Tagesfarbe hell (weiß auf weiß, KI-Tester 2026-12-23)
                         Text(node.str("end") ?? "")
                             .font(.caption.weight(.bold)).foregroundStyle(Color(uiColor: .systemBackground))
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(theme.day, in: Capsule())
+                            .background(Glow.ink, in: Capsule())
                     }
                 if down, let s = node.str("start") {
                     PointMark(x: .value("Woche", 0.0), y: .value("Wert", 1.0))
-                        .symbolSize(50).foregroundStyle(theme.day)
+                        .symbolSize(50).foregroundStyle(Glow.ink)
                         .annotation(position: .bottom, alignment: .leading, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(s).font(.caption.weight(.semibold))
                         }
@@ -5097,392 +4848,6 @@ struct PlanGraph: View {
         .padding(.vertical, 6)
     }
 }
-
-// Zahl, die während der Animation als EIN Text mitzählt (keine Überblendung von zwei Texten)
-struct CountText: View, Animatable {
-    var value: Double
-    let format: (Double) -> String
-    init(value: Double, format: @escaping (Double) -> String) { self.value = value; self.format = format }
-    var animatableData: Double {
-        get { value }
-        set { value = newValue }
-    }
-    var body: some View {
-        Text(format(value))
-            .monospacedDigit()
-            .contentTransition(.identity)
-            .lineLimit(1)
-            .fixedSize()
-    }
-}
-
-// Mini-Vorschau je Tab für Folie 1 (Home, Fitness, Trends, Plan)
-struct TourTabPreview: View {
-    let index: Int
-    @State private var shown = false
-
-    var body: some View {
-        Group {
-            switch index {
-            case 0: home
-            case 1: fitness
-            case 2: trends
-            default: plan
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { withAnimation(.easeOut(duration: 0.7).delay(0.12)) { shown = true } }
-    }
-
-    private var home: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TourPills()
-            TourDay(done: shown)
-        }
-        .frame(maxWidth: 240)
-    }
-
-    private var fitness: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "dumbbell.fill").symbolA11y("dumbbell.fill").font(.subheadline.weight(.bold)).foregroundStyle(Glow.onInk)
-                    .frame(width: 34, height: 34).background(Glow.ink, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Goblet Squat").font(.subheadline.weight(.semibold))
-                    Text("3 × 10 · 40 kg").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            HStack(spacing: 8) {
-                ForEach(0..<3) { i in
-                    Image(systemName: shown && i < 2 ? "checkmark.circle.fill" : "circle").symbolA11y(shown && i < 2 ? "checkmark.circle.fill" : "circle")
-                        .font(.title2)
-                        .foregroundStyle(shown && i < 2 ? Color.green : Color.secondary)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-            }
-        }
-        .frame(maxWidth: 220, alignment: .leading)
-    }
-
-    private var trends: some View {
-        TourTrend(on: shown).frame(maxWidth: 240)
-    }
-
-    private var plan: some View {
-        TourPlan(on: shown, compact: true).frame(maxWidth: 250)
-    }
-}
-
-// Bausteine der Einführung: sehen aus wie die echten Seiten, nur vereinfacht (Beispielwerte)
-struct TourPills: View {
-    var body: some View {
-        HStack(spacing: 6) {
-            pill("moon.fill", .indigo, "47")
-            pill("heart.fill", .green, "64")
-            pill("flame.fill", .orange, "2")
-        }
-    }
-    private func pill(_ sym: String, _ c: Color, _ v: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: sym).symbolA11y(sym).font(.caption.weight(.bold)).foregroundStyle(c)
-            Text(v).font(.subheadline.weight(.bold)).monospacedDigit()
-        }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-    }
-}
-
-struct TourDay: View {
-    let done: Bool
-    var body: some View {
-        let rows: [(String, String, String)] = [("8:00", "Supplements", "Kreatin, Omega 3"), ("17:30", "Ganzkörper", "6 Übungen"), ("23:00", "Ins Bett", "8 h bis 7:00")]
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(r.0).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
-                    Image(systemName: done && i == 0 ? "checkmark.circle.fill" : "circle").symbolA11y(done && i == 0 ? "checkmark.circle.fill" : "circle")
-                        .font(.caption).foregroundStyle(done && i == 0 ? Glow.ink : Color.secondary)
-                        .contentTransition(.symbolEffect(.replace))
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(r.1).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                        Text(r.2).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct TourTrend: View {
-    let on: Bool
-    var body: some View {
-        let vals: [Double] = [0.18, 0.26, 0.24, 0.38, 0.46, 0.58, 0.78]
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                CountText(value: on ? 6 : 0) { "\(Int($0.rounded())) %" }.font(.system(.title, design: .rounded).weight(.bold))
-                Text("stärker als vor 4 Wochen").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            GeometryReader { g in
-                let pts = vals.enumerated().map { i, v in
-                    CGPoint(x: g.size.width * CGFloat(i) / CGFloat(vals.count - 1), y: g.size.height * (1 - (on ? v : v * 0.3)))
-                }
-                ZStack(alignment: .topLeading) {
-                    Path { p in p.addLines(pts) }
-                        .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    if let l = pts.last {
-                        Circle().fill(Glow.bg).overlay(Circle().stroke(Glow.ink, lineWidth: 3)).frame(width: 12, height: 12).position(l)
-                    }
-                }
-            }
-            .frame(height: 90)
-        }
-    }
-}
-
-struct TourPlan: View {
-    let on: Bool
-    var compact = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Fett verlieren, Muskeln aufbauen").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                GeometryReader { g in
-                    Capsule().fill(Glow.ink.opacity(0.15)).overlay(alignment: .leading) {
-                        Capsule().fill(Glow.ink).frame(width: g.size.width * (on ? 0.23 : 0.05))
-                    }
-                }
-                .frame(height: 5)
-                Text("Woche 3 von 13").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(Array([("Mo", "Ganzkörper", "17:30"), ("Mi", "Oberkörper", "17:30"), ("Fr", "Unterkörper", "18:00")].enumerated()), id: \.offset) { i, r in
-                if !compact || i < 2 {
-                    HStack(spacing: 10) {
-                        Text(r.0).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 24)
-                        Text(r.1).font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 6)
-                        if i == 0 && on {
-                            Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.white, .green)
-                        } else {
-                            Text(r.2).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Glow.ink)
-                                .padding(.horizontal, 8).padding(.vertical, 3).background(Glow.ink.opacity(0.12), in: Capsule())
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - App-Einführung nativ (statt der Web-Folien in tour.js)
-
-struct GlowrepTour: View {
-    let short: Bool
-    let done: () -> Void
-    @State private var page = 0
-
-    private struct Slide { let title: String; let text: String; let art: Int }
-    private let all: [Slide] = [
-        Slide(title: "Willkommen bei celado", text: "Vier Bereiche: Home für deinen Tag, Fitness für dein Training, Trends für deine Entwicklung und Plan für Ziele und Trainingsplan.", art: 0),
-        // Texte und Bilder passen zur App seit Dezember 2026 (Jonas 2026-12-15): Home „Dein Tag“, Training mit „Satz fertig“,
-        // Trends als Satz, Plan mit Ziel-Zeile und Woche
-        Slide(title: "Dein Tag auf einen Blick", text: "Oben sagt dir ein Satz, was heute dran ist. Darunter Training, Tagesform, Schlaf, Erholung und Belastung, dazu Supplements und wann du ins Bett solltest.", art: 1),
-        Slide(title: "Sätze in Sekunden", text: "Gewicht mit − und + anpassen, „Satz fertig“ tippen, die Pause läuft als Ring von selbst.", art: 2),
-        Slide(title: "Fortschritt sehen", text: "Trends sagt dir in einem Satz, ob du stärker wirst. Rhythmus und Vergleich wischst du daneben an.", art: 3),
-        Slide(title: "Dein Plan, deine Ziele", text: "Unter Plan steht oben dein Ziel, darunter deine Woche. Tippe ein Training an, um es zu verschieben.", art: 4),
-    ]
-    private var slides: [Slide] { short ? Array(all.prefix(3)) : all }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Button("Überspringen") { done() }
-                    .font(.subheadline.weight(.semibold))
-                    .glowStyle(prominent: false)
-                    .buttonBorderShape(.capsule)
-                    .opacity(page == slides.count - 1 ? 0 : 1)
-            }
-            .padding(.horizontal, 16).padding(.top, 8)
-            TabView(selection: $page) {
-                ForEach(Array(slides.enumerated()), id: \.offset) { i, s in
-                    VStack(spacing: 26) {
-                        TourArt(kind: s.art, active: page == i)
-                            .frame(maxWidth: 330)
-                            .frame(height: 280)
-                        VStack(spacing: 10) {
-                            Text(s.title).font(.title.bold()).multilineTextAlignment(.center)
-                            Text(s.text).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: 400)
-                    }
-                    .padding(.horizontal, 24)
-                    .tag(i)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            HStack(spacing: 7) {
-                ForEach(slides.indices, id: \.self) { i in
-                    Capsule().fill(i == page ? Glow.ink : Color.secondary.opacity(0.3))
-                        .frame(width: i == page ? 20 : 7, height: 7)
-                }
-            }
-            .animation(.spring(duration: 0.3), value: page)
-            .padding(.bottom, 18)
-            Button {
-                if page < slides.count - 1 { withAnimation { page += 1 } } else { done() }
-            } label: {
-                Text(page == slides.count - 1 ? "Los geht’s" : "Weiter").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 30)
-            }
-            .glowStyle(prominent: true)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .frame(maxWidth: 400)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 12)
-        }
-        .background(Glow.bg.ignoresSafeArea())
-        .onChange(of: page) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
-    }
-}
-
-// Kleine bewegte Bilder für die Folien.
-// Kein repeatForever mehr: ein Task schaltet die Zustände einzeln um, und Zahlen zählen
-// als EIN Text hoch (CountText), damit nie alte und neue Ziffern übereinander stehen.
-struct TourArt: View {
-    let kind: Int
-    let active: Bool
-    @State private var on = false
-    @State private var step = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var tabNS
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-            content.padding(20)
-        }
-        .task(id: active) { await run() }
-    }
-
-    private func run() async {
-        var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { on = false; step = 0 }
-        guard active else { return }
-        // Bewegung reduzieren: Endzustand ruhig zeigen, keine Endlosschleife (HIG accessibility.md › Cognitive)
-        if reduceMotion { withTransaction(t) { on = true }; return }
-        if kind == 0 {
-            // Home -> Fitness -> Trends -> Plan, dann wieder von vorn
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1.4))
-                if Task.isCancelled { break }
-                withAnimation(.smooth(duration: 0.45)) { step = (step + 1) % 4 }
-            }
-        } else {
-            try? await Task.sleep(for: .seconds(0.25))
-            while !Task.isCancelled {
-                withAnimation(.easeInOut(duration: 1.4)) { on.toggle() }
-                try? await Task.sleep(for: .seconds(on ? 2.4 : 1.8))
-            }
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch kind {
-        case 0: tabs
-        case 1:
-            VStack(alignment: .leading, spacing: 14) {
-                TourPills()
-                TourDay(done: on)
-            }
-        case 2: sets
-        case 3: TourTrend(on: on)
-        default: TourPlan(on: on)
-        }
-    }
-
-    // Folie 1: oben die Grafik des Bereichs, unten die Leiste, nur der aktive Tab hervorgehoben
-    private var tabs: some View {
-        let t = GlowrepTabBarController.nativeTabs
-        let cur = min(step, t.count - 1)
-        return VStack(spacing: 16) {
-            ZStack {
-                TourTabPreview(index: cur)
-                    .id(cur)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .leading).combined(with: .opacity)))
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 150)
-            .clipped()
-            HStack(spacing: 0) {
-                ForEach(Array(t.enumerated()), id: \.offset) { i, tab in
-                    let sel = i == cur
-                    VStack(spacing: 3) {
-                        Image(systemName: tab.symbol).symbolA11y(tab.symbol).font(.system(size: 18))
-                            .symbolEffect(.bounce, value: sel)
-                        Text(tab.title).font(.system(size: 10, weight: sel ? .semibold : .medium))
-                    }
-                    .foregroundStyle(sel ? Glow.ink : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background {
-                        if sel {
-                            Capsule().fill(Glow.ink.opacity(0.1))
-                                .matchedGeometryEffect(id: "tabSel", in: tabNS)
-                        }
-                    }
-                }
-            }
-            .padding(4)
-            .background(.regularMaterial, in: Capsule())
-        }
-    }
-
-    private var sets: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Image(systemName: "minus").symbolA11y("minus").font(.title3.weight(.bold)).frame(width: 44, height: 44)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                Spacer()
-                VStack(spacing: 2) {
-                    Text("Gewicht · Schritt 2,5").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    CountText(value: on ? 42.5 : 40) { v in
-                        let r = (v * 2).rounded() / 2
-                        return r == r.rounded(.down) ? "\(Int(r)) kg" : "\(Int(r)),5 kg"
-                    }
-                    .font(.system(.title, design: .rounded).weight(.bold))
-                }
-                Spacer()
-                Image(systemName: "plus").symbolA11y("plus").font(.title3.weight(.bold)).foregroundStyle(Glow.onInk).frame(width: 44, height: 44)
-                    .background(Glow.ink, in: Circle())
-                    .scaleEffect(on ? 1 : 0.92)
-            }
-            HStack(spacing: 14) {
-                ZStack {
-                    // Pause als Ring in Graphit/Nebelblau (Orange heißt in celado nur Belastung)
-                    Circle().stroke(Glow.ink.opacity(0.15), lineWidth: 7)
-                    Circle().trim(from: 0, to: on ? 0.95 : 0.1).stroke(Glow.ink, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
-                    CountText(value: on ? 90 : 5) { "\(Int($0.rounded()))" }.font(.caption.weight(.bold)).monospacedDigit()
-                }
-                .frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Satz 3 von 3").font(.subheadline.weight(.semibold))   // zwei Sätze sind im Bild schon abgehakt (KI-Tester)
-                    HStack(spacing: 8) {
-                        ForEach(0..<3) { i in
-                            Image(systemName: (i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle").symbolA11y((i == 0 || (on && i == 1)) ? "checkmark.circle.fill" : "circle")
-                                .font(.title2).foregroundStyle((i == 0 || (on && i == 1)) ? Color.green : Color.secondary)
-                                .contentTransition(.symbolEffect(.replace))
-                        }
-                    }
-                }
-                Spacer()
-            }
-        }
-    }
-}
-
 
 // Puls bei dieser Übung (Jonas 2026-12-16, Bild 2: „veraltet“): heute ein Balken pro Satz, die wachsen beim Öffnen,
 // darunter die letzten Male als ruhige Linie und ein Satz dazu. Herz schlägt leise, Farben ruhig (nur das Herz rot).

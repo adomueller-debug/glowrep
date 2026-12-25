@@ -5632,6 +5632,14 @@ function nativeUIStart(post) {
     // besondere Teile
     if (e.dataset && e.dataset.bk && has(e, 'bkgen')) { try { return Object.assign({ t: 'bkRun' }, JSON.parse(e.dataset.bk)); } catch (x) { } }
     if (e.dataset && e.dataset.pg && (has(e, 'pg') || has(e, 'pr-g'))) { try { return Object.assign({ t: has(e, 'pg') ? 'pgRun' : 'pgGraph' }, JSON.parse(e.dataset.pg)); } catch (x) { } }
+    // Einrichtung und Ziel-Assistent: Antworten als Auswahl mit Bild (Swift PickList). k = „wzg:muscle“ sagt, welche Antwort es ist
+    if ((has(e, 'opts') || has(e, 'sp-grid')) && ctx.kind === 'sheet' && D.querySelector('#sheetIn .prog')) {
+      return { t: 'picks', items: [...e.children].filter(vis).map(b => {
+        const d = Object.entries(b.dataset)[0] || ['', ''], t = b.querySelector('b'), s = b.querySelector('.cap');
+        return { k: d[0] + ':' + d[1], title: one(t || b), sub: s ? one(s) : '', on: b.getAttribute('aria-pressed') === 'true', act: id(b) };
+      }) };
+    }
+    if (has(e, 'pr-days')) return { t: 'trainTiles', items: [...e.querySelectorAll('.prow')].map(r => ({ title: r.dataset.t, sub: r.dataset.s })) };
     if (e.id === 'recCard' && e.dataset.rec) { try { return Object.assign({ t: 'recovery' }, JSON.parse(e.dataset.rec)); } catch (x) { } }
     if (e.dataset && e.dataset.nat) { try { return Object.assign({ t: 'nat', kind: e.dataset.nat }, JSON.parse(e.dataset.json || '{}')); } catch (x) { return SKIP; } }
     if (e.id === 'sync' || (has(e, 'card') && /Als App auf dem iPhone|Erinnerungen aufs iPhone/.test(e.textContent))) return SKIP;
@@ -8169,7 +8177,7 @@ function pgResult() {
   <p class="pr-p pr-up" style="--d:.1s">Abgestimmt auf ${keys.length} Trainingstage pro Woche${focus && S.profile.focus !== 'empty' ? `, Schwerpunkt ${esc(focus)}` : ''} und dein Ziel: ${esc(PG_GOAL[a.goal] || '')}.</p>
   <div class="card pr-g pr-up" style="--d:.15s" data-pg="${esc(JSON.stringify(Object.assign({ span: pgSpan(a) }, g.data)))}"><div class="pr-gh"><b>${g.title}</b><span>${pgSpan(a)}</span></div><div class="pr-leg"><span><i></i>Mit deinem Plan</span><span><i class="no"></i>Ohne Plan</span></div>${g.svg}<div class="pr-note">Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.</div></div>
   <div class="pr-tiles pr-up" style="--d:.25s"><div class="pr-tile"><b class="num" data-cnt="${weeks * keys.length}">0</b><span>Trainings</span></div><div class="pr-tile"><b class="num">${g.down ? '−' : '+'}<span data-cnt="${g.down ? Math.round(g.kg * 10) / 10 : g.str}" style="font:inherit;color:inherit">0</span>${g.down ? ' kg' : ' %'}</b><span>${g.down ? 'Körpergewicht' : 'Kraft'}</span></div><div class="pr-tile"><b class="num">${avg ? mins(avg) + '<small style="font-size:.6em;font-weight:700"> min</small>' : '–'}</b><span>pro Training</span></div></div>
-  <h2 class="pr-up" style="--d:.3s;margin-top:6px">Deine Trainingstage</h2><div class="card pr-up" style="--d:.35s">${keys.map(k => { const d = DAYS[k], first = (d.items[0] || {}).ex; return `<div class="prow" style="grid-template-columns:48px 1fr"><span class="thumb">${first ? figSVG(first) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(dayName(k))}</div><div class="cap">${d.items.length ? `${d.items.length} Übungen · ca. ${fmtMin(dayDur(k).total)}` : 'Noch keine Übungen'}</div></div></div>`; }).join('')}</div>`;
+  <h2 class="pr-up" style="--d:.3s;margin-top:6px">Deine Trainingstage</h2><div class="card pr-days pr-up" style="--d:.35s">${keys.map(k => { const d = DAYS[k], first = (d.items[0] || {}).ex; return `<div class="prow" data-t="${esc(dayName(k))}" data-s="${WD[d.wd]}" style="grid-template-columns:48px 1fr"><span class="thumb">${first ? figSVG(first) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(dayName(k))}</div><div class="cap">${d.items.length ? `${d.items.length} Übungen · ca. ${fmtMin(dayDur(k).total)}` : 'Noch keine Übungen'}</div></div></div>`; }).join('')}</div>`;
   // goals per exercise: reuse the goal assistant's own summary
   _pgRenderGA(); const tmp = document.createElement('div'); tmp.innerHTML = $('#sheetIn').innerHTML;
   tmp.querySelectorAll('.eyebrow,h1').forEach(x => x.remove());

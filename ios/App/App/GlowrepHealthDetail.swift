@@ -1056,8 +1056,8 @@ struct StepButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Glow.onSoft)
-                .frame(width: 46, height: 46).background(Glow.soft, in: Circle()).contentShape(Circle())
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Glow.ink)
+                .frame(width: 46, height: 46).background(HomeTile.button, in: Circle()).contentShape(Circle())
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)

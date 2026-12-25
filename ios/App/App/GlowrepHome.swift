@@ -849,19 +849,6 @@ final class HomeSupps: ObservableObject {
 // Ein Zeitraum für die ganze Trends-Seite
 enum TrendsPeriod { static let key = "glowrep.trends.days" }
 
-enum TrendsBoard {
-    static func fmt(_ m: String, _ v: Double) -> String {
-        switch m {
-        case "min":
-            let x = Int(v.rounded())
-            return x >= 60 ? "\(x / 60) h \(x % 60) m" : "\(x) min"
-        case "vol": return v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v.rounded())) kg"
-        case "kcal": return CoachMath.thousands(v)
-        default: return "\(Int(v.rounded()))"
-        }
-    }
-}
-
 // Kachel als Knopf: leicht kleiner beim Drücken, sonst unverändert
 struct TilePress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
