@@ -2544,29 +2544,24 @@ struct WeekView: View {
         let sported = sport.recent.contains { $0.day == b.id && $0.sport != "spazieren" && $0.minutes >= 10 }
         let done = (d.bool("logged") && f != .rest) || (f == .rest && sported)
         let ring: CGFloat = min(40, ringH)
-        let grow: CGFloat = min(1, max(0, p * 1.4 - 0.2))   // erledigt: der Kreis wächst hinter der Zahl
+        let fill: CGFloat = min(1, max(0, (p - 0.4) * 8))   // erledigt: der Kreis kommt auf wenigen Punkten Scrollweg
         return Button { select(b.id) } label: {
             VStack(spacing: mix(5, 1)) {
                 // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)
                 Text(String((d.str("wd") ?? "").prefix(2)))
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.5)
-                // Der Kreis wächst deckend, die Zahl ist darin hell und außerhalb dunkel: so bleibt sie immer lesbar.
-                // Überblenden machte 23 und 24 mittendrin zu grauen Flecken ohne Zahl (Jonas 2026-12-25, Video).
+                // Der Kreis ist gleich so groß, dass er die ganze Zahl abdeckt, und die Zahl wechselt in einem Schritt von
+                // dunkel auf hell. Langsames Überblenden machte 23 und 24 zu grauen Flecken (Jonas 2026-12-25, Video).
                 dayNumber(d, today: today)
-                    .foregroundStyle(today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
+                    .foregroundStyle(done && fill >= 0.5 ? AnyShapeStyle(Glow.onInk) : today ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.primary))
                     .scaleEffect(mix(1, 0.88))
                     .frame(width: ring, height: mix(numH, ring))
-                    .background { if !done, f != .rest { Circle().strokeBorder(Glow.ink, lineWidth: 1.6).frame(width: ring, height: ring).opacity(p) } }
-                    .overlay {
-                        if done, grow > 0 {
-                            ZStack {
-                                Circle().fill(Glow.ink)
-                                dayNumber(d, today: today).foregroundStyle(Glow.onInk).scaleEffect(mix(1, 0.88))
-                            }
-                            .frame(width: ring, height: ring)
-                            .mask { Circle().scaleEffect(grow) }
-                            .accessibilityHidden(true)
+                    .background {
+                        if done {
+                            Circle().fill(Glow.ink).frame(width: ring, height: ring).opacity(fill)
+                        } else if f != .rest {
+                            Circle().strokeBorder(Glow.ink, lineWidth: 1.6).frame(width: ring, height: ring).opacity(p)
                         }
                     }
                 // Ohne Farben (Jonas 2026-12-14, Entwurf Fitness): Punkt = Training, Ring = andere Sportart,
