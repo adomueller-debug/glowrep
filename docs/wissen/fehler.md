@@ -39,6 +39,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Sehr große Schrift** (110, 116, 117): Schrift ist auf AX3 begrenzt (`accessibility3`); Kacheln dann untereinander.
 - **Nur Farbe als Unterschied** (110, 124, 143): Symbol oder Form dazu.
 - **3D-Figur zugestellt und zu nah** (KI-Tester 2026-12-24): Die Web-Fläche hatte Knöpfe, Hinweise und Muskelbilder für 36 vh, im Live-Training sind es 120–190 pt. Kamera und Beiwerk nach der Flächenhöhe richten (`ST8.small`), auch bei 343 × 120 ansehen.
+- **Vollbild der Figur abgeschnitten** (Jonas 2026-12-25): Die Figur reicht bis an den Rand, ihre Web-Knöpfe und Muskelbilder kannten die Statusleiste und den Schließen-Knopf aus Swift nicht. Die Ränder gibt `StageView.insets` per `GB_STAGE_FULL` an die Webseite; „Schließen“ steht links, die Muskelbilder rechts.
+- **Knopfleiste ohne Grund** (Jonas 2026-12-25): „Tauschen“ und „Entfernen“ lagen direkt auf der Liste. Feste Knopfleisten bekommen `ButtonGround`.
+- **Aufgeklappt ohne Weg zurück** (Jonas 2026-12-25, Satz auf der Übungsseite): Was ein Tipp öffnet, schließt derselbe Tipp wieder, dazu ein sichtbarer Pfeil.
 - **Durchscheinender Ziffernblock** (250): Eingabeflächen über Inhalt immer deckend.
 - **Neue Karte, alte Scroll-Position** (KI-Tester 2026-12-24): beim Kartenwechsel nach oben scrollen (`ScrollToNow`).
 - **Zahlentastatur ohne Ausweg** (2026-12-25): Zahlenfelder haben keine Eingabetaste. Jede Seite damit braucht „Fertig“ über der Tastatur (`KeyboardDone`).
