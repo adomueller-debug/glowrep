@@ -8,12 +8,19 @@ import UserNotifications
 
 struct PhaseKind: Identifiable {
     let id: String, title: String, sub: String, picture: String
-    static let all = [PhaseKind(id: "urlaub", title: "Urlaub", sub: "Übungen ohne Geräte", picture: "sport_schwimmen"),
+    static let all = [PhaseKind(id: "urlaub", title: "Urlaub", sub: "Übungen ohne Geräte", picture: "urlaub_sommer"),
                       PhaseKind(id: "reise", title: "Unterwegs", sub: "Kurz und überall", picture: "sport_wandern"),
                       PhaseKind(id: "krank", title: "Krank", sub: "Pause, dann sanft", picture: "sport_yoga"),
                       PhaseKind(id: "verletzt", title: "Verletzt", sub: "Rest weiter trainieren", picture: "sport_kampfsport"),
                       PhaseKind(id: "auszeit", title: "Auszeit", sub: "Einfach mal nichts", picture: "")]
     static func of(_ id: String) -> PhaseKind { all.first { $0.id == id } ?? all[0] }
+    // Urlaub: November bis März und bei Ski die Schneelandschaft, sonst Palme und Meer. Monat des ersten Tages, ohne Angabe heute.
+    func image(from: String = "", sport: String = "") -> String {
+        guard id == "urlaub" else { return picture }
+        let day: String = from.isEmpty ? GlowrepShared.day(Date()) : from
+        let month: Int = Int(day.dropFirst(5).prefix(2)) ?? 6
+        return sport == "ski" || month >= 11 || month <= 3 ? "urlaub_winter" : "urlaub_sommer"
+    }
     // „So sieht dein Urlaub aus“
     static func headline(_ id: String) -> String {
         switch id {
@@ -195,7 +202,7 @@ struct PhaseSheet: View {
     // Was kommt zuerst? Nur, wenn es neben der Sportart noch Training oder Reha gibt
     @ViewBuilder private var ordering: some View {
         PageSay(fact: "Was kommt zuerst?", meaning: "So läuft jeder Tag, bis du etwas änderst.")
-        FlowOrderList(items: $flow, sub: orderSub)
+        FlowOrderList(items: $flow, bare: true, sub: orderSub)
         SmallPrint("Zieh eine Zeile an den Strichen nach oben oder unten. Tippe auf die Tageszeit, um sie zu ändern.")
         if order == "'any'" { SmallPrint("Bisher ist dir die Reihenfolge egal. Mit „Übernehmen“ gilt diese hier.") }
         if flow.contains(where: { $0.kind == .train }) {
@@ -242,7 +249,7 @@ struct PhaseSheet: View {
         TileGrid {
             ForEach(PhaseKind.all.filter { !$0.picture.isEmpty }) { k in
                 Button { go(k.id) } label: {
-                    PictureTile(title: k.title, sub: k.sub) { Image(k.picture).resizable().scaledToFit().padding(12) }
+                    PictureTile(title: k.title, sub: k.sub) { Image(k.image()).resizable().scaledToFit().padding(12) }
                 }
                 .buttonStyle(TilePress())
             }
@@ -526,7 +533,7 @@ struct PhaseCard: View {
     private func running(_ s: PhaseState) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                let pic: String = PhaseKind.of(s.kind).picture
+                let pic: String = PhaseKind.of(s.kind).image(from: s.from, sport: s.sport ?? "")
                 if !pic.isEmpty { RowPicture(name: pic) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.active ? s.until : "\(s.label) geplant").font(.headline).fixedSize(horizontal: false, vertical: true)

@@ -24,6 +24,7 @@ extension FlowItem {
 struct FlowOrderList: View {
     @Binding var items: [FlowItem]
     var off: Set<String> = []
+    var bare = false        // Programm ohne Geräte (Ausnahme)
     let sub: (FlowItem) -> String
     @EnvironmentObject var engine: GlowrepEngine
     @AppStorage(MuscleFigure.key) private var figure = "auto"
@@ -83,7 +84,7 @@ struct FlowOrderList: View {
         HStack(spacing: 10) {
             Text("\(i + 1)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 .accessibilityHidden(true)
-            RowPicture(name: x.picture(MuscleFigure.resolve(figure)), size: 44)
+            RowPicture(name: bare && x.kind == .train ? TrainingPicture.full(gear: false) : x.picture(MuscleFigure.resolve(figure)), size: 44)
             // Tageszeit daneben, wenn der Name ganz hineinpasst, sonst darunter: nie mitten im Wort umbrechen (iPhone SE)
             ViewThatFits(in: .horizontal) {
                 if !large {
@@ -192,7 +193,7 @@ struct FlowDaySheet: View {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Was machst du heute zuerst?", meaning: "Morgen gilt wieder deine Reihenfolge.")
                     if items.contains(where: { !off.contains($0.id) }) {
-                        FlowOrderList(items: $items, off: off) { x in x.kind == .act || x.minutes <= 0 ? "" : HomeDuration.short(x.minutes) }
+                        FlowOrderList(items: $items, off: off, bare: phase) { x in x.kind == .act || x.minutes <= 0 ? "" : HomeDuration.short(x.minutes) }
                         SmallPrint("Zieh eine Zeile an den Strichen nach oben oder unten. Tippe auf die Tageszeit, um sie zu ändern.")
                     }
                     HomeSectionTitle(text: "Heute weglassen")

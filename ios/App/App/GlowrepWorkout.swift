@@ -1640,7 +1640,7 @@ struct VariantPicker: View {
                     }
                 }
                 .padding(16)
-                Text("Der Wechsel gilt für heute. Danach kannst du ihn für den Plan übernehmen.")
+                Text("Der Wechsel gilt für heute. Übungen aus deinem Plan kannst du danach dauerhaft ändern.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 24)
             }
             .background(Glow.bg.ignoresSafeArea())

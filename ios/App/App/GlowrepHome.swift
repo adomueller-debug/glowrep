@@ -430,7 +430,7 @@ final class HomeTraining: ObservableObject {
     @Published var left = false         // heute wurde etwas weggelassen: Weg zum Zurückholen zeigen
     // „Ganzkörper“ statt „Ganzkörper ohne Geräte“ (Jonas 2026-12-25)
     var name: String? { title?.replacingOccurrences(of: " ohne Geräte", with: "") }
-    var part: HomeTodayInfo.Picture { let p = HomeSculpture.pick(muscles); return gear ? .object(p.gear) : .sculpture(p) }
+    var part: HomeTodayInfo.Picture { HomeSculpture.pick(muscles).training(gear: gear) }
     func picture(_ sex: String) -> String {
         switch part {
         case .object(let n): return n
@@ -625,9 +625,9 @@ struct ScorePills: View {
     }
 }
 
-// Kopf von Home beim Scrollen (Entwurf A „Ein Kopf“, Jonas 2026-12-25): links der Moment, rechts die drei Werte,
-// immer in einer Zeile. Wird es eng (iPhone SE, große Schrift), wird der Text kürzer, die Werte bleiben ganz:
-// „Urlaub, noch 6 Tage“, „Urlaub, 6 Tage“, „Urlaub“, zuletzt nur die Werte.
+// Kopf von Home beim Scrollen (Entwurf A „Ein Kopf“, Jonas 2026-12-25): links der Moment, dann die drei Werte und das Profil,
+// immer in einer Zeile. Wird es eng, wird der Text kürzer, Werte und Profil bleiben ganz:
+// „Urlaub, noch 6 Tage“, „Urlaub, 6 Tage“, etwas kleinere Schrift, „Urlaub“, zuletzt nur Werte und Profil.
 struct HomeHeadRow: View {
     let label: String
     @ObservedObject private var coach = GlowrepCoach.shared
@@ -635,9 +635,9 @@ struct HomeHeadRow: View {
     private var short: String { label.replacingOccurrences(of: ", noch ", with: ", ") }
     private var first: String { label.components(separatedBy: ", ").first ?? label }
 
-    private func row(_ text: String) -> some View {
+    private func row(_ text: String, font: Font = .subheadline) -> some View {
         HStack(spacing: 0) {
-            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).fixedSize()
+            Text(text).font(font.weight(.semibold)).foregroundStyle(.primary).fixedSize()
                 .accessibilityLabel(label)
             Spacer(minLength: 8)
             ScorePills(t: coach.today, spacing: 5)
@@ -645,12 +645,20 @@ struct HomeHeadRow: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(label)
-            row(short)
-            row(first)
-            ScorePills(t: coach.today, spacing: 5).frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                row(label)
+                row(short)
+                row(short, font: .footnote)
+                row(first)
+                // sehr große Schrift: die Werte wachsen nur so weit, dass das Profil daneben Platz hat
+                ScorePills(t: coach.today, spacing: 5)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            InitialsButton(size: 32)
         }
+        .padding(.horizontal, 4)   // gleiche Kanten wie Datum und Profil ganz oben
     }
 }
 
