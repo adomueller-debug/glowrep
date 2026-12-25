@@ -99,7 +99,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Stehen Sport und Training (oder Reha) an einem Tag, sagt Home, was zuerst kommt: groß steht, was jetzt dran ist, darunter „Danach …“ mit „Starten“ oder Kreis zum Abhaken. Rechnen in `GW_FLOW` (index.html), Sätze in `GlowrepFlowSay.swift` (nur Foundation), Ansichten in `GlowrepFlow.swift`.
 - Ausnahme: ohne Wahl Sport morgens, Training nachmittags, Reha direkt danach. Beim Einrichten fragt ein dritter Schritt „Was kommt zuerst?“ (ziehen, Tageszeit antippen, „Reihenfolge egal“). Gespeichert in `S.profile.phase.flow`.
-- Alltag: die Uhrzeit entscheidet, ohne Uhrzeit das Training. „Ab jetzt immer so“ gilt je Kombination (`S.profile.flow['padel+train']`).
+- Alltag: die Uhrzeit entscheidet, ohne Uhrzeit das Training. „Ab jetzt immer so“ gilt je Kombination samt Tageszeit einer festen Uhrzeit (`S.profile.flow['padel@a+train']`).
 - „Passt heute nicht?“ öffnet in der Ausnahme „Was machst du heute zuerst?“, im Alltag ist das eine Zeile im bisherigen Blatt. Nur heute: `S.profile.flows[Tag]`, auch Weggelassenes, das sich dort zurückholen lässt.
 - Reha direkt nach dem Training zählt zum Training (eine Zeile, eine Dauer), sonst ist sie ein eigener Punkt.
 - Harter Tag: ab 4 Sätze-Äquivalenten aufgezeichnetem Sport heute (Ski ohne Pulswerte etwa 4 Stunden) schlägt Home in der Ausnahme eine kurze Fassung vor (Oberkörper oder Beine, je nachdem, was müde ist). Nur auf Tipp, abschaltbar. Der Vorschlag kommt aus Health und wird nie gespeichert.

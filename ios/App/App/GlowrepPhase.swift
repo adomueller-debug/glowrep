@@ -162,7 +162,7 @@ struct PhaseSheet: View {
                     SheetClose { dismiss() }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { withAnimation(.snappy) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { if step == 2, order != "'any'" { order = FlowItem.js(flow) }; withAnimation(.snappy) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
                 }
             }
@@ -197,6 +197,7 @@ struct PhaseSheet: View {
         PageSay(fact: "Was kommt zuerst?", meaning: "So läuft jeder Tag, bis du etwas änderst.")
         FlowOrderList(items: $flow, sub: orderSub)
         SmallPrint("Zieh eine Zeile an den Strichen nach oben oder unten. Tippe auf die Tageszeit, um sie zu ändern.")
+        if order == "'any'" { SmallPrint("Bisher ist dir die Reihenfolge egal. Mit „Übernehmen“ gilt diese hier.") }
         if flow.contains(where: { $0.kind == .train }) {
             LineCard { SwitchRow(title: "Nach einem harten Tag kürzer", sub: "celado schlägt es vor, du entscheidest", on: $hard) }
         }

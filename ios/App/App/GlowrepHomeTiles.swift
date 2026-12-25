@@ -115,14 +115,15 @@ struct HomeTodayInfo: Equatable {
         // Reihenfolge des Tages: groß steht, was jetzt dran ist
         let running: Bool = train.started != nil && train.finished == nil
         if !running, let f = train.flow, let x = f.main(said: said, running: false), !x.done {
-            let len: String = HomeDuration.short(f.hard?.minutes ?? x.minutes) + (x.plus ? " mit Reha" : "")
+            let cut: FlowCut? = said ? f.hard : nil   // Vorschlag nur zusammen mit seinem Satz und Knopf
+            let len: String = HomeDuration.short(cut?.minutes ?? x.minutes) + (x.plus ? " mit Reha" : "")
             switch x.kind {
             case .act:
                 return HomeTodayInfo(picture: .object(image(x.sport)), title: x.title, info: x.info(phase: f.phase), goto: .training)
             case .reha:
                 return HomeTodayInfo(picture: .object("sport_yoga"), title: x.name, info: len, goto: .training)
             case .train:
-                if let c = f.hard { return HomeTodayInfo(picture: .sculpture(c.area == "up" ? .bauch : .beine), title: c.title, info: len, goto: .training) }
+                if let c = cut { return HomeTodayInfo(picture: .sculpture(c.area == "up" ? .bauch : .beine), title: c.title, info: len, goto: .training) }
                 return HomeTodayInfo(picture: train.part, title: x.name, info: x.time.map { FlowSay.clock($0) + ", " + len } ?? len, goto: .training)
             }
         }

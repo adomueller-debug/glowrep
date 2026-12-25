@@ -84,16 +84,22 @@ struct FlowOrderList: View {
             Text("\(i + 1)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 .accessibilityHidden(true)
             RowPicture(name: x.picture(MuscleFigure.resolve(figure)), size: 44)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(x.name).font(.body.weight(.semibold))
-                let s: String = sub(x)
-                if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(.secondary) }
-                if large { slotMenu(i, x) }
+            // Tageszeit daneben, wenn der Name ganz hineinpasst, sonst darunter: nie mitten im Wort umbrechen (iPhone SE)
+            ViewThatFits(in: .horizontal) {
+                if !large {
+                    HStack(spacing: 10) {
+                        label(x).fixedSize()
+                        Spacer(minLength: 0)
+                        slotMenu(i, x)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    label(x).fixedSize(horizontal: false, vertical: true)
+                    slotMenu(i, x)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !large { slotMenu(i, x) }
             Image(systemName: "line.3.horizontal").font(.body.weight(.medium)).foregroundStyle(.secondary)
                 .frame(width: 36, height: 60).contentShape(Rectangle())
                 .highPriorityGesture(pull(x))
@@ -103,6 +109,15 @@ struct FlowOrderList: View {
         }
         .padding(.vertical, 8)
         .frame(minHeight: 72)
+    }
+
+    private func label(_ x: FlowItem) -> some View {
+        let s: String = sub(x)
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(x.name).font(.body.weight(.semibold))
+            if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .multilineTextAlignment(.leading)
     }
 
     private func pull(_ x: FlowItem) -> some Gesture {
@@ -167,7 +182,7 @@ struct FlowDaySheet: View {
     @State private var items: [FlowItem] = []
     @State private var off: Set<String> = []
     @State private var phase = false
-    @State private var locked = false       // Training läuft oder ist fertig: nur noch Sport umstellen
+    @State private var locked = false       // heute schon angefangen: nur noch Sport weglassen
     @State private var short = false
     @State private var busy = false
 
@@ -188,7 +203,7 @@ struct FlowDaySheet: View {
                                 .disabled(fixed).opacity(fixed ? 0.4 : 1)
                         }
                     }
-                    if locked { SmallPrint("Dein Training hat schon begonnen, deshalb bleibt es heute stehen.") }
+                    if locked { SmallPrint("Du hast heute schon angefangen, deshalb bleiben Training und Reha stehen.") }
                     if short || more != nil {
                         LineCard {
                             if short { OpenRow(title: "Doch das ganze Training", sub: "Heute steht die kurze Fassung", symbol: "arrow.uturn.backward") { run("GW_FLOW.short(false)") } }

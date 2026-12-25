@@ -64,7 +64,7 @@ test('Alltag: ohne Uhrzeit bleibt das Training zuerst; nur Training oder nur Spo
 });
 test('Alltag: umgestellte Reihenfolge zeigt keine Uhrzeit, die ihr widerspricht', async p => {
   const r = await p.evaluate(`(() => { ${PADEL()} S.profile.cal.wk = '18:00'; const a = GW_FLOW.today().items.map(i => i.time); GW_FLOW.set([{k:'padel',t:'a'},{k:'train',t:'a'}], [], true); return [a, GW_FLOW.today().items.map(i => [i.k, i.time]), Object.keys(S.profile.flow)]; })()`);
-  assert.deepStrictEqual(r, [['18:00', '19:00'], [['padel', null], ['train', null]], ['padel+train']]);
+  assert.deepStrictEqual(r, [['18:00', '19:00'], [['padel', null], ['train', null]], ['padel@a+train@a']]);
 });
 test('Alltag: Training heute weglassen und zurückholen', async p => {
   const r = await p.evaluate(`(() => { ${PADEL()} const k = dayKeyFor(today()), A = GW_FLOW.edit().items.map(x => ({ k: x.k, t: x.t })); GW_FLOW.set(A, ['train'], false); const a = dayKeyFor(today()), n = GW_FLOW.edit().items.length; GW_FLOW.set(A, [], false); return [a, n, dayKeyFor(today()) === k, ${L}]; })()`);
@@ -96,6 +96,36 @@ test('Erinnerung ans Training passt zur Tageszeit, sonst gilt die Uhrzeit aus de
 test('Vorschau fürs Blatt: Dinge des Urlaubs mit Reihenfolge, ohne Sport und Reha keine Frage', async p => {
   const r = await p.evaluate(`(() => { const q = x => GW_FLOW.plan(Object.assign({ kind: 'urlaub', from: today(), to: addDays(today(), 6), train: 2, min: 30, reha: true, sp: 'ski' }, x)); return [q({}).map(i => [i.k, i.t, i.days]), q({ sp: null }).length, q({ reha: false, sp: null }).length, q({ flow: [{ k: 'reha', t: 'm' }, { k: 'train', t: 'a' }] }).map(i => i.k + ':' + i.t)]; })()`);
   assert.deepStrictEqual(r, [[['ski', 'm', 7], ['train', 'n', 2], ['reha', 'd', r[0][2][2]]], 2, 1, ['ski:m', 'reha:m', 'train:a']]);
+});
+test('Reha schon abgehakt: Training und Reha bleiben stehen, Ski lässt sich weglassen', async p => {
+  const r = await p.evaluate(`(() => { ${HOL("flow:[{k:'reha',t:'m'},{k:'ski',t:'m'},{k:'train',t:'a'}]")} const s = phaseSess(today()); s.wadd.forEach(w => { s.warm[w.ex] = 1; }); const A = GW_FLOW.edit(); GW_FLOW.set(A.items, ['train', 'ski'], false); return [A.locked, GW_FLOW.edit().off, phaseWhat(today())]; })()`);
+  assert.deepStrictEqual(r, [true, ['ski'], 'train']);
+});
+test('kurze Fassung ohne Reha gerechnet, wenn Reha ein eigener Punkt ist', async p => {
+  const r = await p.evaluate(`(() => { ${HOL("flow:[{k:'reha',t:'m'},{k:'ski',t:'m'},{k:'train',t:'a'}]")} ${SKI(320)} const c = GW_FLOW.today().cut.min; GW_FLOW.short(true); return [c, GW_FLOW.today().items.find(x => x.k === 'train').min]; })()`);
+  assert.strictEqual(r[0], r[1]);
+});
+test('Erinnerung kommt nie vor dem Sport, der zuerst dran ist', async p => {
+  const r = await p.evaluate(`(() => { ${PADEL()} GW_FLOW.set([{k:'padel',t:'a'},{k:'train',t:'a'}], [], false); const a = GW_FLOW.at(today()); delete S.profile.flows; ${HOL("flow:[{k:'ski',t:'m'},{k:'train',t:'d'},{k:'reha',t:'d'}]")} return [a, GW_FLOW.at(addDays(today(), 1))]; })()`);
+  assert.deepStrictEqual(r, ['20:30', '15:00']);
+});
+test('neue Reihenfolge im Urlaubsblatt gilt auch heute, eine ältere „nur heute“ fällt weg', async p => {
+  assert.deepStrictEqual(await p.evaluate(`(() => { ${HOL()} GW_FLOW.set([{k:'train',t:'m'},{k:'reha',t:'d'},{k:'ski',t:'n'}], [], false); ${HOL("flow:[{k:'ski',t:'m'},{k:'train',t:'n'},{k:'reha',t:'d'}]")} return ${L}; })()`), ['ski:m', 'train:n']);
+});
+test('nach dem Ende der Ausnahme bleibt kein Rest, vorher weggelassenes Plan-Training ist wieder da', async p => {
+  const r = await p.evaluate(`(() => { ${HOL()} GW_FLOW.set(GW_FLOW.edit().items, ['train'], false); GW_PHASE.end(); const a = [GW_FLOW.edit().off, dayKeyFor(today())];
+    ${PADEL()} GW_FLOW.set(GW_FLOW.edit().items, ['train'], false); const b = dayKeyFor(today()); ${HOL()} GW_PHASE.end(); return [a, b, dayKeyFor(today()), GW_FLOW.edit().off]; })()`);
+  assert.deepStrictEqual(r, [[[], 'A'], 'R', 'A', []]);
+});
+test('nur umstellen lässt einzeln weggelassene Reha-Übungen weg', async p => {
+  assert.strictEqual(await p.evaluate(`(() => { ${HOL()} const s = phaseSess(today()), x = s.wadd[0].ex; s.wskip = { [x]: 1 }; GW_FLOW.set([{k:'train',t:'m'},{k:'reha',t:'d'},{k:'ski',t:'n'}], [], false); return !!(phaseSess(today()).wskip || {})[x]; })()`), true);
+});
+test('Alltag: zurückgeholtes Training behält Uhrzeit und Verschiebung', async p => {
+  const r = await p.evaluate(`(() => { const d = today(), b = addDays(d, 1); moveDay(d, b); moveDay(d, addDays(d, 2)); ${PADEL()} S.profile.ovt = { [d]: '18:00' }; const st = () => JSON.stringify([S.profile.ovr, S.profile.ovm, S.profile.ovt].map(x => Object.entries(x || {}).sort())), a = st(), k = dayKeyFor(d); GW_FLOW.set(GW_FLOW.edit().items, ['train'], false); const off = dayKeyFor(d); GW_FLOW.set(GW_FLOW.edit().items, [], false); return [k in DAYS, off, st() === a]; })()`);
+  assert.deepStrictEqual(r, [true, 'R', true]);
+});
+test('gespeicherte Reihenfolge gilt nicht, wenn Padel zu einer anderen Tageszeit ist', async p => {
+  assert.deepStrictEqual(await p.evaluate(`(() => { ${PADEL()} GW_FLOW.set([{k:'train',t:'n'},{k:'padel',t:'a'}], [], true); ${PADEL('09:00')} return GW_FLOW.today().items.map(i => i.k + ' ' + i.time); })()`), ['padel 09:00', 'train null']);
 });
 test('alte Einträge „nur heute“ werden aufgeräumt', async p => {
   assert.deepStrictEqual(await p.evaluate(`(() => { ${HOL()} S.profile.flows = { '2026-10-01': { L: [], off: [] } }; GW_FLOW.set([{k:'ski',t:'m'},{k:'train',t:'n'},{k:'reha',t:'d'}], [], false); return Object.keys(S.profile.flows); })()`), ['2026-12-21']);

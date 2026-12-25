@@ -909,8 +909,11 @@ struct NowHome: View {
                 quiet("Nicht im Studio", .secondary) { studio.leave() }
             }
             // Widersprechen, wenn das Leben dazwischenkommt
-            if m.kind == .flow || train.left || [.training, .open, .gym, .phase].contains(m.kind), train.started == nil, train.finished == nil {
-                quiet("Passt heute nicht?") { if train.left || train.flow?.phase == true { order = true } else { adjust = true } }
+            let fresh: Bool = train.started == nil && train.finished == nil
+            let running: Bool = train.started != nil && train.finished == nil
+            if fresh ? (m.kind == .flow || train.left || [.training, .open, .gym, .phase].contains(m.kind)) : (!running && (m.kind == .flow || train.left)) {
+                // nach dem Training geht es nur noch um den Sport: gleich zur Reihenfolge
+                quiet("Passt heute nicht?") { if !fresh || train.left || train.flow?.phase == true { order = true } else { adjust = true } }
             }
         }
     }
