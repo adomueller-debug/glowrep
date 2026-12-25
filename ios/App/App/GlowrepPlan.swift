@@ -380,10 +380,10 @@ struct AddTrainingDay: View {
     @State private var own = ""
     @State private var wd: Int
 
-    private static let kinds: [(String, String, String)] = [
-        ("Ganzkörper", "Von allem etwas", "geraet_rack"), ("Oberkörper", "Brust, Rücken, Arme", "geraet_kurzhanteln"),
+    private static var kinds: [(String, String, String)] { [
+        ("Ganzkörper", "Von allem etwas", TrainingPicture.full(gear: true)), ("Oberkörper", "Brust, Rücken, Arme", "geraet_kurzhanteln"),
         ("Beine", "Oberschenkel und Po", "geraet_beinpresse"), ("Push", "Brust, Schultern, Trizeps", "geraet_bank"),
-        ("Pull", "Rücken und Bizeps", "geraet_latzug"), ("Arme", "Bizeps und Trizeps", "geraet_szstange")]
+        ("Pull", "Rücken und Bizeps", "geraet_latzug"), ("Arme", "Bizeps und Trizeps", "geraet_szstange")] }
 
     init(free: [Int], add: @escaping (Int, String) -> Void) {
         self.free = free; self.add = add
@@ -706,9 +706,9 @@ struct TemplateSheet: View {
     private struct Row: Identifiable { let id: Int; let wd: Int; let title: String; let n: Int }
 
     // Bild und kurzer Satz je Vorlage
-    private static let look: [String: (HomeSculpture?, String, String)] = [
-        "full": (.ganz, "", "Jeden Tag alles"), "ul": (.brust, "", "Im Wechsel"), "ppl": (nil, "geraet_bank", "Drücken, ziehen, Beine"),
-        "lower": (.beine, "", "Schwerpunkt unten"), "upper": (.schulter, "", "Schwerpunkt oben"), "empty": (nil, "geraet_szstange", "Selbst bauen")]
+    private static var look: [String: (HomeSculpture?, String, String)] { [
+        "full": (nil, TrainingPicture.full(gear: true), "Jeden Tag alles"), "ul": (.brust, "", "Im Wechsel"), "ppl": (nil, "geraet_bank", "Drücken, ziehen, Beine"),
+        "lower": (.beine, "", "Schwerpunkt unten"), "upper": (.schulter, "", "Schwerpunkt oben"), "empty": (nil, "geraet_szstange", "Selbst bauen")] }
 
     var body: some View {
         NavigationStack {

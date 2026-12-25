@@ -5927,7 +5927,9 @@ window.GB_STAGE = function (id, own) {
   if (!w) {
     w = D.createElement('div'); w.id = 'stageOnly'; D.body.appendChild(w);
     const st = D.createElement('style');
-    st.textContent = 'body.stage-only>*:not(#stageOnly){display:none!important}html,body.stage-only{background:transparent!important;overflow:hidden}#stageOnly{position:fixed;inset:0}#stageOnly .stage{position:absolute;inset:0;margin:0;border-radius:0;height:auto;max-height:none;aspect-ratio:auto}#stageOnly .stage{background:transparent}@media (prefers-color-scheme:light){#stageOnly .g3-btns button{background:rgba(255,255,255,.86);color:#4B6B91;box-shadow:none}#stageOnly .g3-btns button[aria-pressed="true"]{background:#4B6B91;color:#fff}#stageOnly .g3-ph{background:rgba(255,255,255,.86)}#stageOnly .g3-ph i{color:#4B6B91}#stageOnly .g3-ph span{color:#1C1C1E}#stageOnly .mmap{border-color:rgba(75,107,145,.22);background:rgba(255,255,255,.7)!important}#stageOnly .mmap span{color:rgba(60,60,67,.75)}#stageOnly .ztag{background:rgba(255,255,255,.86);color:#1C1C1E}}';
+    st.textContent = 'body.stage-only>*:not(#stageOnly){display:none!important}html,body.stage-only{background:transparent!important;overflow:hidden}#stageOnly{position:fixed;inset:0}#stageOnly .stage{position:absolute;inset:0;margin:0;border-radius:0;height:auto;max-height:none;aspect-ratio:auto}#stageOnly .stage{background:transparent}@media (prefers-color-scheme:light){#stageOnly .g3-btns button{background:rgba(255,255,255,.86);color:#4B6B91;box-shadow:none}#stageOnly .g3-btns button[aria-pressed="true"]{background:#4B6B91;color:#fff}#stageOnly .g3-ph{background:rgba(255,255,255,.86)}#stageOnly .g3-ph i{color:#4B6B91}#stageOnly .g3-ph span{color:#1C1C1E}#stageOnly .mmap{border-color:rgba(75,107,145,.22);background:rgba(255,255,255,.7)!important}#stageOnly .mmap span{color:rgba(60,60,67,.75)}#stageOnly .ztag{background:rgba(255,255,255,.86);color:#1C1C1E}}'
+      // Vollbild: Die Figur füllt den ganzen Bildschirm, Knöpfe, Hinweise und Muskelbilder bleiben im sicheren Bereich. Oben links liegt „Schließen“ (44 pt, Swift)
+      + 'body.stage-full #stageOnly .mstrip{top:calc(var(--sf-t) + 8px);right:calc(var(--sf-r) + 16px)}body.stage-full #stageOnly .ztag{top:calc(var(--sf-t) + 16px);left:calc(var(--sf-l) + 72px);max-width:calc(100% - var(--sf-l) - var(--sf-r) - 220px)}body.stage-full #stageOnly .g3-ui{left:calc(var(--sf-l) + 16px);right:calc(var(--sf-r) + 16px);bottom:calc(max(var(--sf-b), 8px) + 8px)}';
     D.head.appendChild(st);
   }
   // Eigene Übungen kennt diese zweite Webansicht noch nicht (sie lädt nur einmal): Angaben mitgeben, sonst blieb die Figur der vorigen Übung stehen
@@ -5938,6 +5940,13 @@ window.GB_STAGE = function (id, own) {
   const el = w.firstChild; let n = 0;
   const go = () => { if (w.firstChild !== el) return; if (window.G3D || n++ > 60) startAnim(el, id); else setTimeout(go, 50); };
   go();
+};
+
+// Ränder des Vollbilds in pt (oben, rechts, unten, links); ohne Angaben zurück zur normalen Fläche
+window.GB_STAGE_FULL = function (t, r, b, l) {
+  const on = t != null, v = { t, r, b, l };
+  document.body.classList.toggle('stage-full', on);
+  for (const k in v) document.body.style.setProperty('--sf-' + k, (on ? v[k] : 0) + 'px');
 };
 
 /* ---------- iPhone-App: native Teile (Swift) – Tab-Leiste, Glas-Buttons, Menüs, Apple Health ---------- */

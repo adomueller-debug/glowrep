@@ -127,8 +127,7 @@ struct FitHead: View {
             let v: Double = keys.compactMap { raw[$0] }.max() ?? 0
             if v > 0 { by[id] = v }
         }
-        let part = HomeSculpture.pick(by)
-        return n.bool("gear") ? .object(part.gear) : .sculpture(part)
+        return HomeSculpture.pick(by).training(gear: n.bool("gear"))
     }
 
     @ViewBuilder private func training(_ f: UINode) -> some View {

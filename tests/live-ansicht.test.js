@@ -33,6 +33,15 @@ test('Aufwärmsätze lassen sich nicht tauschen, kein Blatt geht auf', async p =
   });
   assert.deepStrictEqual(r, [true, false, false, false]);
 });
+test('Vollbild: Muskelbilder unter der Statusleiste und neben „Schließen“', async p => {
+  const box = full => p.evaluate(full => {
+    GB_STAGE('gobletsq'); if (full) GB_STAGE_FULL(59, 0, 34, 0); else GB_STAGE_FULL();
+    const r = document.querySelector('#stageOnly .mstrip').getBoundingClientRect(); return [r.top, r.left, innerWidth - r.right];
+  }, full);
+  const [top, left, right] = await box(true);
+  assert.ok(top >= 59 + 8, 'oben ' + top); assert.ok(left > 16 + 48, 'links ' + left); assert.strictEqual(right, 16);
+  assert.deepStrictEqual((await box(false)).filter((_, i) => i !== 1), [10, 10]);
+});
 test('ohne Anleitung nie', async p => {
   await start(p);
   assert.strictEqual(await p.evaluate(() => { SH.guide = false; return GW.guideNow(); }), false);

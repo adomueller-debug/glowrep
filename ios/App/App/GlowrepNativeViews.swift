@@ -703,6 +703,8 @@ struct SheetScreen: View {
                     .padding(.horizontal, 16)
                     .padding(.top, (!guide && engine.timer != nil) || !bottom.isEmpty ? 8 : 0)
                     .padding(.bottom, 4)
+                    // Knöpfe auf deckendem Grund mit weicher Kante: sonst steht die Liste zwischen und hinter ihnen (Jonas 2026-12-25)
+                    .background { if !bottom.isEmpty { ButtonGround() } }
                 }
         }
         .presentationDragIndicator(.visible)
@@ -735,6 +737,19 @@ struct SheetScreen: View {
             NodeList(nodes: hint == nil ? shown : Array(shown.dropFirst()), eyebrow: nil, showModeSwitch: false,
                      head: title.isEmpty ? nil : AnyView(StepHead(step: engine.sheet?.str("sub") ?? "", title: SheetSay.fact(title), hint: hint ?? "")))
         }
+    }
+}
+
+// Deckender Grund mit weicher Oberkante hinter einer festen Knopfleiste
+struct ButtonGround: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Glow.bg.opacity(0), Glow.bg], startPoint: .top, endPoint: .bottom).frame(height: 20)
+            Glow.bg
+        }
+        .padding(.top, -12)
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
     }
 }
 
@@ -4151,6 +4166,15 @@ struct ExerciseLog: View {
         return rows.firstIndex { !$0.bool("done") }
     }
 
+    // Geöffneten Satz wieder zuklappen: noch einmal antippen oder der Pfeil in der Karte (Jonas 2026-12-25).
+    // Läuft das Training und ist noch ein Satz offen, bleibt die Karte stehen und zeigt wieder den Satz, der dran ist.
+    private var canClose: Bool { picked != nil && (pre || rows.allSatisfy { $0.bool("done") }) }
+    private func close() {
+        // Tastatur zuerst weg, damit der getippte Wert übernommen wird
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(.snappy) { picked = nil }
+    }
+
     // Unterer Bereich aufgeräumt (Jonas 2026-12-16, Bild 5): Anleitung (So geht's, Warum im Plan, Hinweise),
     // Muskeln und Notiz liegen hinter drei Knöpfen unter den Sätzen. Sichtbar bleibt nur, was jetzt zählt.
     private func kind(_ n: UINode, _ k: Int, _ list: [UINode]) -> ExtraKind? {
@@ -4347,6 +4371,15 @@ struct ExerciseLog: View {
                     }
                     Spacer()
                     SetDots(rows: rows, focus: i)
+                    if canClose {
+                        Button { close() } label: {
+                            Image(systemName: "chevron.up").symbolA11y("chevron.up").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                                .frame(width: 28, height: 28).tapArea()
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 6)
+                        .accessibilityLabel("Satz einklappen")
+                    }
                 }
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(Array(fields.enumerated()), id: \.offset) { k, f in
@@ -4452,7 +4485,7 @@ struct ExerciseLog: View {
                 .background(sel ? Color.primary.opacity(0.05) : Color.clear)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.snappy) { picked = i } }
+                .onTapGesture { if picked == i { close() } else { withAnimation(.snappy) { picked = i } } }
                 .accessibilityAddTraits(.isButton)
                 // Statt des großen Menüs beim Gedrückthalten: nach links wischen (Jonas 2026-12-08)
                 .swipeReveal(setSwipes(r, i), cornerRadius: 0)

@@ -57,6 +57,13 @@ test('jede Sportart hat ein Bild in hell und dunkel', async p => {
   const all = await p.evaluate(() => Array.isArray(SPORTS) ? SPORTS.map(x => x.k || x.id || x[0]) : Object.keys(SPORTS));
   assert.deepStrictEqual(all.filter(k => !known.includes(k)).sort(), ['andere', 'spazieren']);
 });
+test('Urlaub und Ganzkörper: jedes Bild in hell und dunkel, Ganzkörper vor Beine', async () => {
+  const app = path.resolve(__dirname, '../ios/App/App'), has = (d, n) => ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${app}/Assets.xcassets/${d}/${n}.imageset/${n}_${m}.png`), n + m));
+  ['urlaub_sommer', 'urlaub_winter'].forEach(n => { has('HomeSport', n); assert.ok(fs.readFileSync(`${app}/GlowrepPhase.swift`, 'utf8').includes(`"${n}"`)); });
+  ['ganzkoerper', 'ohnegeraete'].forEach(n => ['m', 'w'].forEach(s => has('HomeBody', `${n}_${s}`)));
+  const src = fs.readFileSync(`${app}/GlowrepTrendsDetail.swift`, 'utf8');
+  assert.ok(src.indexOf('"ganzkörper"') > 0 && src.indexOf('"ganzkörper"') < src.indexOf('"bein"'));
+});
 test('jedes Dreh-Video gibt es hell und dunkel und gehört zu einem Bild', async () => {
   const app = path.resolve(__dirname, '../ios/App/App'), files = fs.readdirSync(`${app}/HomeDreh`);
   const names = [...new Set(files.map(f => f.replace(/_[ld]\.mp4$/, '')))];

@@ -421,7 +421,25 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
             webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(webView)
         }
+        fit(host.insets)
         show(host.exercise)
+    }
+
+    // Im Vollbild reicht die Figur bis an den Rand, Knöpfe und Muskelbilder darin müssen unter Statusleiste und
+    // „Schließen“ weg (Jonas 2026-12-25). Ohne Ränder: normale Fläche.
+    private var insets: EdgeInsets?
+    private func fit(_ new: EdgeInsets?) {
+        guard new != insets else { return }
+        insets = new
+        if loaded { sendInsets() }
+    }
+    private func sendInsets() {
+        var args = ""
+        if let e = insets {
+            let sides: [CGFloat] = [e.top, e.trailing, e.bottom, e.leading]
+            args = sides.map { String(Int($0.rounded(.up))) }.joined(separator: ",")
+        }
+        webView.evaluateJavaScript("window.GB_STAGE_FULL && GB_STAGE_FULL(\(args))", completionHandler: nil)
     }
 
     private func show(_ exercise: String) {
@@ -433,6 +451,7 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
+        if insets != nil { sendInsets() }
         if !current.isEmpty { draw(current) }
     }
 
@@ -473,16 +492,19 @@ struct ExerciseStage: View {
                 }
             }
             .fullScreenCover(isPresented: $stage.full) {
-                ZStack(alignment: .topTrailing) {
-                    Color(uiColor: .systemBackground).ignoresSafeArea()
-                    StageView(exercise: exercise, active: true, level: 2).ignoresSafeArea()
-                    Button { stage.full = false } label: {
-                        Image(systemName: "xmark").symbolA11y("xmark").font(.headline).frame(width: 28, height: 28)
+                GeometryReader { geo in
+                    // „Schließen“ links oben wie in den Blättern: rechts stehen die Muskelbilder
+                    ZStack(alignment: .topLeading) {
+                        HomeTile.tray.ignoresSafeArea()
+                        StageView(exercise: exercise, active: true, level: 2, insets: geo.safeAreaInsets).ignoresSafeArea()
+                        Button { stage.full = false } label: {
+                            Image(systemName: "xmark").symbolA11y("xmark").font(.headline).frame(width: 28, height: 28)
+                        }
+                        .accessibilityLabel("Schließen")
+                        .glowStyle(prominent: false, floating: true)
+                        .buttonBorderShape(.circle)
+                        .padding(.leading, 16).padding(.top, 8)
                     }
-                    .accessibilityLabel("Schließen")
-                    .glowStyle(prominent: false, floating: true)
-                    .buttonBorderShape(.circle)
-                    .padding(.trailing, 16).padding(.top, 8)
                 }
             }
     }
@@ -492,6 +514,7 @@ struct StageView: UIViewRepresentable {
     let exercise: String
     var active = true
     var level = 0
+    var insets: EdgeInsets? = nil   // nur im Vollbild
 
     func makeUIView(context: Context) -> StageContainer {
         let v = StageContainer()
@@ -504,6 +527,7 @@ struct StageView: UIViewRepresentable {
         container.exercise = exercise
         container.active = active
         container.level = level
+        container.insets = insets
         container.sync()
     }
 
@@ -520,6 +544,7 @@ final class StageContainer: UIView, UIGestureRecognizerDelegate {
     var exercise = "" { didSet { if exercise != oldValue { thaw() } } }
     var active = true
     var level = 0
+    var insets: EdgeInsets?
     private var still: UIView?
 
     // Standbild der Figur, wenn sie an eine andere Fläche geht

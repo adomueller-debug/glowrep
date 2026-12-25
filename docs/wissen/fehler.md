@@ -39,6 +39,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Sehr große Schrift** (110, 116, 117): Schrift ist auf AX3 begrenzt (`accessibility3`); Kacheln dann untereinander.
 - **Nur Farbe als Unterschied** (110, 124, 143): Symbol oder Form dazu.
 - **3D-Figur zugestellt und zu nah** (KI-Tester 2026-12-24): Die Web-Fläche hatte Knöpfe, Hinweise und Muskelbilder für 36 vh, im Live-Training sind es 120–190 pt. Kamera und Beiwerk nach der Flächenhöhe richten (`ST8.small`), auch bei 343 × 120 ansehen.
+- **Vollbild der Figur abgeschnitten** (Jonas 2026-12-25): Die Figur reicht bis an den Rand, ihre Web-Knöpfe und Muskelbilder kannten die Statusleiste und den Schließen-Knopf aus Swift nicht. Die Ränder gibt `StageView.insets` per `GB_STAGE_FULL` an die Webseite; „Schließen“ steht links, die Muskelbilder rechts.
+- **Knopfleiste ohne Grund** (Jonas 2026-12-25): „Tauschen“ und „Entfernen“ lagen direkt auf der Liste. Feste Knopfleisten bekommen `ButtonGround`.
+- **Aufgeklappt ohne Weg zurück** (Jonas 2026-12-25, Satz auf der Übungsseite): Was ein Tipp öffnet, schließt derselbe Tipp wieder, dazu ein sichtbarer Pfeil.
 - **Durchscheinender Ziffernblock** (250): Eingabeflächen über Inhalt immer deckend.
 - **Neue Karte, alte Scroll-Position** (KI-Tester 2026-12-24): beim Kartenwechsel nach oben scrollen (`ScrollToNow`).
 - **Zahlentastatur ohne Ausweg** (2026-12-25): Zahlenfelder haben keine Eingabetaste. Jede Seite damit braucht „Fertig“ über der Tastatur (`KeyboardDone`).
@@ -75,6 +78,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Rat klingt wie Tatsache** (KI-Tester 2026-12-24: „ein Satz weniger“, Plan blieb gleich): Als erledigt nur formulieren, was `dayAdj` wirklich gesetzt hat, sonst Rat plus Knopf.
 - **Restzeit zu lang** (KI-Tester 2026-12-24): `dayLeft`/`dayDur` zählten entfernte und getauschte Übungen und das abgeschaltete Aufwärmen mit.
 - **Leerer Kreis und Haken in einer Zeile** (2026-12-24, „Ski erledigt“): `nativeUIStart` kannte `.act-r` nicht und machte aus dem Haken-Knopf eine eigene Zeile. Neue Web-Zeilen mit zwei Knöpfen in `node()` als eine `row` mit `check`/`checkAct` übersetzen, nie dem Rückfall überlassen.
+- **Beinpresse bei „Ganzkörper“** (Jonas 2026-12-25): `TrainingPicture` fand im Namen „Ganzkörper · Beine“ zuerst „bein“. Bei Zuordnung über Wörter im Namen immer erst die Trainingsart prüfen, dann den Schwerpunkt.
 - **Seite springt beim Scrollen zurück, Kacheln mit leerer Fläche** (Jonas 2026-12-25, Plan-Seite): Die ganze Seite war eine einzige Listenzeile mit einem `LazyVGrid` darin. Das meldet seine Höhe erst beim Scrollen, die Zeile wird neu vermessen, die Liste springt, und Kacheln mit `maxHeight: .infinity` füllen den Überschuss. Regel: Kachelseiten in eine `ScrollView` (wie Home, `planPage`), nie ein Lazy-Raster in eine Listenzeile. `TileGrid` rechnet deshalb jetzt mit dem eigenen Layout `TileColumns`.
 - **„7 Stunden 5“ ohne Einheit** (2026-12-25): In ganzen Sätzen beide Einheiten ausschreiben („7 Stunden und 5 Minuten“).
 - **Zahl vor dem alten Wert** (KI-Tester 2026-12-24: „66,569,5“): Zahlenfelder mit Vorgabe bekommen `.selectsAllOnFocus()`. Fehlerhinweis über das Feld, nicht darunter (Tastatur).
