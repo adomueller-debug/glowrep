@@ -58,6 +58,32 @@ test('Live: letztes Mal je Satz, letzter Satz, Anstrengung und Pause', async p =
   assert.strictEqual(o.l.say, '8 mal 28 kg'); assert.ok(o.l.up && o.l.ask); assert.strictEqual(o.r, 1);
   assert.deepStrictEqual([o.a, o.b], [120, 90]);
 });
+test('Training starten, beenden, löschen: die App erfährt es sofort, auch ohne Blatt', async p => {
+  const o = await p.evaluate(async () => {
+    const got = [], wait = () => new Promise(r => setTimeout(r, 900)); window.webkit = { messageHandlers: { glowrepNative: { postMessage: m => { if (m.type === 'data') got.push(1); } } } };
+    const step = async fn => { got.length = 0; fn(); await wait(); return got.length; };
+    const k = dayKeyFor(today()), sid = sidFor(today(), k), ex = itemFor(k, 0, today()).ex; await wait();
+    const start = await step(() => { const s = sess(sid, k, today(), true); s.started = Date.now() - 6e5; persist('session', sid); });
+    const first = await step(() => { S.sessions[sid].ex[ex] = [{ d: 1, kg: 50, reps: 10 }]; persist('session', sid); });
+    const set = await step(() => { S.sessions[sid].ex[ex].push({ d: 1, kg: 50, reps: 10 }); persist('session', sid); });
+    const end = await step(() => { S.sessions[sid].finished = Date.now(); persist('session', sid); });
+    const fix = await step(() => { S.sessions[sid].ex[ex].push({ d: 1, kg: 50, reps: 9 }); persist('session', sid); });
+    const del = await step(() => { delete S.sessions[sid]; persist('session', sid); });
+    return { start, first, set, end, fix, del };
+  });
+  assert.deepStrictEqual(o, { start: 1, first: 1, set: 0, end: 1, fix: 1, del: 1 });
+});
+test('Urlaub: gleicher Name wie auf Home, so viele Striche wie Sätze', async p => {
+  const o = await p.evaluate(() => {
+    GW_PHASE.start({ kind: 'reise', from: today(), to: today(), train: 7, min: 30, reha: false, sp: null });
+    const k = dayKeyFor(today()), s = S.sessions[sidFor(today(), k)], it = dayItems(k, today()), set = { d: 1, reps: 10 };
+    s.started = Date.now() - 27e5; s.finished = Date.now(); const n = +it[0].sets;
+    s.ex = { [it[0].ex]: Array.from({ length: n + 1 }, () => set), [it[1].ex]: [set], dbbench: [{ d: 1, kg: 20, reps: 8 }] }; hcClear();
+    return { f: GW_FIT(today()), name: dayName(k, today()) };
+  });
+  assert.strictEqual(o.f.title, o.name); assert.strictEqual(o.f.title, 'Ganzkörper ohne Geräte');
+  assert.strictEqual(o.f.groups.reduce((a, g) => a + g.d, 0), o.f.sets); assert.ok(o.f.groups.every(g => g.d <= g.n));
+});
 
 (async () => {
   const b = await chromium.launch(); let fail = 0;

@@ -3417,9 +3417,16 @@ function ref(kind, id) {
   if (kind === 'session') return DB.db.doc(base + '/log').collection('sessions').doc(id);
   return DB.db.doc(base + '/' + kind);
 }
+// Ändert dieses Speichern, was Home über den Tag sagt (gestartet, erster Satz, beendet, gelöscht)? Einzelne Sätze im laufenden Training nicht
+const DAY_SIG = {};
+function dayMoved(id) {
+  const s = S.sessions[id], W = s ? (s.wadd || []).filter(w => w.g === 'r' && !warmSkipped(s, w)) : [];
+  const sig = s ? [s.started ? 1 : 0, s.finished || 0, s.yoga ? 1 : 0, Object.keys(s.ex || {}).some(k => doneSets(s, k).length) ? 1 : 0, W.length && W.every(w => (s.warm || {})[w.ex]) ? 1 : 0].join() : '';
+  const was = DAY_SIG[id]; DAY_SIG[id] = sig; return sig !== was || !!(s && s.finished);
+}
 function persist(kind, id) {
   PRV.keep(kind, id); saveLocal(); pendMark(kind + ':' + (id || ''), 1);
-  if (kind === 'profile') { clearTimeout(DB.chgT); DB.chgT = setTimeout(dataChanged, 600); }
+  if (kind === 'profile' || kind === 'session' && dayMoved(id)) { clearTimeout(DB.chgT); DB.chgT = setTimeout(dataChanged, 600); }
   if (kind === 'profile' && S.profile.cal && S.profile.cal.token) { clearTimeout(DB.calT); DB.calT = setTimeout(() => syncCalDoc(), 800); }
   if (!DB.ready && DB.db && !DB.readonly) { DB.early = DB.early || {}; DB.early[kind + ':' + (id || '')] = { kind, id, body: JSON.parse(JSON.stringify(kind === 'session' ? S.sessions[id] || null : kind === 'baselines' ? S.baselines : S.profile)) }; }
   if (!DB.ready || DB.readonly) { if (!DB.db || DB.readonly) savedPing(false); return; }
@@ -3705,8 +3712,11 @@ window.GW_FIT = function (dt) {
     const ran = x => x && x.day in DAYS && Object.keys(x.ex || {}).some(e => doneSets(x, e).length);
     if (D) {
       const its = items(key, dt, s), work = its.filter(i => i.type !== 'cardio' && i.ex !== 'copen');
-      Object.assign(o, look(its), { key, title: isFree(key) ? 'Freies Training' : dayName(key, dt), free: isFree(key), n: work.length, min: mins(dayDur(key, dt).total), time: clock(key, dt),
-        groups: work.map(i => ({ d: s ? Math.min(doneSets(s, i.ex).length, +i.sets || 1) : 0, n: +i.sets || 1 })), live: liveSid() === sidFor(dt, key), fin: !!(s && s.finished) });
+      // Striche: jeder gemachte Satz zählt, auch zusätzliche und die von inzwischen getauschten oder entfernten Übungen
+      const seen = new Set(work.map(i => i.ex)), ticks = work.map(i => { const d = s ? roundSets(s, i.ex) : 0; return { d, n: Math.max(d, +i.sets || 1) }; });
+      Object.keys((s || {}).ex || {}).forEach(x => { const d = seen.has(x) ? 0 : roundSets(s, x); if (d) ticks.push({ d, n: d }); });
+      Object.assign(o, look(its), { key, title: dayName(key, dt), free: isFree(key), n: work.length, min: mins(dayDur(key, dt).total), time: clock(key, dt),
+        groups: ticks, live: liveSid() === sidFor(dt, key), fin: !!(s && s.finished) });
       const before = trSessions('2000-01-01', addDays(dt, -1)).filter(([, x]) => x.day === key).map(([, x]) => Math.round(trSess(x).vol));
       o.last = before.length ? before[before.length - 1] : null;
       if (ran(s)) { const x = trSess(s); Object.assign(o, { vol: Math.round(x.vol), took: x.min, sets: x.sets, hist: before.slice(-3).concat(Math.round(x.vol)) }); }
