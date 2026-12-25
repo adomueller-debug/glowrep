@@ -3743,7 +3743,7 @@ function renderToday() {
   h += weekStrip();
   if (key in DAYS && !needsSetup()) h += liveCardHTML(d, key, S.sessions[sidFor(d, key)]);
   if (needsSetup() && !S.profile.isNew && DB.ready) { S.profile.isNew = 1; applyPlan(); persist('profile'); return renderToday(); }
-  if (needsSetup() && !S.wzShown && !$('#sheet').classList.contains('show')) { S.wzShown = true; setTimeout(() => { if (needsSetup()) openWizard(); }, 250); }
+  if (needsSetup() && !S.wzShown && !$('#sheet').classList.contains('show')) { S.wzShown = true; setTimeout(() => { if (needsSetup()) GW_QUICK.open(); }, 250); }
   if (needsSetup()) h += `<div class="card pad"><div class="row-name" style="font-size:18px">Willkommen bei celado</div><div class="cap" style="font-size:14px;margin:4px 0 12px">Richte in einer Minute deinen eigenen Trainingsplan ein.</div><button class="btn pri" id="wzOpen">Jetzt einrichten</button><label class="btn sec" style="cursor:pointer;margin-top:8px">Ich habe ein Backup: importieren<input type="file" id="importBk" accept=".json,application/json" hidden></label></div>`;
   if (parseISO(d).getDay() === 0 && d <= today()) h += checkCard(d);
   h += reviewCard(d) + deloadCard(d);
@@ -5741,6 +5741,7 @@ function freeStart() {
 }
 function liveStart() {
   const d = curDate(), key = curDayKey(); if (d !== today() || !(key in DAYS)) return;
+  if (GW_QUICK.ask(key)) { hideSheetIfOpen(); GW.post('firstStart'); return; }   // einmal: „Wie schwer fangen wir an?“
   const sid = sidFor(d, key), s = sess(sid, key, d, true);
   if (!s.started) s.started = Date.now();
   s.updated = Date.now(); persist('session', sid);
@@ -7055,6 +7056,42 @@ function saveWizard() {
   if (WZ.sw) { rerender(); toast('Neuer Plan übernommen'); return; }
   toast('Dein Plan ist eingerichtet'); if (!S.profile.plan) setTimeout(openGoalAssistant, 450);
 }
+// Schneller Start (Jonas 2026-12-25, Paket B): drei Fragen, dann steht der Plan. Oberfläche: GlowrepQuickStart.swift.
+// Erfahrung und Gewicht fragt celado erst vor dem ersten Training, alles andere bleibt freiwillig.
+window.GW_QUICK = {
+  open() { if (!window.GLOWREP_SWIFTUI) { openWizard(); return; } S.quickOpen = 1; GW.post('quick'); },
+  close() { S.quickOpen = 0; },
+  use(a, exp) {
+    WZ.sw = false; WZ.step = 0; WZ.eq = []; WZ.bf = 'bal'; WZ.split = 'auto'; WZ.load = 'std'; WZ.ss = true; WZ.reha = false; WZ.areas = []; WZ.warm = S.profile.warm || 'erg'; WZ.mob = S.profile.mob !== false; WZ.focus = 'bal';
+    wzSet(Object.assign({}, a, { exp: exp || 1 })); if (wzNoEq()) WZ.eq = ['bw'];
+  },
+  days: P => WD_ORDER.map(w => Object.entries(P.days).find(([, d]) => d.wd === w)).filter(Boolean).map(([k, d]) => ({ k, wd: d.wd, title: d.title, ex: d.items[0] ? d.items[0].ex : '', names: d.items.filter(it => EX[it.ex]).slice(0, 3).map(it => EX[it.ex].n.replace(/ \(.*\)$/, '')) })),
+  save(a) {
+    if (!a || !Array.isArray(a.days) || a.days.length < 2 || a.days.length > 6) return null;
+    const P = S.profile; GW_QUICK.use(a);
+    P.myPlan = wizPlan(); P.setup = 1; P.bk = wzAnswers(); const sp = bkSplit(P.bk); P.focus = sp === 'mix' ? 'ppl' : sp; P.exp = '1'; P.warm = WZ.warm; P.mob = WZ.mob;
+    P.plan = { goal: BK2GA[WZ.goal], span: '13', exp: '1', rate: '0.5', date: today() }; P.quick = { d: JSON.stringify(P.myPlan.days) };
+    applyPlan(); persist('profile'); rerender(); dataChanged();
+    // Echte Dauer wie auf Home und im Plan, nicht die Wunschzeit: am Anfang sind es weniger Sätze
+    const td = today(), dow = parseISO(td).getDay(), L = Object.entries(P.myPlan.days).map(([k, d]) => dayDur(k, addDays(td, (d.wd - dow + 7) % 7)).total / 60), real = L.length ? Math.max(5, Math.round(L.reduce((x, y) => x + y, 0) / L.length / 5) * 5) : WZ.min;
+    return { split: sp, min: real, want: WZ.min, days: GW_QUICK.days(P.myPlan) };
+  },
+  ask(key) { return !!(window.GLOWREP_SWIFTUI && S.profile.quick && key !== FREE && !Object.values(S.sessions).some(s => s && Object.values(s.ex || {}).some(x => (x || []).some(q => q && q.d)))); },
+  // Antworten vor dem ersten Training. xp 1–4 wie in den Fragen, kg nur wenn angegeben. Ohne Angaben startet es ohne Vorschlag.
+  first(xp, kg, health) {
+    const P = S.profile, was = P.quick || {}; delete P.quick;
+    if (xp) {
+      const e = { 1: '1', 2: '1', 3: '2', 4: '3' }[xp] || '1'; P.exp = e; if (P.plan) P.plan = Object.assign({}, P.plan, { exp: e });
+      // Nur ein noch unveränderter Plan passt sich der Erfahrung an, sonst bleiben eigene Änderungen
+      if (P.bk && +xp !== +P.bk.exp && P.myPlan && was.d === JSON.stringify(P.myPlan.days)) { const start = P.myPlan.start; GW_QUICK.use(P.bk, xp); P.myPlan = Object.assign(wizPlan(), { start }); }
+      if (P.bk) P.bk = Object.assign({}, P.bk, { exp: +xp });
+    }
+    const w = num(kg);
+    if (w != null && w >= 30 && w <= 250 && w !== bwNow()) P.bw = (P.bw || []).filter(x => x.d !== today()).concat([Object.assign({ d: today(), kg: w, t: Date.now() }, health ? { src: 'health' } : {})]);   // src: Wert aus Health bleibt auf dem iPhone (PRV)
+    if (bwNow() != null) { if (P.bwStart == null) P.bwStart = num(bwNow()); if (P.plan && P.bwGoal == null) P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
+    applyPlan(); persist('profile'); S.selDate = today(); liveStart(); dataChanged(); return true;
+  }
+};
 // warm-up and reha settings (Ziele tab)
 function warmSetupHTML() {
   const w = S.profile.warm || 'erg';
@@ -7229,7 +7266,7 @@ function addToPlan(k, id) {
 }
 $('#app').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.id === 'wzOpen') { openWizard(); return; }
+  if (t.id === 'wzOpen') { GW_QUICK.open(); return; }
   if (t.id === 'addEx') { openAdd(); return; }
   if (t.id === 'wzSwitch') { openWizard(true); return; }
   if (t.dataset.peadd) { openPlanPick(t.dataset.peadd); return; }
@@ -9134,7 +9171,7 @@ function closeTour() {
 function tourAuto() {
   if (TR.open || S.profile.tour) return;
   try { if (localStorage.getItem('glowrep.tour.' + DB.uid)) return; } catch (e) {}
-  const sheet = document.getElementById('sheet'), busy = !S.syncSettled || !DB.ready || needsSetup() || (sheet && sheet.classList.contains('show')) || document.querySelector('#gate:not([hidden])');
+  const sheet = document.getElementById('sheet'), busy = !S.syncSettled || !DB.ready || needsSetup() || S.quickOpen || (sheet && sheet.classList.contains('show')) || document.querySelector('#gate:not([hidden])');
   if (busy) { TR.auto = 0; return; }
   if (++TR.auto >= 2) openTour(1); // sheet must stay closed for a moment (wizard hands over to the goal questions)
 }

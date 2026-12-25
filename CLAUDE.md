@@ -44,7 +44,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 
 - Helfer, die `CoachHistory`, `GlowrepCoach`, `engine` und Ähnliches nutzen, mit `@MainActor` markieren.
 - Lange Ausdrücke in Schritte mit festen Typen zerlegen, sonst „unable to type-check“.
-- Vor einem neuen Typ nach dem Namen suchen (doppelte Typen brechen den Build).
+- Doppelte Typen brechen den Build: vor jedem Push mit neuem Swift `node tests/swift-typen.test.js`.
 - Wurde Swift nicht kompiliert, das im PR und in der Antwort offen sagen.
 
 ## Achtung

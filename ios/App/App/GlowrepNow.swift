@@ -418,10 +418,10 @@ enum NowEngine {
         }
         // Standort nie erlaubt: einmal an einem Trainingstag fragen, ob es ein Studio gibt
         if case .permission? = place, planned, !train.atHome {
-            return NowMoment(kind: .place, label: "Studio", lead: "Trainierst du in einem Studio?",
-                             rest: "celado kann es sich merken und dich dort mit deinem Training begrüßen.",
+            return NowMoment(kind: .place, label: "Studio", lead: train.atGym ? "Soll celado sich dein Studio merken?" : "Trainierst du in einem Studio?",
+                             rest: train.atGym ? "Dann steht dein Training bereit, sobald du dort bist." : "celado kann es sich merken und dich dort mit deinem Training begrüßen.",
                              meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Standort erlauben",
-                             links: ["Nicht jetzt", "Ich trainiere zu Hause"])
+                             links: train.atGym ? ["Nicht jetzt"] : ["Nicht jetzt", "Ich trainiere zu Hause"])
         }
         if away != nil, let m = flowMoment(train, label: away?.badge ?? "", now: now) { return m }
         if let p = away, let m = phaseMoment(p, train: train, planned: planned) { return m }

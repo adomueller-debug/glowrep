@@ -87,7 +87,7 @@ struct LoginScreen: View {
 
     private static func say(title: String, text: String, button: String) -> (String, String) {
         switch button {
-        case "Loslegen": return ("Schön, dass du da bist.", "Dein Plan ist in drei Minuten fertig.")
+        case "Loslegen": return ("Schön, dass du da bist.", "Drei Fragen, dann steht dein Plan.")
         case "Konto anlegen": return ("Schön, dass du da bist.", "Dein Plan ist in drei Minuten fertig.")
         case "Anmelden": return ("Schön, dass du da bist.", text)
         case "Link senden": return ("Passwort vergessen?", text)

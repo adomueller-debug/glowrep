@@ -8,7 +8,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Datei wird nicht kompiliert, „cannot find … in scope“** (2026-12-24): Zwei Threads gaben neuen Dateien dieselben IDs im `project.pbxproj` (SportPrefs und SportMath). Vor dem Eintragen einer Datei prüfen, dass die ID noch nirgends steht (`grep -c <ID> project.pbxproj` = 0).
 - **Main Actor** (45, 65, 66, 147): Helfer außerhalb von Views lesen `@MainActor`-Objekte. Den Typ mit `@MainActor` markieren; in Gesten-Rückrufen (`DragGesture`, `onMove`, `accessibilityAdjustableAction`) `MainActor.assumeIsolated { … }`.
 - **„unable to type-check“** (88, 102, 103, 104): lange Rechnungen, verschachtelte `??` und Ternäre, CGFloat/Double gemischt. In Schritte mit festen Typen teilen oder eigene View machen. Der Tester-Build meldet Ausdrücke über 300 ms.
-- **Doppelte Typnamen** (175, 2026-12-25): `ExercisePickSheet` und `MenuRow` gab es zweimal. Vor dem Anlegen suchen.
+- **Doppelte Typnamen** (175, 2026-12-25): `ExercisePickSheet` und `MenuRow` gab es zweimal. Vor dem Anlegen suchen. Am selben Tag wieder: `ExercisePicture`. Vor dem Push `node tests/swift-typen.test.js` laufen lassen.
 - **Falsche Stelle nach dem Merge** (135): Ein Block landete in `ProfileEditor` statt `PlanBoard`. Nach Konflikten prüfen, in welchem Typ der Code steht.
 - **`self` vor `super.init`** (206), **private Extension von außen benutzt** (191), **Modifier am falschen Typ** (98, 214: `annotationTitles` gehört an die `Annotation`).
 - **`case -1?`** liest Swift als `-(1?)` (135): `case .some(-1)` schreiben.
@@ -48,6 +48,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Zahlentastatur ohne Ausweg** (2026-12-25): Zahlenfelder haben keine Eingabetaste. Jede Seite damit braucht „Fertig“ über der Tastatur (`KeyboardDone`).
 - **Zweitknopf im Dunkeln so hell wie der Hauptknopf** (2026-12-25): Farbe `HomeTile.button` nehmen und jede neue Fläche auch dunkel prüfen.
 - **Alte Teile blieben stehen** (157, 181, 201): zwei Trainingssichten, doppelte Karten. Beim Umbau alle Einstiege suchen und das Alte löschen.
+- **Versprochen und gezeigt passten nicht zusammen** (2026-12-25, schneller Start): „je 60 Minuten“, Home zeigte 38. Zahlen immer aus derselben Rechnung holen (`dayDur`), nie die Eingabe wiederholen. Gewähltes nicht noch einmal fragen („Fitnessstudio“, danach „Trainierst du in einem Studio?“).
 
 ## Inhalt und Zahlen
 

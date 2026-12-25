@@ -45,6 +45,7 @@ struct NativeRootView: View {
             VoiceLogSheet().environmentObject(engine)
         }
         .modifier(CalendarSync(engine: engine))
+        .modifier(QuickStartHost(engine: engine))
         .environmentObject(engine)
         .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
     }
