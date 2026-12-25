@@ -100,7 +100,7 @@ enum HomeSculpture: String, CaseIterable {
 
 struct HomeTodayInfo: Equatable {
     enum Picture: Equatable { case sculpture(HomeSculpture), object(String) }
-    enum Goto: Equatable { case training, muscles, sport(SportSession) }
+    enum Goto: Equatable { case training, muscles, sport(SportSession), tomorrow(String), sleep }
     var picture: Picture
     var title: String
     var info: String
@@ -114,6 +114,28 @@ struct HomeTodayInfo: Equatable {
         let known: Set<String> = ["fussball", "padel", "joggen", "rad", "schwimmen", "tennis", "basketball", "volleyball", "handball",
                                   "hockey", "badminton", "tischtennis", "klettern", "wandern", "yoga", "kampfsport", "tanzen", "rudern", "ski", "hiit"]
         return "sport_" + (known.contains(sport) ? sport : "joggen")
+    }
+
+    // Alles geschafft: morgen steht in der Kachel, heute abgehakt in den Zeilen darunter (Jonas 2026-12-25)
+    @MainActor
+    static func ahead(_ n: NextDay, train: HomeTraining, muscles: [MuscleGroupRecovery]) -> HomeTodayInfo {
+        let pic: Picture
+        switch n.item?.kind {
+        case .some(.act): pic = .object(image(n.item?.sport ?? ""))
+        case .some(.reha): pic = .object("sport_yoga")
+        case .some(.train): pic = train.tomorrowPicture
+        case .none: pic = .sculpture(.recovering(muscles))
+        }
+        return HomeTodayInfo(picture: pic, title: n.title, info: n.info, goto: .tomorrow(n.date))
+    }
+
+    // Kurz vor der Schlafenszeit und danach
+    @MainActor
+    static func sleep(_ now: Date) -> HomeTodayInfo {
+        let b = NowEngine.bed(now)
+        let late: Bool = now >= b.bed
+        return HomeTodayInfo(picture: .object("nacht"), title: late ? "Schlafen" : "Ins Bett",
+                             info: (late ? "Bis " : "") + CoachMath.clock(late ? b.wake : b.bed) + "\u{00A0}Uhr", goto: .sleep)
     }
 
     // Vorschlag „Nur 10 Minuten“: die Kachel zeigt, was der Knopf darunter startet
@@ -222,33 +244,44 @@ struct HomeTodayTile: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-                HomeTray(picture: info.picture)
-                    .frame(maxWidth: .infinity).frame(height: 146)
-                    .background(HomeTile.tray)
-                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(info.title).font(.headline).foregroundStyle(.primary)
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        if info.done {
-                            Image(systemName: "checkmark").font(.caption.weight(.bold)).accessibilityHidden(true)
-                        }
-                        Text(info.info).font(.subheadline)
-                    }
-                    .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
-            }
-            .modifier(HomeTileBack(inset: 6))
+        Group {
+            if info.goto == .sleep { CoachLink(kind: CoachKind.sleep) { card } } else { Button(action: open) { card } }
         }
         .buttonStyle(TilePress())
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Heute: \(info.title), \(info.info)")
+        .accessibilityLabel("\(ahead ? "" : "Heute: ")\(info.title), \(info.info)")
         .accessibilityHint(hint)
+    }
+
+    private var ahead: Bool {
+        switch info.goto {
+        case .tomorrow, .sleep: return true
+        default: return false
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HomeTray(picture: info.picture)
+                .frame(maxWidth: .infinity).frame(height: 146)
+                .background(HomeTile.tray)
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(info.title).font(.headline).foregroundStyle(.primary)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if info.done {
+                        Image(systemName: "checkmark").font(.caption.weight(.bold)).accessibilityHidden(true)
+                    }
+                    Text(info.info).font(.subheadline)
+                }
+                .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
+        }
+        .modifier(HomeTileBack(inset: 6))
     }
 
     private var hint: String {
@@ -256,6 +289,8 @@ struct HomeTodayTile: View {
         case .training: return "Öffnet den Tag in Fitness"
         case .muscles: return "Zeigt, welche Muskeln sich noch erholen"
         case .sport: return "Öffnet die Aufzeichnung"
+        case .tomorrow: return "Öffnet morgen in Fitness"
+        case .sleep: return "Öffnet deinen Schlaf"
         }
     }
 }

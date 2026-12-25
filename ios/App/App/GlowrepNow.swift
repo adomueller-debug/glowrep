@@ -13,7 +13,7 @@ import FoundationModels
 // Spec: docs/superpowers/specs/2026-12-15-home-jetzt-dran-design.md
 
 enum NowKind: String {
-    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, sportAsk, open, act, actDone, rest, phase, back, flow
+    case pause, live, gym, place, reward, done, week, walk, sport, sleepAsk, bed, night, training, tour, sportAsk, open, act, rest, phase, back, flow
 }
 
 struct NowMoment: Equatable {
@@ -414,8 +414,9 @@ enum NowEngine {
             if now >= b.wind.addingTimeInterval(-900) {
                 let early = h < 12
                 // nach Mitternacht schon trainiert: nicht „Heute wartet …“ (KI-Tester 2026-12-24)
-                let next = early ? (train.finished == nil ? train.title : nil) : train.nextTitle
-                let tomorrow = next.map { " \(early ? "Heute" : "Morgen") wartet \($0)." } ?? ""
+                let today: String? = train.finished == nil ? train.title.map { "Heute wartet \($0)." } : nil
+                let say: String? = early ? today : train.tomorrow?.say
+                let tomorrow: String = say.map { " " + $0 } ?? ""
                 if now < b.bed {
                     return NowMoment(kind: .bed, label: "Gute Nacht", lead: "Um \(CoachMath.clock(b.bed)) ins Bett.",
                                      rest: "Dann schläfst du \(CoachMath.hm(b.need)) bis \(CoachMath.clock(b.wake))." + tomorrow,
@@ -433,7 +434,12 @@ enum NowEngine {
                              meta: "Der Ort bleibt nur auf deinem iPhone.", action: "Ja, Standort erlauben",
                              links: train.atGym ? ["Nicht jetzt"] : ["Nicht jetzt", "Ich trainiere zu Hause"])
         }
-        if away != nil, let m = flowMoment(train, label: away?.badge ?? "", now: now) { return m }
+        // Alles Geplante ist geschafft: der Blick geht auf morgen (Jonas 2026-12-25, Entwurf A)
+        if train.closed != nil {
+            return NowMoment(kind: .done, label: "Geschafft", lead: "Für heute ist alles geschafft.", rest: train.tomorrow?.say ?? "")
+        }
+        // Training ist fertig, Sport oder Reha steht noch aus: gilt auch im Alltag
+        if away != nil || train.finished != nil, let m = flowMoment(train, label: away?.badge ?? greeting(now), now: now) { return m }
         if let p = away, let m = phaseMoment(p, train: train, planned: planned) { return m }
         // Erster Trainingstag nach Krankheit oder langer Pause: anbieten, nie von selbst senken
         if planned, let days = train.back, train.adj == nil, !state.isSeen("back|" + GlowrepShared.day(now)) {
@@ -480,17 +486,8 @@ enum NowEngine {
             return NowMoment(kind: .training, label: greeting(now), lead: "Heute \(title).", rest: rest,
                              meta: meta.isEmpty ? nil : meta.joined(separator: ", "), action: "Training starten")
         }
-        if train.finished != nil, let m = flowMoment(train, label: greeting(now), now: now) { return m }
-        if train.finished != nil, let s = state.session {
-            return NowMoment(kind: .done, label: "Geschafft", lead: "\(s.title) erledigt.",
-                             rest: "Iss genug Eiweiß und geh früh ins Bett. Das hilft deinem Körper bei der Erholung.", action: "Training ansehen")
-        }
         if !train.acts.isEmpty {
             let open = train.acts.filter { !$0.done }
-            if open.isEmpty {
-                return NowMoment(kind: .actDone, label: "Geschafft", lead: "\(and(train.acts.map(\.name))) geschafft.",
-                                 rest: "Für den Rest des Tages reicht lockere Bewegung.")
-            }
             let easy = (open.map(\.intensity).max() ?? 1) == 1
             let l = t?.level ?? 1
             let rest = easy ? "Locker, das zählt als aktive Erholung."
@@ -567,7 +564,6 @@ enum NowEngine {
                              meta: train.exercises.isEmpty ? nil : "\(train.exercises.count) Übungen", action: "Training starten")
         }
         if d.what == "reha" {
-            if p.rehaDone { return NowMoment(kind: .actDone, label: p.badge, lead: "Reha geschafft.", rest: "Für heute reicht das. Gönn dir den Rest des Tages.") }
             if planned { return NowMoment(kind: .phase, label: p.badge, lead: "Heute nur deine Reha.", rest: "Ein paar Minuten reichen, das geht überall.", action: "Reha starten") }
         }
         guard d.what == "rest" else { return nil }
@@ -590,7 +586,7 @@ enum NowEngine {
         // Aufgezeichneter Sport mit Startzeit. Eine geplante Sportart und ihre Einheit sind eine Zeile.
         let done = sports.filter { $0.day == GlowrepShared.day(now) && $0.minutes >= 10 }
         // Die Reihenfolge zeigt je abgehaktem Sport eine Aufzeichnung selbst
-        let shown = Set((train.flow?.items ?? []).filter { $0.kind == .act && $0.done }.compactMap { x in done.first { $0.sport == x.sport }?.id })
+        let shown = Set((train.listed?.items ?? []).filter { $0.kind == .act && $0.done }.compactMap { x in done.first { $0.sport == x.sport }?.id })
         for s in done where s.id != today.session && !shown.contains(s.id) {
             rows.append((CoachMath.clock(s.start), NowDayRow(id: "w" + s.id.uuidString, time: CoachMath.clock(s.start), title: s.title, sub: s.line,
                                                             symbol: s.symbol, done: true, current: m.sport?.id == s.id)))
@@ -598,7 +594,7 @@ enum NowEngine {
         var left = Dictionary(grouping: done, by: \.sport).mapValues(\.count)
         for (i, a) in train.acts.enumerated() {
             if a.done, a.sport != "andere", let n = left[a.sport], n > 0 { left[a.sport] = n - 1; continue }
-            if i == today.act || train.flow != nil { continue }   // mit Reihenfolge stehen sie in FlowRows
+            if i == today.act || train.listed != nil { continue }   // mit Reihenfolge stehen sie in FlowRows
             // gespeicherte Uhrzeit zeigen und danach sortieren (KI-Tester 2026-12-24)
             rows.append((a.time.map { $0 + ":\(i)" } ?? "12:0\(i)", NowDayRow(id: "a\(i)", time: a.time, title: a.name, sub: HomeDuration.text(a.minutes), symbol: a.symbol,
                                               done: a.done, current: m.kind == .act && !a.done)))
@@ -609,7 +605,7 @@ enum NowEngine {
         // Schon über der Zeit: zeigen, was noch bleibt, statt einer Dauer, die nicht mehr stimmt
         let late = now >= b.bed
         let asleep = HomeDuration.text(Int(((late ? b.wake.timeIntervalSince(now) / 60 : b.need)).rounded()))
-        if GlowrepCoach.shared.today?.night?.byDay != true { rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
+        if GlowrepCoach.shared.today?.night?.byDay != true, today.goto != .sleep { rows.append((night ? "00:00" : "23:59", NowDayRow(id: "bed", time: CoachMath.clock(b.bed), title: night ? "Schlafen" : "Ins Bett",
                                                         sub: late ? "Noch \(asleep) bis \(CoachMath.clock(b.wake))" : "Damit du auf \(asleep) kommst",
                                                         symbol: "moon", done: false, current: m.night))) }
         return rows.sorted { pad($0.0) < pad($1.0) }.map(\.1)
@@ -750,8 +746,11 @@ struct NowHome: View {
         let t = coach.today
         let day = t?.carryDay ?? HealthDay.today
         let plain = HomeTodayInfo.make(train: train, muscles: muscles.groups, sports: sessions.recent, now: Date(), said: m.kind == .flow)
-        let today = m.step == .mini ? plain.short(train.name) : plain
-        let big: FlowItem? = train.flow?.main(said: m.kind == .flow, running: train.started != nil && train.finished == nil)
+        let ahead: HomeTodayInfo? = train.closed == nil ? nil : m.night ? HomeTodayInfo.sleep(Date())
+            : train.tomorrow.map { HomeTodayInfo.ahead($0, train: train, muscles: muscles.groups) }
+        let today = ahead ?? (m.step == .mini ? plain.short(train.name) : plain)
+        // Tag geschafft: nichts steht mehr groß, alle Punkte stehen abgehakt darunter
+        let big: FlowItem? = train.closed != nil ? nil : train.flow?.main(said: m.kind == .flow, running: train.started != nil && train.finished == nil)
         VStack(spacing: 10) {
             HomeTileRow {
                 HomeTodayTile(info: today) { open(today) }
@@ -784,10 +783,17 @@ struct NowHome: View {
     }
 
     @ViewBuilder private func flowRows(_ big: FlowItem?) -> some View {
-        if let f = train.flow {
+        if let f = train.listed {
             FlowRows(flow: f, main: big?.id, train: train, sports: sessions.recent,
-                     start: startTraining, tick: tick, open: { _, s in if let s { openSport(s) } else { showToday() } })
+                     start: startTraining, tick: tick, open: openItem)
         }
+    }
+
+    // Aufzeichnung, Zusammenfassung des fertigen Trainings oder der Tag in Fitness
+    private func openItem(_ x: FlowItem, _ s: SportSession?) {
+        if let s { openSport(s) } else if !x.sid.isEmpty {
+            engine.js("(function(){try{openSummary(\(jsString(x.sid)));showSheet();}catch(e){}})()")
+        } else { showToday() }
     }
 
     private func tick(_ x: FlowItem) {
@@ -837,6 +843,10 @@ struct NowHome: View {
         case .training: showToday()
         case .muscles: openTrend(.muscles)
         case .sport(let s): openSport(s)
+        case .tomorrow(let d):
+            engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(d)))")
+            engine.show("today")
+        case .sleep: break   // die Kachel ist selbst der Weg zum Schlaf
         }
     }
 
@@ -895,7 +905,7 @@ struct NowHome: View {
     // Nichts mehr zu tun oder nur abzuhaken: leiser Knopf
     private func soft(_ m: NowMoment) -> Bool {
         if case .tick? = m.step { return true }
-        return m.kind == .reward || m.kind == .done
+        return m.kind == .reward
     }
 
     // Hauptknopf und leise Wege darunter
@@ -1007,7 +1017,7 @@ struct NowHome: View {
                 await train.load(engine, force: true)
                 await state.load(engine)     // nach 20 Minuten geht es nicht mehr weiter, dann verschwindet der Knopf
             }
-        case .reward, .done:
+        case .reward:
             if let s = state.session {
                 state.ack("r|" + s.sid)
                 engine.js("(function(){try{openSummary(\(jsString(s.sid)));showSheet();}catch(e){}})()")
@@ -1338,7 +1348,7 @@ final class NowPhrase: ObservableObject {
 
     // Diese Sätze bleiben immer, wie sie sind. Aus „Danach deine Reha“ machte das Modell „Mach zuerst ohne Geräte“
     // (Jonas 2026-12-25), deshalb gilt das auch für das Programm der Ausnahme und die Reihenfolge des Tages.
-    static func mayRephrase(_ m: NowMoment) -> Bool { !m.asks && ![.reward, .sport, .phase, .flow].contains(m.kind) }
+    static func mayRephrase(_ m: NowMoment) -> Bool { !m.asks && ![.reward, .sport, .phase, .flow, .done].contains(m.kind) }
 
     func line(_ m: NowMoment) -> (String, String, Bool) {
         guard Self.mayRephrase(m) else { return (m.lead, m.rest, false) }
