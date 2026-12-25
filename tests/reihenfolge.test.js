@@ -130,6 +130,33 @@ test('gespeicherte Reihenfolge gilt nicht, wenn Padel zu einer anderen Tageszeit
 test('alte Einträge „nur heute“ werden aufgeräumt', async p => {
   assert.deepStrictEqual(await p.evaluate(`(() => { ${HOL()} S.profile.flows = { '2026-10-01': { L: [], off: [] } }; GW_FLOW.set([{k:'ski',t:'m'},{k:'train',t:'n'},{k:'reha',t:'d'}], [], false); return Object.keys(S.profile.flows); })()`), ['2026-12-21']);
 });
+const CL = "(() => { const c = GW_FLOW.closed(); return c && c.items.map(i => i.k + (i.done ? ':fertig' : '')); })()";
+const DID = "(() => { const k = dayKeyFor(today()), sid = sidFor(today(), k), s = sess(sid, k, today(), true), e = Date.now(); s.started = e - 45 * 6e4; s.finished = e; s.ex = { [dayItems(k, today())[0].ex]: [{ d: 1, reps: 10, kg: 5 }, { d: 1, reps: 9, kg: 5 }] }; hcClear(); return sid; })()";
+test('Tag geschafft: erst wenn Ski und Training erledigt sind, mit Dauer und Sätzen; morgen wieder Ski', async p => {
+  const r = await p.evaluate(`(() => { ${HOL()} const a = ${CL}; GW_FLOW.tick(GW_FLOW.today().items[0].id); const b = ${CL}, sid = ${DID}, t = GW_FLOW.closed().items[1], n = GW_FLOW.next();
+    return [a, b, ${CL}, t.sid === sid, t.sub.replace(/\\u00a0/g, ' '), n.item.k, n.item.t, n.again, n.more, n.phase, n.date === addDays(today(), 1)]; })()`);
+  assert.deepStrictEqual(r, [null, null, ['ski:fertig', 'train:fertig'], true, '45 min, 2 Sätze', 'ski', 'm', true, true, true, true]);
+});
+test('Tag geschafft mit nur einem Training; läuft danach ein freies Training, ist er es nicht, am Ende stehen beide da', async p => {
+  const r = await p.evaluate(`(() => { const sid = ${DID}, a = ${CL}; S.selDate = today(); freeStart(); const live = !!liveSid(), b = ${CL}, s = S.sessions[liveSid()];
+    s.ex = { pushup: [{ d: 1, reps: 10 }] }; s.finished = s.started + 6e5; const c = GW_FLOW.closed(); return [a, live, b, c.items.length, c.items.every(x => x.done && x.sid && x.n), c.items.some(x => x.sid === sid)]; })()`);
+  assert.deepStrictEqual(r, [['train:fertig'], true, null, 2, true, true]);
+});
+test('nichts geplant ist nicht „geschafft“; nur Sport abgehakt schon', async p => {
+  const r = await p.evaluate(`(() => { const f = dayKeyFor; window.dayKeyFor = dayKeyFor = d => d === today() ? 'R' : f(d); const a = ${CL}; ${PADEL()} const b = ${CL}; actToggle(today(), 'p'); return [a, b, ${CL}]; })()`);
+  assert.deepStrictEqual(r, [null, null, ['padel:fertig']]);
+});
+test('Ausblick: morgen frei, Training mit Muskeln und Dauer, Yoga-Tag', async p => {
+  const r = await p.evaluate(`(() => { const f = dayKeyFor, set = k => { window.dayKeyFor = dayKeyFor = d => d === addDays(today(), 1) ? k : f(d); return GW_FLOW.next(); };
+    const a = set('R').item, b = set(f(today())), c = set('Y').item; return [a, b.item.kind, b.item.min > 10, Object.keys(b.mus).length > 2, b.gear, b.again, c.sp]; })()`);
+  assert.deepStrictEqual(r, [null, 'train', true, true, true, false, 'yoga']);
+});
+test('Home bekommt Haken und Ausblick, das Mond-Bild gibt es hell und dunkel', async p => {
+  const fs = require('fs'), app = path.resolve(__dirname, '../ios/App/App'), h = fs.readFileSync(`${app}/GlowrepHome.swift`, 'utf8');
+  const js = h.slice(h.indexOf('final class HomeTraining')).match(/let js = """\n([\s\S]*?)\n\s*"""/)[1];
+  const o = JSON.parse(await p.evaluate(x => eval(x), js)); assert.ok(o.closed === null && o.tom.date && 'item' in o.tom);
+  ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${app}/Assets.xcassets/HomeSport/nacht.imageset/nacht_${m}.png`)));
+});
 
 (async () => {
   const b = await chromium.launch();
