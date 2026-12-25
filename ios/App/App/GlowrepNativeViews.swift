@@ -1720,6 +1720,7 @@ struct SupersetHead: View {
 struct RowView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     // Bekannte Einstellungs-Zeilen bekommen ein passendes SF-Symbol
     static func settingSymbol(_ title: String?) -> String? {
@@ -1739,107 +1740,46 @@ struct RowView: View {
         }
     }
 
+    // Sehr große Schrift: neben Bild, Gewicht und Pfeil bleibt dem Namen auf dem iPhone SE nur Platz für einzelne Buchstaben.
+    // Dann stehen Kreis, Bild und Werte oben und der Name darunter über die ganze Breite.
+    private var stacked: Bool {
+        typeSize.isAccessibilitySize && ["img", "load", "value", "badge", "ring", "check"].contains { node.has($0) }
+    }
+
     var body: some View {
-        let subs = node.strings("sub")
         let swipe = node.list("swipe")
-        HStack(spacing: 12) {
-            if node.bool("grouped") {
-                Capsule().fill(GlowTheme.shared.day.opacity(0.85)).frame(width: 3, height: 34)
-            }
-            if let ring = node.node("ring"), (ring.num("d") ?? 0) > 0 {
-                // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
-                ProgressCheck(done: Int(ring.num("d") ?? 0), total: Int(ring.num("n") ?? 1)) {
-                    // läuft das Training, öffnet der Kreis den Trainings-Dialog (nur eine Trainingssicht, Jonas 2026-12-19)
-                    let i = Int(ring.num("i") ?? 0)
-                    engine.js("(function(){try{if(!GW.toLive('ex',\(i)))GW.quick(\(i));}catch(e){}})()")
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        checks
+                        open {
+                            HStack(spacing: 12) {
+                                lead
+                                Spacer(minLength: 6)
+                                trail
+                            }
+                        }
+                        .accessibilityHidden(true)
+                    }
+                    open { texts.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+                        .accessibilityValue([node.str("load"), node.str("value"), node.str("badge")].compactMap { $0 }.joined(separator: ", "))
                 }
-                .padding(.horizontal, -7)
-            } else if node.has("check") {
-                Button { engine.tap(node.str("checkAct") ?? node.str("act")) } label: {
-                    Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle").symbolA11y(node.bool("check") ? "checkmark.circle.fill" : "circle")
-                        .font(.title2)
-                        .foregroundStyle(node.bool("check") ? Glow.ink : Color(uiColor: .tertiaryLabel))
-                        .tapArea()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(node.bool("check") ? "Erledigt: \(node.str("title") ?? "")" : "Abhaken: \(node.str("title") ?? "")")
-            }
-            Button { engine.tap(node.str("act")) } label: {
+                // eine Stufe unter dem Höchstwert der App, damit auch „Trizepsdrücken“ in eine Zeile passt
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            } else {
                 HStack(spacing: 12) {
-                if node.str("sf") == "plus.circle.fill" {
-                    // „Übung hinzufügen“: schlichtes Plus wie in Apple-Apps statt großer Grafik
-                    Image(systemName: "plus.circle.fill").symbolA11y("plus.circle.fill")
-                        .font(.system(size: 22))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Glow.ink)
-                        .frame(width: 30)
-                } else if node.has("icBg"), let sym = Self.settingSymbol(node.str("title")) {
-                    LineSymbol(name: sym)
-                } else if let img = node.node("img"), node.has("icBg") {
-                    ImageNode(node: img, maxSide: 19)
-                        .frame(width: 19, height: 19)
-                        .frame(width: 29, height: 29)
-                        .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                } else if let img = node.node("img") {
-                    ImageNode(node: img, maxSide: 54)
-                        .frame(width: 54, height: 54)
-                        .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                } else if let ic = node.str("ic") {
-                    LineSymbol(name: ic)
-                } else if let em = node.str("emoji") {
-                    // Eigene Sportart: Bild wie in der Auswahl (Padel- und Tennisschläger gezeichnet)
-                    SportIcon(name: node.str("title") ?? "", emoji: em, size: 22)
-                        .frame(width: 40, height: 40)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                } else if let sf = node.str("sf") {
-                    Image(systemName: sf).symbolA11y(sf).font(.title2).foregroundStyle(.tint)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(node.str("title") ?? "")
-                        .font(node.bool("info") ? .headline : .body.weight(node.has("img") ? .semibold : .regular))
-                        .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    ForEach(Array(subs.enumerated()), id: \.offset) { i, s in
-                        Text(s).font(i == 0 && !node.has("img") ? .subheadline : .footnote)
-                            .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    checks
+                    open {
+                        HStack(spacing: 12) {
+                            lead
+                            texts
+                            Spacer(minLength: 6)
+                            trail
+                        }
                     }
                 }
-                Spacer(minLength: 6)
-                if let dots = node.node("dots") { DotsView(total: Int(dots.num("n") ?? 0), done: Int(dots.num("on") ?? 0)) }
-                if let p = node.num("prog") {
-                    ZStack {
-                        Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 3)
-                        Circle().trim(from: 0, to: max(0.001, min(1, p)))
-                            .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 20, height: 20)
-                }
-                if let w = node.str("load") { Text(w.replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().foregroundStyle(.primary).fixedSize() }
-                if let v = node.str("value") {
-                    Text(v).font(v.hasPrefix("✓") ? .subheadline.weight(.semibold) : .body).monospacedDigit()
-                        .foregroundStyle(v.hasPrefix("✓") ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.secondary))
-                }
-                if let b = node.str("badge") {
-                    Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                        .foregroundStyle(Glow.ink)
-                }
-                if node.bool("sel") {
-                    Image(systemName: "checkmark").symbolA11y("checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
-                }
-                if node.bool("chev") {
-                    Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right").symbolA11y(node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                }
             }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // Ohne Aktion nur nicht antippbar, aber nicht ausgegraut (z. B. Tageskachel „Tag D · Oberkörper“)
-            .allowsHitTesting(node.str("act") != nil)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             ForEach(Array(swipe.filter { $0.str("edge") != "lead" }.enumerated()), id: \.offset) { _, s in
@@ -1855,6 +1795,112 @@ struct RowView: View {
                 }
                 .tint(Color(uiColor: .systemGray))
             }
+        }
+    }
+    private func open<L: View>(@ViewBuilder _ label: () -> L) -> some View {
+        Button { engine.tap(node.str("act")) } label: { label().contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            // Ohne Aktion nur nicht antippbar, aber nicht ausgegraut (z. B. Tageskachel „Tag D · Oberkörper“)
+            .allowsHitTesting(node.str("act") != nil)
+    }
+
+    @ViewBuilder private var checks: some View {
+        if node.bool("grouped") {
+            Capsule().fill(GlowTheme.shared.day.opacity(0.85)).frame(width: 3, height: 34)
+        }
+        if let ring = node.node("ring"), (ring.num("d") ?? 0) > 0 {
+            // Übung mit Sätzen: derselbe Kreis wie beim Abhaken, füllt sich pro Satz
+            ProgressCheck(done: Int(ring.num("d") ?? 0), total: Int(ring.num("n") ?? 1)) {
+                // läuft das Training, öffnet der Kreis den Trainings-Dialog (nur eine Trainingssicht, Jonas 2026-12-19)
+                let i = Int(ring.num("i") ?? 0)
+                engine.js("(function(){try{if(!GW.toLive('ex',\(i)))GW.quick(\(i));}catch(e){}})()")
+            }
+            .padding(.horizontal, -7)
+        } else if node.has("check") {
+            Button { engine.tap(node.str("checkAct") ?? node.str("act")) } label: {
+                Image(systemName: node.bool("check") ? "checkmark.circle.fill" : "circle").symbolA11y(node.bool("check") ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(node.bool("check") ? Glow.ink : Color(uiColor: .tertiaryLabel))
+                    .tapArea()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(node.bool("check") ? "Erledigt: \(node.str("title") ?? "")" : "Abhaken: \(node.str("title") ?? "")")
+        }
+    }
+
+    @ViewBuilder private var lead: some View {
+        if node.str("sf") == "plus.circle.fill" {
+            // „Übung hinzufügen“: schlichtes Plus wie in Apple-Apps statt großer Grafik
+            Image(systemName: "plus.circle.fill").symbolA11y("plus.circle.fill")
+                .font(.system(size: 22))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(Glow.ink)
+                .frame(width: 30)
+        } else if node.has("icBg"), let sym = Self.settingSymbol(node.str("title")) {
+            LineSymbol(name: sym)
+        } else if let img = node.node("img"), node.has("icBg") {
+            ImageNode(node: img, maxSide: 19)
+                .frame(width: 19, height: 19)
+                .frame(width: 29, height: 29)
+                .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        } else if let img = node.node("img") {
+            ImageNode(node: img, maxSide: 54)
+                .frame(width: 54, height: 54)
+                .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else if let ic = node.str("ic") {
+            LineSymbol(name: ic)
+        } else if let em = node.str("emoji") {
+            // Eigene Sportart: Bild wie in der Auswahl (Padel- und Tennisschläger gezeichnet)
+            SportIcon(name: node.str("title") ?? "", emoji: em, size: 22)
+                .frame(width: 40, height: 40)
+                .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+        } else if let sf = node.str("sf") {
+            Image(systemName: sf).symbolA11y(sf).font(.title2).foregroundStyle(.tint)
+        }
+    }
+
+    private var texts: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(node.str("title") ?? "")
+                .font(node.bool("info") ? .headline : .body.weight(node.has("img") ? .semibold : .regular))
+                .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            ForEach(Array(node.strings("sub").enumerated()), id: \.offset) { i, s in
+                Text(s).font(i == 0 && !node.has("img") ? .subheadline : .footnote)
+                    .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            }
+        }
+    }
+
+    @ViewBuilder private var trail: some View {
+        if let dots = node.node("dots") { DotsView(total: Int(dots.num("n") ?? 0), done: Int(dots.num("on") ?? 0)) }
+        if let p = node.num("prog") {
+            ZStack {
+                Circle().stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 3)
+                Circle().trim(from: 0, to: max(0.001, min(1, p)))
+                    .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 20, height: 20)
+        }
+        if let w = node.str("load") { Text(w.replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().foregroundStyle(.primary).fixedSize() }
+        if let v = node.str("value") {
+            Text(v).font(v.hasPrefix("✓") ? .subheadline.weight(.semibold) : .body).monospacedDigit()
+                .foregroundStyle(v.hasPrefix("✓") ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.secondary))
+        }
+        if let b = node.str("badge") {
+            Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .foregroundStyle(Glow.ink)
+        }
+        if node.bool("sel") {
+            Image(systemName: "checkmark").symbolA11y("checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
+        }
+        if node.bool("chev") {
+            Image(systemName: node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right").symbolA11y(node.has("expanded") ? (node.bool("expanded") ? "chevron.up" : "chevron.down") : "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color(uiColor: .tertiaryLabel))
         }
     }
 }

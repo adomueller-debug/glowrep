@@ -404,6 +404,7 @@ struct PlainLinkStyle: ButtonStyle {
             .foregroundStyle(Glow.ink)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 44)
+            .fixedSize(horizontal: false, vertical: true)   // nach frame, sonst wird der Knopf gestaucht; umbrechen statt „…“ bei großer Schrift
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
@@ -576,9 +577,11 @@ struct SoftButtonStyle: ButtonStyle {
             .font(.headline)
             .foregroundStyle(Glow.ink)
             .multilineTextAlignment(.center)
+            .padding(.horizontal, 12).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(HomeTile.button, in: Capsule())
-            .contentShape(Capsule())
+            .fixedSize(horizontal: false, vertical: true)   // nach frame, sonst wird der Knopf gestaucht; umbrechen statt „…“ bei großer Schrift
+            .background(HomeTile.button, in: RoundedRectangle(cornerRadius: 27, style: .continuous))   // einzeilig eine Kapsel, mehrzeilig bleibt der Text in der Form
+            .contentShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.snappy(duration: 0.2), value: configuration.isPressed)
     }

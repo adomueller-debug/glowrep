@@ -101,6 +101,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Seitlich wischbare Reihe in einer Listenzeile endet hart** (2026-12-25): Die Zeile schneidet vor dem Rand ab, `scrollClipDisabled` hilft nicht. `EdgeFade` blendet weich aus.
 - **Kopf oder Hanteln im Übungsbild abgeschnitten** (2026-12-25): `glowThumb` liefert Quadrate. Flächen dafür quadratisch halten, nie breit füllen.
 - **Große Schrift: Bilder weg, Kacheln mit leerer Fläche** (2026-12-25): In einer Listenzeile verteilt der `VStack` Höhe von dehnbaren Bildern auf dehnbare Kacheln (`TileBack`). `fixedSize(horizontal: false, vertical: true)` am ganzen Stapel und am Bild. Neue Seiten immer auch auf dem iPhone SE mit großer Schrift ansehen.
+- **Übungsnamen Buchstabe für Buchstabe, Knöpfe mit „…“ bei sehr großer Schrift** (2026-12-25, Fitness auf dem iPhone SE): Kreis, Bild, Gewicht und Pfeil ließen dem Namen kaum Platz. `RowView` und `PhaseHead` stellen den Text ab `isAccessibilitySize` unter Bild und Werte. Knopf-Stile (`SoftButtonStyle`, `NowPrimaryStyle`, `PlainLinkStyle`) brechen um: `fixedSize` erst nach `.frame(minHeight:)`, sonst überlappen die Knöpfe, und feste runde Ecken statt `Capsule`.
 
 ## Datenverlust
 
