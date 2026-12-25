@@ -166,7 +166,7 @@ struct PhotoExerciseSheet: View {
                 RowCard(hits) { row($0) }
                 Button("Neues Foto") { withAnimation { phase = .start; hits = [] } }.buttonStyle(PlainLinkStyle())
                 Button("Selbst suchen") { PhotoExerciseFlow.shared.finish(nil) }.buttonStyle(PlainLinkStyle())
-                if !CeladoAI.available {
+                if !CeladoAI.on(.photo) {
                     SmallPrint("Nur Schrift erkannt. Mit Apple Intelligence erkennt dein iPhone auch Geräte ohne Schild.")
                 }
             }

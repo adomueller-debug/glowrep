@@ -93,7 +93,7 @@ struct MainTabs: View {
                 // Frag celado als eigener schwebender Glas-Kreis rechts neben der Leiste (Jonas 2026-12-20).
                 // Ab iOS 27 landet der Such-Tab in der Leiste, nur die Rolle .prominent setzt ihn daneben.
                 // Er wird nie ausgewählt: die Auswahl (selection) öffnet stattdessen das Blatt.
-                if CeladoAI.available {
+                if CeladoAI.available, askOn {
                     SwiftUI.Tab("Frag celado", systemImage: "sparkle", value: Self.askSlot, role: Self.askRole) {
                         Color.clear
                     }
@@ -155,8 +155,11 @@ struct MainTabs: View {
         }
     }
 
+    @AppStorage(AIUse.ask.key) private var askOff = false
+    private var askOn: Bool { !askOff }
+
     // Vor iOS 26 (ohne Such-Tab): kleiner Kreis rechts über der Tab-Leiste, nur wenn nichts anderes unten schwebt
-    private var askShown: Bool { !customBar && CeladoAI.available && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
+    private var askShown: Bool { !customBar && CeladoAI.available && askOn && engine.sheet == nil && engine.live == nil && !barShown && !engine.settingsOpen }
 
     private func follow(_ t: CeladoRoute.Target?) {
         guard let t else { return }
@@ -650,7 +653,7 @@ struct SheetScreen: View {
                     }
                     ToolbarItem(placement: .principal) {
                         // Der Titel steht groß als Satz im Blatt (Entwürfe 2026-12-25), hier nur, wo man ist: „Schritt 2 von 8“
-                        Text(running ? sheet?.str("title") ?? "" : nat == nil ? subtitle : "").font(.headline).lineLimit(1)
+                        Text(running ? sheet?.str("title") ?? "" : nat == nil || nat?.str("kind") == "body" ? subtitle : "").font(.headline).lineLimit(1)
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ForEach(Array((sheet?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
@@ -698,6 +701,10 @@ struct SheetScreen: View {
                 .background(Glow.bg.ignoresSafeArea())
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
             NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
+        } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "swap" }) {
+            SwapBoard(node: n).id(n.str("ex") ?? "")
+        } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "body" }) {
+            BodyIntro(kg: n.num("kg") ?? 0)
         } else if ExerciseLog.isExercise(nodes) {
             ExerciseLog(nodes: nodes, guide: guide, now: now)
         } else if let run = nodes.first(where: { $0.t == "pgRun" }) {

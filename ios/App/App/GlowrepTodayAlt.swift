@@ -174,11 +174,16 @@ struct TodayAltSheet: View {
                 .buttonStyle(TilePress())
             }
         }
-        RowCard(data: ["In Worten beschreiben"], id: \.self) { t in
-            Button {
-                leave(.ask(""))
-            } label: { LineRow(title: t, sub: "Zum Beispiel: heute lieber kurz und nur Arme", symbol: "text.bubble", chevron: true) }
-            .buttonStyle(.plain)
+        LineCard {
+            OpenRow(title: "Lieber Sport", sub: "Zum Beispiel Joggen, Rad oder Schwimmen", symbol: "figure.run") {
+                dismiss()
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    engine.js("(function(){try{S.selDate=today();openAct(null,'day');}catch(e){}})()")
+                }
+            }
+            RowLine()
+            OpenRow(title: "In Worten beschreiben", sub: "Zum Beispiel: heute lieber kurz und nur Arme", symbol: "text.bubble") { leave(.ask("")) }
         }
         SmallPrint("Gilt nur für heute, dein Plan bleibt, wie er ist.")
     }
@@ -312,7 +317,7 @@ enum TodayWords {
     // Apples Modell ergänzt Gruppen aus freien Worten („Oberkörper“ → Brust, Rücken, Schultern, Arme), nur wenn die
     // Wort-Erkennung schon eine Bitte um ein anderes Training gesehen hat oder das Modell sie klar erkennt.
     static func ai(_ s: String) async -> Ask? {
-        guard CeladoAI.available, s.count <= 400 else { return nil }
+        guard CeladoAI.on(.plan), s.count <= 400 else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let session = CeladoAI.session(instructions: """

@@ -1168,6 +1168,8 @@ struct PainCheck: View {
 
 struct SummaryHead: View {
     let node: UINode
+    @ObservedObject private var coach = GlowrepCoach.shared
+    private var zone: ClosedRange<Double>? { coach.today?.strainTarget.map { Double($0.lowerBound) / 100...Double($0.upperBound) / 100 } }
 
     var body: some View {
         let s = say
@@ -1226,6 +1228,13 @@ struct SummaryHead: View {
                 ValueTile(value: "\(minutes)", unit: "min", label: duration)
             }
             ValueTile(value: "\(Int(node.num("sets") ?? 0))", label: (node.num("sets") ?? 0) == 1 ? "Satz" : "Sätze")
+            if node.str("date") == HealthDay.today, let load = coach.today?.strain.value {
+                CoachLink(kind: .strain) {
+                    ValueTile(value: "\(load)", unit: "%", label: "Belastung heute") { MeterBar(share: Double(load) / 100, zone: zone) }
+                }
+                .buttonStyle(TilePress())
+            }
+            if let hr = node.num("hr"), hr >= 40 { ValueTile(value: "\(Int(hr.rounded()))", unit: "Schläge", label: "Puls im Schnitt") }
             // Kalorien nur, wenn der Wert aussagekräftig ist
             if kcal >= 20 { ValueTile(value: "\(kcal)", unit: "kcal", label: node.bool("est") ? "geschätzt" : "verbraucht") }
         }

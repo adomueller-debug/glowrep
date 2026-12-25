@@ -235,10 +235,42 @@ struct AskTurn: Identifiable {
     var direct: String?   // Vorschlag angetippt: Daten holt die App selbst
     var today: TodayPreview? = nil   // Vorschlag „Training nur für heute“ (Jonas 2026-12-21)
     var todayDone = false
+    var stall: AskStall? = nil       // „Wo komme ich gerade nicht voran?“ (Entwurf G9)
+    var stallDone = false
     var phase: String? = nil         // „Alltag anders?“: erkannter Anlass (GlowrepPhase.swift)
 }
 
 final class AskChatBox { var raw: AnyObject? }
+
+// Übung, bei der das Gewicht stehen bleibt, mit Vorschlag (GW_STALL in index.html)
+struct AskStall {
+    let ex: String, name: String, why: String, now: String, then: String
+    let weeks: Int
+    let kg: Double, to: Double
+    let up: Bool
+    let points: [(day: String, v: Double)]
+    init?(_ v: Any?) {
+        guard let o = v as? [String: Any], let n = o["name"] as? String else { return nil }
+        func num(_ k: String) -> Double { (o[k] as? NSNumber)?.doubleValue ?? 0 }
+        name = n
+        ex = o["ex"] as? String ?? ""
+        why = o["why"] as? String ?? ""
+        now = o["now"] as? String ?? ""
+        then = o["then"] as? String ?? ""
+        weeks = Int(num("weeks"))
+        kg = num("kg"); to = num("to")
+        up = o["up"] as? Bool ?? false
+        points = (o["points"] as? [[String: Any]] ?? []).compactMap { p in
+            guard let d = p["d"] as? String, let v = (p["v"] as? NSNumber)?.doubleValue else { return nil }
+            return (day: d, v: v)
+        }
+    }
+    // „Vier Sätze mit 7 bis 9 statt drei Sätze mit 8 bis 12, dafür 22,5 kg.“
+    var proposal: String {
+        let a: String = then.prefix(1).uppercased() + then.dropFirst()
+        return "\(a) statt \(now)\(up ? ", dafür \(ProfileEditor.fmt(to))\u{00A0}kg" : "")."
+    }
+}
 
 struct AskSheet: View {
     var tab = "home"   // Tab, auf dem Frag celado geöffnet wurde: Vorschläge passen dazu
@@ -258,7 +290,7 @@ struct AskSheet: View {
     struct Idea: Hashable {
         let q: String, expr: String
         var symbol: String {
-            let m: [(String, String)] = [("askEx", "chart.line.uptrend.xyaxis"), ("askStats", "chart.bar"), ("askBw", "scalemass"), ("askRecords", "trophy")]
+            let m: [(String, String)] = [("askEx", "chart.line.uptrend.xyaxis"), ("askStats", "chart.bar"), ("askBw", "scalemass"), ("askRecords", "trophy"), ("stall", "arrow.right.to.line")]
             return m.first { expr.hasPrefix($0.0) }?.1 ?? "clock"
         }
     }
@@ -339,7 +371,7 @@ struct AskSheet: View {
     #if canImport(FoundationModels)
     @available(iOS 26.0, *)
     private func chat() -> AskChat? {
-        guard CeladoAI.available else { return nil }
+        guard CeladoAI.on(.ask) else { return nil }
         if let c = box.raw as? AskChat { return c }
         let c = AskChat()
         box.raw = c
@@ -397,6 +429,7 @@ struct AskSheet: View {
             switch k {
             case "ex": return Idea(q: q, expr: "askEx(\(jsString(a)))")
             case "stats": return Idea(q: q, expr: "askStats(\(jsString(a)))")
+            case "stall": return Idea(q: q, expr: "stall")
             case "bw": return Idea(q: q, expr: "askBw()")
             case "rec": return Idea(q: q, expr: "askRecords(\(jsString(a)))")
             case "log": return Idea(q: q, expr: "askLog('','',\(jsString(a)),'')")
@@ -420,6 +453,7 @@ struct AskSheet: View {
                 answer(t.a)
             }
             if t.done, let p = t.today { todayCard(t, p) }
+            if t.done, let s = t.stall { stallCard(t, s) }
             if let k = t.phase {
                 Button("Zeitraum wählen") { phaseKind = PhaseKind.of(k) }.buttonStyle(NowPrimaryStyle())
             }
@@ -453,6 +487,74 @@ struct AskSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // Kurve, Vorschlag, Übernehmen; „Warum das hilft“ klappt auf
+    @ViewBuilder private func stallCard(_ t: AskTurn, _ s: AskStall) -> some View {
+        if s.points.count >= 2 {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(s.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Text("\(ProfileEditor.fmt(s.kg))\u{00A0}kg").foregroundStyle(.secondary).fixedSize()
+                }
+                MiniLine(values: s.points.map(\.v)).frame(height: 64)
+                HStack {
+                    Text(TrendFmt.date(s.points.first?.day ?? "", "d. MMMM"))
+                    Spacer(minLength: 8)
+                    Text("Zuletzt")
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+            }
+            .modifier(TileBack())
+            .accessibilityElement(children: .combine)
+        }
+        NoteTile(title: "Mein Vorschlag", text: s.proposal)
+        if t.stallDone {
+            Label("Steht jetzt in deinem Plan.", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Button("In den Plan übernehmen") { Task { await takeStall(t) } }.buttonStyle(NowPrimaryStyle()).disabled(busy)
+        }
+        DisclosureGroup {
+            Text(s.why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+        } label: { Text("Warum das hilft").font(.body.weight(.semibold)).foregroundStyle(Color.primary) }
+            .tint(Glow.ink)
+            .modifier(TileBack())
+    }
+
+    private func takeStall(_ t: AskTurn) async {
+        busy = true
+        let ok: Bool = await engine.json("GW_STALL.apply()") as? Bool ?? false
+        busy = false
+        guard let i = turns.firstIndex(where: { $0.id == t.id }) else { return }
+        if ok {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.smooth) { turns[i].stallDone = true }
+        } else {
+            turns[i].a = "Das hat gerade nicht geklappt. Du kannst die Sätze auch auf der Plan-Seite ändern."
+            turns[i].stall = nil
+        }
+    }
+
+    // Gerechnet wird in index.html, das Modell rät hier nicht mit
+    private func answerStall(_ q: String) async {
+        var t = AskTurn(q: q)
+        if let s = AskStall(await engine.json("GW_STALL.find()")) {
+            t.a = "Bei \(s.name). Seit \(CountWord.of(s.weeks)) Wochen sind es \(ProfileEditor.fmt(s.kg))\u{00A0}kg."
+            t.stall = s
+        } else {
+            t.a = "Gerade steht nichts still. Um das zu erkennen, brauche ich von einer Übung mindestens drei Trainings in drei Wochen."
+        }
+        t.done = true
+        withAnimation(.smooth) { turns.append(t) }
+    }
+
+    private static func asksStall(_ q: String) -> Bool {
+        let s: String = q.lowercased()
+        return ["nicht voran", "nicht weiter", "stagnier", "stillstand", "steht still", "kein fortschritt", "keine fortschritte", "plateau"].contains { s.contains($0) }
     }
 
     // Vorschlag „Nur für heute“: erst der Tipp trägt ihn ein
@@ -578,6 +680,7 @@ struct AskSheet: View {
         defer { busy = false }
         if !again { question = "" }
         if direct == nil && !again, let k = PhaseWords.kind(q) { answerPhase(q, k); return }
+        if direct == "stall" || (direct == nil && !again && Self.asksStall(q)) { await answerStall(q); return }
         if direct == nil && !again, let r = await todayRequest(q) { await answerToday(q, r); return }
         data.newTurn()
         var t = AskTurn(q: q, direct: direct ?? prev?.direct)

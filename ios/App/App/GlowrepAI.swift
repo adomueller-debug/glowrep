@@ -10,7 +10,16 @@ import FoundationModels
 // (ältere iPhones, iOS < 26) übernimmt eine einfache Wort-Erkennung in der Web-App (smartPick, voiceParse).
 // Die Web-App fragt über glowrepAsk {type: "extra", action: "ai…"} an (GlowrepExtras.handle).
 
+// Was die Apple-KI darf, einzeln abschaltbar (Einstellungen, Entwurf F10)
+enum AIUse: String, CaseIterable {
+    case ask, photo, plan, voice, pain
+    var key: String { "glowrep.ai.off." + rawValue }     // true = aus, damit neue Nutzer ohne Eintrag alles haben
+    var on: Bool { !UserDefaults.standard.bool(forKey: key) }
+}
+
 enum CeladoAI {
+    static func on(_ use: AIUse) -> Bool { available && use.on }
+
     static var available: Bool {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
@@ -187,7 +196,7 @@ extension CeladoAI {
     // und Plausibilität prüft die Web-App (voiceResolve). nil = Modell nicht da, dann Wort-Erkennung.
     static func voice(_ text: String) async -> [[String: Any]]? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t.count <= 600, available else { return nil }
+        guard !t.isEmpty, t.count <= 600, on(.voice) else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let session = CeladoAI.session(instructions: """
@@ -212,7 +221,7 @@ extension CeladoAI {
     // „Schulter zwickt beim Drücken“ → Bereich(e) aus der Reha-Liste + Warnzeichen. Die Web-App ergänzt mit Wort-Erkennung (painResolve).
     static func pain(_ text: String, areas: [[String]]) async -> [String: Any]? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t.count <= 400, available else { return nil }
+        guard !t.isEmpty, t.count <= 400, on(.pain) else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             let names = areas.compactMap { $0.count > 1 ? $0[1] : nil }
@@ -242,7 +251,7 @@ extension CeladoAI {
     // Bild eines Geräts oder Screenshot → {name, sign, cats, eq}. Die Zuordnung zum Katalog macht die Web-App (photoMatch).
     // nil = kein Apple Intelligence oder iOS < 27, dann zählt nur die Texterkennung des Schilds.
     static func see(_ image: CGImage, cats: [String], eq: [String]) async -> [String: Any]? {
-        guard available else { return nil }
+        guard on(.photo) else { return nil }
         #if canImport(FoundationModels) && compiler(>=6.4)  // Bilder im Prompt erst ab iOS-27-SDK (Xcode 27); Xcode 26 der KI-Tester überspringt das
         if #available(iOS 27.0, *) {
             let session = CeladoAI.session(instructions: """

@@ -18,7 +18,7 @@ test('Tauschen gegen eigene Übung im Training: keine zweite Ansicht, erledigte 
   await start(p);
   const r = await p.evaluate(() => {
     const L = GW.live(), it = itemFor(K, 0, L.d); L.s.ex = { [it.ex]: [{ kg: 20, reps: 8, d: 1 }] };
-    GW.swap(0); SH.pickQ = 'Kiste'; renderSheet(); const q = s => document.querySelector('#sheet ' + s).click();
+    GW.swap(0); GW_SWAP.all(false); SH.pickQ = 'Kiste'; renderSheet(); const q = s => document.querySelector('#sheet ' + s).click();
     q('#pickNew'); q('[data-newcat="Beine"]'); q('[data-neweq="Anderes"]');
     const id = Object.keys(S.profile.custom).pop();
     return [document.querySelector('#sheet').classList.contains('show'), itemFor(K, 0, L.d).ex === it.ex, dayItems(K, L.d).some(x => x.ex === id), swapKeepDone.length > 0];

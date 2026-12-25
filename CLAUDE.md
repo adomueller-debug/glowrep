@@ -25,6 +25,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 - Tests „Heute anders“: `node tests/heute-anders.test.js` (braucht Node und Playwright)
 - Tests Home-Kacheln: `node tests/home-kacheln.test.js`
 - `npm run ios:sync`: nur nötig nach neuen Capacitor-Plugins
+- Tests Tauschen, Startgewicht, Studio, Stillstand: `node tests/entwurf-details.test.js`
 - KI-Tester: siehe `TESTER.md`
 
 ## Regeln für die Oberfläche

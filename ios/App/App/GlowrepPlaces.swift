@@ -510,7 +510,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let c = UNMutableNotificationContent()
         c.title = "Du bist im Studio"
         c.body = "\(title) ist bereit. Tippe, um zu starten."
-        c.sound = .default
+        QuietHours.soften(c, at: Date())
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "glowrep.studio", content: c, trigger: nil))
     }
 
@@ -584,6 +584,8 @@ struct PlacesSettings: View {
         return f
     }()
 
+    // Beim Bestimmen und kurz danach zeigt die Karte „Zuhause“ den Ablauf, sonst reicht eine Zeile
+    private var homeKnown: Bool { studio.hasHome && !studio.homeBusy && !studio.homeJustSaved }
     private var locationOff: Bool { studio.auth == .denied || studio.auth == .restricted }
 
     private var fact: String {
@@ -601,6 +603,9 @@ struct PlacesSettings: View {
                 Button("iPhone-Einstellungen öffnen") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                     .buttonStyle(NowPrimaryStyle()).padding(.bottom, 6)
             }
+            if !studio.studios.isEmpty || homeKnown {
+                PlacesMap(studios: studio.studios, home: homeKnown ? studio.home : nil)
+            }
             if !studio.studios.isEmpty {
                 RowCard(studio.studios) { s in
                     LineRow(title: s.name, sub: sub(s), symbol: "dumbbell") {
@@ -617,10 +622,26 @@ struct PlacesSettings: View {
                 Button(studio.busy && !studio.homeBusy ? "Ort wird bestimmt" : "Ich bin gerade im Studio") { studio.remember() }
                     .buttonStyle(SoftButtonStyle()).disabled(studio.busy)
             }
-            HomeSectionTitle(text: "Zuhause").padding(.top, 8)
-            HomePlaceCard(studio: studio)
+            if homeKnown {
+                LineCard {
+                    LineRow(title: "Zuhause", sub: "Hier fragt celado nie nach dem Studio", symbol: "house") {
+                        Menu {
+                            Button("Hier neu merken") { studio.rememberHome() }
+                            Button("Zuhause vergessen", role: .destructive) { withAnimation(.smooth) { studio.forgetHome() } }
+                        } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Zuhause bearbeiten")
+                    }
+                }
+            } else {
+                HomeSectionTitle(text: "Zuhause").padding(.top, 8)
+                HomePlaceCard(studio: studio)
+            }
             LineCard {
                 SwitchRow(title: "Fragen, wenn du ankommst", sub: "Home fragt im Studio, ob du trainierst", on: $studio.askOn)
+                RowLine()
+                PageRow(title: "Geräte in deinem Studio", sub: "Was es gibt und was fehlt", symbol: "dumbbell") { StudioGearPage() }
                 RowLine()
                 if studio.auth == .authorizedAlways {
                     LineRow(title: "Beim Ankommen melden", sub: "Auch wenn celado geschlossen ist") { Text("An").foregroundStyle(.secondary) }

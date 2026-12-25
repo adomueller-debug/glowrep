@@ -426,7 +426,10 @@ final class GlowrepCoach: ObservableObject {
         return (s.endDate, s.quantity.doubleValue(for: .gramUnit(with: .kilo)))
     }
 
-    func age() -> Int? {
+    // Apple Health zuerst, sonst selbst eingetragen (GlowrepBodyIntro.swift)
+    func age() -> Int? { healthAge() ?? BodyFacts.age }
+
+    func healthAge() -> Int? {
         guard let dob = try? store.dateOfBirthComponents(), let y = dob.year else { return nil }
         let now = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         var a = (now.year ?? y) - y
@@ -525,7 +528,7 @@ final class GlowrepCoach: ObservableObject {
         var age: Int?
         if let dob = try? store.dateOfBirthComponents(), let y = dob.year {
             age = cal.component(.year, from: now) - y
-        }
+        } else { age = BodyFacts.age }
         let formula = age.map { 208 - 0.7 * Double($0) } ?? 190
         r.hrMax = max(formula, min(seenMax, 220))
         r.age = age

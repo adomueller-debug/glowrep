@@ -7,6 +7,25 @@ import WidgetKit
 // Supplement-Mitteilungen, Puls aus Apple Health und Daten fürs Widget.
 // Die Web-App fragt über "glowrepAsk" mit {type: "extra", action: ...} an (native-extras.js).
 
+// Ruhezeit (Entwurf F14): Mitteilungen kommen an, aber ohne Ton und ohne den Bildschirm zu wecken
+enum QuietHours {
+    static let onKey = "glowrep.quiet", fromKey = "glowrep.quiet.from", toKey = "glowrep.quiet.to"
+    static let standard = (from: 1350, to: 420)     // 22:30 bis 7:00, Minuten seit Mitternacht
+    static var from: Int { UserDefaults.standard.object(forKey: fromKey) as? Int ?? standard.from }
+    static var to: Int { UserDefaults.standard.object(forKey: toKey) as? Int ?? standard.to }
+    static func contains(_ d: Date) -> Bool {
+        guard UserDefaults.standard.bool(forKey: onKey), from != to else { return false }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        let m: Int = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        return from < to ? m >= from && m < to : m >= from || m < to
+    }
+    static func soften(_ c: UNMutableNotificationContent, at: Date) {
+        let quiet: Bool = contains(at)
+        c.sound = quiet ? nil : .default
+        c.interruptionLevel = quiet ? .passive : .active
+    }
+}
+
 enum GlowrepExtras {
     @MainActor static func handle(_ body: [String: Any]) async throws -> Any {
         let num = { (k: String) in (body[k] as? NSNumber)?.doubleValue ?? 0 }
@@ -153,6 +172,7 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
                 if keys.allSatisfy({ taken[day]?[$0] != nil }) { continue }
                 guard let fire = GlowrepShared.date(day, time: t), fire > now else { continue }
                 let content = Self.content(items: items, time: t, day: day, keys: keys)
+                QuietHours.soften(content, at: fire)
                 let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
                 let req = UNNotificationRequest(identifier: "\(Self.prefix)\(day).\(t)", content: content,
                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
@@ -168,6 +188,7 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
         guard await status() == "on", !items.isEmpty else { return false }
         let day = GlowrepShared.day(Date())
         let content = Self.content(items: items, time: time, day: day, keys: items.map { "\($0.id)_\(time)" })
+        QuietHours.soften(content, at: Date().addingTimeInterval(Double(minutes) * 60))
         let req = UNNotificationRequest(identifier: "\(Self.snoozePrefix)\(day).\(time)", content: content,
                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes) * 60, repeats: false))
         return (try? await center.add(req)) != nil
@@ -203,6 +224,7 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
             completionHandler()
         case "later":
             let again = (content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+            QuietHours.soften(again, at: Date().addingTimeInterval(15 * 60))
             let req = UNNotificationRequest(identifier: "\(Self.snoozePrefix)\(day).\(content.userInfo["time"] as? String ?? "")",
                                             content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 15 * 60, repeats: false))
             center.add(req) { _ in completionHandler() }

@@ -69,6 +69,7 @@ struct NowSession: Equatable {
     var sets: Int
     var volume: Double
     var best: NowBest?
+    var past: [Double] = []      // Minuten der letzten Male mit demselben Training, das heutige zuletzt
 }
 
 // Was der eingeklappte Kopf beim Scrollen zeigt: Name des Moments
@@ -124,7 +125,7 @@ final class NowState: ObservableObject {
           Object.keys(S.sessions).forEach(function(id){var s=S.sessions[id];if(s&&s.date===td&&s.finished&&(!fin||s.finished>S.sessions[fin].finished))fin=id;});
           var ses=null;
           if(fin){var s=S.sessions[fin],st=trSess(s),rec=recordsList().filter(function(r){return r.date===td;}).sort(function(a,b){return b.d-a.d;})[0];
-            ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day,s.date):'Training',min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
+            ses={sid:fin,title:s.day&&DAYS[s.day]?dayName(s.day,s.date):'Training',past:sessionsSorted().filter(function(x){return x[1].day===s.day&&x[1].date<=td;}).map(function(x){return trSess(x[1]).min||0;}).filter(function(v){return v>0;}).slice(-4),min:Math.round(st.min||0),sets:st.sets||0,vol:st.vol||0,
               best:rec?{n:EX[rec.ex]?EX[rec.ex].n:rec.ex,v:rec.v,d:rec.d,u:rec.t==='iso'?'s':rec.t==='bw'?'Wdh.':'kg',s:(function(){try{var b0=baselineOf(rec.ex),m=b0?metricOf(b0,rec.t):null;if(m==null){var h=exHistory(rec.ex);m=h.length?metricOf(h[0].best,rec.t):null;}return m;}catch(e){return null;}})()}:null};}
           // Gewicht geglättet (Gemini-Abgleich): Mittel der letzten 7 Tage bis zur letzten Messung, dazu der Schnitt 14 Tage davor
           var lastD=bw.length?bw[bw.length-1].d:null;
@@ -185,7 +186,8 @@ final class NowState: ObservableObject {
             let b = s["best"] as? [String: Any]
             session = NowSession(sid: sid, title: s["title"] as? String ?? "Training", minutes: Int(n(s["min"]) ?? 0),
                                  sets: Int(n(s["sets"]) ?? 0), volume: n(s["vol"]) ?? 0,
-                                 best: b.map { NowBest(name: $0["n"] as? String ?? "", value: n($0["v"]) ?? 0, unit: $0["u"] as? String ?? "kg", delta: n($0["d"]) ?? 0, start: n($0["s"])) })
+                                 best: b.map { NowBest(name: $0["n"] as? String ?? "", value: n($0["v"]) ?? 0, unit: $0["u"] as? String ?? "kg", delta: n($0["d"]) ?? 0, start: n($0["s"])) },
+                                 past: (s["past"] as? [NSNumber] ?? []).map(\.doubleValue))
         } else {
             session = nil
         }
@@ -674,7 +676,11 @@ struct NowHome: View {
             }
             HomeTileRow {
                 HomeWeekTile(week: week, phase: train.phase) { engine.show("setup") }
+                if let s = state.session, s.minutes > 0, train.finished != nil {
+                    HomeDurationTile(session: s) { engine.js("openWorkout(\(jsString(s.sid)))") }
+                } else {
                 HomeGoalTile(weg: state.weg) { if state.weg == nil { engine.show("setup") } else { openTrend(.goal) } }
+                }
             }
             HomeFactRow(context: factContext)
             HomeRows(rows: NowEngine.rows(m, today: today, now: Date(), train: train, supps: supps.items, sports: sessions.recent)) { r in
@@ -1371,6 +1377,7 @@ enum NowNotes {
     nonisolated static let trainKey = "glowrep.note.train"
     nonisolated static let bedKey = "glowrep.note.bed"
     nonisolated static let weekKey = "glowrep.note.week"   // Wochenrückblick, erst nach Einschalten
+    nonisolated static let backKey = "glowrep.note.back"   // „Es geht weiter“ nach einer Ausnahme
     private static let prefix = "glowrep.note."
     private static var last = Date.distantPast
 
@@ -1419,6 +1426,10 @@ enum NowNotes {
                 add(center, id: prefix + "bed." + GlowrepShared.day(at), title: text.0, body: i == 0 ? text.1 : rule.1, at: at)
             }
         }
+        if on(backKey), let p = await PhaseState.load(engine), let last = GlowrepShared.date(p.to, time: "09:00"),
+           let at = cal.date(byAdding: .day, value: 1, to: last), at > now {
+            add(center, id: prefix + "back", title: "Dein Plan geht weiter.", body: "\(p.label) ist vorbei. Schau, was heute ansteht.", at: at)
+        }
         if UserDefaults.standard.bool(forKey: weekKey),
            let at = cal.nextDate(after: now, matching: DateComponents(hour: 18, minute: 0, weekday: 1), matchingPolicy: .nextTime) {
             add(center, id: prefix + "week." + GlowrepShared.day(at), title: "Deine Woche ist fertig.", body: "Der Rückblick steht auf Home.", at: at)
@@ -1429,7 +1440,7 @@ enum NowNotes {
         let n = UNMutableNotificationContent()
         n.title = title
         n.body = body
-        n.sound = .default
+        QuietHours.soften(n, at: at)
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
         c.add(UNNotificationRequest(identifier: id, content: n, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
     }

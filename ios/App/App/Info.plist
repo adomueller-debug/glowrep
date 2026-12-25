@@ -69,7 +69,7 @@
 	<key>NSCalendarsUsageDescription</key>
 	<string>celado prüft deine Termine, damit ein Training nicht mit ihnen kollidiert, und schlägt dir freie Zeiten vor.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Damit du ein Gerät im Studio fotografieren kannst und celado die passende Übung vorschlägt. Das Foto bleibt auf dem iPhone und wird nicht gespeichert.</string>
+	<string>Damit du ein Gerät im Studio fotografieren, deine Bewegung prüfen und Fotos zum Vergleichen aufnehmen kannst. Alles bleibt auf dem iPhone, Fotos speichert celado nur, wenn du sie zum Vergleichen aufnimmst.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Damit du Sätze per Sprache eintragen kannst, zum Beispiel „Bankdrücken 3 mal 8 mit 60 Kilo“.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

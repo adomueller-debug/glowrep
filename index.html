@@ -2459,6 +2459,60 @@ function swapKeepDone(s, key, d, i, id) {
   const at = order.indexOf(own); order.splice(at < 0 ? order.length : at + 1, 0, '+' + id); s.ord = order;
   s.updated = Date.now(); return true;
 }
+// Tauschen für heute oder ab jetzt immer (Entwurf C8, Jonas 2026-12-25). „Immer“ ändert den Trainingsplan, erledigte Sätze von heute bleiben stehen.
+const SLOT_MAPS = ['sw', 'nset', 'skip', 'ssx'];
+const swapCanPlan = (key, idx) => !isFree(key) && !!(DAYS[key] && DAYS[key].items[idx]);
+function doSwap(key, d, idx, id, always) {
+  const it = itemFor(key, idx, d); if (!it || !EX[id]) return false;
+  const sid = sidFor(d, key), s = sess(sid, key, d, true), plan = always && swapCanPlan(key, idx), old = slotKey(key, idx);
+  const kept = swapKeepDone(s, key, d, idx, id);
+  if (!kept) s.sw = Object.assign({}, s.sw, { [old]: id });
+  if (plan && old !== id && !DAYS[key].items.some(x => x.ex === id)) {
+    const cur = it.ex;
+    peEdit(P => {
+      const x = P.days[key].items[GW_EDIT._ix(P, key, idx)]; if (!x) return;
+      const tr = TRACK[id] || {}, t = VT[id] || tr.type || 'w', same = t === (x.type || VT[x.ex] || (TRACK[x.ex] || {}).type || 'w');
+      x.ex = id; x.type = t; x.side = tr.side || 0; delete x.inc; delete x.note;
+      if (!same) { x.reps = t === 'cardio' ? '15 min' : t === 'iso' ? '30–45' : '8–12'; x.rir = t === 'w' ? '1–2' : '–'; if (t === 'cardio') x.sets = 1; }
+    });
+    // Einträge von heute hängen am Namen der geplanten Übung: auf den neuen umschreiben
+    SLOT_MAPS.forEach(f => { const m = s[f]; if (m && old in m) { const n = Object.assign({}, m); n[id] = n[old]; delete n[old]; s[f] = n; } });
+    if (Array.isArray(s.ord)) s.ord = s.ord.map(k => k === old ? id : k);
+    if (kept) s.sw = Object.assign({}, s.sw, { [id]: cur }); else if (s.sw) delete s.sw[id];
+  }
+  s.updated = Date.now(); persist('session', sid); SH.draft = {}; SH.extra = 0; hcClear(); return true;
+}
+// Wie viel derselben Muskeln eine Übung trainiert, in Prozent (Hauptmuskeln zählen doppelt so viel wie Helfer)
+function musLike(a, b) {
+  const w = id => { const m = musOf(id), o = {}; if (m) { m[1].forEach(k => o[k] = 1); m[0].forEach(k => o[k] = 2); } return o; };
+  const x = w(a), y = w(b); let lo = 0, hi = 0;
+  new Set([...Object.keys(x), ...Object.keys(y)]).forEach(k => { lo += Math.min(x[k] || 0, y[k] || 0); hi += Math.max(x[k] || 0, y[k] || 0); });
+  return hi ? Math.round(lo / hi * 100) : 0;
+}
+// Blatt „Bank besetzt?“ der iPhone-App: die ähnlichsten Übungen, zuerst andere Geräte als das besetzte
+window.GW_SWAP = {
+  data() {
+    const key = SH.day, i = SH.idx, d = curDate(), it = itemFor(key, i, d), base = it.ex, bk = S.profile.bk || {};
+    const inDay = new Set(dayItems(key, d).map((x, j) => itemFor(key, j, d).ex).concat(DAYS[key] && !isFree(key) ? DAYS[key].items.map(x => x.ex) : []));
+    const plan = slotKey(key, i), away = id => bk.place && bk.place !== 'gym' && !bkOk(id, bk);
+    const kneeBad = rehaOn() && rehaAreas().some(a => a === 'knee' || a === 'patella');
+    const all = Object.keys(EX).filter(id => TRACK[id] && id !== 'copen' && !PREP_IDS.has(id) && id !== base && (!inDay.has(id) || id === plan) && !away(id) && !(kneeBad && kneeHeavy(id)) && simScore(base, id) > 0 && studioHas(id));
+    const rows = all.map(id => ({ id, p: musLike(base, id), s: simScore(base, id), e: eqOf(id), o: eqOf(id) !== eqOf(base) ? 1 : 0, h: exHistory(id).length ? 1 : 0 }))
+      .sort((a, b) => (b.id === plan) - (a.id === plan) || b.p - a.p || b.o - a.o || b.s - a.s || b.h - a.h || EX[a.id].n.localeCompare(EX[b.id].n, 'de'));
+    // je Gerät höchstens zwei, damit vier echte Alternativen stehen
+    const out = [], n = {}; for (const x of rows) { if (out.length === 4) break; const k = x.e || '-'; if ((n[k] = (n[k] || 0) + 1) > 2) continue; out.push(x); }
+    return { name: EX[base].n, ex: base, always: swapCanPlan(key, i), on: !!SH.swapAlways, photo: !!window.glowrepAsk,
+      items: out.map(x => ({ id: x.id, name: EX[x.id].n, eq: x.e || 'Ohne Gerät', like: x.p, plan: x.id === plan })) };
+  },
+  pick(id, always) { const key = SH.day, i = SH.idx; if (key == null || i == null || !doSwap(key, curDate(), i, id, !!always)) return false; this.done(); return true; },
+  done() { SH.pick = false; SH.swapAll = false; SH.swapAlways = false; if (inLiveDialog()) { renderToday(); backToLive(); } else renderSheet(); },
+  all(always) { SH.swapAll = true; SH.swapAlways = !!always; SH.pickCat = 'all'; SH.pickQ = ''; renderSheet(); return true; },
+  async photo(always) {
+    if (!window.glowrepAsk) return; const key = SH.day, i = SH.idx, d = curDate();
+    try { const id = await window.glowrepAsk.postMessage({ type: 'extra', action: 'photoEx', cats: PICK_CATS, eq: [...new Set(Object.values(EQ).concat('Körpergewicht'))] });
+      if (id && EX[id] && doSwap(key, d, i, id, !!always)) { SH.day = key; SH.idx = i; this.done(); } } catch (e) { }
+  }
+};
 function painSwap(i, id) {
   const td = today(), key = dayKeyFor(td); if (!(key in DAYS) || !EX[id] || i >= DAYS[key].items.length) return false;
   const sid = sidFor(td, key), s = sess(sid, key, td, true);
@@ -2541,7 +2595,9 @@ function askIdeas(tab) {
     year = { q: 'Wie viel habe ich dieses Jahr trainiert?', k: 'stats', a: 'jahr' }, bw = hasBw ? { q: 'Wie hat sich mein Gewicht verändert?', k: 'bw', a: '' } : null,
     rec = { q: 'Welche Bestwerte hatte ich diesen Monat?', k: 'rec', a: 'monat' };
   const tc = top ? (catsOf(top) || [])[0] : null, log = tc ? { q: 'Wann habe ich zuletzt ' + tc + ' trainiert?', k: 'log', a: tc } : null;
-  const by = { home: [week, log, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: [rec, ex(top), log, year], setup: [bw, month, ex(top)] };
+  // Nur anbieten, wenn wirklich etwas stillsteht (nur iPhone-App, dort gibt es die Karte dazu)
+  let stall = null; try { if (window.GLOWREP_SWIFTUI && GW_STALL.find()) stall = { q: 'Wo komme ich gerade nicht voran?', k: 'stall', a: '' }; } catch (e) { }
+  const by = { home: stall ? [week, stall, bw, ex(top)] : [week, log, bw, ex(top)], today: [ex(first), ex(top !== first ? top : null), rec], progress: stall ? [stall, rec, ex(top), log] : [rec, ex(top), log, year], setup: [bw, month, ex(top)] };
   return (by[tab] || [ex(top), month, bw, rec]).filter(Boolean);
 }
 // Übungen mit tiefer oder schneller Kniebeugung (Kniebeuge, Ausfallschritt, Sprünge, Beinstrecker)
@@ -2604,8 +2660,9 @@ function pickHTML() {
   if (SH.newEx) return newExHTML();
   if (SH.lib) return `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Alle Übungen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">${window.GLOWREP_SWIFTUI ? 'Welche Übung suchst du?' : 'Übungsbibliothek'}</h1><input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}"><div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div><div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
   const add = !!SH.addMode, base = add ? null : dayItems(SH.day)[SH.idx].ex, pa = add && SH.prepAdd;
+  if (!add && window.GLOWREP_SWIFTUI && !SH.swapAll) return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="Zurück">${CHEV_L}</button><span class="cap">Übung tauschen</span><span style="width:44px"></span></div><div data-nat="swap" data-json="${esc(JSON.stringify(GW_SWAP.data()))}">Übung tauschen</div>`;
   return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayName(SH.day) + ' · nur heute' : 'Übung tauschen'}</span>${add && !pa && window.GLOWREP_SWIFTUI && window.glowrepAsk ? '<button class="icon-btn" id="pickPhoto" aria-label="Übung per Foto erkennen">' + '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>' : '<span style="width:44px"></span>'}</div>
-  <h1 class="ex-name" style="margin-top:4px">${window.GLOWREP_SWIFTUI ? (add ? 'Was soll dazu?' : `Was statt ${esc(EX[base].n)}?`) : pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>${window.GLOWREP_SWIFTUI ? `<p class="cap">${add ? 'Tippen fügt die Übung nur für heute hinzu.' : 'Diese Übungen trainieren dieselben Muskeln.'}</p>` : ''}
+  <h1 class="ex-name" style="margin-top:4px">${window.GLOWREP_SWIFTUI ? (add ? 'Was soll dazu?' : `Was statt ${esc(EX[base].n)}?`) : pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>${window.GLOWREP_SWIFTUI ? `<p class="cap">${add ? 'Tippen fügt die Übung nur für heute hinzu.' : SH.swapAlways ? 'Gilt ab jetzt immer, auch in deinem Trainingsplan.' : 'Gilt nur für heute.'}</p>` : ''}
   <input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}">
   <div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div>
   <div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
@@ -2730,10 +2787,9 @@ function newExSave(eq) {
   S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n, cat, eq: eq === 'Anderes' ? '' : eq || '', g: OWN_G[cat] || cat, type: cat === 'Cardio' ? 'cardio' : eq === 'Körpergewicht' ? 'bw' : 'w', side: 0 } });
   persist('profile'); regCustoms();
   if (SH.addMode) { addExToday(id); toast('Eigene Übung angelegt und hinzugefügt'); return; }
-  const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true);
+  const key = SH.day, d = curDate();
   // wie beim normalen Tauschen: erledigte Sätze behalten, im Training zurück zur Live-Ansicht (vorher ging eine zweite Trainingsansicht auf)
-  if (!swapKeepDone(s, key, d, SH.idx, id)) s.sw = Object.assign({}, s.sw, { [slotKey(key, SH.idx)]: id });
-  persist('session', sid); SH.pick = false; SH.draft = {}; SH.extra = 0;
+  doSwap(key, d, SH.idx, id, SH.swapAlways); SH.swapAll = false; SH.swapAlways = false; SH.pick = false;
   if (inLiveDialog()) { renderToday(); backToLive(); } else renderSheet();
   toast('Eigene Übung angelegt');
 }
@@ -2931,10 +2987,23 @@ function itemFor(day, idx, date) {
 // Tages-Anpassung aus der Erholung (iPhone Home, Jonas 2026-12-09): lvl 0 = ein Satz weniger und Gewicht −10 %, lvl 2 = Gewicht +5 %,
 // lvl 3 = weniger Zeit: ein Satz weniger, Pausen höchstens 75 s, Gewicht wie geplant (Passt heute nicht, 2026-12-15)
 function dayAdj(dt, day) { const a = S.profile.dayAdj; return a && dt && a.date === dt && (!day || a.day === day) ? a : null; }
-function setDayAdj(lvl) {
-  const td = today(), k = dayKeyFor(td);
-  if (lvl == null || !(k in DAYS)) delete S.profile.dayAdj; else S.profile.dayAdj = { date: td, day: k, lvl: +lvl };
+function setDayAdj(lvl, min) {
+  const td = today(), k = dayKeyFor(td), s0 = S.sessions[sidFor(td, k)];
+  // Kürzung von vorhin zurücknehmen
+  if (s0 && s0.short) { const m = Object.assign({}, s0.skip); s0.short.forEach(x => delete m[x]); s0.skip = m; delete s0.short; s0.updated = Date.now(); persist('session', sidFor(td, k)); }
+  if (lvl == null || !(k in DAYS)) delete S.profile.dayAdj; else S.profile.dayAdj = Object.assign({ date: td, day: k, lvl: +lvl }, min ? { min: +min } : {});
+  if (+lvl === 3 && min && k in DAYS) shortenDay(k, td, +min);
   SH.draft = {}; persist('profile'); try { renderToday(); } catch (e) { }
+}
+// „Weniger Zeit“ mit 20 oder 30 Minuten: die letzten Übungen fallen für heute weg, bis es passt. Die erste bleibt immer.
+function shortenDay(k, td, min) {
+  const sid = sidFor(td, k), s = sess(sid, k, td, true), L = dayItems(k, td), out = [];
+  const open = () => dayOrder(k, td, s).filter(i => !isSkipped(s, i) && L[i].ex !== 'copen');
+  for (let O = open(); O.length > 1 && dayDur(k, td).train / 60 > min; O = open()) {
+    const i = O.slice().reverse().find(j => !doneSets(s, itemFor(k, j, td).ex).length); if (i == null) break;
+    const sk = slotKey(k, i); s.skip = Object.assign({}, s.skip, { [sk]: 1 }); out.push(sk);
+  }
+  if (out.length) s.short = out; s.updated = Date.now(); persist('session', sid);
 }
 // Pausen aus den Einstellungen (Jonas 2026-12-08): eigene Pause je Übung (langes Drücken auf +15 s) vor
 // Standard für Grundübungen (Plan-Pause ab 1:40 oder 3+ beteiligte Muskeln) bzw. Isolationsübungen; sonst wie im Plan
@@ -3460,7 +3529,7 @@ function nextTraining() {
 
 /* ---------- exercise sheet ---------- */
 const SH = { day: null, idx: null, warm: null, draft: {} };
-function openEx(day, idx) { SH.newEx = null; SH.guide = false; SH.pick = false; SH.addMode = false; SH.prepAdd = null; SH.pickQ = ''; SH.pickCat = 'sim'; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
+function openEx(day, idx) { SH.newEx = null; SH.guide = false; SH.pick = false; SH.addMode = false; SH.prepAdd = null; SH.pickQ = ''; SH.pickCat = 'sim'; SH.swapAll = false; SH.swapAlways = false; SH.day = day; SH.idx = idx; SH.warm = null; SH.draft = {}; renderSheet(); showSheet(); }
 // nächste Übung im selben Teil (Training oder Reha/Copenhagen), übersprungene ausgelassen
 function nextExIdx(key, i, s) { const L = dayItems(key), co = L[i] && L[i].ex === 'copen', O = dayOrder(key, curDate(), s); let p = O.indexOf(i) + 1; while (p < O.length && (isSkipped(s, O[p]) || (L[O[p]].ex === 'copen') !== co)) p++; return p < O.length ? O[p] : null; }
 function openWarm(i) { SH.guide = false; SH.day = curDayKey(); SH.warm = i; SH.wpick = false; SH.idx = null; renderSheet(); showSheet(); }
@@ -3511,6 +3580,13 @@ function startKg(ex) {
   if (/^(Langhantel|Trap Bar)$/.test(eqOf(ex))) kg = Math.max(20, kg);
   return kg;
 }
+// Selbst eingestelltes Gewicht für das nächste Training (Entwurf E4): gilt, bis die Übung danach einmal trainiert wurde
+function nextKg(ex, sid) { const x = (S.profile.kgNext || {})[ex]; return x && num(x.kg) != null && exHistory(ex, sid).length <= (x.n || 0) ? num(x.kg) : null; }
+function planKg(ex) {
+  if (!TRACK[ex] || TRACK[ex].type !== 'w') return null;
+  const n = nextKg(ex); if (n != null) return n;
+  const h = exHistory(ex), b = h.length ? h[h.length - 1].best : baselineOf(ex); return b && num(b.kg) != null ? num(b.kg) : startKg(ex);
+}
 function prefill0(it, sid, i) {
   const s = S.sessions[sid];
   const k = it.ex + ':' + i, dr = SH.draft[k];
@@ -3523,6 +3599,7 @@ function prefill0(it, sid, i) {
   else if (prevToday) v = Object.assign({}, prevToday);
   else { const b = baselineOf(it.ex); if (b) v = { kg: b.kg, reps: b.reps, sec: b.sec }; else if (it.type === 'w') { const k0 = startKg(it.ex); if (k0 != null) v = { kg: k0 }; } }
   if (it.type === 'w' && v.kg == null && !last && !prevToday) { const k1 = startKg(it.ex); if (k1 != null) v.kg = k1; }
+  if (it.type === 'w' && !prevToday) { const nk = nextKg(it.ex, sid); if (nk != null) v.kg = painState(sid) === 'red' ? Math.max(0, roundTo(nk * .8, incOf(it.ex, it.inc))) : nk; }
   // Gewicht von heute zählt mehr als das vom letzten Mal: wer im ersten Satz mehr oder weniger nimmt, bekommt das auch in den nächsten (Jonas 2026-12-08)
   const kgToday = s && s.ex && s.ex[it.ex] ? s.ex[it.ex].slice(0, i).filter(x => x && x.d && !x.w && x.kg != null).pop() : null;
   if (kgToday && v.kg != null) v.kg = kgToday.kg;
@@ -4296,8 +4373,11 @@ function renderGA() {
   if (GA.step < steps.length) {
     const q = steps[GA.step];
     // Kein Etikett „Einrichtung“/„Ziel-Assistent“ über der Frage: sagte Neulingen nichts (KI-Tester 13.12.), Schritt x von y steht im Kopf
-    h += `<h1 class="ex-name">${esc(q.q)}</h1>`;
+    // iPhone: Alter, Größe und Gewicht auf einer Seite (Swift BodyIntro). Alter und Größe bleiben auf dem iPhone, nur das Gewicht kommt über #gaIn zurück
+    const bodyNat = q.input && q.k === 'bw' && window.GLOWREP_SWIFTUI, bw0 = num(GA.a.bw) || 0;
+    if (!bodyNat) h += `<h1 class="ex-name">${esc(q.q)}</h1>`;
     if (q.text || q.times || q.supps || q.cal || q.sports) h += gaExtraHTML(q);
+    else if (bodyNat) h += `<div data-nat="body" data-json='${JSON.stringify({ kg: bw0 })}'>Zahlen zu dir<input id="gaIn" data-unit="kg" value="${bw0 || ''}"></div>`;
     else if (q.input) h += `<div class="field"><input class="inp" id="gaIn" data-unit="kg" inputmode="decimal" style="height:60px;font-size:28px" value="${GA.a[q.k] != null && GA.a[q.k] !== '' ? esc(fmt(num(GA.a[q.k]))) : ''}" placeholder="z. B. 82" aria-label="Körpergewicht in kg"></div><div class="cap">Morgens nüchtern gewogen ist am genauesten.</div>`;
     else h += `<div class="opts">${q.o.map(([v, l]) => `<button class="opt" data-ga="${v}" aria-pressed="${GA.a[q.k] === v}">${esc(l)}</button>`).join('')}</div>`;
     bot = `<button class="icon-btn" id="gaBack" aria-label="Zurück" ${GA.step === 0 && !(typeof PG !== 'undefined' && PG.on) ? 'disabled style="opacity:.35"' : ''}>${CHEV_L}</button><button class="btn pri" id="gaNext" ${q.input || q.text || q.times || q.supps || q.cal || (q.sports && (GA.a.sports || []).length) ? '' : (!q.sports && GA.a[q.k] ? '' : 'disabled style="opacity:.4"')}>${q.cal ? 'Weiter' : 'Weiter'}</button>`;
@@ -4825,7 +4905,7 @@ function openWorkout(sid, fresh) {
     const from = s.started || (t0 ? t0 - 3 * 60000 : null), to = s.finished || t1;
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
     const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day, s.date) : 'Training', focus: '', when: when2,
-      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
+      min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, hr: s.hr && s.hr.avg ? +s.hr.avg : null, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
       hist: sessionsSorted().filter(([, x]) => x.day === s.day && x.date <= s.date).map(([, x]) => Math.round(trSess(x).vol)).filter(v => v > 0).slice(-4),
       recs: rec.map(x => ({ ex: x.ex, n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)
@@ -6109,6 +6189,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.dataset.newcat) { SH.newEx = Object.assign({}, SH.newEx, { cat: t.dataset.newcat }); if (t.dataset.newcat === 'Cardio') newExSave(''); else renderSheet(); return; }
   if (t.dataset.neweq) { newExSave(t.dataset.neweq); return; }
   if (t.id === 'pickClose' && SH.newEx) { SH.newEx = SH.newEx.cat ? { n: SH.newEx.n } : null; renderSheet(); return; }
+  if (t.id === 'pickClose' && SH.swapAll) { SH.swapAll = false; SH.pickQ = ''; SH.pickCat = 'sim'; renderSheet(); return; }
   if (t.id === 'pickClose') { if (SH.addMode || inLiveDialog()) { backToLive(); return; } SH.pick = false; renderSheet(); return; }
   if (t.dataset.addex) { addExToday(t.dataset.addex); return; }
   if (t.id === 'pickPhoto' || t.id === 'pickPhotoRow') { photoAdd(); return; }
@@ -6125,7 +6206,7 @@ $('#sheet').addEventListener('click', e => {
   if (t.id === 'wpickClose') { if (inLiveDialog()) { backToLive(); return; } SH.wpick = false; renderSheet(); return; }
   if (t.dataset.wswap) { const key = SH.day, d = curDate(), sid = sidFor(d, key), ss = sess(sid, key, d, true), w = PW(ss)[SH.warm]; ss.wsw = Object.assign({}, ss.wsw, { [w.ex]: t.dataset.wswap === w.ex ? null : t.dataset.wswap }); persist('session', sid); SH.wpick = false; if (inLiveDialog()) { renderToday(); backToLive(); return; } renderSheet(); renderToday(); return; }
   if (t.id === 'pickNew') { const n = (SH.pickQ || '').trim().slice(0, 40); if (!n) return; SH.newEx = { n }; renderSheet(); return; }
-  if (t.dataset.swap) { SH.pick = false; const key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); if (!swapKeepDone(s, key, d, SH.idx, t.dataset.swap)) s.sw = Object.assign({}, s.sw, { [slotKey(SH.day, SH.idx)]: t.dataset.swap }); persist('session', sid); SH.draft = {}; SH.extra = 0; if (inLiveDialog()) { backToLive(); return; } renderSheet(); return; }
+  if (t.dataset.swap) { const always = SH.swapAlways; SH.pick = false; SH.swapAll = false; SH.swapAlways = false; doSwap(SH.day, curDate(), SH.idx, t.dataset.swap, always); if (inLiveDialog()) { backToLive(); return; } renderSheet(); return; }
   if (t.id === 'addSet') { const it = itemFor(SH.day, SH.idx, curDate()), key = SH.day, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true); const n = Math.max(it.sets, ((s.ex && s.ex[it.ex]) || []).filter(x => !(x && x.w)).length) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, SH.idx)]: n }); persist('session', sid); renderSheet(); return; }
   if (t.dataset.sdel != null) { delSet(+t.dataset.sdel); return; }
 });
@@ -6340,7 +6421,49 @@ const BK_HARD = ['lbsquat', 'frontsquat', 'deadlift', 'bbbench', 'bbohp', 'bbrow
 const BK_BAR = ['pullup', 'chinup', 'neutralpull', 'hanglegraise', 'dips', 'toestobar', 'deadhang'];
 const BK_PLACE = { gym: () => true, homedb: (g, e) => g === 'bw' || g === 'kb' || e === 'Kurzhantel' || e === 'Hantelscheibe', homebw: (g, e) => e === 'Körpergewicht', out: (g, e) => e === 'Körpergewicht' };
 function bkGrp(id) { return BK_GRP[eqOf(id)] || 'other'; }
-function bkOk(id, a) { if (!EX[id]) return false; const e = eqOf(id), g = BK_GRP[e]; if (!g) return false; if (a.place === 'homedb' && BK_KB.includes(id) && (a.eq || []).includes('kb')) return true; if (a.place === 'homebw' && BK_BAR.includes(id)) return false; return (BK_PLACE[a.place] || BK_PLACE.gym)(g, e); }
+// Was im Studio fehlt (Entwurf F11, „Geräte in deinem Studio“): „eq:Trap Bar“ für eine Geräteart, „ex:hacksquat“ für eine einzelne Maschine.
+// Nichts ausgeschaltet heißt alles da. Gilt für Vorschläge (Tauschen, Heute anders, neuer Plan), nicht für den vorhandenen Plan.
+function studioHas(id) { const L = S.profile.noEq; return !Array.isArray(L) || !L.length || !(L.includes('eq:' + eqOf(id)) || L.includes('ex:' + id)); }
+window.GW_STUDIO = {
+  list() {
+    const off = new Set(S.profile.noEq || []), row = (k, name) => ({ k, name, on: !off.has(k) }), ids = Object.keys(EX).filter(id => TRACK[id] && !PREP_IDS.has(id) && !custOf(id));
+    const eqs = ['Langhantel', 'Kurzhantel', 'Kettlebell', 'SZ-Stange', 'Trap Bar', 'Landmine', 'Multipresse', 'Kabel'].filter(e => ids.some(id => eqOf(id) === e));
+    return { eq: eqs.map(e => row('eq:' + e, e === 'Kabel' ? 'Kabelzug' : e)),
+      mach: ids.filter(id => eqOf(id) === 'Maschine').sort((a, b) => EX[a].n.localeCompare(EX[b].n, 'de')).map(id => Object.assign(row('ex:' + id, EX[id].n), { ex: id })),
+      miss: [...new Set(Object.values(DAYS).flatMap(d => d.items || []).map(it => it.ex))].filter(id => EX[id] && !studioHas(id)).map(id => EX[id].n) };
+  },
+  set(k, on) {
+    if (!/^(eq|ex):/.test(k)) return false; const L = new Set(S.profile.noEq || []); if (on) L.delete(k); else L.add(k);
+    if (L.size) S.profile.noEq = [...L]; else delete S.profile.noEq; persist('profile'); return true;
+  }
+};
+// Wo geht es nicht voran (Entwurf G9): gleiches bestes Gewicht über mindestens 3 Trainings und 3 Wochen, dazu ein Vorschlag für den Plan.
+window.GW_STALL = {
+  find() {
+    let best = null; const td = today();
+    Object.keys(DAYS).forEach(k => (DAYS[k].items || []).forEach((it, i) => {
+      if (it.type !== 'w' || !TRACK[it.ex] || TRACK[it.ex].type !== 'w') return;
+      const h = exHistory(it.ex); if (h.length < 4 || h[h.length - 1].date < addDays(td, -21)) return;
+      const last = h[h.length - 1].best, top = Math.max(...h.map(x => num(x.best.kg) || 0)); if (!top || num(last.kg) !== top) return;
+      // erste Stelle, ab der das Gewicht gleich blieb; Wiederholungen, die noch steigen, sind Fortschritt
+      let a = h.length - 1; while (a > 0 && num(h[a - 1].best.kg) === top) a--;
+      const run = h.slice(a), days = Math.round((parseISO(td) - parseISO(run[0].date)) / 864e5);
+      if (run.length < 3 || days < 21 || (num(last.reps) || 0) > (num(run[0].best.reps) || 0)) return;
+      if (!best || days > best.days) best = { k, i, ex: it.ex, days, kg: top, h, it };
+    }));
+    if (!best) return null;
+    const it = best.it, m = String(it.reps || '').match(/\d+/g) || [], hi = +(m[m.length - 1] || 0), inc = incOf(it.ex, it.inc || TRACK[it.ex].inc);
+    const heavy = hi >= 12, sets = Math.min(5, it.sets + 1), reps = heavy ? Math.max(6, hi - 5) + '–' + (hi - 3) : String(it.reps), kg = heavy ? best.kg + inc : best.kg;
+    if (sets === it.sets && !heavy) return null;
+    const w = Math.round(best.days / 7), W = n => ({ 1: 'einem', 2: 'zwei', 3: 'drei', 4: 'vier', 5: 'fünf', 6: 'sechs' }[n] || n), S1 = n => n === 1 ? 'einen Satz' : W(n) + ' Sätze', R = r => String(r).replace(/[–-]/, ' bis ');
+    return { k: best.k, i: best.i, ex: it.ex, name: EX[it.ex].n, kg: best.kg, weeks: w, points: best.h.slice(-12).map(x => ({ d: x.date, v: num(x.best.kg) })), sets, reps, to: kg,
+      now: S1(it.sets) + ' mit ' + R(it.reps), then: S1(sets) + ' mit ' + R(reps), up: heavy,
+      why: heavy ? 'Mit weniger Wiederholungen schaffst du mehr Gewicht, der zusätzliche Satz hält die Gesamtmenge. Der neue Reiz bringt oft wieder Bewegung in ein Gewicht, das lange gleich blieb.'
+        : 'Mehr Sätze pro Woche sind der einfachste Hebel, wenn ein Muskel sich an das Training gewöhnt hat. Sobald alle Sätze leicht gehen, erhöhst du das Gewicht.' };
+  },
+  apply() { const x = this.find(); if (!x) return false; GW_EDIT.set(x.k, x.i, 'sets', x.sets); GW_EDIT.set(x.k, x.i, 'reps', x.reps); if (x.up) GW_EDIT.set(x.k, x.i, 'kg', x.to); return true; }
+};
+function bkOk(id, a) { if (!EX[id] || !studioHas(id)) return false; const e = eqOf(id), g = BK_GRP[e]; if (!g) return false; if (a.place === 'homedb' && BK_KB.includes(id) && (a.eq || []).includes('kb')) return true; if (a.place === 'homebw' && BK_BAR.includes(id)) return false; return (BK_PLACE[a.place] || BK_PLACE.gym)(g, e); }
 // 0 = Lieblingsgerät, 1 = mit Kettlebell genauso machbar, 10 = anderes Gerät
 function bkLike(id, a) { const eq = a.eq || []; if (!eq.length || eq.includes(bkGrp(id))) return 0; return eq.includes('kb') && BK_KB.includes(id) ? 1 : 10; }
 function bkPick(slot, a, used, day, depth) {
@@ -7397,7 +7520,10 @@ window.GW_TRAIN = {
   card(k, wd) { const d = DAYS[k] || {}, T = calTimes(); wd = wd == null ? d.wd : +wd; return { key: k, name: dayName(k), base: dayBase(k), emph: dayEmph(k), wd, n: (d.items || []).length, min: dayMin(k), time: calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk), mus: Object.entries(dayMus(k)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]) }; },
   list() { return WD_ORDER.filter(w => { const k = WD_MAP[w]; return k && k !== 'Y' && DAYS[k]; }).map(w => this.card(WD_MAP[w], w)); },
   detail(k, wd) { if (!DAYS[k]) return null; const o = this.card(k, wd); o.used = Object.keys(WD_MAP).map(Number).filter(w => w !== o.wd && WD_MAP[w] && isTrainKey(WD_MAP[w]));
-    o.items = ((DAYS[k] || {}).items || []).map(it => { const tr = TRACK[it.ex], st = tr && tr.type !== 'cardio' ? sgStart(it.ex) : null; return { ex: it.ex, name: (EX[it.ex] || {}).n || it.ex, sets: it.sets, reps: String(it.reps || ''), rest: +it.rest || 90, unit: it.type === 'iso' ? 's' : '', start: st, goal: st ? sgGoal(it.ex) : null }; });
+    o.items = ((DAYS[k] || {}).items || []).map((it, i, A) => { const tr = TRACK[it.ex], st = tr && tr.type !== 'cardio' ? sgStart(it.ex) : null; return { ex: it.ex, name: (EX[it.ex] || {}).n || it.ex, sets: it.sets, reps: String(it.reps || ''), rest: +it.rest || 90, unit: it.type === 'iso' ? 's' : '', start: st, goal: st ? sgGoal(it.ex) : null,
+        kg: planKg(it.ex), inc: tr && tr.type === 'w' ? incOf(it.ex, it.inc || tr.inc) : null, hand: /Kurzhantel|Kettlebell/.test(eqOf(it.ex)),
+        next: A[i + 1] && it.ex !== 'copen' && A[i + 1].ex !== 'copen' && it.type !== 'cardio' && A[i + 1].type !== 'cardio' ? EX[A[i + 1].ex].n : null, pair: !!(it.ss && A[i + 1] && A[i + 1].ss === it.ss),
+        save: A[i + 1] ? Math.round(Math.min(it.sets, A[i + 1].sets) * (+it.rest || (TRACK[it.ex] || {}).rest || 90) / 60) : 0 }; });
     o.solo = Object.keys(DAYS).filter(x => x !== 'Y').length <= 1;
     return o; }
 };
@@ -7409,11 +7535,19 @@ window.GW_EDIT = {
   set(k, i, f, v) {
     if (f === 'sets') { v = Math.round(num(v)); if (!v || v < 1 || v > 10) return false; }
     else if (f === 'rest') { v = Math.round(num(v)); if (!v || v < 15 || v > 600) return false; }
-    else if (f === 'reps') { v = String(v || '').trim().slice(0, 12); if (!v) return false; } else return false;
+    else if (f === 'reps') { v = String(v || '').trim().slice(0, 12); if (!v) return false; }
+    else if (f === 'kg' || f === 'inc') {   // gehört zur Übung, nicht zum Tag
+      const it = (DAYS[k] || { items: [] }).items[i]; v = num(v); if (!it || v == null || v < 0 || v > (f === 'kg' ? 500 : 20) || (f === 'inc' && !v)) return false;
+      if (f === 'kg') S.profile.kgNext = Object.assign({}, S.profile.kgNext, { [it.ex]: { kg: v, n: exHistory(it.ex).length } });
+      else S.profile.inc = Object.assign({}, S.profile.inc, { [it.ex]: v });
+      SH.draft = {}; persist('profile'); return true;
+    } else return false;
     peEdit(P => { const j = this._ix(P, k, i); if (j >= 0) P.days[k].items[j][f] = v; }); return true;
   },
   add(k, id) { if (!EX[id] || !DAYS[k]) return false; const tr = TRACK[id] || {}, t = VT[id] || tr.type || 'w';
     peEdit(P => { const d = P.days[k]; if (!d) return; d.items.push(planItem({ ex: id, sets: t === 'cardio' ? 1 : 3, reps: t === 'cardio' ? '15 min' : t === 'iso' ? '30–45' : '8–12', rir: t === 'w' ? '1–2' : '–', type: t, side: tr.side || 0, rest: 90 })); }); return true; },
+  // Im Wechsel mit der nächsten Übung (Supersatz) an oder aus
+  pair(k, i, on) { const A = (DAYS[k] || {}).items || []; if (!A[i] || !A[i + 1]) return false; if (on) ssLinkPlan(k, i + 1, i); else ssSplitPlan(k, [i + 1]); return true; },
   del(k) { if (Object.keys(DAYS).filter(x => x !== 'Y').length <= 1) return false; peEdit(P => { delete P.days[k]; }); return true; },
   free() { return WD_ORDER.filter(w => !(WD_MAP[w] && isTrainKey(WD_MAP[w]))); },
   addDay(wd, title) { if (WD_MAP[wd] && isTrainKey(WD_MAP[wd])) return null; let key = null; peEdit(P => { key = newDayKey(P); P.days[key] = { wd: +wd, title: String(title || 'Training').slice(0, 40), items: [] }; }); return key; },

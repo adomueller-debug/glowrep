@@ -197,6 +197,7 @@ struct NowAdjustSheet: View {
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @State private var phaseOpen = false
     @State private var altOpen = false
+    @State private var shorter = false     // Auswahl 20 oder 30 Minuten
     @State private var move: PlanDay?
     @State private var days: [PlanDay] = []
 
@@ -209,8 +210,23 @@ struct NowAdjustSheet: View {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Was passt heute nicht?", meaning: "Dein Plan bleibt, celado ändert nur heute.")
                     HomeTileRow {
-                        tile("Weniger Zeit", "Ein Satz weniger, kurze Pausen", .object("geraet_kurzhanteln"), on: train.adj == 3) { apply { engine.js("setDayAdj(3)") } }
+                        tile("Weniger Zeit", "20 oder 30\u{00A0}min", .object("geraet_kurzhanteln"), on: train.adj == 3) { withAnimation(.snappy) { shorter.toggle() } }
                         tile("Andere Muskeln", "Du wählst selbst", .object(HomeSculpture.ruecken.image(MuscleFigure.resolve(figure)))) { altOpen = true }
+                    }
+                    if shorter {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Wie viel Zeit hast du?").font(.body.weight(.semibold))
+                            HStack(spacing: 8) {
+                                ForEach([20, 30], id: \.self) { m in
+                                    ChoicePill(title: "\(m)\u{00A0}min") { apply { engine.js("setDayAdj(3,\(m))") } }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            Text("Die wichtigsten Übungen bleiben, dazu kurze Pausen. Aufwärmen kommt noch dazu.").font(.footnote).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .modifier(TileBack())
+                        .transition(.opacity)
                     }
                     HomeTileRow {
                         tile("Lieber Sport", "Zählt für heute mit", .object("sport_joggen")) {
