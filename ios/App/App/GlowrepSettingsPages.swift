@@ -170,7 +170,7 @@ struct SettingsScreen: View {
                 RowLine()
                 PageRow(title: "Deine Sportarten", sub: sportsText, symbol: "figure.run") { SportsPage() }
                 RowLine()
-                PageRow(title: "Beschwerden und Reha", sub: info.reha, symbol: "cross") { RehaSettings() }
+                PageRow(title: "Beschwerden und Reha", sub: info.reha, symbol: "cross") { PainPage() }
             }
             HomeSectionTitle(text: "Alltag").padding(.top, 8)
             LineCard {
