@@ -7190,7 +7190,7 @@ window.GW_SPORTS = {
 };
 function actsFor(dt) {
   const wd = parseISO(dt).getDay();
-  return actList().filter(a => actWeekly(a) ? a.wd === wd && !phaseOn(dt) && sportPlanned(a.sp, dt) && (!a.from || dt >= a.from) && (!a.to || dt <= a.to) && !(a.skip || []).includes(dt) : a.d === dt);
+  return actList().filter(a => actWeekly(a) ? a.wd === wd && !phaseOn(dt) && sportPlanned(a.sp, dt) && (!a.from || dt >= a.from) && (!a.to || dt <= a.to) && !(a.skip || []).includes(dt) : a.d === dt).filter(a => !flowOff(dt, a.id));
 }
 const actName = a => a.sp === 'andere' ? (a.n || 'Aktivität') : SPORT[a.sp][1];
 const actIc = a => SPORT[a.sp][2];
@@ -7637,9 +7637,9 @@ const PHASE_SLOTS = [
   [['crunch', 'plank', 'situp', 'revcrunch'], ['situp', 'plank', 'crunch', 'revcrunch']], [['superman', 'ytw'], ['superman', 'ytw']],
   [['donkeykick', 'glutebridge1', 'frogpump'], ['glutebridge1', 'frogpump', 'donkeykick']],
   [['firehydrant', 'cossack'], ['cossack', 'firehydrant']], [['mountain', 'legraise', 'bicycle'], ['bicycle', 'mountain', 'hollow', 'legraise']]];
-function phaseItems(date, min) {
+function phaseItems(date, min, slots) {   // slots: nur diese Plätze aus PHASE_SLOTS (kurze Fassung nach einem harten Tag)
   const adv = (+GW_BK.get().exp || 2) > 2 ? 1 : 0, long = +min >= 45, n = Math.round(parseISO(date).getTime() / 864e5);   // gleicher Tag = gleiches Training
-  const L = PHASE_SLOTS.slice(0, long ? 7 : +min === 20 ? 4 : 5).map((x, i) => {
+  const L = (slots ? slots.map(i => PHASE_SLOTS[i]) : PHASE_SLOTS.slice(0, long ? 7 : +min === 20 ? 4 : 5)).map((x, i) => {
     const C = x[adv], ex = C[(n + i) % C.length], iso = TRACK[ex].type === 'iso', o = { ex, sets: 3, reps: iso ? '30–45' : ex === 'airsquat' ? '15–20' : adv ? '10–15' : '8–12', rir: iso ? '–' : '1–2', type: iso ? 'iso' : 'bw', rest: 45 };
     if (TRACK[ex].side) o.side = 1; return o;
   });
@@ -7672,7 +7672,7 @@ function phaseNorm(p) {
   if (!p || !PHASE_KIND[p.kind] || !/^\d{4}-\d\d-\d\d$/.test(p.from || '') || !/^\d{4}-\d\d-\d\d$/.test(p.to || '')) return null;
   if (p.from < today() || p.to < p.from || p.to > addDays(p.from, PHASE_MAX - 1)) return null;
   const from = p.from === today() && phaseWork(today()) ? addDays(today(), 1) : p.from; if (p.to < from) return null;
-  return { kind: p.kind, from, to: p.to, train: clamp(Math.round(+p.train || 0), 0, 7), min: +p.min >= 45 ? 45 : +p.min === 20 ? 20 : 30, reha: !!p.reha && phaseReha().length > 0, sp: SPORT[p.sp] ? p.sp : null, days: p.days || {} };
+  return { kind: p.kind, from, to: p.to, train: clamp(Math.round(+p.train || 0), 0, 7), min: +p.min >= 45 ? 45 : +p.min === 20 ? 20 : 30, reha: !!p.reha && phaseReha().length > 0, sp: SPORT[p.sp] ? p.sp : null, days: p.days || {}, flow: p.flow === 'any' ? 'any' : flowClean(p.flow), hard: p.hard !== false };
 }
 // Trainings pro Kalenderwoche verteilen: zuerst auf Plan-Tage, sonst mit möglichst viel Abstand
 function phasePlan(p) {
@@ -7710,7 +7710,7 @@ function phaseDrop() {
   S.profile.ovr = o; S.profile.ovm = m;
   const acts = actList().filter(a => !(a.ph === p.id && a.d > last)); if (acts.length) S.profile.acts = acts; else delete S.profile.acts;
   if (last >= p.from) phaseKeep(p, last < p.to ? last : p.to);
-  delete S.profile.phase; ovTidy();
+  delete S.profile.phase; ovTidy(); flowReset(addDays(last, 1), p.to);
 }
 function phaseKeep(p, to) { S.profile.phases = (S.profile.phases || []).concat([{ id: p.id, kind: p.kind, from: p.from, to, off: phaseDates(p.from, to).filter(d => phaseSkips(p, d)) }]).slice(-20); }
 // Beim Laden: Abgelaufenes ins Archiv, alte „Pause“ ohne Ende (bis 12/2026) wird zur Ausnahme
@@ -7735,8 +7735,8 @@ window.GW_PHASE = {
   },
   start(p) {
     const n = phaseNorm(p); if (!n) return false;
-    phaseTidy(); phaseDrop();
-    const q = { id: 'p' + Date.now().toString(36), kind: n.kind, from: n.from, to: n.to, train: n.train, min: n.min, reha: n.reha, sp: n.sp, prev: {} }, days = phasePlan(n);
+    phaseTidy(); phaseDrop(); flowReset(n.from, n.to);
+    const q = { id: 'p' + Date.now().toString(36), kind: n.kind, from: n.from, to: n.to, train: n.train, min: n.min, reha: n.reha, sp: n.sp, flow: n.flow, hard: n.hard, prev: {} }, days = phasePlan(n);
     const o = Object.assign({}, S.profile.ovr), m = Object.assign({}, S.profile.ovm), m0 = Object.assign({}, m);
     days.forEach(({ d }) => {
       const a = o[d] && !isFree(o[d]) ? o[d] : null, b = m0[d]; if (a || b) q.prev[d] = Object.assign({}, a ? { o: a } : {}, b ? { m: b } : {});
@@ -7752,7 +7752,7 @@ window.GW_PHASE = {
   state() {
     phaseTidy(); const p = S.profile.phase, td = today(); if (!p || p.to < td) return null;
     const act = phaseHas(p, td), row = d => phaseRow(p, d, phaseWhat(d));
-    return { active: act, planned: !act, kind: p.kind, label: PHASE_KIND[p.kind][0], until: phaseUntil(p), next: phaseDay(addDays(p.to, 1)), from: p.from, to: p.to, left: phaseDates(act ? td : p.from, p.to).length, train: p.train, min: p.min, reha: p.reha, sp: p.sp, spn: p.sp ? SPORT[p.sp][1] : '',
+    return { active: act, planned: !act, kind: p.kind, label: PHASE_KIND[p.kind][0], until: phaseUntil(p), next: phaseDay(addDays(p.to, 1)), from: p.from, to: p.to, left: phaseDates(act ? td : p.from, p.to).length, train: p.train, min: p.min, reha: p.reha, sp: p.sp, spn: p.sp ? SPORT[p.sp][1] : '', flow: p.flow || null, hard: p.hard !== false,
       rest: act && (p.kind === 'krank' || !p.train && ['verletzt', 'auszeit'].includes(p.kind)), today: act ? row(td) : null, rehaDone: act && (s => !!s && (s.wadd || []).length > 0 && s.wadd.every(w => (s.warm || {})[w.ex]))(phaseSess(td)), days: phaseDates(p.from, p.to).map(row) };
   },
   // Erster Plan-Trainingstag danach: leichter anfangen? Nur nach Krankheit oder 7 Tagen ohne Krafttraining
@@ -7761,6 +7761,172 @@ window.GW_PHASE = {
     if (!p || S.profile.phase || p.to >= td || p.to < addDays(td, -14) || !(k in DAYS) || isFree(k) || dayAdj(td, k) || phaseWork(td)) return null;
     const L = sessionsSorted().filter(([, s]) => s.date < td && Object.keys(s.ex || {}).some(q => doneSets(s, q).length)).map(([, s]) => s.date), last = L[L.length - 1]; if (!last || last > p.to) return null;
     const days = Math.round((parseISO(td) - parseISO(last)) / 864e5); return days >= 7 || p.kind === 'krank' ? { days, easy: true } : null;
+  }
+};
+/* ---------- Reihenfolge des Tages (Jonas 2026-12-25) ----------
+   Was kommt zuerst, Ski oder Training? Ein Punkt ist { k, t }: k = 'train', 'reha' oder Sportart, t = Tageszeit m, n, a, 'd' (direkt danach) oder ''.
+   Ausnahme: S.profile.phase.flow (nichts gewählt = Sport morgens, Training nachmittags, Reha direkt danach; 'any' = egal).
+   Alltag: S.profile.flow[Kombination], sonst entscheidet die Uhrzeit. Nur ein Tag: S.profile.flows[Tag] = { L, off, ids, key, o }.
+   „Harter Tag“ kommt aus Apple Health und wird nur gerechnet, nie gespeichert. */
+const FLOW_T = ['m', 'n', 'a'], FLOW_AT = { m: '09:00', n: '15:00', a: '18:30' }, FLOW_HARD = 4, FLOW_FULL = 'glowrep.flow.full';
+const flowSlot = hm => hm < '12:00' ? 'm' : hm < '17:00' ? 'n' : 'a';
+const flowOf = dt => (S.profile.flows || {})[dt] || null;
+const flowOff = (dt, id) => { const f = flowOf(dt); return !!f && (f.ids || []).includes(id); };
+const flowClean = L => Array.isArray(L) && L.length ? L.filter((x, i) => x && typeof x.k === 'string' && L.findIndex(y => y && y.k === x.k) === i).map(x => ({ k: x.k, t: FLOW_T.concat('d').includes(x.t) ? x.t : '' })) : null;
+// Was direkt danach kommt, gehört zum Punkt davor
+const flowBlocks = L => L.reduce((B, x) => { if (x.t === 'd' && B.length) B[B.length - 1].push(x); else B.push([x]); return B; }, []);
+function flowSort(L) {
+  let at = 0; const B = flowBlocks(L.map((x, i) => !i && x.t === 'd' ? Object.assign({}, x, { t: (L.find(y => FLOW_T.includes(y.t)) || { t: 'm' }).t }) : x));
+  return B.map(b => ({ b, v: b[0].t ? at = FLOW_T.indexOf(b[0].t) : at })).sort((a, b) => a.v - b.v).flatMap(x => x.b);
+}
+// Nur die Punkte, die es heute gibt. Fehlt der Punkt, an dem „direkt danach“ hing, erbt der nächste dessen Tageszeit
+function flowPick(src, keys) {
+  return flowBlocks(src).flatMap(b => { const L = b.filter(x => keys.includes(x.k)); return L.length && L[0].t === 'd' && L[0] !== b[0] ? [Object.assign({}, L[0], { t: b[0].t }), ...L.slice(1)] : L; });
+}
+const flowRank = k => k === 'reha' ? 2 : k === 'train' ? 1 : 0;
+function flowOrder(src, items) {
+  const keys = items.map(x => x.k), own = src ? flowPick(src, keys) : [], miss = items.filter(x => !own.some(y => y.k === x.k)).map(x => x.time ? { k: x.k, t: flowSlot(x.time) } : { k: x.k, t: x.k === 'train' || x.k === 'reha' && !keys.includes('train') ? 'n' : x.k === 'reha' ? 'd' : 'm' }), of = n => miss.filter(x => flowRank(x.k) === n);
+  return flowSort(of(0).concat(own, of(1), of(2)));
+}
+// Alles, was an dem Tag ansteht, auch heute Weggelassenes
+function flowRaw(dt) {
+  const f = flowOf(dt) || {}, ph = phaseOn(dt), key = dayKeyFor(dt), off = [], out = [], was = f.off || [], seen = {};
+  const wd = parseISO(dt).getDay(), cal = S.profile.cal || {}, hidden = f.ids;
+  if (hidden) delete f.ids; const acts = actsFor(dt); if (hidden) f.ids = hidden;
+  acts.forEach(a => { const k = seen[a.sp] ? a.sp + ':' + a.id : a.sp; seen[a.sp] = 1; if ((hidden || []).includes(a.id)) off.push(k);
+    out.push({ k, kind: 'act', id: a.id, sp: a.sp, n: actName(a), min: +a.min || 60, time: calT('a:' + a.id), done: actDone(dt, a.id), hand: actHand(dt, a.id) }); });
+  const here = key in DAYS, what = ph ? phaseWhat(dt) : here ? 'train' : 'rest', s = here ? S.sessions[sidFor(dt, key)] : null;
+  if (what !== 'train' && was.includes('train')) off.push('train');
+  if (what === 'train' || off.includes('train')) {
+    const k = what === 'train' ? key : f.key, D = what === 'train' ? dayDur(key, dt) : null;
+    out.push({ k: 'train', kind: 'train', n: ph ? s && s.today && s.today.cut ? s.today.title : 'Ganzkörper' : k in DAYS ? dayName(k, dt) : 'Training', min: D ? mins(D.total) : ph ? ph.min : k in DAYS ? dayMin(k, dt) : 0, bare: D ? mins(D.total - D.reha) : ph ? ph.min : 0,
+      time: ph ? null : (S.profile.ovt || {})[dt] || calT('k:' + k) || cal[wd === 0 || wd === 6 ? 'we' : 'wk'] || null, done: !!(s && s.finished), started: !!(s && s.started) });
+  }
+  if (ph && ph.reha) {
+    const W = s && s.phase ? (s.wadd || []).filter(w => w.g === 'r') : [], live = W.filter(w => !warmSkipped(s, w));
+    if (!live.length && was.includes('reha')) off.push('reha');
+    if (live.length || off.includes('reha')) out.push({ k: 'reha', kind: 'reha', n: 'Reha', min: mins((live.length ? live : phaseReha()).reduce((a, w) => a + (w.sec || 0), 0)), done: live.length > 0 && live.every(w => (s.warm || {})[w.ex]) });
+  }
+  return { items: out, off, ph };
+}
+const flowCombo = items => items.map(x => x.k + (x.time ? '@' + flowSlot(x.time) : '')).sort().join('+');   // andere Uhrzeit = andere Kombination
+function flowDay(dt) {
+  const R = flowRaw(dt), f = flowOf(dt) || {}, all = R.items, any = !f.L && !!R.ph && R.ph.flow === 'any';
+  const src = f.L || (R.ph ? (any ? null : R.ph.flow) : (S.profile.flow || {})[flowCombo(all)]) || null;
+  let L;
+  if (any) L = all.slice().sort((a, b) => ({ train: 0, reha: 1 }[a.k] ?? 2) - ({ train: 0, reha: 1 }[b.k] ?? 2)).map(x => ({ k: x.k, t: x.k === 'reha' ? 'd' : '' }));
+  else if (src || R.ph) L = flowOrder(src, all);
+  else { const T = calTimes(), wd = parseISO(dt).getDay(), at = x => x.time || (x.k === 'train' ? wd === 0 || wd === 6 ? T.we : T.wk : '99'); L = all.slice().sort((a, b) => at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : flowRank(b.k) - flowRank(a.k)).map(x => ({ k: x.k, t: x.time ? flowSlot(x.time) : '' })); }
+  const items = L.map(x => { const o = Object.assign({}, all.find(y => y.k === x.k), { t: x.t }); if (any || o.time && x.t !== flowSlot(o.time)) o.time = null; return o; });
+  const C = items.map(x => x.time).filter(Boolean); if (C.some((x, i) => i && x < C[i - 1])) items.forEach(x => { x.time = null; });
+  return Object.assign(R, { items, any, src, own: !!f.L });
+}
+const FLOW_LEAD = { ski: 'ein harter Skitag', joggen: 'ein harter Lauf', rad: 'eine harte Radtour', wandern: 'eine lange Wanderung', schwimmen: 'hartes Schwimmen', rudern: 'hartes Rudern' };
+const FLOW_CUT = { up: ['Oberkörper, Bauch', 'Oberkörper und Bauch', [0, 3, 2]], low: ['Beine, Bauch', 'Beine und Bauch', [1, 4, 2]] };
+const flowShort = (s, dt, area) => Object.assign({}, s.today, { title: FLOW_CUT[area][0], min: 15, items: phaseItems(dt, 20, FLOW_CUT[area][2]), cut: 1, full: { title: s.today.title, min: s.today.min, items: s.today.items } });
+// Nach einem harten Tag (nur aufgezeichneter Sport von heute): kürzeres Training für die ausgeruhten Muskeln vorschlagen
+function flowCut(plus) {   // plus: Reha direkt danach zählt mit
+  const td = today(), p = phaseOn(td), s = p && phaseSess(td);
+  if (!s || phaseWhat(td) !== 'train' || p.hard === false || s.today.cut || s.started || s.finished || dayLogged(td) || localStorage.getItem(FLOW_FULL) === td) return null;
+  const E = END.all.filter(e => sportCounts(e.sp) && iso(new Date(e.end)) === td), sum = {}; E.forEach(e => Object.entries(END_MUS[e.sp]).forEach(([k, w]) => { sum[k] = (sum[k] || 0) + w * endSets(e); }));
+  if (E.reduce((a, e) => a + endSets(e), 0) < FLOW_HARD) return null;
+  const legs = ['quad', 'glute', 'ham', 'calf'], part = f => Math.max(0, ...Object.keys(sum).filter(k => legs.includes(k) === f).map(k => sum[k])), area = part(true) >= part(false) ? 'up' : 'low';
+  const main = E.reduce((a, e) => endSets(e) > endSets(a) ? e : a), top = Object.keys(sum).filter(k => legs.includes(k) === (area === 'up')).reduce((a, k) => sum[k] > sum[a] ? k : a), t0 = s.today;
+  let min; try { s.today = flowShort(s, td, area); const D = dayDur(FREE, td); min = mins(D.total - (plus ? 0 : D.reha)); } finally { s.today = t0; }
+  return { area, title: FLOW_CUT[area][0], min, lead: `Das war ${FLOW_LEAD[main.sp] || 'viel ' + SPORT[main.sp][1]}.`, rest: `${END_LEAD[area === 'up' ? 'Beine' : REGION[top]] || 'Deine Muskeln sind'} müde. Mach heute nur ${FLOW_CUT[area][1]}.` };
+}
+// Weggelassenes Plan-Training zurückholen, samt Uhrzeit und Verschiebung dieses Tages
+function flowBack(d, f) {
+  const x = f.o || {}, o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+  if (x.o) o[d] = x.o; else delete o[d]; if (x.m && o[x.m]) { m[d] = x.m; m[x.m] = d; }
+  if (x.t) S.profile.ovt = Object.assign({}, S.profile.ovt, { [d]: x.t }); delete f.key; delete f.o; ovTidy();
+}
+// Ausnahme beginnt oder endet: „nur heute“ gilt dort nicht mehr, weggelassene Sportarten bleiben weg
+function flowReset(a, b) {
+  const F = S.profile.flows; if (!F) return; const m = {};
+  Object.keys(F).forEach(d => {
+    const f = Object.assign({}, F[d]); if (d < a || d > b) { m[d] = f; return; }
+    if (f.key && dayKeyFor(d) === 'R') flowBack(d, f);
+    if ((f.ids || []).length) m[d] = { off: (f.off || []).filter(k => !['train', 'reha'].includes(k)), ids: f.ids };
+  });
+  if (Object.keys(m).length) S.profile.flows = m; else delete S.profile.flows;
+}
+const flowDone = () => { persist('profile'); hcClear(); try { rerender(); } catch (e) { } dataChanged(); };
+window.GW_FLOW = {
+  // Reihenfolge eines Tages, null bei weniger als zwei Punkten. Reha direkt nach dem Training zählt zum Training (plus)
+  today(dt) {
+    const d = dt || today(), F = flowDay(d), out = [];
+    F.items.filter(x => !F.off.includes(x.k)).forEach(x => {
+      const last = out[out.length - 1];
+      if (x.k === 'reha' && x.t === 'd' && last && last.k === 'train') { last.plus = true; return; }
+      out.push(Object.assign({}, x, x.k === 'train' ? { plus: false } : {}));
+    });
+    out.forEach(x => { if (x.k === 'train') { if (!x.plus && F.ph) x.min = x.bare; delete x.bare; } });
+    if (out.length < 2 || out.every(x => x.kind === 'act')) return null;
+    const s = F.ph && phaseSess(d);
+    return { items: out, any: F.any, own: F.own, phase: !!F.ph, short: !!(s && s.today && s.today.cut), cut: d === today() ? flowCut((out.find(x => x.k === 'train') || {}).plus) : null };
+  },
+  // Fürs Blatt „nur heute“: alle Punkte einzeln, auch weggelassene
+  edit() { const F = flowDay(today()); return { items: F.items, off: F.off, phase: !!F.ph, locked: phaseWork(today()), short: !!((phaseSess(today()) || {}).today || {}).cut }; },
+  // Fürs Urlaubsblatt: was es in dem Zeitraum gibt, days = an wie vielen Tagen
+  plan(p) {
+    const n = phaseNorm(p); if (!n) return [];
+    const D = phasePlan(n), tr = D.filter(x => x.what === 'train').length, re = n.reha ? D.filter(x => x.what !== 'rest').length : 0, L = [];
+    if (n.sp) L.push({ k: n.sp, kind: 'act', sp: n.sp, n: SPORT[n.sp][1], min: 0, days: D.length });
+    if (tr) L.push({ k: 'train', kind: 'train', n: 'Ganzkörper', min: n.min, days: tr });
+    if (re) L.push({ k: 'reha', kind: 'reha', n: 'Reha', min: mins(phaseReha().reduce((a, w) => a + (w.sec || 0), 0)), days: re });
+    return flowOrder(n.flow === 'any' ? null : n.flow, L).map(x => Object.assign({}, L.find(y => y.k === x.k), { t: x.t }));
+  },
+  // Ziehen: Punkt a an den Platz von b. Die Tageszeiten bleiben an ihrem Platz, Reha direkt nach dem Training geht mit
+  move(L, a, b) {
+    if (a === b || !L[a] || !L[b]) return L;
+    const tied = i => L[i] && L[i].k === 'train' && L[i + 1] && L[i + 1].k === 'reha' && L[i + 1].t === 'd', n = tied(a) ? 2 : 1, part = L.slice(a, a + n), to = L[b];
+    if (part.includes(to)) return L;
+    const rest = L.filter(x => !part.includes(x)); let i = rest.indexOf(to) + (b > a ? 1 : 0);
+    if (i > 0 && rest[i - 1].k === 'train' && rest[i] && rest[i].k === 'reha' && rest[i].t === 'd') i++;
+    const out = rest.slice(0, i).concat(part, rest.slice(i)), T = L.filter(x => FLOW_T.includes(x.t)).map(x => x.t).sort((x, y) => FLOW_T.indexOf(x) - FLOW_T.indexOf(y));
+    if (out[0].t === 'd') { out[0] = Object.assign({}, out[0], { t: T[0] || 'm' }); T.unshift(out[0].t); }
+    return out.map(x => FLOW_T.includes(x.t) ? Object.assign({}, x, { t: T.shift() }) : x);
+  },
+  slot(L, k, t) { return L[0] && L[0].k === k && t === 'd' ? L : flowSort(L.map(x => x.k === k ? Object.assign({}, x, { t }) : x)); },
+  tick(id) { const on = actToggle(today(), id); flowDone(); return on; },
+  // off: heute weglassen. always: Reihenfolge ab jetzt immer, Weglassen gilt trotzdem nur heute
+  set(list, off, always) {
+    const d = today(), R = flowRaw(d), L = flowClean(list), p = R.ph, has = k => R.items.some(x => x.k === k), busy = phaseWork(d), f = Object.assign({}, flowOf(d)), key = dayKeyFor(d); if (!L) return false;
+    // schon angefangen: Training und Reha bleiben, wie sie sind
+    const out = (off || []).filter(k => has(k) && !(busy && ['train', 'reha'].includes(k))).concat(busy ? R.off.filter(k => ['train', 'reha'].includes(k)) : []), gone = k => out.includes(k), wasOff = R.off.includes('train');
+    f.off = out; f.ids = R.items.filter(x => x.kind === 'act' && gone(x.k)).map(x => x.id);
+    if (p && !busy) {
+      const what = has('train') && !gone('train') ? 'train' : has('reha') && !gone('reha') ? 'reha' : 'rest'; if (what !== phaseWhat(d)) phasePut(p, d, what);
+      const s = phaseSess(d); if (s && s.wadd && gone('reha') !== R.off.includes('reha')) { s.wskip = Object.assign({}, s.wskip); s.wadd.forEach(w => { if (gone('reha')) s.wskip[w.ex] = 1; else delete s.wskip[w.ex]; }); if (!Object.keys(s.wskip).length) delete s.wskip; s.updated = Date.now(); persist('session', sidFor(d, FREE)); }
+    } else if (!p && !busy && has('train') && gone('train') !== wasOff) {
+      if (!wasOff) { f.key = key; f.o = { o: (S.profile.ovr || {})[d], m: (S.profile.ovm || {})[d], t: (S.profile.ovt || {})[d] }; GW_PLAN.skip(d); }
+      else flowBack(d, f);
+    }
+    if (always) {
+      delete f.L;
+      if (p) p.flow = flowSort(L.concat((Array.isArray(p.flow) ? p.flow : []).filter(x => !L.some(y => y.k === x.k))));
+      else S.profile.flow = Object.assign({}, S.profile.flow, { [flowCombo(R.items)]: L });
+    } else f.L = L;
+    const m = S.profile.flows = Object.assign({}, S.profile.flows, { [d]: f }); Object.keys(m).forEach(k => { if (k < addDays(d, -7)) delete m[k]; });
+    if (!f.L && !out.length) { delete m[d]; if (!Object.keys(m).length) delete S.profile.flows; }
+    flowDone(); return true;
+  },
+  // Kurze Fassung nach einem harten Tag, false holt das ganze Training zurück
+  short(on) {
+    const d = today(), s = phaseSess(d); if (!s || !s.today || s.started || dayLogged(d)) return false;
+    if (on) { const c = flowCut(); if (!c) return false; s.today = flowShort(s, d, c.area); } else { if (!s.today.full) return false; const t = Object.assign({}, s.today, s.today.full); delete t.cut; delete t.full; s.today = t; localStorage.setItem(FLOW_FULL, d); }
+    s.updated = Date.now(); persist('session', sidFor(d, FREE)); flowDone(); return true;
+  },
+  full() { localStorage.setItem(FLOW_FULL, today()); return true; },
+  // Uhrzeit für „Training heute“: nur wenn eine Reihenfolge gilt, sonst null (Uhrzeit aus dem Kalender)
+  at(dt) {
+    const F = flowDay(dt), i = F.items.findIndex(x => x.k === 'train'); if (i < 0 || F.any || !F.src && !(F.ph && F.items.some(x => x.kind === 'act'))) return null;
+    const pre = F.items.slice(0, i).filter(x => !F.off.includes(x.k)), t = F.items[i].t, p = pre[pre.length - 1], next = { m: 'n', n: 'a', a: 'a' };
+    let hm = F.items[i].time || FLOW_AT[t === 'd' && p ? next[(pre.slice().reverse().find(x => x.t !== 'd') || {}).t] : t] || null;
+    // nie vor dem Ende des Sports, der zuerst dran ist
+    pre.forEach(x => { const c = x.kind === 'act' && calT('a:' + x.id); if (!c) return; const z = Math.min(1290, +c.slice(0, 2) * 60 + +c.slice(3) + x.min), e = String(Math.floor(z / 60)).padStart(2, '0') + ':' + String(z % 60).padStart(2, '0'); if (!hm || e > hm) hm = e; });
+    return hm;
   }
 };
 /* ---------- Touren und andere Ausdauer aus Apple Health (Jonas 2026-12-24) ----------

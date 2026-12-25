@@ -197,6 +197,7 @@ struct NowAdjustSheet: View {
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @State private var phaseOpen = false
     @State private var altOpen = false
+    @State private var orderOpen = false
     @State private var shorter = false     // Auswahl 20 oder 30 Minuten
     @State private var move: PlanDay?
     @State private var days: [PlanDay] = []
@@ -235,6 +236,10 @@ struct NowAdjustSheet: View {
                         tile("Es tut etwas weh", "Übungen tauschen", .object("sport_yoga")) { later { CeladoRoute.shared.go(.pain) } }
                     }
                     LineCard {
+                        if train.flow != nil {
+                            OpenRow(title: "Andere Reihenfolge", sub: "Was du heute zuerst machst", symbol: "arrow.up.arrow.down") { orderOpen = true }
+                            RowLine()
+                        }
                         OpenRow(title: "Ich bin platt", sub: train.adj == 0 ? "Ist für heute eingestellt" : "Ein Satz weniger, etwa 10 % leichter", symbol: "battery.25percent", action: tired)
                         if free, let t = today {
                             RowLine()
@@ -265,6 +270,7 @@ struct NowAdjustSheet: View {
             if let a = await engine.json("GW_PLAN.week(0)") as? [[String: Any]] { days = a.map { PlanDay($0, base: false) } }
         }
         .background { Color.clear.sheet(isPresented: $altOpen, onDismiss: { Task { await reload() } }) { TodayAltSheet().environmentObject(engine).presentationDetents([.large]) } }
+        .background { Color.clear.sheet(isPresented: $orderOpen) { FlowDaySheet(done: { await reload() }).environmentObject(engine).presentationDetents([.large]) } }
         .background { Color.clear.sheet(item: $move) { d in
             MoveSheet(day: d, week: days, base: false, title: PlanFocus.shared.title(d.key ?? ""),
                       save: { to, every, hm in save(d, to, every, hm) }, skip: nil, showTraining: nil)

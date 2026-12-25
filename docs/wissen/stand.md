@@ -95,6 +95,16 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
+## Reihenfolge des Tages (Jonas 2026-12-25, Entwurf 2A)
+
+- Stehen Sport und Training (oder Reha) an einem Tag, sagt Home, was zuerst kommt: groß steht, was jetzt dran ist, darunter „Danach …“ mit „Starten“ oder Kreis zum Abhaken. Rechnen in `GW_FLOW` (index.html), Sätze in `GlowrepFlowSay.swift` (nur Foundation), Ansichten in `GlowrepFlow.swift`.
+- Ausnahme: ohne Wahl Sport morgens, Training nachmittags, Reha direkt danach. Beim Einrichten fragt ein dritter Schritt „Was kommt zuerst?“ (ziehen, Tageszeit antippen, „Reihenfolge egal“). Gespeichert in `S.profile.phase.flow`.
+- Alltag: die Uhrzeit entscheidet, ohne Uhrzeit das Training. „Ab jetzt immer so“ gilt je Kombination samt Tageszeit einer festen Uhrzeit (`S.profile.flow['padel@a+train']`).
+- „Passt heute nicht?“ öffnet in der Ausnahme „Was machst du heute zuerst?“, im Alltag ist das eine Zeile im bisherigen Blatt. Nur heute: `S.profile.flows[Tag]`, auch Weggelassenes, das sich dort zurückholen lässt.
+- Reha direkt nach dem Training zählt zum Training (eine Zeile, eine Dauer), sonst ist sie ein eigener Punkt.
+- Harter Tag: ab 4 Sätze-Äquivalenten aufgezeichnetem Sport heute (Ski ohne Pulswerte etwa 4 Stunden) schlägt Home in der Ausnahme eine kurze Fassung vor (Oberkörper oder Beine, je nachdem, was müde ist). Nur auf Tipp, abschaltbar. Der Vorschlag kommt aus Health und wird nie gespeichert.
+- „Training heute“ meldet sich in der Ausnahme passend zur Tageszeit: 9:00, 15:00 oder 18:30 Uhr (`GW_FLOW.at`).
+
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
 - Blatt mit zwei Schritten: erst der Anlass als Bildkachel, dann Zeitraum und Programm mit jedem Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (unter der Woche), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
