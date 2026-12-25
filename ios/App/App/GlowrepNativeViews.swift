@@ -66,6 +66,7 @@ struct MainTabs: View {
     // Frag celado (Jonas 2026-12-15): ab iOS 26 ein eigener runder Knopf rechts neben der Tab-Leiste
     // (Tab mit Rolle .search, das System setzt ihn gleichwertig daneben). Er wird nie ausgewählt, sondern öffnet das Blatt.
     private static let askSlot = "ask"
+    private static let askTitle = "Frag celado"
     @available(iOS 18, *)
     private static var askRole: TabRole {
         #if compiler(>=6.4)  // .prominent gibt es erst im iOS-27-SDK (Xcode 27)
@@ -88,13 +89,14 @@ struct MainTabs: View {
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
                             .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
+                            .background { AskTabGuard(title: Self.askTitle) { askOpen = true } }
                     }
                 }
                 // Frag celado als eigener schwebender Glas-Kreis rechts neben der Leiste (Jonas 2026-12-20).
                 // Ab iOS 27 landet der Such-Tab in der Leiste, nur die Rolle .prominent setzt ihn daneben.
-                // Er wird nie ausgewählt: die Auswahl (selection) öffnet stattdessen das Blatt.
+                // Er wird nie ausgewählt: AskTabGuard öffnet stattdessen das Blatt (Rückfall: selection).
                 if CeladoAI.available, askOn {
-                    SwiftUI.Tab("Frag celado", systemImage: "sparkle", value: Self.askSlot, role: Self.askRole) {
+                    SwiftUI.Tab(Self.askTitle, systemImage: "sparkle", value: Self.askSlot, role: Self.askRole) {
                         Color.clear
                     }
                 }
@@ -252,6 +254,77 @@ struct MainTabs: View {
         }
         .modifier(EndWorkoutDialog(engine: engine))
         .environment(\.glowZoom, zoom)
+    }
+}
+
+// MARK: - Frag celado öffnen, ohne den Tab zu wechseln
+
+// Die Auswahl in SwiftUI abzufangen reicht nicht: Das System zeigt den leeren Tab trotzdem kurz und springt zurück,
+// die Seite dahinter flackerte (Jonas 2026-12-25). Hier wird der Wechsel vorher abgelehnt. Alles andere geht
+// unverändert an SwiftUI weiter, das Aussehen der Leiste bleibt unberührt. Greift das einmal nicht, öffnet `selection` das Blatt.
+@available(iOS 18, *)
+private struct AskTabGuard: UIViewControllerRepresentable {
+    let title: String
+    let open: () -> Void
+
+    func makeUIViewController(context: Context) -> Probe { Probe() }
+    func updateUIViewController(_ probe: Probe, context: Context) {
+        probe.title = title
+        probe.open = open
+        probe.attach()
+    }
+
+    final class Probe: UIViewController {
+        var open: () -> Void = {}
+        private var gate: Gate?
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); attach() }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); attach() }
+
+        func attach() {
+            guard let title, let tabs = tabBarController else { return }
+            if let current = tabs.delegate as? Gate {   // schon da (auch von einem anderen Tab gesetzt)
+                current.open = open
+                gate = current
+                return
+            }
+            let fresh = Gate(original: tabs.delegate, title: title, open: open)
+            gate = fresh   // delegate hält nur schwach
+            tabs.delegate = fresh
+        }
+    }
+
+    final class Gate: NSObject, UITabBarControllerDelegate {
+        nonisolated(unsafe) private weak var original: (any UITabBarControllerDelegate)?
+        private let title: String
+        var open: () -> Void
+
+        init(original: (any UITabBarControllerDelegate)?, title: String, open: @escaping () -> Void) {
+            self.original = original
+            self.title = title
+            self.open = open
+        }
+
+        func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
+            if tab.title == title {
+                open()
+                return false
+            }
+            if let answer = original?.tabBarController?(tabBarController, shouldSelectTab: tab) { return answer }
+            if let page = tab.viewController,
+               let answer = original?.tabBarController?(tabBarController, shouldSelect: page) { return answer }
+            return true
+        }
+
+        // Alles Übrige beantwortet weiter SwiftUI
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || (original?.responds(to: selector) ?? false)
+        }
+        override func forwardingTarget(for selector: Selector!) -> Any? { original }
     }
 }
 
