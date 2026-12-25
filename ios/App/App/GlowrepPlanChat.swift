@@ -125,7 +125,7 @@ struct PlanPreview {
         }
     }
 
-    var restText: String { rest >= 60 && rest % 60 == 0 ? "\(rest / 60) Min Pause" : "\(rest) s Pause" }
+    var restText: String { rest >= 60 && rest % 60 == 0 ? "\(rest / 60) Minuten Pause" : "\(rest)\u{00A0}s Pause" }
 }
 
 struct PlanChatMsg: Identifiable {
@@ -159,13 +159,15 @@ struct PlanChatSheet: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(msgs) { m in bubble(m).id(m.id) }
                         if busy {
-                            HStack(spacing: 10) { ProgressView(); Text("celado stellt deinen Plan zusammen …").foregroundStyle(.secondary) }
+                            HStack(spacing: 10) { ProgressView(); Text("celado stellt deinen Plan zusammen").foregroundStyle(.secondary) }
                         }
                         answers.id("answers")
                     }
-                    .padding(20)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .readableWidth()
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: msgs.count) { _, _ in
                     withAnimation(.smooth) { proxy.scrollTo("answers", anchor: .bottom) }
                 }
@@ -216,9 +218,8 @@ struct PlanChatSheet: View {
     @ViewBuilder private func bubble(_ m: PlanChatMsg) -> some View {
         switch m.kind {
         case .celado:
-            Text(m.text).font(.system(.title3, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // die offene Frage groß und schwarz, frühere leise
+            PageSay(fact: m.id == msgs.last(where: { $0.kind == .celado })?.id ? m.text : "", meaning: m.id == msgs.last(where: { $0.kind == .celado })?.id ? "" : m.text, size: 24)
         case .me:
             HStack {
                 Spacer(minLength: 48)
@@ -236,45 +237,36 @@ struct PlanChatSheet: View {
     @ViewBuilder private func planCard(_ p: PlanPreview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.goal == p.style || p.style.isEmpty ? p.goal : "\(p.goal) · \(p.style)")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(p.title).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+                Text(p.title).font(.title3.weight(.semibold))
+                Text([p.goal, p.style].filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", "))
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
-            FlowLayout(spacing: 6) {
-                tag("\(p.reps) Wiederholungen")
-                tag(p.restText)
-                if p.perWeek > 0 { tag("\(p.perWeek) Sätze pro Muskel und Woche") }
-            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text("\(p.reps) Wiederholungen, \(p.restText)\(p.perWeek > 0 ? ", \(p.perWeek) Sätze pro Muskel und Woche" : "").")
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             if !p.why.isEmpty {
                 Text(p.why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {
                 ForEach(Array(p.days.enumerated()), id: \.element.id) { i, d in
                     if i > 0 { Divider() }
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("\(d.day) · \(d.title)").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
-                            Text("ca. \(d.min) Min").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 12) {
+                        RowPicture(name: TrainingPicture.image(d.title), size: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.title).font(.body.weight(.semibold))
+                            Text("\(d.day), \(HomeDuration.short(d.min))").font(.footnote).foregroundStyle(.secondary)
+                            Text(d.ex.isEmpty ? "Noch keine Übungen" : d.ex.joined(separator: ", "))
+                                .font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
                         }
-                        Text(d.ex.isEmpty ? "Noch keine Übungen" : d.ex.joined(separator: ", "))
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(TileBack())
         if !p.infoRows.isEmpty { PlanInfoFold(p: p) }
-    }
-
-    private func tag(_ s: String) -> some View {
-        Text(s).font(.footnote.weight(.semibold))
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     private func chip(_ title: String, on: Bool = false, prominent: Bool = false, _ run: @escaping () -> Void) -> some View {
@@ -284,9 +276,9 @@ struct PlanChatSheet: View {
                 Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(prominent ? Glow.onInk : Glow.onSoft)
+            .foregroundStyle(prominent || on ? Glow.onInk : Color.primary)
             .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 44)
-            .background(prominent ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Glow.soft), in: Capsule())
+            .background(prominent || on ? Glow.ink : HomeTile.card, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

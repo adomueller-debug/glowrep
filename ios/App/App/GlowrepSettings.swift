@@ -1410,48 +1410,6 @@ struct CalendarSettings: View {
     }
 }
 
-// Neuen Trainingstag anlegen: Name und freier Wochentag
-struct AddTrainingDay: View {
-    let free: [Int]
-    let add: (Int, String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var wd: Int
-
-    init(free: [Int], add: @escaping (Int, String) -> Void) {
-        self.free = free; self.add = add
-        _wd = State(initialValue: free.first ?? 1)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Name, z. B. Ganzkörper", text: $name)
-                        .submitLabel(.done)
-                } header: { Text("Name") }
-                Section {
-                    Picker("Wochentag", selection: $wd) {
-                        ForEach(free, id: \.self) { d in Text(CalendarSettings.dayName(d)).tag(d) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: { Text("Wochentag") } footer: {
-                    Text("Das Training startet leer. Danach fügst du die Übungen hinzu.")
-                }
-            }
-            .navigationTitle("Trainingstag")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Hinzufügen") { add(wd, name); dismiss() }.fontWeight(.semibold)
-                }
-            }
-        }
-    }
-}
-
 // Einen Termin ändern: Wochentag und (eigene) Uhrzeit
 struct CalEventEditor: View {
     let event: CalEvent
@@ -1734,523 +1692,6 @@ final class PlanBoardData: ObservableObject {
     }
 }
 
-struct PlanBoard: View {
-    let tiles: [UINode]
-    var assistant: UINode? = nil   // Ziel-Assistent (Fragen neu beantworten), steckt jetzt in der Ziel-Kachel
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @ObservedObject private var planFocus = PlanFocus.shared
-    @StateObject private var d = PlanBoardData()
-    @AppStorage("glowrep.plan.painScale") private var scale = "pain"
-    @State private var hkAsk = false        // Gewicht aus Apple Health ist noch nicht freigegeben
-    @State private var addWeight = false    // Blatt „Messung eintragen“
-    @State private var rehaOn = false
-    @State private var editGoal = false      // Zielgewicht ändern
-    @State private var showGoal = false      // Ziel ändern (Bildkacheln)
-    @State private var showTpl = false       // Vorlage wechseln
-    @State private var showChat = false      // Plan mit celado (Jonas 2026-12-20)
-    @State private var openTrain: TrainCard? // ein Training im Detail
-    @State private var openNew: TrainCard?   // neues Training, startet im Bearbeiten
-    @State private var trainings: [TrainCard] = []
-    @State private var addDay = false        // „Training hinzufügen“ am Ende der Karten
-    @State private var freeDays: [Int] = []
-    @State private var target = ""
-    // Ziel-Zeile: zu = eine ruhige Zeile, auf = Weg zum Ziel mit Kurve. Die App merkt sich die Wahl (Jonas 2026-12-14).
-    @AppStorage("glowrep.plan.goalOpen") private var goalOpen = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private func act(_ title: String) -> String? { tiles.first { ($0.str("title") ?? "").hasPrefix(title) }?.str("act") }
-
-    var body: some View {
-        // Entwurf A (Jonas 2026-12-14): eine Hauptsache, die Woche. Ziel als schlanke Zeile darüber (aufklappbar),
-        // Gewicht steckt im aufgeklappten Ziel, Reha unten bei den Trainings-Einstellungen.
-        VStack(alignment: .leading, spacing: 12) {
-            // Urlaub, krank, unterwegs: eigenes Programm für ein paar Tage (GlowrepPhase.swift)
-            PhaseCard { await reload() }
-            goalCard
-            trainingsSection
-            PlanWeekBoard(compact: true) { day in if let k = day.key { openTrain = TrainCard(["key": k, "wd": day.wd]) } }
-                .padding(.top, 6)
-            // Form-Check alle vier Wochen (Jonas 2026-12-19, Idee aus Apples Health-App)
-            FormCheckCard().padding(.top, 6)
-            Text("Training").font(.title3.bold()).padding(.horizontal, 4).padding(.top, 10)
-            rehaCard
-            if d.reha { painCard }
-        }
-        .task(id: engine.app?.str("title")) { await reload() }
-        .sheet(isPresented: $addWeight) {
-            WeightEntrySheet(start: d.bw) { day, kg in
-                Task {
-                    await GlowrepHealth.shared.addManualWeight(engine, day: day, kilograms: kg)
-                    try? await Task.sleep(nanoseconds: 300_000_000); await reload()
-                }
-            }
-        }
-        .onChange(of: rehaOn) { _, v in
-            guard d.loaded, v != d.reha else { return }
-            engine.saveProfile("S.profile.reha=\(v);syncCopen()")
-            Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
-        }
-        .sheet(isPresented: $showGoal, onDismiss: { Task { await reload() } }) {
-            GoalSheet(again: assistant?.str("goalAct"))
-        }
-        .sheet(isPresented: $addDay) {
-            AddTrainingDay(free: freeDays) { wd, name in
-                Task {
-                    let n = name.trimmingCharacters(in: .whitespaces)
-                    if let k = await engine.json("GW_EDIT.addDay(\(wd),\(jsString(n.isEmpty ? "Training" : n)))") as? String {
-                        await reload()
-                        try? await Task.sleep(nanoseconds: 450_000_000)
-                        openNew = TrainCard(["key": k, "wd": wd])
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $openNew, onDismiss: { Task { await reload() } }) { t in
-            TrainingSheet(key: t.key, wd: t.wd, editing: true)
-        }
-        .sheet(isPresented: $showTpl, onDismiss: { Task { await reload() } }) {
-            TemplateSheet()
-        }
-        .sheet(isPresented: $showChat, onDismiss: { Task { await reload() } }) {
-            PlanChatSheet()
-        }
-        .sheet(item: $openTrain, onDismiss: { Task { await reload() } }) { t in
-            TrainingSheet(key: t.key, wd: t.wd)
-        }
-        .alert("Zielgewicht", isPresented: $editGoal) {
-            TextField("kg", text: $target).keyboardType(.decimalPad)
-            Button("Abbrechen", role: .cancel) {}
-            Button("Sichern") { saveGoal() }
-        } message: {
-            Text("Wie viel möchtest du am Ende des Plans wiegen?")
-        }
-    }
-
-    private func reload() async {
-        // Neue Messungen der Waage zuerst übernehmen, damit „Aktuell“ immer das neueste Gewicht zeigt
-        await GlowrepHealth.shared.syncWeights(engine)
-        hkAsk = await GlowrepHealth.shared.weightNeedsAccess()
-        await d.load(engine)
-        trainings = TrainCard.parse(await engine.json("GW_TRAIN.list()"))
-        freeDays = (await engine.json("GW_EDIT.free()") as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
-        rehaOn = d.reha
-    }
-
-    // accent: eigene Farbe fürs Symbol (nur Reha in Rot, wie im Fitness-Tab); sonst Graphit
-    private func card<C: View>(_ title: String, _ symbol: String, _ color: Color, accent: Bool = false, open: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                // Alle Plan-Kacheln mit demselben Graphit-Symbol (ruhiger als bunte Kacheln)
-                Image(systemName: symbol).symbolA11y(symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(accent ? Color.white : Glow.onInk)
-                    .frame(width: 28, height: 28).background(accent ? color : Glow.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text(title).font(.headline)
-                Spacer()
-                if let a = open.flatMap(act) {
-                    Button { engine.tap(a) } label: {
-                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.caption.weight(.bold)).frame(width: 14, height: 14)
-                    }
-                    .tint(.secondary)
-                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
-                    .accessibilityLabel("Details")
-                }
-            }
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    // Prognose aus dem Trend der letzten 6 Wochen (lineare Regression): „−0,6 kg pro Woche · Ziel ca. 14. Feb“
-    private var forecast: String? {
-        let since = Date().addingTimeInterval(-42 * 86400)
-        let pts = d.trend.filter { $0.0 >= since }
-        guard let last = pts.last else { return nil }
-        guard let week = WeightPace.perWeek(d.trend) else { return nil }
-        let slope = week / 7   // kg pro Tag
-        let wk = "\(week < 0 ? "−" : "+")\(ProfileEditor.fmt(abs(week))) kg pro Woche"
-        if abs(week) < 0.05 { return "Gewicht stabil" }
-        guard let goal = d.goalW else { return wk }
-        let now = d.bw ?? last.1
-        let left = goal - now
-        if abs(left) < 0.2 { return "\(wk) · Ziel erreicht" }
-        guard left * slope > 0 else { return "\(wk) · gerade weg vom Ziel" }
-        let days = left / slope
-        guard days < 400 else { return wk }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "d. MMM"
-        return "\(wk) · Ziel ca. \(f.string(from: Date().addingTimeInterval(days * 86400)))"
-    }
-
-    private var rehaCard: some View {
-        card("Reha", "cross.case.fill", .red, open: d.reha ? "Reha" : nil) {
-            Toggle(isOn: $rehaOn) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Reha-Übungen und Schmerzskala").font(.subheadline.weight(.semibold))
-                    Text(d.reha ? "Reha-Block am Ende jedes Trainings" : "Aus: kein Reha-Block im Training").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .tint(Glow.toggle)
-            // Bereiche als rote Marken wie im Fitness-Tab
-            if d.reha && !d.areas.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(d.areas, id: \.self) { a in
-                            Text(a).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                        }
-                    }
-                }
-                .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
-            }
-        }
-    }
-
-    // Schmerzskala: Schmerz 0–10 für alle Bereiche, Copenhagen-Stufe nur bei Leiste/Adduktoren
-    private var painCard: some View {
-        let useCopen = scale == "copen" && d.groin
-        return card("Schmerzskala", "waveform.path.ecg", .teal, open: useCopen ? "Copenhagen" : nil) {
-            if d.groin {
-                Picker("Skala", selection: $scale) {
-                    Text("Schmerz 0–10").tag("pain")
-                    Text("Copenhagen-Stufe").tag("copen")
-                }
-                .pickerStyle(.segmented)
-            }
-            if useCopen {
-                HStack(spacing: 8) {
-                    ForEach(1...4, id: \.self) { i in
-                        Capsule().fill(i <= d.copen ? Color.teal : Color(uiColor: .tertiarySystemFill)).frame(height: 10)
-                    }
-                }
-                HStack {
-                    Text("Stufe \(d.copen) von 4").font(.title3.weight(.semibold))
-                    Spacer()
-                    Stepper("", value: Binding(get: { d.copen }, set: { v in
-                        d.copen = v
-                        engine.saveProfile("S.profile.copen=\(v)")
-                    }), in: 1...4).labelsHidden()
-                }
-                Text("Steigern erst nach 3 Sätzen mit höchstens 2/10 Schmerz, auch am nächsten Morgen.").font(.footnote).foregroundStyle(.secondary)
-            } else if let last = d.pains.last {
-                let c: Color = last <= 2 ? .green : last <= 4 ? .orange : .red
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(last)").scaledFont(size: 34, weight: .bold, design: .rounded).foregroundStyle(c)
-                    Text("/ 10").font(.headline).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("zuletzt \(d.lastPainDate)").font(.footnote).foregroundStyle(.secondary)
-                }
-                // Verlauf erst ab 2 Werten (ein einzelner Balken ist kein Verlauf)
-                if d.pains.count >= 2 {
-                HStack(alignment: .bottom, spacing: 4) {
-                    ForEach(Array(d.pains.enumerated()), id: \.offset) { _, p in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(p <= 2 ? Color.green : p <= 4 ? Color.orange : Color.red)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: CGFloat(max(1, p)) * 4 + 4)
-                    }
-                }
-                .frame(height: 48, alignment: .bottom)
-                }
-                Text("0–2 gut · 3–4 vorsichtig · ab 5 Last senken. Werte kommen aus dem Check nach dem Training und dem Sonntags-Check.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else {
-                Text("Noch kein Wert. Nach jedem Training und beim Sonntags-Check fragt celado nach deinem Schmerz von 0 bis 10.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    // Ziel-Zeile (Plan-Seite A): stand versehentlich in ProfileEditor (Merge PR #129), hierher verschoben
-    // „Dein Trainingsplan“: Karten zum Wischen, darunter „Vorlage wechseln“ (Jonas 2026-12-15: Trainingsplan war zu versteckt)
-    @ViewBuilder private var trainingsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Dein Trainingsplan").font(.title3.bold())
-                Spacer(minLength: 8)
-                if !trainings.isEmpty { Text("\(trainings.count) pro Woche").font(.subheadline).foregroundStyle(.secondary) }
-            }
-            .padding(.horizontal, 4)
-            if !trainings.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(trainings) { t in
-                            Button { openTrain = t } label: { TrainCardView(t: t) }
-                                .buttonStyle(.plain)
-                        }
-                        if !freeDays.isEmpty {
-                            Button { addDay = true } label: {
-                                VStack(spacing: 8) {
-                                    Image(systemName: "plus").symbolA11y("plus").font(.title3.weight(.semibold))
-                                    Text("Training hinzufügen").font(.footnote.weight(.semibold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                                }
-                                .foregroundStyle(Glow.ink)
-                                .frame(width: 110).frame(maxHeight: .infinity)
-                                .padding(14)
-                                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
-                                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .padding(.horizontal, -16)
-                .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
-            }
-            // zwei Wege zum Plan: mit celado im Gespräch (Jonas 2026-12-20) oder eine Vorlage direkt wählen
-            VStack(spacing: 0) {
-                Button { showChat = true } label: {
-                    planRow("Plan mit celado erstellen", "bubble.left.and.text.bubble.right")
-                }
-                .buttonStyle(.plain)
-                Divider().padding(.leading, 52)
-                Button { showTpl = true } label: {
-                    planRow(trainings.isEmpty ? "Vorlage wählen" : "Vorlage wechseln", "square.grid.2x2")
-                }
-                .buttonStyle(.plain)
-            }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .padding(.top, 6)
-    }
-
-    private func planRow(_ title: String, _ sf: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(Glow.ink).frame(width: 24)
-            Text(title).font(.body.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 13)
-        .contentShape(Rectangle())
-    }
-
-    private func saveGoal() {
-        guard let n = ProfileEditor.num(target), n >= 30, n <= 250, n != d.goalW else { return }
-        engine.saveProfile("S.profile.bwGoal=\(n)")
-        Task { try? await Task.sleep(nanoseconds: 300_000_000); await reload() }
-    }
-
-    private var weekNow: Int? {
-        guard d.planStart != nil, d.weeks > 0 else { return nil }
-        return min(max(d.planWeek, 1), d.weeks)
-    }
-    private var planEnd: Date? { d.planStart.map { $0.addingTimeInterval(Double(d.weeks) * 7 * 86400) } }
-    private func kg(_ v: Double?) -> String { v.map { "\(ProfileEditor.fmt($0)) kg" } ?? "–" }
-
-    // Ziel: zu eine Zeile mit Balken, auf der Weg zum Ziel (Woche X von N, Messpunkte, geplanter Weg gestrichelt)
-    private var goalCard: some View {
-        let a = assistant
-        let qAct = a?.str("goalAct") ?? ""
-        let has = !d.goal.isEmpty
-        return VStack(alignment: .leading, spacing: 0) {
-            if !has {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Noch kein Ziel").font(.headline)
-                    Text("Beantworte ein paar Fragen, dann stellt celado Plan und Ziele für dich zusammen.").font(.subheadline).foregroundStyle(.secondary)
-                    if !qAct.isEmpty {
-                        Button { engine.tap(qAct) } label: {
-                            Text(a?.str("goalLabel") ?? "Ziele vorschlagen lassen").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                        }
-                        .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.regular)
-                    }
-                }
-            } else {
-                Button {
-                    if reduceMotion { goalOpen.toggle() } else { withAnimation(.snappy(duration: 0.32)) { goalOpen.toggle() } }
-                } label: { goalHead.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityHint(goalOpen ? "Zuklappen" : "Weg zum Ziel aufklappen")
-                if goalOpen {
-                    goalBody.padding(.top, 14)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    @ViewBuilder private var goalHead: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(d.goal).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(goalOpen ? 180 : 0))
-            }
-            if !goalOpen {
-                if let w = weekNow {
-                    ProgressView(value: Double(w) / Double(max(d.weeks, 1))).tint(Glow.ink)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
-                        Spacer(minLength: 8)
-                        if d.start != nil || d.goalW != nil { Text("\(kg(d.start ?? d.bw)) → \(kg(d.goalW))") }
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
-                        if d.start != nil || d.goalW != nil { Text("\(kg(d.start ?? d.bw)) → \(kg(d.goalW))") }
-                    }
-                }
-                .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-            }
-        }
-    }
-
-    // Messungen im Ziel-Zeitraum (eine Woche Vorlauf), für Kurve und Leerzustand
-    private var goalPoints: [(Date, Double)] {
-        let from = d.planStart.map { $0.addingTimeInterval(-7 * 86400) } ?? .distantPast
-        return d.trend.filter { $0.0 >= from }
-    }
-
-    // Entwurf A (Jonas 2026-12-15): Start/Jetzt/Ziel oben, flache Kurve erst ab 2 Messungen, sonst Hinweis.
-    // Aktionen in voller Breite, nichts wird mit „…“ gekürzt.
-    @ViewBuilder private var goalBody: some View {
-        let qAct = assistant?.str("goalAct") ?? ""
-        let enough = goalPoints.count >= 2
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                stat("Start", kg(d.start))
-                Spacer(minLength: 4)
-                stat("Jetzt", kg(d.bw), center: true)
-                Spacer(minLength: 4)
-                Button { target = d.goalW.map(ProfileEditor.fmt) ?? ""; editGoal = true } label: {
-                    stat(planEnd.map { "Ziel · \(Self.day.string(from: $0))" } ?? "Ziel", kg(d.goalW), trailing: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Zielgewicht ändern")
-            }
-            if enough {
-                weightChart
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
-                        Spacer(minLength: 8)
-                        if let f = forecast { Text(f) }
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let w = weekNow { Text("Woche \(w) von \(d.weeks)") }
-                        if let f = forecast { Text(f).fixedSize(horizontal: false, vertical: true) }
-                    }
-                }
-                .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
-            } else {
-                if let w = weekNow {
-                    ProgressView(value: Double(w) / Double(max(d.weeks, 1))).tint(Glow.ink)
-                    Text("Woche \(w) von \(d.weeks)").font(.footnote).foregroundStyle(.secondary)
-                }
-                Text("Noch keine neue Messung seit dem Start. Wieg dich einmal pro Woche, dann siehst du hier deinen Weg.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if hkAsk {
-                Button {
-                    Task { await GlowrepHealth.shared.requestWeightAccess(); await reload() }
-                } label: {
-                    Label {
-                        Text("Gewicht aus Apple Health übernehmen").fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.pink)
-                    }
-                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                }
-                .tint(.primary)
-                .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.large)
-            }
-            // zwei gleich breite Knöpfe; reicht der Platz nicht (große Schrift), stehen sie untereinander
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    measureButton
-                    changeButton(qAct)
-                }
-                VStack(spacing: 8) {
-                    measureButton
-                    changeButton(qAct)
-                }
-            }
-            if let o = act("Ziele") {
-                Divider().padding(.horizontal, -16)
-                Button { engine.tap(o) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "scope").symbolA11y("scope").font(.system(size: 14, weight: .semibold)).foregroundStyle(Glow.onSoft)
-                            .frame(width: 28, height: 28).background(Glow.soft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text("Ziele pro Übung").foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        if d.goalsAll > 0 { Text("\(d.goalsDone) von \(d.goalsAll)").foregroundStyle(.secondary).monospacedDigit() }
-                        Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var measureButton: some View {
-        Button { addWeight = true } label: {
-            Text("Messung eintragen").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
-        }
-        .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.large)
-    }
-
-    private func changeButton(_ qAct: String) -> some View {
-        Button { showGoal = true } label: {
-            Text("Ziel ändern").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
-        }
-        .tint(Glow.ink)
-        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.large)
-    }
-
-    private static let day: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "d. MMM"; return f }()
-
-    // Zahlen werden bei wenig Platz kleiner statt abgeschnitten
-    private func stat(_ label: String, _ value: String, center: Bool = false, trailing: Bool = false) -> some View {
-        VStack(alignment: trailing ? .trailing : center ? .center : .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
-            Text(value).font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
-        }
-    }
-
-    // Messungen als Linie mit Punkten, der geplante Weg vom Start zum Ziel gestrichelt.
-    // Abnehmen: Ziel liegt tiefer, die Linie fällt; Aufbau: sie steigt (normale y-Achse, kleinere kg unten).
-    private var weightChart: some View {
-        let pts = goalPoints
-        let end = planEnd
-        return Chart {
-            if let s = d.planStart, let e = end, let a = d.start, let b = d.goalW {
-                LineMark(x: .value("Tag", s), y: .value("kg", a), series: .value("Linie", "Plan"))
-                    .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
-                LineMark(x: .value("Tag", e), y: .value("kg", b), series: .value("Linie", "Plan"))
-                    .foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
-                PointMark(x: .value("Tag", e), y: .value("kg", b)).symbolSize(40).foregroundStyle(Color.secondary.opacity(0.6))
-            }
-            ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
-                LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Gewicht"))
-                    .foregroundStyle(Glow.ink).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                PointMark(x: .value("Tag", p.0), y: .value("kg", p.1)).symbolSize(p.0 == pts.last?.0 ? 80 : 20).foregroundStyle(Glow.ink)
-            }
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 2)) { _ in
-            AxisGridLine()
-            AxisValueLabel()
-        } }
-        .chartYScale(domain: .automatic(includesZero: false))
-        .frame(height: 96)
-        .accessibilityLabel("Gewichtsverlauf")
-        .accessibilityValue("Start \(kg(d.start)), jetzt \(kg(d.bw)), Ziel \(kg(d.goalW))")
-    }
-
-}
-
 // MARK: - Aufwärmen: Auswahl mit Bildern wie bei den Sportarten
 
 struct WarmRow: View {
@@ -2258,18 +1699,17 @@ struct WarmRow: View {
     @State private var open = false
     var body: some View {
         Button { open = true } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "flame.fill").symbolA11y("flame.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 29, height: 29).background(Color.orange, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            HStack(spacing: 13) {
+                LineSymbol(name: "flame")
                 Text("Aufwärmen").foregroundStyle(.primary)
-                Spacer()
-                Text(node.str("value") ?? "").foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(node.str("value") ?? "").foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                 Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sheet(isPresented: $open) { WarmPicker().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $open) { WarmPicker() }
     }
 }
 
@@ -2281,9 +1721,8 @@ struct RotateRow: View {
     private var saved: Bool { node.str("value") == "An" }
     var body: some View {
         Toggle(isOn: $on) {
-            HStack(spacing: 12) {
-                Image(systemName: "shuffle").symbolA11y("shuffle").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 29, height: 29).background(Color.gray, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            HStack(spacing: 13) {
+                LineSymbol(name: "shuffle")
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Abwechslung").foregroundStyle(.primary)
                     Text("Übungen wöchentlich variieren").font(.footnote).foregroundStyle(.secondary)
@@ -2308,50 +1747,38 @@ struct WarmPicker: View {
     @State private var loaded = false
 
     static let options: [(String, String, String, String)] = [
-        ("erg", "Rad-Ergometer", "figure.indoor.cycle", "5–10 min locker treten"),
-        ("crosstrainer", "Crosstrainer", "figure.elliptical", "schonend für Gelenke"),
-        ("treadincline", "Laufband", "figure.walk", "zügig, gern bergauf"),
-        ("stepper", "Stepper", "figure.stair.stepper", "gleichmäßiges Tempo"),
+        ("erg", "Rad-Ergometer", "figure.indoor.cycle", "5 bis 10 Minuten locker treten"),
+        ("crosstrainer", "Crosstrainer", "figure.elliptical", "Schonend für die Gelenke"),
+        ("treadincline", "Laufband", "figure.walk", "Zügig, gern bergauf"),
+        ("stepper", "Stepper", "figure.stair.stepper", "Gleichmäßiges Tempo"),
         ("rower", "Rudergerät", "figure.rower", "Beine und Rücken"),
-        ("sets", "Aufwärmsätze", "dumbbell.fill", "2 leichte Sätze"),
-        ("none", "Direkt los", "bolt.fill", "kein extra Aufwärmen")
+        ("sets", "Aufwärmsätze", "dumbbell", "2 leichte Sätze"),
+        ("none", "Direkt los", "bolt", "Kein extra Aufwärmen")
     ]
+    private struct Option: Identifiable { let id: String; let title: String; let symbol: String; let sub: String }
+    private var rows: [Option] { Self.options.map { Option(id: $0.0, title: $0.1, symbol: $0.2, sub: $0.3) } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Glow.columns(3, spacing: 10), spacing: 12) {
-                    ForEach(Self.options, id: \.0) { o in
-                        let on = sel == o.0
-                        Button { sel = o.0; save() } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: o.2).symbolA11y(o.2).font(.system(size: 26, weight: .semibold))
-                                    .foregroundStyle(on ? Color.white : Color.orange)
-                                    .frame(maxWidth: .infinity, minHeight: 62)
-                                    .background(on ? AnyShapeStyle(Color.orange) : AnyShapeStyle(Color.orange.opacity(0.12)), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                Text(o.1).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
-                                Text(o.3).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                            }
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: "Wie wärmst du dich auf?", meaning: "Das steht dann vor jedem Training.")
+                    RowCard(rows) { o in
+                        Button { sel = o.id; save() } label: {
+                            LineRow(title: o.title, sub: o.sub, symbol: o.symbol) { PickMark(on: sel == o.id) }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(sel == o.id ? .isSelected : [])
                     }
+                    LineCard { SwitchRow(title: "Mobilisation dazu", sub: "Waden, Hüfte und Brustwirbelsäule, etwa 5 Minuten", on: $mob) }
+                    Button("Fertig") { dismiss() }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
                 }
-                .padding(16)
-                Toggle(isOn: $mob) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Mobilisation dazu").font(.subheadline.weight(.semibold))
-                        Text("Waden, Hüftbeuger, Hüfte und Brustwirbelsäule, ca. 5 Minuten").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .tint(Glow.toggle)
-                .padding(16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 16).padding(.bottom, 20)
+                .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Aufwärmen")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .toolbar { SheetClose { dismiss() } }
         }
         .sensoryFeedback(.selection, trigger: sel)
         .task {
@@ -2419,6 +1846,7 @@ struct PlanDay: Identifiable, Equatable {
     let moved: String?
     let acts: [String]
     let lt: String?        // erledigter Tag: was wirklich trainiert wurde (Web loggedDay)
+    let sport: String?     // Sportart am Ruhetag, für das Bild
     let phase: Bool        // gehört zu „Alltag anders?“: geändert wird im Blatt, nicht durch Ziehen
     var locked: Bool { past || logged || phase }
 
@@ -2437,6 +1865,7 @@ struct PlanDay: Identifiable, Equatable {
         logged = o["logged"] as? Bool ?? false
         phase = o["phase"] as? Bool ?? false
         moved = o["moved"] as? String
+        sport = o["sp"] as? String
         acts = o["acts"] as? [String] ?? []
         lt = o["lt"] as? String
     }
@@ -2537,25 +1966,14 @@ struct PlanActions: View {
     @EnvironmentObject var engine: GlowrepEngine
     @State private var importing = false
     var body: some View {
-        HStack(spacing: 10) {
-            tile("Vorlage ändern", "square.grid.2x2") { engine.tap(act) }
-            tile("Plan importieren", "square.and.arrow.down") { importing = true }
+        LineCard {
+            OpenRow(title: "Vorlage ändern", symbol: "square.grid.2x2") { engine.tap(act) }
+            RowLine()
+            OpenRow(title: "Plan importieren", symbol: "doc") { importing = true }
         }
-        .padding(.vertical, 4)
         .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
             PlanImportSheet().environmentObject(engine)
         }
-    }
-    private func tile(_ title: String, _ sf: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            VStack(spacing: 7) {
-                Image(systemName: sf).symbolA11y(sf).font(.system(size: 20, weight: .semibold))
-                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, minHeight: 58)
-        }
-        .tint(.primary)
-        .glowStyle(prominent: false).buttonBorderShape(.roundedRectangle(radius: 20))
     }
 }
 
@@ -2598,17 +2016,19 @@ struct PlanWeekBoard: View {
                 }
                 .pickerStyle(.segmented)
             }
-            VStack(spacing: compact ? 6 : 8) {
+            VStack(spacing: 0) {
                 ForEach(days) { day in
                     row(day)
+                        .overlay(alignment: .top) { if day.id != days.first?.id { Divider() } }
                         .zIndex(dragID == day.id ? 1 : 0)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[day.id] = $0 }
                 }
             }
+            .padding(.horizontal, 16)
+            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             .animation(.snappy(duration: 0.28), value: days)
-            if !compact { footer }
+            if compact { SmallPrint("Halte ein Training gedrückt und zieh es auf einen anderen Tag.") } else { footer }
         }
-        .padding(.vertical, 4)
         .task(id: "\(mode)|\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await load() }
         .confirmationDialog(askTitle, isPresented: $asking, titleVisibility: .visible) {
             if let a = ask {
@@ -2622,7 +2042,7 @@ struct PlanWeekBoard: View {
         .background { Color.clear.sheet(isPresented: $phaseOpen) { PhaseSheet { await load() }.environmentObject(engine) } }
         .sheet(item: Binding(get: { timeFor }, set: { timeFor = $0 })) { d in
             TimeSheet(day: d, base: base) { hm in setTime(d, hm) }
-                .presentationDetents([.height(380)])
+                .presentationDetents([.large])
         }
         .sheet(item: Binding(get: { clash }, set: { clash = $0 })) { d in
             ClashSheet(day: d, week: days) { choice in resolve(d, choice) }
@@ -2632,8 +2052,9 @@ struct PlanWeekBoard: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: dragID) { _, new in new != nil }
         .onChange(of: importer.done) { Task { await load() } }
         .sheet(item: $moveFor) { day in
-            MoveSheet(day: day, week: days, base: base, title: label(day), sub: sub(day.key),
+            MoveSheet(day: day, week: days, base: base, title: label(day),
                       save: { to, every, hm in applyMove(day, to, every, hm) },
+                      skip: base || day.key == "Y" ? nil : { skip(day) },
                       showTraining: open == nil ? nil : { open?(day) })
                 .presentationDetents([.large])
         }
@@ -2649,18 +2070,18 @@ struct PlanWeekBoard: View {
     // Kopf der kompakten Woche: „Diese Woche · 14.–20. Dez.“ und ein Pfeil zur nächsten Woche (und zurück)
     private var weekHead: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(mode == 0 ? "Diese Woche" : "Nächste Woche").font(.title3.bold())
+            Text(mode == 0 ? "Diese Woche" : "Nächste Woche").font(.title3.weight(.semibold))
             Spacer()
             Text(range).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
             Button { withAnimation(.snappy) { mode = mode == 0 ? 1 : 0 } } label: {
                 Image(systemName: mode == 0 ? "chevron.right" : "chevron.left").symbolA11y(mode == 0 ? "chevron.right" : "chevron.left")
-                    .font(.caption.weight(.bold)).frame(width: 14, height: 14)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .tint(Glow.ink)
-            .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
+            .buttonStyle(.plain)
             .accessibilityLabel(mode == 0 ? "Nächste Woche" : "Diese Woche")
         }
-        .padding(.horizontal, 4)
+        .padding(.leading, 6).padding(.top, 10)
     }
 
     private var range: String {
@@ -2676,113 +2097,117 @@ struct PlanWeekBoard: View {
     private func dayName(_ d: PlanDay) -> String { CalendarSettings.dayName(d.wd) }
 
     @ViewBuilder private func row(_ day: PlanDay) -> some View {
-        HStack(spacing: 10) {
-            VStack(spacing: 0) {
-                Text(String(CalendarSettings.dayName(day.wd).prefix(2))).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            VStack(spacing: 1) {
+                Text(String(CalendarSettings.dayName(day.wd).prefix(2))).font(.footnote).foregroundStyle(.secondary)
                 if let d = day.d {
-                    if day.today {
-                        Text("\(d)").font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(Glow.onInk)
-                            .frame(width: 28, height: 28).background(Glow.ink, in: Circle())
-                    } else {
-                        Text("\(d)").font(.headline.monospacedDigit()).foregroundStyle(day.key == nil ? .secondary : .primary)
-                    }
+                    Text("\(d)").font(.body.weight(day.today ? .bold : .regular).monospacedDigit())
+                        .foregroundStyle(day.today ? Color.primary : Color.secondary)
                 }
             }
-            .frame(width: 34)
-            .opacity(day.past ? 0.45 : 1)
+            .fixedSize()
+            .frame(minWidth: 26)
+            .opacity(day.past && !day.logged ? 0.55 : 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CalendarSettings.dayName(day.wd) + (day.today ? ", heute" : ""))
             slot(day)
         }
     }
 
     @ViewBuilder private func slot(_ day: PlanDay) -> some View {
-        let hit = target == day.id
+        let hit: Bool = target == day.id
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         Group {
             if let k = day.key {
-                let f: DayFocus = k == "Y" ? .yoga : planFocus.look(k)
-                let c = cal.conflict(day)
-                HStack(spacing: 10) {
-                    ZStack {
-                        // eine Farbe für alle Trainingsarten (Farbdisziplin): Art steht im Namen, nicht in der Farbe
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Glow.ink.opacity(0.12))
-                        Image(systemName: f.symbol).symbolA11y(f.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
-                    }
-                    .frame(width: 36, height: 36)
-                    VStack(alignment: .leading, spacing: 2) {
-                        // Nie abschneiden (Jonas 2026-12-15): Trainingsart als Titel, Schwerpunkt („Arme & Schultern“) in die zweite Zeile,
-                        // beide dürfen umbrechen statt mit „…“ zu enden
-                        Text(slotTitle(day, k)).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                        if let c = c {
-                            Button { clash = day } label: {
-                                Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption.weight(.semibold)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            Text(meta(day)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        // große Schrift: Uhrzeit unter dem Namen statt daneben, damit der Name Platz hat
-                        if typeSize.isAccessibilitySize, !day.locked, let t = day.time {
-                            Button { timeFor = day } label: {
-                                Text(t).font(.footnote.weight(.semibold).monospacedDigit())
-                                    .padding(.horizontal, 10).padding(.vertical, 5)
-                                    .background(Glow.ink.opacity(0.12), in: Capsule()).foregroundStyle(Glow.ink)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Uhrzeit \(t) ändern")
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    if day.logged {
-                        Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.white, .green)
-                    } else if let t = day.time, !day.locked, !typeSize.isAccessibilitySize {
-                        Button { timeFor = day } label: {
-                            Text(t).font(.footnote.weight(.semibold).monospacedDigit())
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .padding(.horizontal, 2)
-                                .background((c != nil ? Color.orange.opacity(0.15) : Glow.ink.opacity(0.12)), in: Capsule())
-                                .foregroundStyle(c != nil ? Color.orange : Glow.ink)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Uhrzeit \(t) ändern")
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .opacity(day.past ? 0.5 : 1)
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .scaleEffect(dragID == day.id ? 1.03 : 1)
-                .shadow(color: .black.opacity(dragID == day.id ? 0.18 : 0), radius: 12, x: 0, y: 6)
-                .offset(dragID == day.id ? dragOff : .zero)
-                // Halten und ziehen als UIKit-Geste (HoldDrag): ab iOS 18 blockiert die SwiftUI-Geste sonst das Scrollen
-                .modifier(HoldDrag(began: { p in pickUp(day, p) }, changed: { p in dragTo(day, p) }, ended: { ok in release(day, ok) }))
-                .onTapGesture { if dragID == nil { if day.phase { if !day.past { phaseOpen = true } } else if day.locked { if k != "Y" { open?(day) } } else { moveFor = day } } }
-                .accessibilityAction(named: "Verschieben") { if !day.locked { moveFor = day } }
-                .accessibilityAction(named: "Übungen ansehen") { if k != "Y", !day.phase { open?(day) } }
+                training(day, k)
+                    .padding(.vertical, 10)
+                    .background { if dragID == day.id { shape.fill(HomeTile.card).padding(.horizontal, -8) } }
+                    .opacity(day.past && !day.logged ? 0.55 : 1)
+                    .contentShape(Rectangle())
+                    .scaleEffect(dragID == day.id ? 1.03 : 1)
+                    .shadow(color: .black.opacity(dragID == day.id ? 0.18 : 0), radius: 12, x: 0, y: 6)
+                    .offset(dragID == day.id ? dragOff : .zero)
+                    // Halten und ziehen als UIKit-Geste (HoldDrag): ab iOS 18 blockiert die SwiftUI-Geste sonst das Scrollen
+                    .modifier(HoldDrag(began: { p in pickUp(day, p) }, changed: { p in dragTo(day, p) }, ended: { ok in release(day, ok) }))
+                    .onTapGesture { tapped(day, k) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: "Verschieben") { if !day.locked { moveFor = day } }
+                    .accessibilityAction(named: "Übungen ansehen") { if k != "Y", !day.phase { open?(day) } }
             } else {
-                // Ruhetag schmal und leise; die gestrichelte Ablagefläche erscheint erst beim Ziehen
-                HStack {
-                    Text(hit ? "Hier ablegen" : (day.acts.isEmpty ? "Ruhetag" : day.acts.joined(separator: " + ")))
-                        .font(.subheadline.weight(hit ? .semibold : .regular))
-                        .foregroundStyle(hit ? Glow.ink : .secondary)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: dragID != nil ? 56 : 36)
-                .background {
-                    if dragID != nil {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(hit ? Glow.ink : Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: hit ? 2 : 1.3, dash: [5, 4]))
+                rest(day, hit)
+            }
+        }
+        .overlay { if hit { shape.strokeBorder(Glow.ink, lineWidth: 2).padding(.vertical, 3).padding(.horizontal, -8) } }
+    }
+
+    private func tapped(_ day: PlanDay, _ k: String) {
+        guard dragID == nil else { return }
+        if day.phase { if !day.past { phaseOpen = true } }
+        else if day.locked { if k != "Y" { open?(day) } }
+        else { moveFor = day }
+    }
+
+    private func picture(_ day: PlanDay, _ k: String) -> String {
+        k == "Y" ? "sport_yoga" : TrainingPicture.image(k == "_F" ? day.title : day.lt ?? planFocus.title(k))
+    }
+
+    // Name nie abschneiden (Jonas 2026-12-15): Titel und zweite Zeile dürfen umbrechen
+    private func training(_ day: PlanDay, _ k: String) -> some View {
+        let c = cal.conflict(day)
+        let large: Bool = typeSize.isAccessibilitySize
+        return HStack(spacing: 12) {
+            RowPicture(name: picture(day, k), size: 48)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(slotTitle(day, k)).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                if let c {
+                    Button { clash = day } label: {
+                        Label("\(CalendarSettings.hm(c.startDate)) \(c.title ?? "Termin")", systemImage: "exclamationmark.triangle")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: 30).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Überschneidet sich, zeigt freie Zeiten")
+                } else {
+                    Text(meta(day)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                .animation(.snappy(duration: 0.2), value: dragID)
-                .opacity(day.past ? 0.45 : 1)
+                // große Schrift: Uhrzeit unter dem Namen statt daneben, damit der Name Platz hat
+                if large { timeButton(day) }
+            }
+            Spacer(minLength: 4)
+            if day.logged {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink).accessibilityLabel("Erledigt")
+            } else if !large {
+                timeButton(day)
             }
         }
-        .overlay {
-            if hit && day.key != nil {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2)
+    }
+
+    @ViewBuilder private func timeButton(_ day: PlanDay) -> some View {
+        if let t = day.time, !day.locked {
+            Button { timeFor = day } label: {
+                Text(t).font(.body.monospacedDigit()).foregroundStyle(.primary).fixedSize()
+                    .frame(minWidth: 50, minHeight: 44, alignment: .trailing).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Uhrzeit \(t) ändern")
         }
+    }
+
+    // Ruhetag schmal und leise, mit Bild nur bei einer Sportart. Beim Ziehen wird er zur Ablage.
+    private func rest(_ day: PlanDay, _ hit: Bool) -> some View {
+        let text: String = hit ? "Hier ablegen" : day.acts.isEmpty ? "Ruhetag" : day.acts.joined(separator: ", ")
+        return HStack(spacing: 12) {
+            if let sp = day.sport { RowPicture(name: HomeTodayInfo.image(sp), size: 48) }
+            Text(text)
+                .font(.body.weight(hit || day.sport != nil ? .semibold : .regular))
+                .foregroundStyle(hit ? Glow.ink : day.sport != nil ? Color.primary : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: dragID != nil ? 60 : 48)
+        .animation(.snappy(duration: 0.2), value: dragID)
+        .opacity(day.past ? 0.55 : 1)
     }
 
     // Halten, dann ziehen: nur dieses eine Training hebt sich ab und folgt dem Finger
@@ -2821,20 +2246,18 @@ struct PlanWeekBoard: View {
     private func sub(_ k: String?) -> String? {
         guard let k, k != "Y" else { return nil }
         let parts = planFocus.title(k).components(separatedBy: " · ")
-        return parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
+        return parts.count > 1 ? parts.dropFirst().joined(separator: ", ") : nil
     }
 
     private func meta(_ d: PlanDay) -> String {
         var p: [String] = []
         if let lt = d.lt {
             let parts = lt.components(separatedBy: " · ")
-            if parts.count > 1 { p.append(parts.dropFirst().joined(separator: " · ")) }
+            if parts.count > 1 { p.append(parts.dropFirst().joined(separator: ", ")) }
         } else if let s = sub(d.key) { p.append(s) }
-        if d.key != "Y", d.n > 0 { p.append("\(d.n) Übungen") }
-        p.append("\(d.min) min")
+        p.append(HomeDuration.short(d.min))
         if let m = d.moved { p.append("verschoben von \(m)") }
-        if d.own { p.append("eigene Zeit") }
-        return p.joined(separator: " · ")
+        return p.joined(separator: ", ")
     }
 
     private var footer: some View {
@@ -2892,6 +2315,10 @@ struct PlanWeekBoard: View {
         }
     }
 
+    private func skip(_ d: PlanDay) {
+        Task { _ = await engine.json("GW_PLAN.skip(\(jsString(d.id)))"); await load() }
+    }
+
     private func setTime(_ d: PlanDay, _ hm: String?) {
         let code = base ? "GW_PLAN.baseTime(\(jsString(d.key ?? "")),\(hm.map(jsString) ?? "null"))" : "GW_PLAN.time(\(jsString(d.id)),\(hm.map(jsString) ?? "null"))"
         Task { _ = await engine.json(code); await load() }
@@ -2907,103 +2334,10 @@ struct PlanWeekBoard: View {
     }
 }
 
-// Uhrzeit für ein Training: nur diesen Tag oder (Jede Woche) den Trainingstag
-private struct TimeSheet: View {
-    let day: PlanDay
-    let base: Bool
-    let save: (String?) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var t = Date()
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 8) {
-                DatePicker("Uhrzeit", selection: $t, displayedComponents: .hourAndMinute)
-                    .datePickerStyle(.wheel).labelsHidden()
-                Text(base ? "Gilt jede Woche für \(day.key == "Y" ? "Yoga" : PlanFocus.shared.title(day.key ?? ""))." : "Gilt nur am \(CalendarSettings.dayName(day.wd)), \(day.d ?? 0).")
-                    .font(.footnote).foregroundStyle(.secondary)
-                if !base && day.own {
-                    Button("Zurück auf die übliche Zeit") { save(nil); dismiss() }.font(.footnote.weight(.semibold))
-                }
-            }
-            .padding()
-            .navigationTitle("Uhrzeit").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { save(CalendarSettings.hm(t)); dismiss() }.fontWeight(.semibold) }
-            }
-        }
-        .onAppear { t = CalendarSettings.date(day.time ?? "16:30") }
-    }
-}
-
-// Kalender-Konflikt: bis zu drei freie Zeiten zur Wahl (Entwurf 4)
-struct ClashSheet: View {
-    struct Choice: Identifiable, Hashable { let date: String; let time: String; let title: String; let sub: String; var id: String { date + time } }
-    let day: PlanDay
-    let week: [PlanDay]
-    let pick: (Choice) -> Void
-    @ObservedObject private var cal = GlowrepCalendarCheck.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var sel: Choice?
-
-    private var event: EKEvent? { cal.conflict(day) }
-    private var choices: [Choice] {
-        var out: [Choice] = []
-        let name = CalendarSettings.dayName(day.wd)
-        let s = cal.freeSlots(day)
-        if let a = s.after { out.append(Choice(date: day.id, time: a, title: "\(name), \(a)", sub: "gleicher Tag, nach dem Termin")) }
-        if let b = s.before { out.append(Choice(date: day.id, time: b, title: "\(name), \(b)", sub: "gleicher Tag, vor dem Termin")) }
-        // nächster freier Tag in dieser Woche zur gleichen Zeit
-        if let t = day.time, let i = week.firstIndex(where: { $0.id == day.id }) {
-            let later = week[(i + 1)...].first { $0.key == nil && !$0.locked && cal.freeAt($0.id, t, minutes: day.min) }
-            let earlier = week[..<i].reversed().first { $0.key == nil && !$0.locked && cal.freeAt($0.id, t, minutes: day.min) }
-            if let f = later ?? earlier { out.append(Choice(date: f.id, time: t, title: "\(CalendarSettings.dayName(f.wd)), \(t)", sub: "freier Tag in dieser Woche")) }
-        }
-        return Array(out.prefix(3))
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    if let e = event {
-                        Text("In deinem Kalender steht „\(e.title ?? "Termin")“ von \(CalendarSettings.hm(e.startDate)) bis \(CalendarSettings.hm(e.endDate)). Das Training dauert ca. \(day.min) min.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Section("Freie Zeiten") {
-                    if choices.isEmpty { Text("Diese Woche ist kein passender Platz frei. Du kannst die Uhrzeit auch selbst ändern.").foregroundStyle(.secondary) }
-                    ForEach(choices) { c in
-                        Button { sel = c } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(c.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                                    Text(c.sub).font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if (sel ?? choices.first) == c { Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green) }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("\(CalendarSettings.dayName(day.wd)) um \(day.time ?? "") bist du verplant")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Übernehmen") { if let c = sel ?? choices.first { pick(c) }; dismiss() }
-                        .fontWeight(.semibold).disabled(choices.isEmpty)
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Plan: Trainings, Vorlagen, Ziel (Entwurf celado/plan-seite/plan-trainings-ziel.png, Jonas 2026-12-15)
 
 struct TrainCard: Identifiable, Hashable {
-    let key: String, name: String, base: String, emph: String, wd: Int, n: Int, min: Int, time: String
+    let key: String, name: String, base: String, emph: String, wd: Int, n: Int, min: Int, time: String, mus: [String]
     var id: String { "\(key)|\(wd)" }
     init(_ o: [String: Any]) {
         key = o["key"] as? String ?? ""
@@ -3014,39 +2348,16 @@ struct TrainCard: Identifiable, Hashable {
         n = (o["n"] as? NSNumber)?.intValue ?? 0
         min = (o["min"] as? NSNumber)?.intValue ?? 0
         time = o["time"] as? String ?? ""
+        mus = o["mus"] as? [String] ?? []
     }
     static func parse(_ v: Any?) -> [TrainCard] { (v as? [[String: Any]] ?? []).map(TrainCard.init) }
     // Titel = Trainingsart, Schwerpunkt darunter (nie A/B/C oder Nummern)
     var title: String { name.components(separatedBy: " · ").first ?? name }
-    var sub: String? {
-        let p = name.components(separatedBy: " · ")
-        if p.count > 1 { return "Schwerpunkt " + p.dropFirst().joined(separator: " · ") }
-        return nil
-    }
-}
-
-private let wdShort = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
-
-struct TrainCardView: View {
-    let t: TrainCard
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional")
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Glow.onSoft)
-                .frame(width: 30, height: 30).background(Glow.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .padding(.bottom, 6)
-            Text(t.title).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-            Text(t.sub ?? (t.n == 0 ? "Noch keine Übungen" : t.n == 1 ? "1 Übung" : "\(t.n) Übungen")).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 6)
-            Text("\(CalendarSettings.dayName(t.wd)) · \(t.time)").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink).monospacedDigit()
-        }
-        .frame(width: 156, alignment: .leading)
-        .frame(minHeight: 150, alignment: .topLeading)
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Training öffnen")
+    var picture: String { TrainingPicture.image(name) }
+    // „Brust, Schultern und Trizeps“
+    var muscles: String {
+        guard let last = mus.last else { return "" }
+        return mus.count == 1 ? last : mus.dropLast().joined(separator: ", ") + " und " + last
     }
 }
 
@@ -3062,6 +2373,84 @@ struct TrainItem: Identifiable, Equatable {
     let unit: String
     let start: String?
     let goal: String?
+
+    // „3 Sätze, 8 bis 12 Wdh.“
+    var plan: String {
+        let s: String = sets == 1 ? "1 Satz" : "\(sets) Sätze"
+        let n: String = reps.replacingOccurrences(of: "–", with: " bis ")
+        if unit == "s" { return "\(s), \(n)\u{00A0}s" }
+        return reps.rangeOfCharacter(from: .letters) != nil ? "\(s), \(n)" : "\(s), \(n)\u{00A0}Wdh."
+    }
+}
+
+// Sätze, Wiederholungen und Pause einer Übung. Gesichert wird beim Schließen, auch beim Wegwischen.
+struct SetsSheet: View {
+    @State private var it: TrainItem
+    let save: (TrainItem) -> Void
+    private let old: TrainItem
+    @Environment(\.dismiss) private var dismiss
+    @State private var typing = false
+    @State private var text = ""
+    private static let rests = [30, 45, 60, 75, 90, 120, 150, 180, 240]
+
+    init(item: TrainItem, save: @escaping (TrainItem) -> Void) {
+        _it = State(initialValue: item); old = item; self.save = save
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: "\(it.name).", meaning: meaning)
+                    StepTile(value: "\(it.sets)", unit: it.sets == 1 ? "Satz" : "Sätze", step: { it.sets = min(10, max(1, it.sets + $0)) }, hint: "", edit: {})
+                    StepTile(value: it.reps.replacingOccurrences(of: "–", with: " bis "), unit: it.unit == "s" ? "Sekunden" : "Wiederholungen",
+                             step: { it.reps = Self.shift(it.reps, $0 * (it.unit == "s" ? 5 : 1)) }, hint: "Öffnet die Eingabe", edit: { text = it.reps; typing = true })
+                    StepTile(value: Self.rest(it.rest), unit: "Pause danach", step: pause, hint: "", edit: {})
+                    Button("Fertig") { dismiss() }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 20)
+                .readableWidth()
+            }
+            .background(Glow.bg.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { SheetClose { dismiss() } }
+        }
+        .alert(it.unit == "s" ? "Sekunden" : "Wiederholungen", isPresented: $typing) {
+            TextField("8–12", text: $text)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Übernehmen") { let t: String = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { it.reps = String(t.prefix(12)) } }
+        } message: { Text("Eine Zahl oder ein Bereich wie 8–12.") }
+        .onDisappear { if it != old { save(it) } }
+    }
+
+    private var meaning: String {
+        guard let s = it.start else { return "Das Gewicht stellst du beim Training ein." }
+        return it.goal.map { "Du startest mit \(s), dein Ziel sind \($0)." } ?? "Du startest mit \(s)."
+    }
+
+    private func pause(_ n: Int) {
+        let next: Int? = n > 0 ? Self.rests.first { $0 > it.rest } : Self.rests.last { $0 < it.rest }
+        if let v = next { it.rest = v }
+    }
+
+    static func rest(_ s: Int) -> String {
+        if s < 60 { return "\(s)\u{00A0}s" }
+        return s % 60 == 0 ? "\(s / 60)\u{00A0}min" : String(format: "%d:%02d\u{00A0}min", s / 60, s % 60)
+    }
+
+    // „8–12“ → „9–13“. Texte ohne Zahl bleiben, wie sie sind.
+    static func shift(_ t: String, _ n: Int) -> String {
+        var out = "", num = ""
+        func flush() {
+            if let v = Int(num) { out += "\(max(1, v + n))" }
+            num = ""
+        }
+        for c in t {
+            if c.isASCII, c.isNumber { num.append(c) } else { flush(); out.append(c) }
+        }
+        flush()
+        return out
+    }
 }
 
 struct TrainingSheet: View {
@@ -3085,47 +2474,32 @@ struct TrainingSheet: View {
     @State private var time = Date()
     @State private var loaded = false
     @State private var info = false
-    @State private var open: String?          // Übung, deren Felder gerade offen sind
+    @State private var open: TrainItem?       // Übung, deren Sätze gerade eingestellt werden
     @State private var picking = false
     @State private var askDelete = false
     @State private var solo = false
 
-    private static let rests = [30, 45, 60, 75, 90, 120, 150, 180, 240]
-
     var body: some View {
         NavigationStack {
-          ScrollViewReader { proxy in
             List {
                 if let c = card {
                     Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(c.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
-                            Text([c.sub, items.count == 1 ? "1 Übung" : "\(items.count) Übungen", "ca. \(c.min) min"].compactMap { $0 }.joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 12) {
+                            PageSay(fact: editing ? "\(c.title) bearbeiten." : "\(c.title) am \(CalendarSettings.dayName(c.wd)).", meaning: editing ? "Ziehen sortiert, Antippen ändert die Sätze." : about(c))
+                            if !editing { when(c) }
                         }
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 6, trailing: 4))
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Jede Woche am").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                                Spacer(minLength: 8)
-                                DatePicker("Uhrzeit", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
-                            }
-                            FlowLayout(spacing: 6) {
-                                ForEach(CalendarSettings.order, id: \.self) { w in dayCapsule(w, on: w == c.wd) }
-                            }
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }
                     Section {
                         if items.isEmpty {
                             Text(editing ? "Noch keine Übungen." : "Noch keine Übungen. Tippe auf „Bearbeiten“, um welche hinzuzufügen.")
                                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                        ForEach($items) { $it in
-                            exRow($it, proxy)
-                                .id(it.id)
+                        ForEach(items) { it in
+                            exRow(it)
+                                .listRowBackground(HomeTile.card)
                                 .deleteDisabled(!editing)
                                 .moveDisabled(!editing)
                         }
@@ -3133,24 +2507,18 @@ struct TrainingSheet: View {
                         .onMove { move($0, $1) }
                         if editing {
                             Button { picking = true } label: {
-                                Label("Übung hinzufügen", systemImage: "plus.circle.fill").font(.body.weight(.semibold))
-                            }
-                            .tint(Glow.ink)
-                        }
-                    } header: {
-                        HStack {
-                            Text("Übungen").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                            Spacer()
-                            if editing {
-                                Text("ziehen zum Sortieren").font(.footnote).foregroundStyle(.secondary)
-                            } else {
-                                Button { info = true } label: {
-                                    Image(systemName: "info.circle").symbolA11y("info.circle").font(.body).foregroundStyle(.secondary).tapArea()
-                                }
-                                .accessibilityLabel("Was bedeuten Start und Ziel?")
+                                Label("Übung hinzufügen", systemImage: "plus").font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
+                                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                             }
                         }
-                        .textCase(nil)
+                    } footer: {
+                        if !editing, items.contains(where: { $0.goal != nil }) {
+                            Button { info = true } label: {
+                                Label("Rechts stehen Start und Ziel", systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                     if editing {
                         Section {
@@ -3175,12 +2543,13 @@ struct TrainingSheet: View {
                 if editing {
                     ToolbarItem(placement: .confirmationAction) { Button("Fertig") { finishEdit() }.fontWeight(.semibold) }
                 } else {
-                    ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                    SheetClose { dismiss() }
                     if card != nil {
                         ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { withAnimation(Self.ease) { mode = .active } } }
                     }
                 }
             }
+            .contentMargins(.top, 0, for: .scrollContent)
             .alert("Start und Ziel", isPresented: $info) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -3197,7 +2566,9 @@ struct TrainingSheet: View {
             .sheet(isPresented: $picking, onDismiss: { Task { await load() } }) {
                 PlanExercisePickSheet(key: key, have: Set(items.map(\.ex)))
             }
-          }
+            .sheet(item: $open) { it in
+                SetsSheet(item: it) { new in change(new) }
+            }
         }
         .task { await load() }
         .onChange(of: time) { _, t in
@@ -3206,110 +2577,73 @@ struct TrainingSheet: View {
             guard hm != c.time else { return }
             Task { _ = await engine.json("GW_PLAN.baseTime(\(jsString(c.key)),\(jsString(hm)))") }
         }
-        .onChange(of: open) { old, _ in if let old { saveReps(old) } }
-        // Blatt weggewischt, während eine Übung offen war: Wiederholungen trotzdem sichern
-        .onDisappear { if let o = open { saveReps(o) } }
     }
 
-    private func dayCapsule(_ w: Int, on: Bool) -> some View {
-        Button { moveTo(w) } label: {
-            Text(wdShort[w]).font(.subheadline.weight(.semibold))
-                .frame(minWidth: 30)
-                .padding(.horizontal, 6).padding(.vertical, 6)
-                .foregroundStyle(on ? Glow.onInk : (used.contains(w) ? Color.secondary : Color.primary))
-                .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(CalendarSettings.dayName(w) + (used.contains(w) ? ", schon ein Training, wird getauscht" : ""))
-        .accessibilityAddTraits(on ? .isSelected : [])
+    private func about(_ c: TrainCard) -> String {
+        if items.isEmpty { return "Hier fehlen noch Übungen." }
+        let m: String = c.muscles
+        return m.isEmpty ? "Etwa \(HomeDuration.text(c.min))." : "\(m) in \(HomeDuration.text(c.min))."
     }
 
-    private static func restText(_ s: Int) -> String {
-        if s < 60 { return "\(s) s" }
-        return s % 60 == 0 ? "\(s / 60) min" : String(format: "%d:%02d min", s / 60, s % 60)
-    }
-
-    @ViewBuilder private func exRow(_ it: Binding<TrainItem>, _ proxy: ScrollViewProxy) -> some View {
-        let v = it.wrappedValue
-        let isOpen = editing && open == v.id
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(v.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text("\(v.sets) × \(v.reps)\(v.unit.isEmpty ? "" : " " + v.unit)")
-                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                if editing {
-                    Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isOpen ? 180 : 0))
-                        .transition(.opacity)
-                } else if let st = v.start {
-                    Text(v.goal.map { "\(st) → \($0)" } ?? st).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Start offen").font(.subheadline).foregroundStyle(.tertiary)
+    // Bild und Sätze nebeneinander, darunter Wochentag und Uhrzeit
+    private func when(_ c: TrainCard) -> some View {
+        let sets: Int = items.reduce(0) { $0 + $1.sets }
+        let n: Int = items.count
+        return VStack(alignment: .leading, spacing: HomeTile.gap) {
+            TileGrid {
+                PictureTile(title: c.title, sub: "Jeden \(CalendarSettings.dayName(c.wd))") { Image(c.picture).resizable().scaledToFit().padding(12) }
+                ValueTile(value: "\(sets)", unit: sets == 1 ? "Satz" : "Sätze", label: n == 1 ? "Eine Übung" : "\(CountWord.of(n, start: true)) Übungen") {
+                    SetTicks(groups: items.map { (done: 0, total: $0.sets) })
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { if editing { toggle(v.id, isOpen, proxy) } }
-            .accessibilityAddTraits(editing ? .isButton : [])
-            .accessibilityHint(editing ? (isOpen ? "Felder schließen" : "Sätze, Wiederholungen und Pause ändern") : "")
-            if isOpen {
-                VStack(spacing: 8) {
-                    Stepper(value: Binding(get: { it.wrappedValue.sets }, set: { n in it.wrappedValue.sets = n; save(v.id, "sets", "\(n)") }), in: 1...10) {
-                        HStack {
-                            Text("Sätze")
-                            Spacer(minLength: 8)
-                            Text("\(it.wrappedValue.sets)").monospacedDigit().foregroundStyle(.secondary)
-                        }
-                    }
-                    HStack {
-                        Text(v.unit == "s" ? "Sekunden" : "Wiederholungen").fixedSize()
-                        Spacer(minLength: 8)
-                        TextField("8–12", text: it.reps)
-                            .multilineTextAlignment(.trailing).monospacedDigit()
-                            .submitLabel(.done).onSubmit { saveReps(v.id) }
-                            .frame(maxWidth: 120)
-                    }
-                    Picker("Pause", selection: Binding(get: { it.wrappedValue.rest }, set: { n in it.wrappedValue.rest = n; save(v.id, "rest", "\(n)") })) {
-                        ForEach(Array(Set(Self.rests + [v.rest])).sorted(), id: \.self) { s in Text(Self.restText(s)).tag(s) }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(Glow.ink)
+            LineCard {
+                HStack(spacing: 13) {
+                    LineSymbol(name: "clock")
+                    DatePicker("Uhrzeit", selection: $time, displayedComponents: .hourAndMinute).font(.body.weight(.semibold))
                 }
-                .padding(12)
-                .background(Glow.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)), removal: .opacity))
+                .frame(minHeight: 60)
             }
+            DayPills(on: [c.wd], note: { used.contains($0) ? ", schon ein Training, wird getauscht" : "" }) { moveTo($0) }
         }
-        .padding(.vertical, 2)
+        .padding(.bottom, 4)
     }
 
-    // Felder einer Übung auf-/zuklappen: eine weiche Animation, danach die Zeile ganz ins Bild holen (nicht springen)
-    private func toggle(_ id: String, _ isOpen: Bool, _ proxy: ScrollViewProxy) {
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(Self.ease) { open = isOpen ? nil : id }
-        guard !isOpen else { return }
+    private func exRow(_ v: TrainItem) -> some View {
+        HStack(spacing: 12) {
+            ExercisePicture(ex: v.ex)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(v.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(v.plan).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if !editing, let st = v.start {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(st).font(.body)
+                    if let g = v.goal { Text("Ziel \(g)").font(.footnote).foregroundStyle(.secondary) }
+                }
+                .monospacedDigit().multilineTextAlignment(.trailing).fixedSize()
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { open = v }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Sätze, Wiederholungen und Pause ändern")
+    }
+
+    private func change(_ new: TrainItem) {
+        guard let i = items.firstIndex(where: { $0.id == new.id }) else { return }
+        let old: TrainItem = items[i]
+        items[i] = new
         Task {
-            try? await Task.sleep(nanoseconds: 320_000_000)
-            withAnimation(Self.ease) { proxy.scrollTo(id) }
+            if old.sets != new.sets { _ = await engine.json(setJS(i, "sets", "\(new.sets)")) }
+            if old.reps != new.reps { _ = await engine.json(setJS(i, "reps", new.reps)) }
+            if old.rest != new.rest { _ = await engine.json(setJS(i, "rest", "\(new.rest)")) }
+            await load()
         }
     }
 
-    private func index(_ id: String) -> Int? { items.firstIndex { $0.id == id } }
-
-    private func save(_ id: String, _ f: String, _ v: String) {
-        guard let i = index(id) else { return }
-        Task { _ = await engine.json("GW_EDIT.set(\(jsString(key)),\(i),\(jsString(f)),\(jsString(v)))") }
-    }
-
-    private func saveReps(_ id: String) {
-        guard let i = index(id) else { return }
-        let r = items[i].reps.trimmingCharacters(in: .whitespaces)
-        guard !r.isEmpty else { return }
-        save(id, "reps", r)
-    }
+    private func setJS(_ i: Int, _ f: String, _ v: String) -> String { "GW_EDIT.set(\(jsString(key)),\(i),\(jsString(f)),\(jsString(v)))" }
 
     private func remove(_ set: IndexSet) {
         let list = set.sorted(by: >)
@@ -3329,8 +2663,7 @@ struct TrainingSheet: View {
     }
 
     private func finishEdit() {
-        if let o = open { saveReps(o) }
-        withAnimation(Self.ease) { open = nil; mode = .inactive }
+        withAnimation(Self.ease) { mode = .inactive }
         Task { try? await Task.sleep(nanoseconds: 300_000_000); await load() }
     }
 
@@ -3553,140 +2886,6 @@ final class PickThumbs: ObservableObject {
     }
 }
 
-// Verschieben in der Plan-Woche (Jonas 2026-12-16, Entwurf A): Antippen öffnet dieses Blatt mit Uhrzeit,
-// den Tagen der Woche als Kacheln und „Nur diese Woche“ oder „Jede Woche“.
-struct MoveSheet: View {
-    let day: PlanDay
-    let week: [PlanDay]
-    let base: Bool
-    let title: String
-    let sub: String?
-    let save: (_ to: PlanDay?, _ every: Bool, _ time: String?) -> Void
-    let showTraining: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
-    @State private var to: PlanDay?
-    @State private var every = false
-    @State private var t = Date()
-
-    private var hm: String? {
-        let v = CalendarSettings.hm(t)
-        return v == day.time ? nil : v
-    }
-    private var changed: Bool { to != nil || hm != nil }
-    private var allEvery: Bool { base || every }
-
-    private func name(_ d: PlanDay) -> String {
-        if !allEvery, let n = d.d { return "\(CalendarSettings.dayName(d.wd)), \(n)." }
-        return CalendarSettings.dayName(d.wd)
-    }
-    private func label(_ d: PlanDay) -> String { d.key == "Y" ? "Yoga" : PlanFocus.shared.title(d.key ?? "") }
-
-    private var dateLine: String {
-        var p: [String] = []
-        if let sub, !sub.isEmpty { p.append(sub) }
-        if let n = day.d, !base { p.append("\(CalendarSettings.dayName(day.wd)), \(n).") } else { p.append(CalendarSettings.dayName(day.wd)) }
-        return p.joined(separator: " · ")
-    }
-
-    private var note: String {
-        guard let to else { return "Tippe auf einen Tag, um das Training dorthin zu legen." }
-        if to.key != nil { return "Am \(name(to)) ist \(label(to)). Die beiden tauschen\(allEvery ? " ab jetzt jede Woche" : " nur in dieser Woche")." }
-        return "\(name(to)) ist frei.\(allEvery ? " Das gilt ab jetzt jede Woche." : " Das gilt nur für diese Woche.")"
-    }
-
-    private var buttonText: String {
-        guard let to else { return "Uhrzeit sichern" }
-        return to.key != nil ? "Mit \(name(to)) tauschen" : "Auf \(name(to)) legen"
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                        Text(dateLine).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack {
-                        Text("Uhrzeit").font(.body)
-                        Spacer(minLength: 8)
-                        DatePicker("Uhrzeit", selection: $t, displayedComponents: .hourAndMinute).labelsHidden()
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    Text("Tag wählen").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { ForEach(week) { w in tile(w).frame(maxWidth: .infinity) } }
-                        FlowLayout(spacing: 6) { ForEach(week) { w in tile(w).frame(minWidth: 64) } }
-                    }
-                    if !base {
-                        Picker("Gilt", selection: $every) {
-                            Text("Nur diese Woche").tag(false)
-                            Text("Jede Woche").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-                    if let showTraining, day.key != "Y" {
-                        Button { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showTraining() } } label: {
-                            Label("Übungen ansehen", systemImage: "list.bullet").font(.subheadline.weight(.semibold))
-                        }
-                        .tint(Glow.ink)
-                        .padding(.horizontal, 4)
-                    }
-                }
-                .padding(16)
-                .padding(.bottom, 80)
-            }
-            .background(Glow.bg.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                Button { save(to, allEvery, hm); dismiss() } label: {
-                    Text(buttonText).font(.headline).frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                }
-                .glowStyle(prominent: true, floating: true).buttonBorderShape(.capsule).controlSize(.large)
-                .disabled(!changed)
-                .padding(.horizontal, 16).padding(.bottom, 8)
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-        }
-        .onAppear { t = CalendarSettings.date(day.time ?? "16:30") }
-        .sensoryFeedback(.selection, trigger: to?.id)
-    }
-
-    @ViewBuilder private func tile(_ w: PlanDay) -> some View {
-        let mine = w.id == day.id
-        let sel = to?.id == w.id
-        let off = w.locked && !allEvery
-        Button { to = mine ? nil : w } label: {
-            VStack(spacing: 1) {
-                Text(String(CalendarSettings.dayName(w.wd).prefix(2))).font(.caption.weight(.semibold))
-                    .foregroundStyle(sel ? Glow.onInk.opacity(0.85) : .secondary)
-                if let n = w.d, !base {
-                    Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(sel ? Glow.onInk : .primary)
-                }
-                Circle().fill(w.key != nil && !mine ? (sel ? Glow.onInk : Color.secondary.opacity(0.6)) : .clear).frame(width: 5, height: 5)
-            }
-            .padding(.vertical, 8).frame(maxWidth: .infinity)
-            .background {
-                if sel {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Glow.ink)
-                } else if mine {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                } else {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(off)
-        .opacity(off ? 0.4 : 1)
-        .accessibilityLabel(name(w) + (mine ? ", jetzt hier" : w.key != nil ? ", \(label(w)), wird getauscht" : ", frei"))
-        .accessibilityAddTraits(sel ? .isSelected : [])
-    }
-}
-
 // Home: Hinweis oben, wenn ein Training heute oder morgen mit einem Kalendertermin kollidiert (Jonas 2026-12-16)
 struct ClashBanner: View {
     @EnvironmentObject var engine: GlowrepEngine
@@ -3768,362 +2967,3 @@ struct ClashBanner: View {
     }
 }
 
-// Vorlage direkt wählen: Trainingsart, dann Tage, dann Vorschau. Keine Fragen.
-struct TemplateSheet: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @Environment(\.dismiss) private var dismiss
-    @State private var list: [[String: Any]] = []
-    @State private var pick = ""
-    @State private var days: Set<Int> = [1, 3, 5]
-    @State private var step = 0
-    @State private var preview: [[String: Any]] = []
-    @State private var importing = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if step == 0 {
-                        Text("Wie willst du trainieren?").font(.title.bold()).fixedSize(horizontal: false, vertical: true)
-                        Text("Direkt wählen. Oder in 7 Fragen zum Plan, der zu Ziel, Zeit und Geräten passt.").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        // die 7 Fragen des Plan-Baukastens (Jonas 2026-12-20: „Wann und wo kommen diese Fragen?“)
-                        Button {
-                            dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
-                        } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: "list.bullet.clipboard").symbolA11y("list.bullet.clipboard")
-                                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Glow.ink).frame(width: 74)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Plan mit Fragen erstellen").font(.headline).foregroundStyle(.primary)
-                                    Text("Ziel, Erfahrung, Zeit, Ort, Geräte").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        ForEach(Array(list.enumerated()), id: \.offset) { _, o in tplRow(o) }
-                        // Plan importieren zog von der alten Trainingsplan-Seite hierher (Jonas 2026-12-16)
-                        Button { importing = true } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: "square.and.arrow.down").symbolA11y("square.and.arrow.down")
-                                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Glow.ink).frame(width: 74)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Plan importieren").font(.headline).foregroundStyle(.primary)
-                                    Text("Aus Foto, Datei oder Text").font(.subheadline).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        Text("An welchen Tagen?").font(.title.bold())
-                        Text("2 bis 6 Tage. Du kannst sie später jederzeit verschieben.").font(.subheadline).foregroundStyle(.secondary)
-                        FlowLayout(spacing: 6) {
-                            ForEach(CalendarSettings.order, id: \.self) { w in
-                                let on = days.contains(w)
-                                Button { if on { days.remove(w) } else if days.count < 6 { days.insert(w) } } label: {
-                                    Text(wdShort[w]).font(.headline).frame(minWidth: 34).padding(.horizontal, 6).padding(.vertical, 8)
-                                        .foregroundStyle(on ? Glow.onInk : .primary)
-                                        .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(CalendarSettings.dayName(w)).accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
-                        if !preview.isEmpty {
-                            Text("So sieht deine Woche aus").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
-                            VStack(spacing: 0) {
-                                ForEach(Array(preview.enumerated()), id: \.offset) { i, p in
-                                    if i > 0 { Divider().padding(.leading, 60) }
-                                    HStack(spacing: 12) {
-                                        Text(wdShort[(p["wd"] as? NSNumber)?.intValue ?? 0]).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 32)
-                                        Text(p["title"] as? String ?? "").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                                        Spacer(minLength: 8)
-                                        let n = (p["n"] as? NSNumber)?.intValue ?? 0
-                                        Text(n == 0 ? "leer" : "\(n) Übungen").font(.subheadline).foregroundStyle(.secondary)
-                                    }
-                                    .padding(.horizontal, 16).padding(.vertical, 12)
-                                }
-                            }
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            Text("Deine bisherigen Trainings bleiben in Trends erhalten.").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .padding(16)
-                .padding(.bottom, 90)
-            }
-            .background(Glow.bg.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    if step == 0 { withAnimation(.snappy) { step = 1 } } else { apply() }
-                } label: {
-                    Text(step == 0 ? "Weiter: Tage wählen" : "Plan übernehmen").font(.headline).frame(maxWidth: .infinity)
-                }
-                .glowStyle(prominent: true, floating: true).buttonBorderShape(.capsule).controlSize(.large)
-                .disabled(step == 0 ? pick.isEmpty : !(2...6).contains(days.count))
-                .padding(.horizontal, 16).padding(.bottom, 8)
-            }
-            .navigationTitle("Vorlage").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if step == 1 { Button("Zurück") { withAnimation(.snappy) { step = 0 } } } else { Button("Abbrechen") { dismiss() } }
-                }
-            }
-        }
-        .task {
-            list = await engine.json("GW_TPL.list()") as? [[String: Any]] ?? []
-            pick = (list.first { $0["on"] as? Bool == true }?["id"] as? String) ?? ""
-            if let d = await engine.json("GW_TPL.days()") as? [Any] { days = Set(d.compactMap { ($0 as? NSNumber)?.intValue }) }
-        }
-        .task(id: "\(step)|\(pick)|\(days.sorted())") {
-            guard step == 1, !pick.isEmpty, days.count >= 2 else { preview = []; return }
-            preview = await engine.json("GW_TPL.preview(\(jsString(pick)),[\(days.sorted().map(String.init).joined(separator: ","))])") as? [[String: Any]] ?? []
-        }
-        .sensoryFeedback(.selection, trigger: pick)
-        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
-            PlanImportSheet().environmentObject(engine)
-        }
-    }
-
-    private func tplRow(_ o: [String: Any]) -> some View {
-        let id = o["id"] as? String ?? ""
-        let on = pick == id
-        return Button { pick = id } label: {
-            HStack(alignment: .center, spacing: 14) {
-                TplWeekBars(id: id)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(o["title"] as? String ?? "").font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                    Text(o["text"] as? String ?? "").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay { if on { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2) } }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func apply() {
-        let ds = days.sorted().map(String.init).joined(separator: ",")
-        Task {
-            _ = await engine.json("GW_TPL.apply(\(jsString(pick)),[\(ds)])")
-            dismiss()
-        }
-    }
-}
-
-// kleine Woche: voll = ganzer Körper, obere/untere Hälfte = Ober-/Unterkörper
-struct TplWeekBars: View {
-    let id: String
-    var body: some View {
-        let pat: [Int] = switch id {
-        case "full": [3, 0, 3, 0, 3, 0, 0]
-        case "ul": [1, 2, 0, 1, 2, 0, 0]
-        case "ppl": [3, 4, 2, 0, 0, 0, 0]
-        case "lower": [2, 0, 2, 0, 1, 0, 0]
-        case "upper": [1, 0, 1, 2, 0, 0, 0]
-        default: [0, 0, 0, 0, 0, 0, 0]
-        }
-        HStack(spacing: 3) {
-            ForEach(0..<7, id: \.self) { i in
-                let k = pat[i]
-                ZStack {
-                    RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.14))
-                    if k == 3 { RoundedRectangle(cornerRadius: 3).fill(Glow.ink) }
-                    if k == 4 { RoundedRectangle(cornerRadius: 3).fill(Glow.ink.opacity(0.55)) }
-                    if k == 1 { VStack(spacing: 0) { RoundedRectangle(cornerRadius: 3).fill(Glow.ink); Color.clear } }
-                    if k == 2 { VStack(spacing: 0) { Color.clear; RoundedRectangle(cornerRadius: 3).fill(Glow.ink) } }
-                }
-                .frame(width: 8, height: 26)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-// Ziel ändern: vier Bildkacheln, „Bis wann“ als Schieber, Zielgewicht. Fertig speichert.
-struct GoalSheet: View {
-    let again: String?
-    @EnvironmentObject var engine: GlowrepEngine
-    @Environment(\.dismiss) private var dismiss
-    @State private var goal = "recomp"
-    @State private var spanIdx = 1.0
-    @State private var weight = ""
-    @State private var touched = false
-    @State private var weightBad = false
-    @State private var loaded = false
-
-    private static let spans = ["7", "13", "26"]
-    private static let spanText = ["7 Wochen", "3 Monate", "6 Monate"]
-    private static let goals: [(String, String, String, [CGPoint])] = [
-        ("recomp", "Fett verlieren, Muskeln aufbauen", "Gewicht runter, Kraft rauf", []),
-        ("muscle", "Muskeln aufbauen", "Mehr Masse", [CGPoint(x: 0, y: 0.9), CGPoint(x: 0.5, y: 0.7), CGPoint(x: 1, y: 0.1)]),
-        ("fat", "Fett verlieren", "Gewicht runter", [CGPoint(x: 0, y: 0.1), CGPoint(x: 0.5, y: 0.35), CGPoint(x: 1, y: 0.9)]),
-        ("strength", "Stärker werden", "Mehr Kilo bewegen", [CGPoint(x: 0, y: 0.9), CGPoint(x: 0.25, y: 0.9), CGPoint(x: 0.25, y: 0.65), CGPoint(x: 0.5, y: 0.65), CGPoint(x: 0.5, y: 0.4), CGPoint(x: 0.75, y: 0.4), CGPoint(x: 0.75, y: 0.1), CGPoint(x: 1, y: 0.1)]),
-        ("fit", "Fitter werden", "Länger durchhalten", [CGPoint(x: 0, y: 0.6), CGPoint(x: 0.2, y: 0.3), CGPoint(x: 0.4, y: 0.65), CGPoint(x: 0.6, y: 0.3), CGPoint(x: 0.8, y: 0.6), CGPoint(x: 1, y: 0.25)]),
-        ("health", "Gesund bleiben", "Beweglich im Alltag", [CGPoint(x: 0, y: 0.55), CGPoint(x: 0.35, y: 0.45), CGPoint(x: 0.65, y: 0.5), CGPoint(x: 1, y: 0.4)]),
-    ]
-
-    private var spanEnd: String {
-        let weeks = Double(Self.spans[Int(spanIdx)]) ?? 13
-        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "d. MMMM"
-        return f.string(from: Date().addingTimeInterval(weeks * 7 * 86400))
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Was willst du erreichen?").font(.title.bold()).fixedSize(horizontal: false, vertical: true)
-                    LazyVGrid(columns: Glow.columns(2, spacing: 10), spacing: 10) {
-                        ForEach(Self.goals, id: \.0) { g in tile(g) }
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Text("Bis wann?").font(.headline)
-                                Spacer(minLength: 8)
-                                Text("\(Self.spanText[Int(spanIdx)]) · \(spanEnd)").font(.headline).foregroundStyle(Glow.ink)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Bis wann?").font(.headline)
-                                Text("\(Self.spanText[Int(spanIdx)]) · \(spanEnd)").font(.headline).foregroundStyle(Glow.ink)
-                            }
-                        }
-                        Slider(value: $spanIdx, in: 0...2, step: 1).tint(Glow.ink)
-                            .accessibilityValue(Self.spanText[Int(spanIdx)])
-                        HStack {
-                            ForEach(0..<3, id: \.self) { i in
-                                Text(Self.spanText[i]).font(.caption).foregroundStyle(.secondary)
-                                if i < 2 { Spacer(minLength: 4) }
-                            }
-                        }
-                    }
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    // Ungültige Eingabe nicht still verwerfen (KI-Tester 2026-12-24: „66,569,5“ wurde einfach ersetzt). Über dem Feld, darunter läge der Hinweis hinter der Tastatur
-                    if weightBad {
-                        Label("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, z. B. 72,5", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline).foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack {
-                        Text("Zielgewicht").font(.headline)
-                        Spacer(minLength: 8)
-                        TextField("–", text: $weight)
-                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).selectsAllOnFocus()
-                            .font(.headline.monospacedDigit()).frame(maxWidth: 90)
-                            .onChange(of: weight) { _, _ in if loaded { touched = true; weightBad = false } }
-                        Text("kg").font(.headline).foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    if let again, !again.isEmpty {
-                        Button { dismiss(); Task { try? await Task.sleep(nanoseconds: 400_000_000); engine.tap(again) } } label: {
-                            Text("Alle Fragen neu beantworten").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 4)
-                    }
-                }
-                .padding(16)
-            }
-            .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Ziel").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { save() }.fontWeight(.semibold) }
-            }
-        }
-        .sensoryFeedback(.selection, trigger: goal)
-        .task {
-            if let o = await engine.json("GW_GOAL.get()") as? [String: Any] {
-                if let g = o["goal"] as? String, !g.isEmpty { goal = g }
-                spanIdx = Double(Self.spans.firstIndex(of: o["span"] as? String ?? "13") ?? 1)
-                weight = (o["goalW"] as? NSNumber).map { ProfileEditor.fmt($0.doubleValue) } ?? ""
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            loaded = true
-        }
-        .onChange(of: goal) { _, _ in suggest() }
-        .onChange(of: spanIdx) { _, _ in suggest() }
-    }
-
-    // neues Zielgewicht vorschlagen, solange du es nicht selbst geändert hast
-    private func suggest() {
-        guard loaded, !touched else { return }
-        Task {
-            let v = await engine.json("GW_GOAL.suggest(\(jsString(goal)),\(jsString(Self.spans[Int(spanIdx)])))") as? NSNumber
-            weight = v.map { ProfileEditor.fmt($0.doubleValue) } ?? ""
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            touched = false
-        }
-    }
-
-    private func save() {
-        let t = weight.trimmingCharacters(in: .whitespaces)
-        let v = ProfileEditor.num(t)
-        if !t.isEmpty, v == nil || v! < 30 || v! > 250 { weightBad = true; return }
-        weightBad = false
-        let w = v.map { String($0) } ?? "null"
-        Task {
-            _ = await engine.json("GW_GOAL.set(\(jsString(goal)),\(jsString(Self.spans[Int(spanIdx)])),\(w))")
-            dismiss()
-        }
-    }
-
-    private func tile(_ g: (String, String, String, [CGPoint])) -> some View {
-        let on = goal == g.0
-        return Button { goal = g.0 } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                GoalGlyph(points: g.3).frame(height: 44)
-                Spacer(minLength: 0)
-                Text(g.1).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                Text(g.2).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay { if on { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2.5) } }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-// kleine Kurve je Ziel; leer = Fett runter + Kraft rauf (zwei Linien, die sich kreuzen)
-struct GoalGlyph: View {
-    let points: [CGPoint]
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            let map = { (p: CGPoint) in CGPoint(x: 4 + p.x * (w - 8), y: 4 + p.y * (h - 8)) }
-            if points.isEmpty {
-                Path { p in
-                    p.move(to: map(CGPoint(x: 0, y: 0.15))); p.addQuadCurve(to: map(CGPoint(x: 1, y: 0.85)), control: map(CGPoint(x: 0.5, y: 0.2)))
-                    p.move(to: map(CGPoint(x: 0, y: 0.85))); p.addQuadCurve(to: map(CGPoint(x: 1, y: 0.15)), control: map(CGPoint(x: 0.5, y: 0.8)))
-                }
-                .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-            } else {
-                Path { p in p.addLines(points.map(map)) }
-                    .stroke(Glow.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}

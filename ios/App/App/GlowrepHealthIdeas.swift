@@ -316,36 +316,30 @@ struct FormCheckCard: View {
     @State private var running = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(data.due ? "Form-Check \(data.number)" : "Form-Check").font(.headline)
-                Spacer(minLength: 8)
-                Text(status).font(.subheadline).foregroundStyle(data.due ? Glow.onSoft : .secondary).fixedSize()
-            }
-            if data.span > 1 { path }
-            Text(data.entries.isEmpty ? "Vier kurze Tests zu Hause, etwa 10 Minuten. Alle vier Wochen wiederholt, siehst du schwarz auf weiß, wie du fitter wirst."
-                 : "Vier kurze Tests zu Hause, etwa 10 Minuten. Rechts steht dein letztes Ergebnis.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                ForEach(FormCheckTest.allCases) { t in
-                    if t.rawValue > 0 { Divider() }
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(t.name).font(.subheadline.weight(.semibold)).fixedSize()
-                        Spacer(minLength: 8)
-                        Text(FormCheckEntry.text(t.rawValue, data.last)).font(.subheadline).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            HomeSectionTitle(text: "Form-Check")
+            VStack(alignment: .leading, spacing: 12) {
+                Text(data.entries.isEmpty ? "Vier kurze Tests zu Hause, etwa 10 Minuten. Alle vier Wochen wiederholt, siehst du, wie du fitter wirst." : status)
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if data.span > 1 { path }
+                if !data.entries.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(FormCheckTest.allCases) { t in
+                            if t.rawValue > 0 { Divider() }
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(t.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 8)
+                                Text(FormCheckEntry.text(t.rawValue, data.last)).foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 12)
+                        }
                     }
-                    .padding(.vertical, 9)
                 }
             }
-            Button { running = true } label: {
-                Text(data.due ? "Form-Check starten" : "Jetzt testen").frame(maxWidth: .infinity)
-            }
-            .glowStyle(prominent: data.due)
-            .controlSize(.large)
+            .modifier(TileBack())
+            Button(data.due ? "Form-Check starten" : "Jetzt testen") { running = true }.buttonStyle(SoftButtonStyle())
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .task(id: "\(engine.ready)|\(engine.dataRev)") { if engine.ready { await data.load(engine) } }
         .fullScreenCover(isPresented: $running) {
             FormCheckFlow(last: data.last, number: data.number) { e in data.save(e, engine) }
@@ -353,9 +347,9 @@ struct FormCheckCard: View {
     }
 
     private var status: String {
-        if data.due { return data.entries.isEmpty ? "Jetzt starten" : "Fällig" }
-        if let n = data.nextWeek, n > data.week { return "Wieder in Woche \(n)" }
-        if let l = data.last { return "Wieder ab \(TrendFmt.date(CoachMath.addDays(l.d, 28), "d. MMMM"))" }
+        if data.due { return "Zeit für Check \(data.number). Hier steht dein letztes Ergebnis." }
+        if let n = data.nextWeek, n > data.week { return "Der nächste ist in Woche \(n) dran." }
+        if let l = data.last { return "Der nächste ist ab \(TrendFmt.date(CoachMath.addDays(l.d, 28), "d. MMMM")) dran." }
         return ""
     }
 
@@ -374,7 +368,7 @@ struct FormCheckCard: View {
                     }
                 }
             }
-            Text("Woche \(min(data.week, weeks)) von \(weeks)" + (data.checkWeeks.contains { (1...weeks).contains($0) } ? " · Kreise sind Form-Checks" : "")).font(.caption).foregroundStyle(.secondary)
+            Text("Woche \(min(data.week, weeks)) von \(weeks)" + (data.checkWeeks.contains { (1...weeks).contains($0) } ? ", Kreise sind Form-Checks" : "")).font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Woche \(data.week) von \(weeks), Form-Check in den Wochen \(data.checkWeeks.map(String.init).joined(separator: ", "))")
@@ -402,22 +396,21 @@ struct FormCheckFlow: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
                 if let t = test {
-                    ProgressView(value: Double(step), total: Double(FormCheckTest.allCases.count)).tint(Glow.onSoft)
-                    Text("Test \(step + 1) von 4").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(t.name).font(.largeTitle.bold())
-                    Text(t.how).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    if let l = last { Text("Letztes Mal: \(FormCheckEntry.text(t.rawValue, l))").font(.subheadline.weight(.semibold)) }
+                    MeterBar(share: Double(step + 1) / Double(FormCheckTest.allCases.count))
+                        .accessibilityElement().accessibilityLabel("Test \(step + 1) von 4")
+                    PageSay(fact: "\(t.name).", meaning: t.how, size: 24)
+                    if let l = last { SmallPrint("Letztes Mal: \(FormCheckEntry.text(t.rawValue, l))") }
                     Spacer(minLength: 10)
                     input(t)
                     Spacer(minLength: 10)
-                    Button { next(t) } label: { Text(step == 3 ? "Fertig" : "Weiter").frame(maxWidth: .infinity) }
-                        .glowStyle(prominent: true).controlSize(.large)
-                        .disabled(!ready(t))
+                    Button { next(t) } label: { Text(step == 3 ? "Fertig" : "Weiter") }
+                        .buttonStyle(NowPrimaryStyle())
+                        .disabled(!ready(t)).opacity(ready(t) ? 1 : 0.4)
                 } else {
                     resultView
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 16).padding(.bottom, 16)
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Form-Check \(number)").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -438,7 +431,7 @@ struct FormCheckFlow: View {
         case .push:
             HStack(spacing: 24) {
                 round("minus") { count = max(0, count - 1) }
-                Text("\(count)").font(.system(size: 64, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text("\(count)").scaledFont(size: 64, weight: .semibold).monospacedDigit()
                     .frame(minWidth: 110).contentTransition(.numericText())
                 round("plus") { count += 1 }
             }
@@ -447,35 +440,26 @@ struct FormCheckFlow: View {
             .accessibilityLabel("\(count) Liegestütze")
             .accessibilityAdjustableAction { d in count = d == .increment ? count + 1 : max(0, count - 1) }
         case .squat:
-            VStack(spacing: 10) {
-                ForEach([2, 1, 0], id: \.self) { v in
-                    Button { squat = v } label: {
-                        HStack {
-                            Text(["Nicht ganz tief", "Tief, aber Fersen heben sich", "Tief, Fersen bleiben unten"][v])
-                                .font(.body.weight(.semibold))
-                            Spacer()
-                            if squat == v { Image(systemName: "checkmark").font(.body.weight(.bold)) }
-                        }
-                        .padding(16)
-                        .foregroundStyle(squat == v ? Glow.onSoft : Color.primary)
-                        .background(squat == v ? Glow.soft : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+            RowCard(data: [2, 1, 0], id: \.self) { v in
+                Button { squat = v } label: {
+                    LineRow(title: ["Nicht ganz tief", "Tief, aber Fersen heben sich", "Tief, Fersen bleiben unten"][v]) { PickMark(on: squat == v) }
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(squat == v ? .isSelected : [])
             }
         case .balance, .plank:
             TimelineView(.periodic(from: .now, by: 0.2)) { ctx in
                 let s = start.map { min(t.cap, Int(ctx.date.timeIntervalSince($0))) } ?? seconds
                 VStack(spacing: 16) {
-                    Text("\(s) Sek.").font(.system(size: 64, weight: .heavy, design: .rounded)).monospacedDigit()
+                    Text("\(s)\u{00A0}s").scaledFont(size: 64, weight: .semibold).monospacedDigit()
                         .contentTransition(.numericText())
                     Button {
                         if let st = start { seconds = min(t.cap, Int(Date().timeIntervalSince(st))); start = nil; say(-2) }
                         else { seconds = 0; start = Date(); say(-1) }
                     } label: {
-                        Text(start == nil ? (seconds > 0 ? "Noch einmal" : "Uhr starten") : "Stopp").frame(maxWidth: .infinity)
+                        Text(start == nil ? (seconds > 0 ? "Noch einmal" : "Uhr starten") : "Stopp")
                     }
-                    .glowStyle(prominent: start != nil).controlSize(.large)
+                    .buttonStyle(SoftButtonStyle())
                 }
                 .frame(maxWidth: .infinity)
                 .onChange(of: s) { _, v in if start != nil && v >= t.cap { seconds = t.cap; start = nil; say(-2) } }
@@ -514,9 +498,7 @@ struct FormCheckFlow: View {
 
     private var resultView: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "checkmark").font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 56, height: 56).background(Color.green, in: Circle())
-            Text("Form-Check geschafft").font(.largeTitle.bold())
+            PageSay(fact: "Form-Check geschafft.", meaning: last == nil ? "Dein Startpunkt steht. In vier Wochen siehst du, was sich getan hat." : "In vier Wochen geht es weiter.")
             VStack(spacing: 0) {
                 ForEach(FormCheckTest.allCases) { t in
                     if t.rawValue > 0 { Divider() }
@@ -535,12 +517,9 @@ struct FormCheckFlow: View {
                 }
             }
             .padding(.horizontal, 16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Text(last == nil ? "Dein Startpunkt steht. In vier Wochen testest du wieder und siehst, was sich getan hat." : "Gespeichert. In vier Wochen geht es weiter.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             Spacer()
-            Button { dismiss() } label: { Text("Fertig").frame(maxWidth: .infinity) }
-                .glowStyle(prominent: true).controlSize(.large)
+            Button("Fertig") { dismiss() }.buttonStyle(NowPrimaryStyle())
         }
     }
 

@@ -981,6 +981,7 @@ struct StepTile: View {
     let value: String
     let unit: String
     let step: (Int) -> Void
+    var hint = "Öffnet den Ziffernblock"
     let edit: () -> Void
 
     var body: some View {
@@ -1002,7 +1003,7 @@ struct StepTile: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(unit), \(value.isEmpty ? "leer" : value)")
-            .accessibilityHint("Öffnet den Ziffernblock")
+            .accessibilityHint(hint)
             pm("plus", 1)
         }
         .padding(10)
