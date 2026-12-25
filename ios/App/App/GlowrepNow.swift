@@ -664,7 +664,7 @@ struct NowHome: View {
         }
         .background {
             Color.clear.sheet(isPresented: $order) {
-                FlowDaySheet(more: { swap() }) { await refresh() }.environmentObject(engine)
+                FlowDaySheet(more: { swap() }, done: { await refresh() }).environmentObject(engine)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }

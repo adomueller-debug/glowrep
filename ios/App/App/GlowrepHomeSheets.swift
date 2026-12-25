@@ -270,7 +270,7 @@ struct NowAdjustSheet: View {
             if let a = await engine.json("GW_PLAN.week(0)") as? [[String: Any]] { days = a.map { PlanDay($0, base: false) } }
         }
         .background { Color.clear.sheet(isPresented: $altOpen, onDismiss: { Task { await reload() } }) { TodayAltSheet().environmentObject(engine).presentationDetents([.large]) } }
-        .background { Color.clear.sheet(isPresented: $orderOpen) { FlowDaySheet { await reload() }.environmentObject(engine).presentationDetents([.large]) } }
+        .background { Color.clear.sheet(isPresented: $orderOpen) { FlowDaySheet(done: { await reload() }).environmentObject(engine).presentationDetents([.large]) } }
         .background { Color.clear.sheet(item: $move) { d in
             MoveSheet(day: d, week: days, base: false, title: PlanFocus.shared.title(d.key ?? ""),
                       save: { to, every, hm in save(d, to, every, hm) }, skip: nil, showTraining: nil)
