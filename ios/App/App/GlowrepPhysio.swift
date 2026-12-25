@@ -174,7 +174,7 @@ struct PainPage: View {
 
     private func say(_ d: PhysioData) -> (String, String) {
         guard let a = d.pains.first?.value, let b = d.pains.last?.value else {
-            return ("Noch keine Schmerzwerte.", "Nach dem Training fragt celado kurz danach.")
+            return ("Noch keine Schmerzwerte.", "celado fragt dich nach jedem Training.")
         }
         if d.pains.count < 2 { return ("Schmerz zuletzt \(NowState.num(b)) von 10.", "Ab dem zweiten Wert siehst du hier den Verlauf.") }
         if b < a { return ("Es wird ruhiger.", "Schmerz von \(NowState.num(a)) auf \(NowState.num(b)) in vier Wochen.") }
@@ -320,7 +320,6 @@ struct PhysioPaper: View {
     static let size = CGSize(width: 595, height: 842)
     private static let ink = Color(red: 0.29, green: 0.42, blue: 0.56)
     private static let rule = Color(white: 0.86)
-    private static let rows = 5
     let data: PhysioData
     let pick: PhysioPick
 
@@ -390,14 +389,15 @@ struct PhysioPaper: View {
         }
     }
 
-    // Passt nicht alles auf die Seite, sagt die Überschrift das
-    private func title(_ t: String, _ n: Int) -> String { n > Self.rows ? "\(t), die \(CountWord.of(Self.rows)) häufigsten von \(n)" : t }
+    // Zwei Listen teilen sich die Seite, eine allein darf länger sein. Passt nicht alles darauf, sagt die Überschrift das
+    private var rows: Int { pick.reha && pick.load && !data.reha.isEmpty && !data.load.isEmpty ? 5 : 8 }
+    private func title(_ t: String, _ n: Int) -> String { n > rows ? "\(t), \(rows) von \(n) Übungen" : t }
 
     private var reha: some View {
         section(title("Reha", data.reha.count)) {
             VStack(spacing: 0) {
                 line("Übung", "Dosis", "Gemacht", head: true)
-                ForEach(Array(data.reha.prefix(Self.rows))) { r in
+                ForEach(Array(data.reha.prefix(rows))) { r in
                     line(r.name, r.dose, data.trainings > 0 ? "in \(r.done) von \(data.trainings) Trainings" : "noch nicht")
                 }
             }
@@ -408,7 +408,7 @@ struct PhysioPaper: View {
         section(title("Training dieser Muskeln", data.load.count)) {
             VStack(spacing: 0) {
                 line("Übung", "Zu Beginn", "Zuletzt", head: true)
-                ForEach(Array(data.load.prefix(Self.rows))) { l in
+                ForEach(Array(data.load.prefix(rows))) { l in
                     line(l.id, l.before.isEmpty ? "nur einmal trainiert" : l.before, l.now)
                 }
             }

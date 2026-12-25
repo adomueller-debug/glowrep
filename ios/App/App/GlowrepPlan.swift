@@ -57,7 +57,7 @@ struct PlanBoard: View {
     @State private var trainings: [TrainCard] = []
     @State private var addDay = false
     @State private var freeDays: [Int] = []
-    @State private var week: (left: Int, all: Int)?
+    @State private var week: (left: Int, done: Int, all: Int)?
 
     private func act(_ title: String) -> String? { tiles.first { ($0.str("title") ?? "").hasPrefix(title) }?.str("act") }
 
@@ -96,7 +96,7 @@ struct PlanBoard: View {
         freeDays = (await engine.json("GW_EDIT.free()") as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         let days: [PlanDay] = (await engine.json("GW_PLAN.week(0)") as? [[String: Any]] ?? []).map { PlanDay($0, base: false) }
         let mine: [PlanDay] = days.filter { $0.key != nil }
-        week = (left: mine.filter { !$0.past && !$0.logged }.count, all: mine.count)
+        week = (left: mine.filter { !$0.past && !$0.logged }.count, done: mine.filter(\.logged).count, all: mine.count)
         rehaOn = d.reha
     }
 
@@ -122,7 +122,7 @@ struct PlanBoard: View {
         if d.goal.isEmpty { return "Sag, was du erreichen willst, dann rechnet celado deinen Weg aus." }
         guard let w = week else { return "" }
         if w.all == 0 { return "Diese Woche ist kein Training geplant." }
-        if w.left == 0 { return "Für diese Woche ist alles erledigt." }
+        if w.left == 0 { return w.done == w.all ? "Für diese Woche ist alles erledigt." : "Diese Woche steht kein Training mehr an." }
         if w.left == 1 { return "Ein Training steht diese Woche noch an." }
         return "\(CountWord.of(w.left, start: true)) Trainings stehen diese Woche noch an."
     }

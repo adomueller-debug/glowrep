@@ -1389,7 +1389,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   async function forgot(mail) {
     try { await authCall('recover', { email: mail, redirect_to: window.GB_APP_URL }); return { msg: 'Der Link ist unterwegs. Schau in dein Postfach, auch im Spam.' }; } catch (e) { return { msg: human(e) }; }
   }
-  window.GB = { ready, logout, deleteAccount, store: STORE, join, joinPick, joinCancel, moved, forgot, guest: false, booting: false, mail: () => session && session.user ? session.user.email || '' : '' };
+  window.GB = { ready, logout, deleteAccount, store: STORE, join, joinPick, joinCancel, moved, forgot, guest: false, booting: native(), /* bis feststeht, was kommt, meldet die Oberfläche nichts an iOS */ mail: () => session && session.user ? session.user.email || '' : '' };
 
   /* ---------- start ---------- */
   // iPhone ohne Anmeldung: Gibt es schon Daten ohne Konto? Ist die Datei nicht lesbar (iPhone noch gesperrt), warten statt leer zu starten.
@@ -1405,8 +1405,8 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
   }
   function start() {
     const sm = /(?:^|[#&])stage=([^&]+)/.exec(location.hash); // iPhone-App: nur die 3D-Figur zeigen, ohne Anmeldung
-    if (sm) { const go = () => window.GB_STAGE ? GB_STAGE(decodeURIComponent(sm[1])) : setTimeout(go, 30); go(); return; }
-    if (!URL0 || !KEY) { $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>celado</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
+    if (sm) { GB.booting = false; const go = () => window.GB_STAGE ? GB_STAGE(decodeURIComponent(sm[1])) : setTimeout(go, 30); go(); return; }
+    if (!URL0 || !KEY) { GB.booting = false; $('#gate').hidden = false; $('#gate').innerHTML = '<div class="gate-in"><h1>celado</h1><p class="cap">Die App ist noch nicht mit der Datenbank verbunden.</p></div>'; return; }
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('access_token')) { // link from an email (password reset or confirmation)
       saveSession(withExp({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_in: +h.get('expires_in') || 3600, user: null }));
@@ -7239,6 +7239,12 @@ function syncCopen() {
   }
   applyPlan();
 }
+// Neu eingeschaltet beginnt die Auswahl leer. Ohne Liste gilt der alte Leisten-Block, den darf nur behalten, wer ihn schon hatte.
+function rehaSwitch(on) {
+  const P = S.profile;
+  if (!Array.isArray(P.rehaAreas)) { if (on && !P.rehaOld && !legacy()) P.rehaAreas = []; else if (!on && rehaOn()) P.rehaOld = 1; }
+  P.reha = on;
+}
 function setRehaAreas(fn) { const a = fn(rehaLegacy() ? ['groin'] : rehaAreas().slice()); S.profile.rehaAreas = a; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 2; syncCopen(); persist('profile'); renderSetup(); }
 
 // plan editor (Ziele tab)
@@ -7350,7 +7356,7 @@ $('#app').addEventListener('click', e => {
 $('#app').addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'mobTgl') { S.profile.mob = el.checked; persist('profile'); renderSetup(); return; }
-  if (el.id === 'rehaTgl') { S.profile.reha = el.checked; syncCopen(); persist('profile'); renderSetup(); toast(el.checked ? 'Reha und Schmerzskala an' : 'Reha und Schmerzskala aus'); return; }
+  if (el.id === 'rehaTgl') { rehaSwitch(el.checked); syncCopen(); persist('profile'); renderSetup(); toast(el.checked ? 'Reha und Schmerzskala an' : 'Reha und Schmerzskala aus'); return; }
   if (el.dataset.pewd) { const k = el.dataset.pewd, wd = +el.value; peEdit(P => { P.days[k].wd = wd; }); return; }
   if (el.dataset.petitle) { const k = el.dataset.petitle, v = el.value.trim().slice(0, 40); peEdit(P => { P.days[k].title = v; }); return; }
   if (el.dataset.pe) { const [k, i] = el.dataset.pe.split(':'), f = el.dataset.pf; let v = el.value.trim().slice(0, 12); if (f === 'sets') { const n = Math.round(num(v)); if (!n || n < 1 || n > 10) { renderSetup(); return; } v = n; } else if (!v) { renderSetup(); return; } peEdit(P => { P.days[k].items[+i][f] = v; }); return; }

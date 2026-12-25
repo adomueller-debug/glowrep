@@ -47,9 +47,12 @@ struct PlanShareSheet: View {
                     .sensoryFeedback(.selection, trigger: picked)
                 }
                 NoteTile(title: "Das kommt an", text: (GlowrepUser.name.isEmpty ? "Eine Plan-Datei für celado" : "Eine Plan-Datei für celado mit deinem Namen") + ", dazu alles als Text. So kann auch jemand ohne celado mitlesen.")
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button { Task { await share() } } label: { Label(button, systemImage: "square.and.arrow.up") }
-                    .buttonStyle(NowPrimaryStyle()).padding(.top, 4)
+                    .buttonStyle(NowPrimaryStyle())
                     .disabled(picked.isEmpty).opacity(picked.isEmpty ? 0.4 : 1)
+                    .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }
             }
             .toolbar { SheetClose { dismiss() } }
         }
