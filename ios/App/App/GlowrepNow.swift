@@ -1122,10 +1122,10 @@ struct NowPrimaryStyle: ButtonStyle {
             .font(.headline)
             .foregroundStyle(Glow.onInk)
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)   // umbrechen statt „…“ bei großer Schrift
             .padding(.horizontal, 12).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Glow.ink, in: Capsule())
+            .fixedSize(horizontal: false, vertical: true)   // nach frame, sonst wird der Knopf gestaucht; umbrechen statt „…“ bei großer Schrift
+            .background(Glow.ink, in: RoundedRectangle(cornerRadius: 27, style: .continuous))   // einzeilig eine Kapsel, mehrzeilig bleibt der Text in der Form
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.snappy(duration: 0.2), value: configuration.isPressed)
     }

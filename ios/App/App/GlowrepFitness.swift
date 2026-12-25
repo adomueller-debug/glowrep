@@ -84,7 +84,7 @@ struct FitHead: View {
             return more > 0 ? "Bestleistung bei \(b) und \(more == 1 ? "einer weiteren Übung" : "\(more) weiteren Übungen")." : "Bei \(b) warst du so stark wie nie."
         }
         if let d = Self.diff(f) { return d.prefix(1).uppercased() + d.dropFirst() + "." }
-        return "\(HomeDuration.text(Int(f.num("took") ?? 0))), \(Int(f.num("sets") ?? 0)) Sätze."
+        return "\(HomeDuration.text(Int(f.num("took") ?? 0))), \(Int(f.num("sets") ?? 0)) \(f.num("sets") == 1 ? "Satz" : "Sätze")."
     }
 
     // „0,4 t mehr als zuletzt“
@@ -144,7 +144,7 @@ struct FitHead: View {
                         DayBars(bars: hist.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element) }, on: "\(hist.count - 1)", height: 60)
                     }
                 } else {
-                    ValueTile(value: "\(Int(f.num("sets") ?? 0))", unit: "Sätze", label: "geschafft") { SetTicks(groups: groups(f)) }
+                    ValueTile(value: "\(Int(f.num("sets") ?? 0))", unit: f.num("sets") == 1 ? "Satz" : "Sätze", label: "geschafft") { SetTicks(groups: groups(f)) }
                 }
             } else {
                 let g = groups(f)
@@ -272,8 +272,7 @@ struct PhaseHead: View {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
-                        ExercisePicture(ex: ex)
-                        Spacer(minLength: 6)
+                        fold { ExercisePicture(ex: ex); Spacer(minLength: 6) }.accessibilityHidden(true)
                         toggle
                     }
                     fold { texts; marks(done) }
