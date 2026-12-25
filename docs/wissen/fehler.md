@@ -100,6 +100,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Farbe der Zweitflächen im Blatt unsichtbar** (2026-12-25): `HomeTile.button` ist im Dunkeln so hell wie eine Karte im Blatt. Kleine Flächen auf Karten dort mit `HomeTile.track`.
 - **Seitlich wischbare Reihe in einer Listenzeile endet hart** (2026-12-25): Die Zeile schneidet vor dem Rand ab, `scrollClipDisabled` hilft nicht. `EdgeFade` blendet weich aus.
 - **Kopf oder Hanteln im Übungsbild abgeschnitten** (2026-12-25): `glowThumb` liefert Quadrate. Flächen dafür quadratisch halten, nie breit füllen.
+- **Große Schrift: Bilder weg, Kacheln mit leerer Fläche** (2026-12-25): In einer Listenzeile verteilt der `VStack` Höhe von dehnbaren Bildern auf dehnbare Kacheln (`TileBack`). `fixedSize(horizontal: false, vertical: true)` am ganzen Stapel und am Bild. Neue Seiten immer auch auf dem iPhone SE mit großer Schrift ansehen.
 
 ## Datenverlust
 

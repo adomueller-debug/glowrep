@@ -48,6 +48,8 @@ struct SummaryHead: View {
             }
             if node.has("note") { TrainingNote(node: node) }
         }
+        // Jeder Teil so hoch wie sein Inhalt, sonst verteilt die Listenzeile Höhe um: Bilder verschwinden, Kacheln werden leer
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 6)
     }
 
@@ -154,7 +156,7 @@ struct SummaryExercises: View {
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: HomeTile.gap) {
-                            ForEach(list, id: \.uid) { SummaryExercise(node: $0).frame(width: 168) }
+                            ForEach(list, id: \.uid) { SummaryExercise(node: $0).frame(width: 148) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .scrollTargetLayout()
@@ -189,9 +191,9 @@ struct EdgeFade: ViewModifier {
 
     private var fade: some View {
         HStack(spacing: 0) {
-            LinearGradient(colors: [before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+            LinearGradient(colors: [before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 12)
             Color.black
-            LinearGradient(colors: [.black, after ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+            LinearGradient(colors: [.black, after ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 12)
         }
     }
 }
@@ -209,6 +211,7 @@ struct SummaryExercise: View {
             ExerciseShot(ex: node.str("ex") ?? "")
                 .aspectRatio(1, contentMode: .fit)
                 .frame(maxWidth: wide ? 150 : 320)
+                .fixedSize(horizontal: false, vertical: true)
                 .background(HomeTile.tray)
                 .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
@@ -341,7 +344,7 @@ struct SummaryTiles: View {
             if list.count > 2 {
                 ValueTile(value: v.0, unit: v.1, label: "bewegt") { past(list, height) }
             } else {
-                ValueTile(value: v.0, unit: v.1, label: sets.count > 1 ? "bewegt, je Satz" : "bewegt") {
+                ValueTile(value: v.0, unit: v.1, label: "bewegt") {
                     if sets.count > 1 { SetBars(values: sets, height: height) }
                 }
             }
@@ -385,11 +388,14 @@ struct SetBars: View {
     var body: some View {
         let peak: Double = max(1, values.max() ?? 1)
         let best: Int? = values.firstIndex(of: peak)
-        HStack(alignment: .bottom, spacing: values.count > 10 ? 3 : 5) {
-            ForEach(Array(values.enumerated()), id: \.offset) { i, v in
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(i == best ? Glow.ink : HomeTile.track)
-                    .frame(maxWidth: .infinity).frame(height: 3 + (height - 3) * CGFloat(v / peak))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .bottom, spacing: values.count > 10 ? 3 : 5) {
+                ForEach(Array(values.enumerated()), id: \.offset) { i, v in
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(i == best ? Glow.ink : HomeTile.track)
+                        .frame(maxWidth: .infinity).frame(height: 3 + (height - 3) * CGFloat(v / peak))
+                }
             }
+            Text("je Satz").font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityHidden(true)
     }
