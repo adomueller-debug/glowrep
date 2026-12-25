@@ -62,6 +62,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Bestwert-Karte mit Konfetti (179), Live-Aktivität im Sperrbildschirm (83).
 - **Eigene Übung**: fragt Muskel und Gerät (`newExHTML`), erbt nichts mehr von einer anderen Übung und zeigt eine ruhig stehende Figur. Tests: `node tests/eigene-uebung.test.js`.
 - **Zweites Training am Tag**: Unter dem fertigen Training steht „Freies Training starten“, das erste bleibt gespeichert.
+- Art einer Übung wechseln gilt für heute; bei Plan-Übungen bietet der Hinweis danach „Immer so“ an. Erledigte Sätze bleiben bei der alten Art, beim Zurückwechseln kommen sie wieder zusammen (2026-12-25).
+- Alle 281 Übungen haben eine geprüfte 3D-Bewegung. Gleich aussehen dürfen nur Rad-Ergometer/Fahrrad und die beiden Kabelrudern-Einträge. Maschinenarme zeichnet das Bauteil `lever`, Knieauflage `kneePad`, Treppe `steps` (2026-12-25).
 
 ## Sportarten
 
