@@ -7072,7 +7072,9 @@ window.GW_QUICK = {
     P.myPlan = wizPlan(); P.setup = 1; P.bk = wzAnswers(); const sp = bkSplit(P.bk); P.focus = sp === 'mix' ? 'ppl' : sp; P.exp = '1'; P.warm = WZ.warm; P.mob = WZ.mob;
     P.plan = { goal: BK2GA[WZ.goal], span: '13', exp: '1', rate: '0.5', date: today() }; P.quick = { d: JSON.stringify(P.myPlan.days) };
     applyPlan(); persist('profile'); rerender(); dataChanged();
-    return { split: sp, min: WZ.min, days: GW_QUICK.days(P.myPlan) };
+    // Echte Dauer wie auf Home und im Plan, nicht die Wunschzeit: am Anfang sind es weniger Sätze
+    const td = today(), dow = parseISO(td).getDay(), L = Object.entries(P.myPlan.days).map(([k, d]) => dayDur(k, addDays(td, (d.wd - dow + 7) % 7)).total / 60), real = L.length ? Math.max(5, Math.round(L.reduce((x, y) => x + y, 0) / L.length / 5) * 5) : WZ.min;
+    return { split: sp, min: real, want: WZ.min, days: GW_QUICK.days(P.myPlan) };
   },
   ask(key) { return !!(window.GLOWREP_SWIFTUI && S.profile.quick && key !== FREE && !Object.values(S.sessions).some(s => s && Object.values(s.ex || {}).some(x => (x || []).some(q => q && q.d)))); },
   // Antworten vor dem ersten Training. xp 1–4 wie in den Fragen, kg nur wenn angegeben. Ohne Angaben startet es ohne Vorschlag.

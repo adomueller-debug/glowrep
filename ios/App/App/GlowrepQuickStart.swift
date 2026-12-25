@@ -28,13 +28,15 @@ struct QuickPlan {
         let names: String
     }
     let split: String
-    let minutes: Int
+    let minutes: Int           // echte Dauer der Trainings, gerundet
+    let wanted: Int            // gewählte Zeit
     let days: [Day]
 
     init?(_ raw: Any?) {
         guard let o = raw as? [String: Any], let list = o["days"] as? [[String: Any]], !list.isEmpty else { return nil }
         split = o["split"] as? String ?? ""
         minutes = (o["min"] as? NSNumber)?.intValue ?? 45
+        wanted = (o["want"] as? NSNumber)?.intValue ?? minutes
         days = list.map { d in
             Day(id: d["k"] as? String ?? "", wd: (d["wd"] as? NSNumber)?.intValue ?? 1, title: d["title"] as? String ?? "Training",
                 ex: d["ex"] as? String ?? "", names: (d["names"] as? [String] ?? []).joined(separator: ", "))
@@ -51,7 +53,7 @@ struct QuickPlan {
         case "ppl": what = ", aufgeteilt in Drücken, Ziehen und Beine"
         default: what = ""
         }
-        return "\(often) pro Woche\(what), je \(minutes)\u{00A0}Minuten."
+        return "\(often) pro Woche\(what), je rund \(minutes)\u{00A0}Minuten."
     }
 }
 
@@ -100,6 +102,10 @@ struct QuickStart: View {
                 }
             }
             .id(plan == nil ? step : 9)      // jede Frage beginnt oben
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Der Hauptknopf bleibt sichtbar: auf dem iPhone SE lag er unter dem Rand (2026-12-25)
+                mainButton.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8).background { ButtonGround() }
+            }
             .toolbar {
                 if plan == nil {
                     if step > 0 {
@@ -122,6 +128,25 @@ struct QuickStart: View {
         }
     }
 
+    @ViewBuilder private var mainButton: some View {
+        if plan != nil {
+            Button("Los geht es") { close() }.buttonStyle(NowPrimaryStyle())
+        } else if step == 0 {
+            Button("Weiter") { withAnimation(.smooth) { step = 1 } }.buttonStyle(NowPrimaryStyle())
+        } else if step == 1 {
+            Button("Weiter") { withAnimation(.smooth) { step = 2 } }
+                .buttonStyle(NowPrimaryStyle()).disabled(!daysOK).opacity(daysOK ? 1 : 0.5)
+        } else {
+            Button { Task { await build() } } label: {
+                HStack(spacing: 8) {
+                    if busy { ProgressView() }
+                    Text("Plan zeigen")
+                }
+            }
+            .buttonStyle(NowPrimaryStyle()).disabled(busy)
+        }
+    }
+
     // MARK: 1 Ziel
 
     @ViewBuilder private var goalStep: some View {
@@ -137,7 +162,6 @@ struct QuickStart: View {
             }
             .buttonStyle(TilePress()).accessibilityAddTraits(goal == "health" ? .isSelected : [])
         }
-        Button("Weiter") { withAnimation(.smooth) { step = 1 } }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
         Button("Sicherung einspielen") { picking = true }.buttonStyle(PlainLinkStyle())
     }
 
@@ -146,7 +170,7 @@ struct QuickStart: View {
     private var dayHint: String {
         if days.count < 2 { return "Wähle mindestens zwei Tage." }
         if days.count > 6 { return "Ein Tag in der Woche ist zum Ausruhen da." }
-        return days.count <= 3 ? "Jeder Muskel kommt jedes Mal dran" : "Jeder Muskel kommt zweimal pro Woche dran"
+        return days.count <= 4 ? "Jeder Muskel kommt jedes Mal dran" : "Die Muskeln wechseln sich ab"   // wie bkSplit
     }
 
     @ViewBuilder private var dayStep: some View {
@@ -157,8 +181,6 @@ struct QuickStart: View {
         BigStepper(value: "\(minutes)" + (minutes == 75 ? "+" : ""), label: "Minuten pro Training",
                    less: minutes == Self.lengths.first ? nil : { move(-1) }, more: minutes == Self.lengths.last ? nil : { move(1) })
         ValueTile(value: "\(days.count)", unit: days.count == 1 ? "Tag" : "Tage", label: dayHint)
-        Button("Weiter") { withAnimation(.smooth) { step = 2 } }
-            .buttonStyle(NowPrimaryStyle()).disabled(!daysOK).opacity(daysOK ? 1 : 0.5).padding(.top, 4)
     }
 
     private func move(_ by: Int) {
@@ -186,13 +208,6 @@ struct QuickStart: View {
         TileGrid { ForEach(Self.places, id: \.key) { tile($0, on: place == $0.key) { place = $1 } } }
             .sensoryFeedback(.selection, trigger: place)
         if failed { SmallPrint("Der Plan ließ sich gerade nicht erstellen. Versuch es noch einmal.") }
-        Button { Task { await build() } } label: {
-            HStack(spacing: 8) {
-                if busy { ProgressView() }
-                Text("Plan zeigen")
-            }
-        }
-        .buttonStyle(NowPrimaryStyle()).disabled(busy).padding(.top, 4)
     }
 
     private func tile(_ o: Option, on: Bool, pick: @escaping (Option, String) -> Void) -> some View {
@@ -246,7 +261,9 @@ struct QuickStart: View {
             RowLine()
             PageRow(title: "Machst du noch anderen Sport?", sub: "celado plant drumherum", symbol: "figure.run") { SportsPage() }
         }
-        Button("Los geht es") { close() }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
+        if p.minutes + 10 <= p.wanted {
+            SmallPrint("Am Anfang reichen weniger Sätze. Vor dem ersten Training fragt celado nach deiner Erfahrung und passt sie an.")
+        }
         Button("Noch etwas ändern") {
             close()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.js("openWizard(true)") }
