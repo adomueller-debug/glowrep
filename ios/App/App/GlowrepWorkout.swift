@@ -1102,64 +1102,52 @@ struct PainCheck: View {
     @EnvironmentObject var engine: GlowrepEngine
     @State private var value = 1
 
-    private var light: (String, Color, String) {
-        value <= 2 ? ("Grün", .green, "Normal weitertrainieren. Gewicht steigern ist erlaubt.")
-        : value <= 4 ? ("Gelb", .orange, "Gewicht halten, nicht steigern. Morgen früh muss es wieder wie vorher sein, sonst gilt Rot.")
-        : ("Rot", .red, "Nächstes Mal 20–30 % leichter oder eine Variante wählen und die Physios informieren.")
+    // Wort und Folge statt Ampelfarben
+    private var level: (word: String, text: String) {
+        value <= 2 ? ("Weiter wie geplant", "Das ist unauffällig. Mehr Gewicht ist erlaubt.")
+        : value <= 4 ? ("Gewicht halten", "Nicht steigern. Morgen früh sollte es sich wieder wie vorher anfühlen.")
+        : ("Beim nächsten Mal leichter", "Nimm 20 bis 30 Prozent weniger oder eine andere Übung und sprich mit deiner Physio.")
     }
 
     var body: some View {
-        let l = light
-        VStack(spacing: 18) {
-            VStack(spacing: 6) {
-                Image(systemName: "cross.case.fill").symbolA11y("cross.case.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 56, height: 56).background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Text(node.str("q") ?? "Wie hat es sich angefühlt?").font(.title2.weight(.bold)).multilineTextAlignment(.center)
-                Text("Höchster Schmerz während oder direkt nach dem Training").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            .padding(.top, 8)
-            VStack(spacing: 4) {
-                Text("\(value)").scaledFont(size: 76, weight: .heavy, design: .rounded).monospacedDigit()
-                    .foregroundStyle(l.1).contentTransition(.numericText(value: Double(value)))
-                Text("Ampel \(l.0)").font(.headline).foregroundStyle(l.1)
-            }
-            HStack(spacing: 4) {
-                ForEach(0...10, id: \.self) { i in
-                    let c: Color = i <= 2 ? .green : i <= 4 ? .orange : .red
-                    Button { withAnimation(.snappy) { value = i } } label: {
-                        Text("\(i)").font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(value == i ? Color.white : c)
-                            .background(value == i ? c : c.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: node.str("q") ?? "Wie hat es sich angefühlt?", meaning: "Der stärkste Schmerz im Training oder direkt danach zählt.")
+            VStack(alignment: .leading, spacing: 14) {
+                ValueText(value: "\(value)", unit: "von 10", size: 56)
+                HStack(spacing: 4) {
+                    ForEach(0...10, id: \.self) { i in
+                        Button { withAnimation(.snappy) { value = i } } label: {
+                            VStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(i <= value ? Glow.ink : HomeTile.track)
+                                    .frame(height: 10 + CGFloat(i) * 3)
+                                Text("\(i)").font(.footnote.weight(value == i ? .bold : .regular)).monospacedDigit()
+                                    .foregroundStyle(value == i ? Color.primary : Color.secondary).fixedSize()
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 64, alignment: .bottom)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+                // VoiceOver: eine Skala zum Wischen nach oben/unten statt 11 einzelner Zahlen (HIG accessibility.md)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Schmerz von 0 bis 10")
+                .accessibilityValue("\(value), \(level.word)")
+                .accessibilityAdjustableAction { d in
+                    switch d {
+                    case .increment: if value < 10 { value += 1 }
+                    case .decrement: if value > 0 { value -= 1 }
+                    @unknown default: break
+                    }
                 }
             }
-            // VoiceOver: eine Skala zum Wischen nach oben/unten statt 11 einzelner Zahlen (HIG accessibility.md)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Schmerz von 0 bis 10")
-            .accessibilityValue("\(value), Ampel \(l.0)")
-            .accessibilityAdjustableAction { d in
-                switch d {
-                case .increment: if value < 10 { value += 1 }
-                case .decrement: if value > 0 { value -= 1 }
-                @unknown default: break
-                }
-            }
-            Text(l.2).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(14)
-                .background(l.1.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Button {
+            .modifier(TileBack())
+            NoteTile(title: level.word, text: level.text)
+            Button("Speichern und Zusammenfassung ansehen") {
                 engine.js("(function(){var r=document.getElementById('painR');if(r){r.value=\(value);painUI(\(value));}var b=document.getElementById('painSave');if(b)b.click();})()")
-            } label: {
-                Text("Speichern und Zusammenfassung ansehen").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
-            .glowStyle(prominent: true)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
+            .buttonStyle(NowPrimaryStyle())
         }
-        .padding(.horizontal, 4)
         .sensoryFeedback(.selection, trigger: value)
         .onAppear { value = Int(node.num("v") ?? 1) }
     }
@@ -1171,93 +1159,86 @@ struct SummaryHead: View {
     let node: UINode
 
     var body: some View {
-        let fresh = node.bool("fresh")
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Image(systemName: fresh ? "checkmark" : "figure.strengthtraining.traditional").symbolA11y(fresh ? "checkmark" : "figure.strengthtraining.traditional")
-                    .font(.system(size: 24, weight: .bold)).foregroundStyle(fresh ? Color.white : Glow.onInk)
-                    .frame(width: 56, height: 56)
-                    .background(fresh ? Color.green : Glow.ink, in: Circle())
-                    .symbolEffect(.bounce, value: fresh)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(fresh ? "\(node.str("day") ?? "Training") geschafft" : (node.str("day") ?? "Training"))
-                        .font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                    Text([node.str("focus"), node.str("when")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            // Bestwerte zuerst: das ist die Belohnung
-            let recs = node.list("recs")
-            if !recs.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(recs.count == 1 ? "Neuer Rekord" : "\(recs.count) neue Rekorde", systemImage: "trophy.fill")
-                        .font(.headline).foregroundStyle(.green)
-                    ForEach(Array(recs.enumerated()), id: \.offset) { _, r in
-                        HStack {
-                            Text(r.str("n") ?? "").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(r.str("v") ?? "").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(.green)
-                        }
-                    }
-                }
-                .padding(14)
-                .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            // Trainingsnotiz + Deine Woche (Jonas 2026-12-19, Idee aus Apples neuer Health-App, eigener Stil)
-            if node.has("note") { TrainingNote(node: node) }
-            // Ruhige Kennzahlen: alle in Graphit, Kalorien nur, wenn der Wert aussagekräftig ist
-            let kcal = Int(node.num("kcal") ?? 0)
-            HStack(spacing: 8) {
-                stat("clock", Self.hm(node.num("min") ?? 0), "Dauer")
-                stat("square.stack.3d.up", "\(Int(node.num("sets") ?? 0))", "Sätze")
-                stat("scalemass", Self.kg(node.num("vol") ?? 0), "Volumen")
-                if kcal >= 20 { stat("flame", "\(kcal)", node.bool("est") ? "kcal (ca.)" : "kcal") }
-            }
-            if !node.has("cmp"), let line = compare {
-                Label(line.text, systemImage: line.up ? "arrow.up.right" : "arrow.down.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(line.up ? Color.green : Color.secondary)
-            }
-            if let p = node.num("pain") {
-                let c: Color = p <= 2 ? .green : p <= 4 ? .orange : .red
-                Label("Schmerz \(Int(p))/10", systemImage: "cross.case.fill").font(.subheadline.weight(.semibold)).foregroundStyle(c)
-            }
+        let s = say
+        let recs: [UINode] = node.list("recs")
+        let known: Set<String> = Set(recs.compactMap { $0.str("ex") })
+        let ups: [UINode] = (node.node("cmp")?.list("ups") ?? []).filter { !known.contains($0.str("ex") ?? "") }
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageName(title: node.str("day") ?? "Training", sub: (node.str("when") ?? "").replacingOccurrences(of: " · ", with: ", "))
+            PageSay(fact: s.0, meaning: s.1)
+            tiles
+            if !recs.isEmpty { list(recs.count == 1 ? "Bestleistung" : "Bestleistungen", recs) }
+            if !ups.isEmpty { list("Stärker als beim letzten Mal", ups) }
             if let sid = node.str("sid"), let day = node.str("date") {
                 EffortPicker(sid: sid, day: day, initial: node.num("rpe").map { Int($0) })
             }
-            SummaryMuscles(node: node)
-            SummaryCompare(node: node)
+            if let p = node.num("pain") {
+                NoteTile(title: "Schmerz \(Int(p)) von 10", text: p <= 2 ? "Unauffällig. Beim nächsten Mal darfst du steigern."
+                         : p <= 4 ? "Halte beim nächsten Mal das Gewicht." : "Nimm beim nächsten Mal 20 bis 30 Prozent weniger und sprich mit deiner Physio.")
+            }
+            if node.has("note") { TrainingNote(node: node) }
         }
         .padding(.top, 6)
     }
 
-    // Volumen im Vergleich zum letzten gleichen Trainingstag (pvol aus der Web-App)
-    private var compare: (text: String, up: Bool)? {
-        guard let p = node.num("pvol"), p > 0, let v = node.num("vol"), v > 0 else { return nil }
-        let d = Int(((v - p) / p * 100).rounded())
-        guard abs(d) >= 1 else { return ("Volumen wie beim letzten \(node.str("day") ?? "Mal")", true) }
-        return ("\(d > 0 ? "+" : "−")\(abs(d)) % Volumen zum letzten \(node.str("day") ?? "Mal")", d > 0)
+    // „Zwei Bestleistungen. Und 0,6 t mehr bewegt als beim letzten Mal.“
+    private var say: (String, String) {
+        let n: Int = node.list("recs").count
+        let day: String = node.str("day") ?? "Training"
+        let fact: String = n == 1 ? "Eine Bestleistung." : n > 1 ? "\(CountWord.of(n, start: true)) Bestleistungen." : node.bool("fresh") ? "\(day) ist geschafft." : "\(day)."
+        let now: Double = node.num("vol") ?? 0
+        let before: Double = node.node("cmp")?.num("vol") ?? node.num("pvol") ?? 0
+        guard now > 0, before > 0 else { return (fact, "\(HomeDuration.text(minutes)) und \(Int(node.num("sets") ?? 0)) Sätze.") }
+        let d: Double = now - before
+        if abs(d) < max(20, before * 0.01) { return (fact, "So viel bewegt wie beim letzten Mal.") }
+        let v = VolumeText.parts(abs(d))
+        return (fact, "\(n > 0 && d > 0 ? "Und " : "")\(v.0)\u{00A0}\(v.1) \(d > 0 ? "mehr" : "weniger") bewegt als beim letzten Mal.")
     }
 
-    private func stat(_ sf: String, _ v: String, _ l: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: sf).symbolA11y(sf).font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-            Text(v).scaledFont(size: 18, weight: .bold, design: .rounded).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-            Text(l).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+    private var minutes: Int { max(1, Int((node.num("min") ?? 0).rounded())) }
+
+    @ViewBuilder private var tiles: some View {
+        let vol: Double = node.num("vol") ?? 0
+        let v = VolumeText.parts(vol)
+        let hist: [Double] = (node.raw["hist"] as? [NSNumber] ?? []).map(\.doubleValue)
+        let kcal: Int = Int(node.num("kcal") ?? 0)
+        TileGrid {
+            SummaryMuscles(node: node)
+            VStack(spacing: HomeTile.gap) {
+                if vol > 0 {
+                    ValueTile(value: v.0, unit: v.1, label: "bewegt") {
+                        if hist.count > 1 {
+                            DayBars(bars: hist.enumerated().map { DayBars.Bar(id: "\($0.offset)", label: "", value: $0.element) }, on: "\(hist.count - 1)", height: 28)
+                        }
+                    }
+                }
+                ValueTile(value: "\(minutes)", unit: "min", label: duration)
+            }
+            ValueTile(value: "\(Int(node.num("sets") ?? 0))", label: (node.num("sets") ?? 0) == 1 ? "Satz" : "Sätze")
+            // Kalorien nur, wenn der Wert aussagekräftig ist
+            if kcal >= 20 { ValueTile(value: "\(kcal)", unit: "kcal", label: node.bool("est") ? "geschätzt" : "verbraucht") }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    static func hm(_ m: Double) -> String {
-        let n = Int(m.rounded())
-        return n >= 60 ? "\(n / 60):\(String(format: "%02d", n % 60)) h" : "\(n) min"
+    private var duration: String {
+        guard let p = node.node("cmp")?.num("min"), p > 0 else { return "Dauer" }
+        let d: Int = minutes - Int(p.rounded())
+        return abs(d) < 2 ? "so lang wie zuletzt" : "\(abs(d))\u{00A0}min \(d < 0 ? "kürzer" : "länger") als zuletzt"
     }
 
-    static func kg(_ v: Double) -> String {
-        v >= 1000 ? String(format: "%.1f t", v / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v)) kg"
+    private func list(_ title: String, _ rows: [UINode]) -> some View {
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            HomeSectionTitle(text: title)
+            RowCard(data: rows, id: \.uid) { r in
+                HStack(spacing: 12) {
+                    ExercisePicture(ex: r.str("ex") ?? "")
+                    LineRow(title: r.str("n") ?? "") {
+                        Text((r.str("v") ?? "").replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().fixedSize()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 
@@ -1293,27 +1274,23 @@ struct TrainingNote: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Trainingsnotiz").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Text(text ?? facts).font(.body).fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                if byAI {
-                    Label("Von deinem iPhone formuliert", systemImage: "sparkle").font(.caption).foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Fürs nächste Mal").font(.body.weight(.semibold))
+                Text(text ?? facts).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity)
+                if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(.tertiary).padding(.top, 2) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(TileBack())
             if let n = note {
                 let wd = Int(n.num("wd") ?? 0), wn = Int(n.num("wn") ?? 0), wr = Int(n.num("wr") ?? 0), st = Int(n.num("st") ?? 0)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Deine Woche").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        tile(wn > 0 ? "\(wd)/\(wn)" : "\(wd)", wd == 1 && wn <= 1 ? "Training" : "Trainings")
-                        tile("\(wr)", wr == 1 ? "Bestwert" : "Bestwerte")
-                        if st > 0 { tile("\(st)", st == 1 ? "Woche im Plan" : "Wochen am Stück") }
+                HomeSectionTitle(text: "Deine Woche")
+                TileGrid {
+                    ValueTile(value: "\(wd)", unit: wn > 0 ? "von \(wn)" : "", label: wd == 1 && wn <= 1 ? "Training" : "Trainings") {
+                        if wn > 0 { MeterBar(share: Double(wd) / Double(wn)) }
                     }
+                    if wr > 0 || st < 1 { ValueTile(value: "\(wr)", label: wr == 1 ? "Bestwert" : "Bestwerte") }
+                    else { ValueTile(value: "\(st)", label: st == 1 ? "Woche im Plan" : "Wochen am Stück") }
                 }
             }
         }
@@ -1326,17 +1303,6 @@ struct TrainingNote: View {
             }
         }
     }
-
-    private func tile(_ v: String, _ l: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(v).font(.title3.weight(.bold)).monospacedDigit().lineLimit(1).fixedSize()
-            Text(l).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
 }
 
 // MARK: - Anstrengung nach dem Training (Jonas 2026-12-09)
@@ -1347,35 +1313,23 @@ struct EffortPicker: View {
     let day: String
     let initial: Int?
     @EnvironmentObject var engine: GlowrepEngine
-    @State private var value: Int?
+    @State private var value = 0
+    // vier Worte stehen für 3, 6, 8 und 10 auf der Skala
+    private static let steps: [(Int, String)] = [(3, "Leicht"), (6, "Passend"), (8, "Schwer"), (10, "Am Limit")]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Wie anstrengend war es?").font(.subheadline.weight(.semibold))
-                Spacer()
-                if let v = value { Text(CoachRPE.word(v)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Wie anstrengend war es?").font(.body.weight(.semibold))
+            Picker("Wie anstrengend war es?", selection: Binding(get: { value }, set: { pick($0) })) {
+                ForEach(Self.steps, id: \.0) { Text($0.1).tag($0.0) }
             }
-            HStack(spacing: 4) {
-                ForEach(1...10, id: \.self) { i in
-                    Button { pick(i) } label: {
-                        Text("\(i)").font(.subheadline.weight(.bold)).monospacedDigit()
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .foregroundStyle(value == i ? Glow.onInk : Color.primary)
-                            .background(value == i ? Glow.ink : Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(i) von 10, \(CoachRPE.word(i))")
-                }
-            }
-            Text(value == nil ? "1 sehr leicht · 5 mittel · 10 maximal. celado rechnet damit deine Belastung genauer."
-                              : "Gespeichert. Deine Belastung für diesen Tag ist damit genauer.")
-                .font(.caption).foregroundStyle(.secondary)
+            .pickerStyle(.segmented)
+            Text(value == 0 ? "Damit rechnet celado deine Belastung genauer." : "Gespeichert, deine Belastung ist jetzt genauer.")
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .modifier(TileBack())
         .sensoryFeedback(.selection, trigger: value)
-        .onAppear { if value == nil { value = initial } }
+        .onAppear { if value == 0, let i = initial { value = i <= 4 ? 3 : i <= 6 ? 6 : i <= 8 ? 8 : 10 } }
     }
 
     private func pick(_ v: Int) {
@@ -1646,43 +1600,23 @@ struct VariantPicker: View {
         let cur = node.str("value")
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
-                    ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
-                        let v = o.str("v") ?? ""
-                        let on = v == cur
-                        Button {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            if !on { engine.set(node.str("act"), v) }
-                            dismiss()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ZStack {
-                                    Color(uiColor: .tertiarySystemFill)
-                                    if let img = thumbs[v] {
-                                        Image(uiImage: img).resizable().scaledToFill().accessibilityHidden(true)
-                                    } else {
-                                        Image(systemName: "figure.strengthtraining.traditional").symbolA11y("figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .frame(height: 112)
-                                .frame(maxWidth: .infinity)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                HStack(alignment: .top, spacing: 6) {
-                                    Text(o.str("label") ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                        .multilineTextAlignment(.leading).lineLimit(2)
-                                    Spacer(minLength: 0)
-                                    if on { Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").foregroundStyle(.green) }
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    PageSay(fact: "Welche Variante?", meaning: "Verlauf und Gewichte merkt sich celado für jede einzeln.")
+                    TileGrid {
+                        ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
+                            let v = o.str("v") ?? ""
+                            Button {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                if v != cur { engine.set(node.str("act"), v) }
+                                dismiss()
+                            } label: {
+                                PictureTile(title: o.str("label") ?? "", selected: v == cur) {
+                                    if let img = thumbs[v] { Image(uiImage: img).resizable().scaledToFill() }
+                                    else { Image(systemName: "figure.strengthtraining.traditional").font(.title).foregroundStyle(.tertiary) }
                                 }
                             }
-                            .padding(8)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .strokeBorder(on ? Color.green.opacity(0.7) : Color.clear, lineWidth: 2)
-                            }
+                            .buttonStyle(TilePress())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 .padding(16)
@@ -1715,140 +1649,25 @@ struct SummaryMuscles: View {
     let node: UINode
     @AppStorage(MuscleFigure.key) private var figure = "auto"
 
-    static let map: [String: String] = [
-        "chest": "chest", "delt": "delt", "rdelt": "delt", "bi": "bi", "tri": "tri", "abs": "abs", "oblique": "abs",
-        "lat": "back", "upback": "back", "ltrap": "back", "erector": "erector", "glute": "glute",
-        "quad": "quad", "adduct": "quad", "ham": "ham", "calf": "calf",
-    ]
-    static let names: [String: String] = [
-        "chest": "Brust", "delt": "Schultern", "bi": "Bizeps", "tri": "Trizeps", "back": "Rücken", "erector": "Unterer Rücken",
-        "abs": "Bauch", "glute": "Po", "quad": "Oberschenkel", "ham": "Beinbeuger", "calf": "Waden",
-    ]
-    static let order = ["chest", "delt", "back", "bi", "tri", "abs", "erector", "glute", "quad", "ham", "calf"]
-    static let light = Color(red: 1, green: 0.72, blue: 0.52)
-
     var body: some View {
-        let main = Set(node.strings("main").compactMap { Self.map[$0] })
-        let help = Set(node.strings("help").compactMap { Self.map[$0] }).subtracting(main)
-        let sex = MuscleFigure.resolve(figure)
-        if !main.isEmpty || !help.isEmpty {
-            HStack(alignment: .center, spacing: 14) {
-                ZStack {
-                    Image("mr_\(sex)_body_base").resizable().scaledToFit()
-                    ForEach(Self.order.filter { help.contains($0) }, id: \.self) { g in
-                        Image("mr_\(sex)_body_\(g)_l").resizable().scaledToFit()
-                    }
-                    ForEach(Self.order.filter { main.contains($0) }, id: \.self) { g in
-                        Image("mr_\(sex)_body_\(g)_o").resizable().scaledToFit()
-                    }
-                }
-                .padding(6)
-                .frame(width: 150, height: 196)
-                .background(RadialGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .tertiarySystemFill)], center: .center, startRadius: 20, endRadius: 140),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Trainierte Muskeln").font(.headline)
-                    group("Hauptarbeit", .orange, main)
-                    group("Haben mitgeholfen", Self.light, help)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(12)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        let main = ids("main"), help = ids("help").subtracting(main)
+        // Hauptarbeit dunkel, mitgeholfen heller, wie auf der Seite Muskel-Erholung
+        let groups: [MuscleGroupRecovery] = MuscleRecoveryData.order.compactMap { id, name, _ in
+            guard main.contains(id) || help.contains(id) else { return nil }
+            return MuscleGroupRecovery(id: id, name: name, pct: main.contains(id) ? 0 : 60, hours: 0, trained: true)
         }
-    }
-
-    @ViewBuilder private func group(_ title: String, _ color: Color, _ ids: Set<String>) -> some View {
-        if !ids.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    // Form statt nur Farbton: voll = Hauptarbeit, Ring = mitgeholfen (KI-Tester: zwei Gelbtöne kaum zu unterscheiden)
-                    if title == "Hauptarbeit" { Circle().fill(color).frame(width: 9, height: 9) }
-                    else { Circle().strokeBorder(Color.orange, lineWidth: 2).background(Circle().fill(color.opacity(0.5))).frame(width: 9, height: 9) }
-                    Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                // Ein Muskel je Zeile: in einer Zeile trennte iOS „Ober-schenkel“ (KI-Tester 2026-12-24)
-                ForEach(Self.order.filter { ids.contains($0) }.compactMap { Self.names[$0] }, id: \.self) { n in
-                    Text(n).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
-                }
+        let top: [String] = groups.filter { $0.pct == 0 }.map(\.name), side: [String] = groups.filter { $0.pct > 0 }.map(\.name)
+        if !groups.isEmpty {
+            PictureTile(title: top.isEmpty ? "Muskeln" : top.prefix(3).joined(separator: ", "),
+                        sub: side.isEmpty ? "" : "Dazu " + side.prefix(3).joined(separator: ", "), height: 172) {
+                MuscleBodyMap(groups: groups, sex: MuscleFigure.resolve(figure))
             }
         }
     }
-}
 
-// MARK: - Zusammenfassung: Vergleich zum letzten gleichen Trainingstag als Balken (heute gegen damals)
-
-struct SummaryCompare: View {
-    let node: UINode
-
-    var body: some View {
-        if let c = node.node("cmp") {
-            let vol = node.num("vol") ?? 0, sets = node.num("sets") ?? 0, min = node.num("min") ?? 0
-            let pVol = c.num("vol") ?? 0, pSets = c.num("sets") ?? 0, pMin = c.num("min") ?? 0
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Im Vergleich").font(.headline)
-                    Spacer()
-                    Text("zum \(c.str("date") ?? "letzten Mal")").font(.subheadline).foregroundStyle(.secondary)
-                }
-                row("Volumen", now: vol, then: pVol, text: SummaryHead.kg(vol), thenText: SummaryHead.kg(pVol),
-                    delta: vol == pVol ? "gleich" : "\(vol > pVol ? "+" : "−")\(SummaryHead.kg(abs(vol - pVol)))", good: vol >= pVol)
-                row("Sätze", now: sets, then: pSets, text: "\(Int(sets))", thenText: "\(Int(pSets))",
-                    delta: sets == pSets ? "gleich" : "\(sets > pSets ? "+" : "−")\(Int(abs(sets - pSets)))", good: sets >= pSets)
-                if abs(min - pMin) >= 2 {
-                    // kürzer ist weder gut noch schlecht: neutral
-                    row("Dauer", now: min, then: pMin, text: SummaryHead.hm(min), thenText: SummaryHead.hm(pMin),
-                        delta: "\(Int(abs(min - pMin).rounded())) min \(min < pMin ? "kürzer" : "länger")", good: nil)
-                }
-                let ups = c.list("ups")
-                if !ups.isEmpty {
-                    Divider()
-                    Label("Gesteigert", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
-                    ForEach(Array(ups.prefix(4).enumerated()), id: \.offset) { _, u in
-                        HStack {
-                            Text(u.str("n") ?? "").font(.subheadline)
-                            Spacer()
-                            Text(u.str("v") ?? "").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(.green)
-                        }
-                    }
-                    if ups.count > 4 { Text("und \(ups.count - 4) weitere").font(.footnote).foregroundStyle(.secondary) }
-                }
-            }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-    }
-
-    private func row(_ title: String, now: Double, then: Double, text: String, thenText: String, delta: String, good: Bool?) -> some View {
-        let top = max(now, then, 0.0001)
-        let tint: Color = good == nil ? .secondary : (good! ? .green : .orange)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(delta).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(tint)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(tint.opacity(0.12), in: Capsule())
-            }
-            bar("Heute", text, now / top, Glow.ink)
-            bar(nil, thenText, then / top, Color(uiColor: .systemGray3))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): heute \(text), damals \(thenText), \(delta)")
-    }
-
-    private func bar(_ label: String?, _ value: String, _ f: Double, _ color: Color) -> some View {
-        HStack(spacing: 8) {
-            GeometryReader { g in
-                Capsule().fill(color).frame(width: max(6, g.size.width * f), height: 8)
-                    .frame(maxHeight: .infinity, alignment: .center)
-            }
-            .frame(height: 10)
-            Text(value).font(.caption.weight(label == nil ? .regular : .semibold)).monospacedDigit()
-                .foregroundStyle(label == nil ? Color.secondary : Color.primary)
-                .frame(width: 64, alignment: .trailing)
-        }
+    private func ids(_ key: String) -> Set<String> {
+        let raw: [String] = node.strings(key)
+        return Set(MuscleRecoveryData.order.filter { o in o.2.contains { raw.contains($0) } }.map { $0.0 })
     }
 }
 

@@ -8,19 +8,24 @@ import FoundationModels
 // Zeit wählen → Vorschlag → „Für heute übernehmen“. Nur für heute, der Plan bleibt. Das geplante Training fällt
 // diese Woche weg. Logik und Speichern in index.html (window.GW_TODAY), Frag celado nutzt denselben Weg.
 
-struct TodayGroup: Identifiable, Hashable { let id: String; let label: String; let sub: String }
+struct TodayGroup: Identifiable, Hashable { let id: String; let label: String; let part: HomeSculpture; let muscles: [String] }
 
 enum TodayAlt {
-    // gleiche IDs und Texte wie TODAY_G in index.html (Kachel-Reihenfolge)
+    // gleiche IDs und Namen wie TODAY_G in index.html
     static let groups: [TodayGroup] = [
-        TodayGroup(id: "chest", label: "Brust", sub: ""), TodayGroup(id: "back", label: "Rücken", sub: ""),
-        TodayGroup(id: "shoulders", label: "Schultern", sub: ""), TodayGroup(id: "arms", label: "Arme", sub: "Bizeps, Trizeps"),
-        TodayGroup(id: "legs", label: "Beine", sub: "Oberschenkel, Waden"), TodayGroup(id: "glutes", label: "Po", sub: ""),
-        TodayGroup(id: "core", label: "Bauch", sub: ""), TodayGroup(id: "full", label: "Ganzer Körper", sub: "")]
+        TodayGroup(id: "full", label: "Ganzer Körper", part: .ganz, muscles: []),
+        TodayGroup(id: "chest", label: "Brust", part: .brust, muscles: ["chest"]),
+        TodayGroup(id: "back", label: "Rücken", part: .ruecken, muscles: ["back", "erector"]),
+        TodayGroup(id: "shoulders", label: "Schultern", part: .schulter, muscles: ["delt"]),
+        TodayGroup(id: "arms", label: "Arme", part: .arm, muscles: ["bi", "tri"]),
+        TodayGroup(id: "legs", label: "Beine", part: .bein, muscles: ["quad", "ham", "calf"]),
+        TodayGroup(id: "glutes", label: "Po", part: .beine, muscles: ["glute"]),
+        TodayGroup(id: "core", label: "Bauch", part: .bauch, muscles: ["abs"])]
     static let minutes = [20, 30, 45, 60, 75]
 
-    static func js(_ groups: [String], _ min: Int) -> String {
-        "[" + groups.map { jsString($0) }.joined(separator: ",") + "],\(min)"
+    static func js(_ groups: [String], _ min: Int, _ skip: [String]) -> String {
+        func list(_ l: [String]) -> String { "[" + l.map { jsString($0) }.joined(separator: ",") + "]" }
+        return "\(list(groups)),\(min),\(list(skip))"
     }
 
     struct State { var can = false, active = false, undo = false, title = "", from = "", min = 60 }
@@ -32,12 +37,12 @@ enum TodayAlt {
                      min: (o["min"] as? NSNumber)?.intValue ?? 60)
     }
 
-    @MainActor static func preview(_ engine: GlowrepEngine, _ groups: [String], _ min: Int) async -> TodayPreview? {
-        TodayPreview(await engine.json("GW_TODAY.preview(\(js(groups, min)))") as? [String: Any])
+    @MainActor static func preview(_ engine: GlowrepEngine, _ groups: [String], _ min: Int, skip: [String] = []) async -> TodayPreview? {
+        TodayPreview(await engine.json("GW_TODAY.preview(\(js(groups, min, skip)))") as? [String: Any])
     }
 
-    @MainActor static func apply(_ engine: GlowrepEngine, _ groups: [String], _ min: Int) async -> Bool {
-        await engine.json("GW_TODAY.apply(\(js(groups, min)))") as? Bool ?? false
+    @MainActor static func apply(_ engine: GlowrepEngine, _ groups: [String], _ min: Int, skip: [String] = []) async -> Bool {
+        await engine.json("GW_TODAY.apply(\(js(groups, min, skip)))") as? Bool ?? false
     }
 
     @MainActor static func thumbs(_ engine: GlowrepEngine, _ ids: [String]) async -> [String: UIImage] {
@@ -49,7 +54,7 @@ enum TodayAlt {
 }
 
 struct TodayPreview {
-    struct Ex: Identifiable { let id: String; let name: String; let sets: Int; let reps: String; let group: String; let ss: String; let last: String }
+    struct Ex: Identifiable { let id: String; let name: String; let sets: Int; let plan: String; let kg: String; let group: String; let ss: String }
     var title = "", from = "", min = 60
     var groups: [String] = []
     var ex: [Ex] = []
@@ -62,7 +67,7 @@ struct TodayPreview {
         groups = o["groups"] as? [String] ?? []
         ex = (o["ex"] as? [[String: Any]] ?? []).map {
             Ex(id: $0["id"] as? String ?? "", name: $0["n"] as? String ?? "", sets: ($0["sets"] as? NSNumber)?.intValue ?? 3,
-               reps: $0["reps"] as? String ?? "", group: $0["g"] as? String ?? "", ss: $0["ss"] as? String ?? "", last: $0["last"] as? String ?? "")
+               plan: $0["plan"] as? String ?? "", kg: $0["kg"] as? String ?? "", group: $0["g"] as? String ?? "", ss: $0["ss"] as? String ?? "")
         }
         if ex.isEmpty { return nil }
     }
@@ -80,44 +85,35 @@ struct TodayPreviewList: View {
         let shown = limit.map { Array(p.ex.prefix($0)) } ?? p.ex
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, e in
-                if i > 0 { Divider().padding(.leading, 54) }
                 HStack(spacing: 12) {
-                    ExerciseThumb(image: thumbs[e.id], size: 42)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(e.name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                        Text(line(e)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    ExerciseThumb(image: thumbs[e.id])
+                    LineRow(title: e.name, sub: e.ss.isEmpty ? e.plan : e.plan + ", im Wechsel") {
+                        if !e.kg.isEmpty { Text("\(e.kg)\u{00A0}kg").monospacedDigit().fixedSize() }
                     }
-                    Spacer(minLength: 8)
-                    Text(e.group).font(.caption.weight(.semibold)).foregroundStyle(Glow.onSoft)
-                        .lineLimit(1).fixedSize()
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Glow.soft, in: Capsule())
                 }
-                .padding(.vertical, 8)
+                .overlay(alignment: .top) { if i > 0 { Divider() } }
                 .accessibilityElement(children: .combine)
             }
             if let l = limit, p.ex.count > l {
                 Text(p.ex.count - l == 1 ? "und 1 weitere" : "und \(p.ex.count - l) weitere")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
+                    .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6)
             }
         }
     }
-
-    private func line(_ e: TodayPreview.Ex) -> String {
-        var s = "\(e.sets) × \(e.reps)"
-        if !e.ss.isEmpty { s += ", Supersatz" }
-        if !e.last.isEmpty { s += ", \(e.last)" }
-        return s
-    }
 }
 
+// Zwei Schritte: worauf, dann wie lange. Der Vorschlag steht sofort da und ändert sich mit der Zeit.
 struct TodayAltSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+    @StateObject private var muscles = MuscleRecoveryData()
     @State private var picked: Set<String> = []
     @State private var min = 60
     @State private var from = ""
-    @State private var preview: TodayPreview? = nil
+    @State private var second = false
+    @State private var preview: TodayPreview?
+    @State private var skip: [String] = []
     @State private var thumbs: [String: UIImage] = [:]
     @State private var busy = false
     @State private var failed = false
@@ -127,84 +123,81 @@ struct TodayAltSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if let p = preview { result(p) } else { choose }
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    if second { result } else { choose }
+                }
+                .padding(16)
+                .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if preview == nil { Button("Abbrechen") { dismiss() } }
-                    else { Button("Zurück") { withAnimation(.smooth) { preview = nil } } }
+                if second {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { withAnimation(.smooth) { second = false } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                    }
+                } else {
+                    SheetClose { dismiss() }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    Task { if let p = preview { await apply(p) } else { await build() } }
-                } label: {
-                    Text(preview == nil ? "Training erstellen" : "Für heute übernehmen")
-                        .font(.headline).frame(maxWidth: .infinity).frame(minHeight: 30)
+                Button(second ? "Training starten" : "Weiter") {
+                    if second { Task { await apply(start: true) } } else { skip = []; preview = nil; withAnimation(.smooth) { second = true } }
                 }
-                .glowStyle(prominent: true, floating: true)
-                .disabled(busy || picked.isEmpty)
-                .padding(.horizontal, 20).padding(.bottom, 8)
+                .buttonStyle(NowPrimaryStyle())
+                .disabled(busy || picked.isEmpty || second && preview == nil)
+                .padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56) }
         .task {
             let st = await TodayAlt.state(engine)
             min = st.min
             from = st.from
+            await muscles.load(engine)
         }
+        .task(id: "\(second)|\(min)|\(skip.joined())") { if second { await build() } }
         .sensoryFeedback(.selection, trigger: picked)
     }
 
-    private var choose: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Was willst du heute trainieren?").font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                Text("Nur für heute. Dein Plan bleibt, wie er ist.").font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(TodayAlt.groups) { g in tile(g) }
-            }
-            Text("Wie viele Minuten hast du?").font(.headline).padding(.top, 8)
-            Picker("Zeit", selection: $min) {
-                ForEach(TodayAlt.minutes, id: \.self) { m in Text(m == 75 ? "75+" : "\(m)").tag(m).accessibilityLabel(m == 75 ? "75 Minuten oder mehr" : "\(m) Minuten") }
-            }
-            .pickerStyle(.segmented)
-            Text("Vorbelegt mit deiner üblichen Zeit.").font(.footnote).foregroundStyle(.secondary)
-            if failed {
-                Text("Das hat gerade nicht geklappt. Versuch es bitte noch einmal.").font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    // MARK: Worauf
 
-    private func tile(_ g: TodayGroup) -> some View {
-        let on = picked.contains(g.id)
-        return Button { toggle(g.id) } label: {
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(g.label).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !g.sub.isEmpty {
-                        Text(g.sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var choose: some View {
+        PageSay(fact: "Worauf hast du Lust?", meaning: tired)
+        TileGrid {
+            ForEach(TodayAlt.groups) { g in
+                Button { toggle(g.id) } label: {
+                    PictureTile(title: g.label, sub: state(g), selected: picked.contains(g.id)) {
+                        Image(g.part.image(MuscleFigure.resolve(figure))).resizable().scaledToFit().padding(.vertical, 8)
                     }
                 }
-                Spacer(minLength: 4)
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(on ? Glow.ink : Color.secondary.opacity(0.5))
-                    .accessibilityHidden(true)
+                .buttonStyle(TilePress())
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Glow.ink : .clear, lineWidth: 2))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        RowCard(data: ["In Worten beschreiben"], id: \.self) { t in
+            Button {
+                leave(.ask(""))
+            } label: { LineRow(title: t, sub: "Zum Beispiel: heute lieber kurz und nur Arme", symbol: "text.bubble", chevron: true) }
+            .buttonStyle(.plain)
+        }
+        SmallPrint("Gilt nur für heute, dein Plan bleibt, wie er ist.")
+    }
+
+    private var tired: String {
+        let l: [String] = TodayAlt.groups.filter { !$0.muscles.isEmpty && !ready($0) }.map(\.label)
+        if l.isEmpty { return muscles.loaded ? "Deine Muskeln sind bereit." : "" }
+        if l.count > 3 { return "Vieles ist noch müde." }
+        let many: Bool = l.count > 1 || ["Schultern", "Arme", "Beine"].contains(l[0])
+        return "\(MuscleRecoveryData.list(l)) \(many ? "sind" : "ist") noch müde."
+    }
+
+    private func ready(_ g: TodayGroup) -> Bool {
+        muscles.groups.filter { g.muscles.contains($0.id) }.allSatisfy { $0.level == .ready }
+    }
+
+    private func state(_ g: TodayGroup) -> String {
+        if g.muscles.isEmpty { return "Von allem etwas" }
+        return !muscles.loaded ? " " : ready(g) ? "Bereit" : "Noch müde"
     }
 
     // „Ganzer Körper“ schließt die anderen aus und umgekehrt
@@ -214,44 +207,54 @@ struct TodayAltSheet: View {
         if id == "full" { picked = ["full"] } else { picked.remove("full"); picked.insert(id) }
     }
 
-    private func result(_ p: TodayPreview) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Dein Training für heute").font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                Text("\(p.title), etwa \(p.min) Minuten.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if !p.from.isEmpty {
-                    Text("Dein geplantes Training „\(p.from)“ fällt diese Woche dafür weg.")
-                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+    // MARK: Wie lange
+
+    @ViewBuilder private var result: some View {
+        let n: Int = preview?.ex.count ?? 0
+        PageSay(fact: "Wie viel Zeit hast du?", meaning: preview.map { "\($0.title), \(n == 1 ? "eine Übung" : CountWord.of(n) + " Übungen")." } ?? "")
+        Picker("Zeit", selection: $min) {
+            ForEach(TodayAlt.minutes, id: \.self) { m in
+                Text(m == 75 ? "75+" : "\(m)").tag(m).accessibilityLabel(m == 75 ? "75 Minuten oder mehr" : "\(m) Minuten")
             }
-            TodayPreviewList(p: p, thumbs: thumbs)
-                .padding(.horizontal, 14).padding(.vertical, 4)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            Text("Übungen tauschen kannst du danach wie immer in der Übung.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .pickerStyle(.segmented)
+        SmallPrint("Minuten")
+        if let p = preview {
+            TodayPreviewList(p: p, thumbs: thumbs)
+                .padding(.horizontal, 16)
+                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            Button("Neu mischen") { skip = p.ex.map(\.id) }.buttonStyle(PlainLinkStyle())
+            Button("Nur eintragen, später starten") { Task { await apply(start: false) } }.buttonStyle(PlainLinkStyle())
+            if !p.from.isEmpty { SmallPrint("\(p.from) fällt diese Woche dafür weg.") }
+        }
+        if failed { SmallPrint("Das hat gerade nicht geklappt. Versuch es bitte noch einmal.") }
     }
 
     private func build() async {
         busy = true
         defer { busy = false }
-        guard let p = await TodayAlt.preview(engine, order, min) else { failed = true; return }
+        guard let p = await TodayAlt.preview(engine, order, min, skip: skip), !Task.isCancelled else { if !Task.isCancelled { failed = true }; return }
+        failed = false
         withAnimation(.smooth) { preview = p }
-        thumbs = await TodayAlt.thumbs(engine, p.ex.map(\.id))
+        let t = await TodayAlt.thumbs(engine, p.ex.map(\.id))
+        thumbs.merge(t) { _, new in new }
     }
 
-    private func apply(_ p: TodayPreview) async {
+    private func apply(start: Bool) async {
+        guard let p = preview else { return }
         busy = true
         defer { busy = false }
-        if await TodayAlt.apply(engine, p.groups, p.min) {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            dismiss()
-        } else {
-            failed = true
-            withAnimation(.smooth) { preview = nil }
+        guard await TodayAlt.apply(engine, p.groups, p.min, skip: skip) else { failed = true; return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if start { leave(.train) } else { dismiss() }
+    }
+
+    // Erst dieses Blatt schließen, dann das nächste öffnen, sonst zeigt iOS keines von beiden
+    private func leave(_ to: CeladoRoute.Target) {
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            CeladoRoute.shared.go(to)
         }
     }
 }

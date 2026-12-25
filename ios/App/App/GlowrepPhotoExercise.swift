@@ -59,13 +59,10 @@ struct PhotoExerciseSheet: View {
                 }
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Übung per Foto")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { CeladoAI.warm() }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { PhotoExerciseFlow.shared.finish(nil) }
-                }
+                SheetClose { PhotoExerciseFlow.shared.finish(nil) }
             }
         }
         .fullScreenCover(isPresented: $showCamera) {
@@ -91,65 +88,38 @@ struct PhotoExerciseSheet: View {
 
     private var start: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Fotografiere ein Gerät im Studio oder sein Schild. Auch ein Screenshot einer Übung geht.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                PageSay(fact: "Welches Gerät ist frei?", meaning: "Fotografiere es oder sein Schild, celado zeigt passende Übungen.")
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    choice("camera", "Foto aufnehmen") { showCamera = true }
+                    Button { showCamera = true } label: { Label("Foto aufnehmen", systemImage: "camera") }.buttonStyle(NowPrimaryStyle())
                 }
-                PhotosPicker(selection: $item, matching: .images) {
-                    choiceLabel("photo.on.rectangle", "Aus Fotos wählen")
-                }
-                .buttonStyle(.plain)
-                Label {
-                    Text("Das Foto bleibt auf deinem iPhone und wird nicht gespeichert.").fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "lock").symbolA11y("lock")
-                }
-                .font(.footnote).foregroundStyle(.secondary)
-                .padding(.top, 4)
+                PhotosPicker(selection: $item, matching: .images) { Text("Aus Fotos wählen") }.buttonStyle(SoftButtonStyle())
+                SmallPrint("Dein Foto bleibt auf dem iPhone und wird nicht gespeichert. Auch ein Screenshot einer Übung geht.")
             }
             .padding(16)
+            .readableWidth()
         }
-    }
-
-    private func choice(_ sf: String, _ title: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { choiceLabel(sf, title) }.buttonStyle(.plain)
-    }
-
-    private func choiceLabel(_ sf: String, _ title: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: sf).symbolA11y(sf).font(.title3).frame(width: 28)
-            Text(title).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 60)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contentShape(Rectangle())
     }
 
     // MARK: Erkennen
 
     private var busy: some View {
-        VStack(spacing: 18) {
-            thumb(160)
-            ProgressView().controlSize(.large)
-            Text("Dein iPhone erkennt das Gerät").font(.headline).multilineTextAlignment(.center)
+        ScrollView {
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                PageSay(fact: "Einen Moment.", meaning: "Dein iPhone erkennt das Gerät.")
+                photo.overlay { ProgressView().controlSize(.large).tint(.white) }
+            }
+            .padding(16)
+            .readableWidth()
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder private func thumb(_ h: CGFloat) -> some View {
-        if let image {
-            Image(uiImage: image).resizable().scaledToFill()
-                .frame(width: h * 0.78, height: h)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .accessibilityHidden(true)
-        }
+    private var photo: some View {
+        Color.clear.frame(height: 210)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            .modifier(TileBack(inset: 6))
+            .accessibilityHidden(true)
     }
 
     private func recognize(_ img: UIImage) async {
@@ -179,8 +149,8 @@ struct PhotoExerciseSheet: View {
         let sure = r?["sure"] as? Bool ?? false
         let name = (seen?["name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let sign = (seen?["sign"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        headline = sure ? (name.isEmpty ? "Erkannt" : "\(name) erkannt") : "Das könnte es sein"
-        detail = [sign.isEmpty ? nil : "Schild „\(sign)“", (q["cats"] as? [String] ?? []).first].compactMap { $0 }.joined(separator: " · ")
+        headline = sure && !name.isEmpty ? "Erkannt: \(name)." : sure ? "Erkannt." : "Das könnte es sein."
+        detail = sign.isEmpty ? "" : "Auf dem Schild steht „\(sign)“."
         UINotificationFeedbackGenerator().notificationOccurred(list.isEmpty ? .warning : .success)
         withAnimation { phase = list.isEmpty ? .none : .result }
     }
@@ -188,98 +158,53 @@ struct PhotoExerciseSheet: View {
     // MARK: Vorschläge
 
     private var result: some View {
-        List {
-            Section {
-                HStack(alignment: .top, spacing: 14) {
-                    thumb(96)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(headline).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        if !detail.isEmpty {
-                            Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        if !CeladoAI.available {
-                            Text("Nur Schrift erkannt. Mit Apple Intelligence erkennt dein iPhone auch Geräte ohne Schild.")
-                                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                PageSay(fact: headline, meaning: hits.count == 1 ? "Diese Übung geht damit." : "Diese Übungen gehen damit.")
+                photo
+                if !detail.isEmpty { SmallPrint(detail) }
+                RowCard(hits) { row($0) }
+                Button("Neues Foto") { withAnimation { phase = .start; hits = [] } }.buttonStyle(PlainLinkStyle())
+                Button("Selbst suchen") { PhotoExerciseFlow.shared.finish(nil) }.buttonStyle(PlainLinkStyle())
+                if !CeladoAI.available {
+                    SmallPrint("Nur Schrift erkannt. Mit Apple Intelligence erkennt dein iPhone auch Geräte ohne Schild.")
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
-            if let best = hits.first {
-                Section("Passt am besten") { row(best) }
-            }
-            if hits.count > 1 {
-                Section("Ähnlich") { ForEach(hits.dropFirst()) { row($0) } }
-            }
-            Section {
-                Button { withAnimation { phase = .start; hits = [] } } label: {
-                    Label("Neues Foto", systemImage: "camera")
-                }
-                Button("Nicht dabei? Selbst suchen") { PhotoExerciseFlow.shared.finish(nil) }
-            }
+            .padding(16)
+            .readableWidth()
         }
-        .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let id = chosen, let h = hits.first(where: { $0.id == id }) {
-                Button { PhotoExerciseFlow.shared.finish(h.id) } label: {
-                    Text("\(h.n) hinzufügen")
-                        .font(.body.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color.primary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-            }
+            Button("Zum Training hinzufügen") { if let id = chosen { PhotoExerciseFlow.shared.finish(id) } }
+                .buttonStyle(NowPrimaryStyle())
+                .disabled(chosen == nil)
+                .padding(.horizontal, 16).padding(.vertical, 8)
         }
     }
 
     private func row(_ h: PhotoHit) -> some View {
         Button { chosen = h.id; UISelectionFeedbackGenerator().selectionChanged() } label: {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(h.n).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                    if !h.g.isEmpty {
-                        Text(h.g).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 8)
-                Image(systemName: chosen == h.id ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(chosen == h.id ? Color.accentColor : Color.secondary.opacity(0.5))
-                    .accessibilityHidden(true)
+                ExercisePicture(ex: h.id)
+                LineRow(title: h.n, sub: h.g) { PickMark(on: chosen == h.id) }
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(chosen == h.id ? .isSelected : [])
     }
 
     // MARK: Nichts gefunden
 
     private var nothing: some View {
-        VStack(spacing: 16) {
-            thumb(140)
-            Text("Keine passende Übung gefunden").font(.headline).multilineTextAlignment(.center)
-            Text("Versuch ein Foto, auf dem das ganze Gerät oder sein Schild zu sehen ist, oder such die Übung selbst.")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { withAnimation { phase = .start } } label: {
-                Label("Neues Foto", systemImage: "camera").frame(maxWidth: .infinity, minHeight: 44)
+        ScrollView {
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                PageSay(fact: "Das habe ich nicht erkannt.", meaning: "Am besten ist das ganze Gerät oder sein Schild zu sehen.")
+                photo
+                Button("Neues Foto") { withAnimation { phase = .start } }.buttonStyle(NowPrimaryStyle())
+                Button("Selbst suchen") { PhotoExerciseFlow.shared.finish(nil) }.buttonStyle(PlainLinkStyle())
             }
-            .buttonStyle(.bordered)
-            Button("Selbst suchen") { PhotoExerciseFlow.shared.finish(nil) }
-                .frame(minHeight: 44)
+            .padding(16)
+            .readableWidth()
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

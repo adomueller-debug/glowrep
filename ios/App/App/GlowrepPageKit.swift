@@ -593,3 +593,60 @@ struct ExercisePicture: View {
             }
     }
 }
+
+// Auswahl rechts in einer Zeile: Haken im gefüllten Kreis oder leerer Kreis
+struct PickMark: View {
+    let on: Bool
+    var body: some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(.title2)
+            .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+            .accessibilityHidden(true)
+    }
+}
+
+// Kapsel zum Antippen, gewählt in Schieferblau
+struct ChoicePill: View {
+    let title: String
+    var on = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Glow.onInk : Color.primary)
+                .fixedSize()
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(on ? Glow.ink : HomeTile.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(TilePress())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// Graues Strichsymbol vor Zeilen in Einstellungen und Listen
+struct LineSymbol: View {
+    let name: String
+    var body: some View {
+        Image(systemName: name).font(.system(size: 18, weight: .regular)).foregroundStyle(.secondary).frame(width: 28).accessibilityHidden(true)
+    }
+}
+
+// Löschen und Entfernen: gleiche Form wie der Zweitknopf, rote Schrift
+struct DangerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline).foregroundStyle(.red).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Color.red.opacity(0.1), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+// Zwei Knopf-Stile in einem Ausdruck
+struct AnyButtonStyle: ButtonStyle {
+    private let make: @MainActor (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ s: S) { make = { AnyView(s.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}

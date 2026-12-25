@@ -19,6 +19,10 @@ struct PainSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @StateObject private var rec = VoiceRecorder()
+    @State private var spots: [String] = []          // gewählte Stellen (Schlüssel aus painAreas)
+    @State private var names: [[String]] = []        // alle Stellen: Schlüssel, Name
+    @State private var strength = 0                  // 0 leicht, 1 mittel, 2 stark
+    @State private var words = false                 // lieber in eigenen Worten
     @State private var text = ""
     @State private var result: PainResult?
     @State private var busy = false
@@ -28,135 +32,141 @@ struct PainSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
                     if let r = result { output(r) } else { input }
                 }
-                .padding(20)
+                .padding(16)
+                .readableWidth()
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Beschwerden")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(result == nil ? "Abbrechen" : "Fertig") { rec.stop(); dismiss() } }
-            }
+            .toolbar { SheetClose { rec.stop(); dismiss() } }
             .safeAreaInset(edge: .bottom) {
-                if result == nil {
-                    Button(busy ? "Wird geprüft …" : "Prüfen") { rec.stop(); Task { await check() } }
-                        .buttonStyle(NowPrimaryStyle())
-                        .disabled(busy || current.isEmpty)
-                        .padding(.horizontal, 20).padding(.bottom, 8)
+                Button(result != nil ? "Fertig" : busy ? "Einen Moment" : "Übungen prüfen") {
+                    rec.stop()
+                    if result != nil { dismiss() } else { Task { await check() } }
                 }
+                .buttonStyle(NowPrimaryStyle())
+                .disabled(result == nil && (busy || current.isEmpty && spots.isEmpty))
+                .padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
-        .onAppear { CeladoAI.warm() }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56) }
+        .task {
+            CeladoAI.warm()
+            names = await engine.json("painAreas()") as? [[String]] ?? []
+        }
         .onDisappear { rec.stop() }
+        .sensoryFeedback(.selection, trigger: spots)
     }
 
-    private var current: String { (rec.listening ? rec.text : text).trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var current: String { words ? (rec.listening ? rec.text : text).trimmingCharacters(in: .whitespacesAndNewlines) : "" }
+    private func name(_ k: String) -> String { names.first { $0.first == k }?.last ?? "" }
+    private func toggle(_ k: String) {
+        if let i = spots.firstIndex(of: k) { spots.remove(at: i) } else { spots = Array((spots + [k]).suffix(3)) }
+    }
 
-    private var input: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Was tut weh?").font(.system(.title, weight: .semibold))
-            Text("Beschreib es in deinen Worten, zum Beispiel „Schulter zwickt beim Drücken“ oder „unterer Rücken seit dem Kreuzheben“.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            HStack(alignment: .top, spacing: 10) {
-                TextField("Beschreibung", text: rec.listening ? $rec.text : $text, axis: .vertical)
-                    .font(.title3)
-                    .lineLimit(3...6)
-                    .focused($focus)
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Button {
-                    if rec.listening { rec.stop(); text = rec.text } else { focus = false; Task { await rec.start(hints: []) } }
-                } label: {
-                    Image(systemName: rec.listening ? "stop.fill" : "mic.fill").font(.headline).frame(width: 30, height: 30)
-                }
-                .glowStyle(prominent: rec.listening)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel(rec.listening ? "Aufnahme beenden" : "Sprechen")
+    @ViewBuilder private var input: some View {
+        PageSay(fact: "Wo tut es weh?", meaning: "celado zeigt dann, was die Stelle belastet und was heute besser geht.")
+        PainBody(spots: spots, tap: toggle)
+        FlowLayout(spacing: 8) {
+            ForEach(spots, id: \.self) { k in ChoicePill(title: name(k), on: true) { toggle(k) }.accessibilityHint("Entfernt die Stelle") }
+            Menu {
+                ForEach(names, id: \.self) { n in Button(n.last ?? "") { if !spots.contains(n[0]) { toggle(n[0]) } } }
+            } label: {
+                Label("Aus Liste wählen", systemImage: "plus").font(.subheadline).foregroundStyle(.primary).fixedSize()
+                    .padding(.horizontal, 16).frame(height: 44).background(HomeTile.card, in: Capsule())
             }
-            if let p = rec.problem { Text(p).font(.footnote).foregroundStyle(.secondary) }
+            if !words { ChoicePill(title: "In eigenen Worten") { words = true; focus = true } }
         }
-        .onAppear { focus = true }
+        if words { ownWords }
+        HomeSectionTitle(text: "Wie stark?")
+        Picker("Wie stark?", selection: $strength) {
+            Text("Leicht").tag(0)
+            Text("Mittel").tag(1)
+            Text("Stark").tag(2)
+        }
+        .pickerStyle(.segmented)
+        SmallPrint("Bei starkem oder neuem Schmerz bitte aufhören und ärztlich abklären lassen.")
+    }
+
+    @ViewBuilder private var ownWords: some View {
+        HStack(alignment: .top, spacing: 10) {
+            TextField("Zum Beispiel: Schulter zwickt beim Drücken", text: rec.listening ? $rec.text : $text, axis: .vertical)
+                .lineLimit(2...5)
+                .focused($focus)
+                .padding(.vertical, 11)
+            Button {
+                if rec.listening { rec.stop(); text = rec.text } else { focus = false; Task { await rec.start(hints: []) } }
+            } label: {
+                Image(systemName: rec.listening ? "stop.fill" : "mic").font(.headline).foregroundStyle(Glow.onSoft)
+                    .frame(width: 44, height: 44).background(Glow.soft, in: Circle()).contentShape(Circle())
+            }
+            .buttonStyle(TilePress())
+            .accessibilityLabel(rec.listening ? "Aufnahme beenden" : "Sprechen")
+        }
+        .modifier(TileBack(inset: 12))
         .onChange(of: rec.listening) { _, on in if !on && !rec.text.isEmpty { text = rec.text } }
+        if let p = rec.problem { SmallPrint(p) }
     }
 
     @ViewBuilder private func output(_ r: PainResult) -> some View {
-        if r.red {
-            Label {
-                Text("Das klingt nach etwas, das du erst ärztlich oder physiotherapeutisch abklären lassen solltest. Bis dahin diesen Bereich nicht belasten.")
-                    .font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
+        let s = say(r)
+        PageSay(fact: s.0, meaning: s.1)
         if r.areas.isEmpty {
-            Text("Ich konnte keinen Bereich zuordnen.").font(.system(.title2, weight: .semibold))
-            Text("Nenn den Körperteil, zum Beispiel Schulter, Knie oder unterer Rücken.").foregroundStyle(.secondary)
-            Button("Neu beschreiben") { result = nil }.font(.headline)
+            Button("Stelle wählen") { withAnimation(.smooth) { result = nil } }.buttonStyle(SoftButtonStyle())
         }
-        ForEach(r.areas) { a in
-            VStack(alignment: .leading, spacing: 10) {
-                Text(a.title).font(.system(.title2, weight: .semibold))
-                if !a.reha.isEmpty {
-                    Text("Reha-Übungen dafür").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(a.reha) { x in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(x.name)
-                                Spacer()
-                                Text(x.dose).foregroundStyle(.secondary).font(.subheadline)
+        if !r.load.isEmpty && !r.red {
+            RowCard(r.load) { l in
+                HStack(spacing: 12) {
+                    ExercisePicture(ex: swapped.contains(l.id) ? (l.alt ?? l.ex) : l.ex)
+                    if swapped.contains(l.id) {
+                        LineRow(title: l.altName ?? l.name, sub: "statt \(l.name)") {
+                            Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Glow.ink).accessibilityLabel("Getauscht")
+                        }
+                    } else {
+                        LineRow(title: l.name, sub: l.altName.map { "Sanfter: \($0)" } ?? "") {
+                            if let alt = l.alt, l.slot {
+                                Button { swap(l.id, alt) } label: { Text("Tauschen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize().tapTall() }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("\(l.name) tauschen")
                             }
                         }
                     }
                 }
-                if a.on {
-                    Label("Ist schon in deiner Reha", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
-                } else if !r.red {
-                    Button("Zur Reha hinzufügen") { add(a.id) }
-                        .buttonStyle(NowPrimaryStyle())
-                }
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        if !r.load.isEmpty && !r.red {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Heute schonender").font(.system(.title3, weight: .semibold))
-                Text("Diese Übungen belasten den Bereich. Eine geführte Variante ist meist angenehmer.").font(.subheadline).foregroundStyle(.secondary)
-                ForEach(r.load) { l in
-                    HStack(alignment: .center, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l.name).font(.body.weight(.semibold))
-                            if let a = l.altName { Text("statt dessen \(a)").font(.subheadline).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        if swapped.contains(l.id) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3).accessibilityLabel("Getauscht")
-                        } else if let alt = l.alt, l.slot {
-                            Button("Tauschen") { swap(l.id, alt) }.font(.subheadline.weight(.semibold)).glowStyle(prominent: false).buttonBorderShape(.capsule)
-                        }
-                    }
-                }
+        ForEach(r.areas) { a in
+            HomeSectionTitle(text: "Gut für \(a.title)")
+            if !a.reha.isEmpty {
+                RowCard(a.reha) { x in LineRow(title: x.name) { Text(x.dose).foregroundStyle(.secondary).font(.subheadline).multilineTextAlignment(.trailing) } }
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            if a.on { SmallPrint("Diese Übungen sind schon in deiner Reha.") }
+            else if !r.red { Button("Zur Reha hinzufügen") { add(a.id) }.buttonStyle(SoftButtonStyle()) }
         }
-        Text(r.note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        SmallPrint(r.note)
+    }
+
+    private func say(_ r: PainResult) -> (String, String) {
+        if r.red { return ("Lass das erst abklären.", "Belaste die Stelle nicht, bis eine Ärztin, ein Arzt oder deine Physio darauf geschaut hat.") }
+        if r.areas.isEmpty { return ("Diese Stelle kenne ich nicht.", "Tippe sie am Körper an oder nenn den Körperteil.") }
+        let n: Int = r.load.count, k: Int = swapped.count
+        if n == 0 { return ("Heute belastet nichts diese Stelle.", "Du kannst trainieren wie geplant.") }
+        if k > 0 { return (k == 1 ? "Eine Übung ist getauscht." : "\(CountWord.of(k, start: true)) Übungen sind getauscht.", "Das gilt nur für heute.") }
+        return (n == 1 ? "Eine Übung belastet die Stelle." : "\(CountWord.of(n, start: true)) Übungen belasten die Stelle.", "Eine geführte Variante ist meist angenehmer.")
     }
 
     private func check() async {
         let t = current
-        guard !t.isEmpty else { return }
-        text = t
+        guard !t.isEmpty || !spots.isEmpty else { return }
+        if words { text = t }
         busy = true
         defer { busy = false }
-        let areas = await engine.json("painAreas()") as? [[String]] ?? []
-        let ai = await CeladoAI.pain(t, areas: areas)
-        let aiJS = ai.flatMap { safeJSONData($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        // Angetippte Stellen zählen immer, Worte ergänzen sie. „Stark“ heißt: erst abklären.
+        let ai: [String: Any]? = t.isEmpty ? nil : await CeladoAI.pain(t, areas: names)
+        let hint: [String: Any] = ["keys": spots + (ai?["keys"] as? [String] ?? []), "red": strength == 2 || ai?["red"] as? Bool == true]
+        let aiJS = Optional(hint).flatMap { safeJSONData($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         guard let o = await engine.json("painResolve(\(jsString(t)),\(aiJS))") as? [String: Any] else { return }
         var r = PainResult(red: o["red"] as? Bool ?? false, note: o["note"] as? String ?? "")
         r.areas = (o["areas"] as? [[String: Any]] ?? []).map { a in
@@ -183,4 +193,58 @@ struct PainSheet: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         engine.dataRev += 1
     }
+}
+
+// Körper von vorn und hinten zum Antippen. Der Tipp sucht die nächste Stelle, Lagen in Anteilen des Bilds (mr_<m|w>_body_base).
+struct PainBody: View {
+    let spots: [String]
+    let tap: (String) -> Void
+    @AppStorage(MuscleFigure.key) private var figure = "auto"
+    private static let ratio: CGFloat = 800.0 / 1040.0
+    // Schlüssel aus REHA (index.html)
+    private static let map: [(String, CGFloat, CGFloat)] = [
+        ("shoulder", 0.10, 0.21), ("shoulder", 0.40, 0.21), ("chest", 0.19, 0.245), ("chest", 0.31, 0.245), ("abs", 0.25, 0.37),
+        ("biceps", 0.09, 0.30), ("biceps", 0.41, 0.30), ("elbowm", 0.07, 0.365), ("elbowm", 0.435, 0.365), ("wrist", 0.05, 0.48), ("wrist", 0.455, 0.48),
+        ("hand", 0.05, 0.56), ("hand", 0.455, 0.56), ("hipflex", 0.185, 0.46), ("hipflex", 0.315, 0.46), ("groin", 0.25, 0.51),
+        ("quad", 0.17, 0.59), ("quad", 0.33, 0.59), ("knee", 0.15, 0.70), ("knee", 0.35, 0.70), ("shin", 0.12, 0.82), ("shin", 0.38, 0.82),
+        ("ankle", 0.105, 0.92), ("ankle", 0.395, 0.92), ("foot", 0.10, 0.97), ("foot", 0.40, 0.97),
+        ("neck", 0.75, 0.145), ("upback", 0.75, 0.26), ("back", 0.75, 0.40), ("shoulder", 0.60, 0.21), ("shoulder", 0.90, 0.21),
+        ("triceps", 0.58, 0.29), ("triceps", 0.92, 0.29), ("elbowl", 0.56, 0.365), ("elbowl", 0.94, 0.365), ("wrist", 0.55, 0.48), ("wrist", 0.95, 0.48),
+        ("hand", 0.55, 0.56), ("hand", 0.95, 0.56), ("hip", 0.685, 0.47), ("hip", 0.815, 0.47), ("ham", 0.67, 0.59), ("ham", 0.83, 0.59),
+        ("calf", 0.63, 0.79), ("calf", 0.87, 0.79), ("foot", 0.61, 0.96), ("foot", 0.89, 0.96),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image("mr_\(MuscleFigure.resolve(figure))_body_base").resizable().aspectRatio(Self.ratio, contentMode: .fit)
+                .overlay { GeometryReader { g in marks(g.size) } }
+                .frame(maxWidth: .infinity).frame(height: 330)
+                .padding(.vertical, 10)
+                .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            Text("Tippe auf die Stelle").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 12)
+        }
+        .modifier(TileBack(inset: 6))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Körper zum Antippen. Mit VoiceOver geht es einfacher über „Aus Liste wählen“.")
+    }
+
+    private func marks(_ s: CGSize) -> some View {
+        ZStack {
+            Color.clear.contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { v in
+                    let hit = Self.map.min { Self.far($0, v.location, s) < Self.far($1, v.location, s) }
+                    if let h = hit, Self.far(h, v.location, s) < s.width * 0.14 { tap(h.0) }
+                })
+            ForEach(Array(Self.map.enumerated()), id: \.offset) { _, m in
+                if spots.contains(m.0) {
+                    Circle().fill(Glow.ink.opacity(0.35)).overlay(Circle().strokeBorder(Glow.ink, lineWidth: 2))
+                        .frame(width: 26, height: 26)
+                        .position(x: m.1 * s.width, y: m.2 * s.height)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    private static func far(_ m: (String, CGFloat, CGFloat), _ p: CGPoint, _ s: CGSize) -> CGFloat { hypot(m.1 * s.width - p.x, m.2 * s.height - p.y) }
 }

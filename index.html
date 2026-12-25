@@ -2601,10 +2601,10 @@ function pickChips() {
 }
 function pickHTML() {
   if (SH.newEx) return newExHTML();
-  if (SH.lib) return `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Alle Übungen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Übungsbibliothek</h1><input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}"><div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div><div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
+  if (SH.lib) return `<div class="sh-top"><button class="icon-btn" id="shClose" aria-label="Schließen">${CHEV_DOWN}</button><span class="cap">Alle Übungen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">${window.GLOWREP_SWIFTUI ? 'Welche Übung suchst du?' : 'Übungsbibliothek'}</h1><input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}"><div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div><div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
   const add = !!SH.addMode, base = add ? null : dayItems(SH.day)[SH.idx].ex, pa = add && SH.prepAdd;
   return `<div class="sh-top"><button class="icon-btn" id="pickClose" aria-label="${add ? 'Schließen' : 'Zurück'}">${add ? CHEV_DOWN : CHEV_L}</button><span class="cap">${add ? dayName(SH.day) + ' · nur heute' : 'Übung tauschen'}</span>${add && !pa && window.GLOWREP_SWIFTUI && window.glowrepAsk ? '<button class="icon-btn" id="pickPhoto" aria-label="Übung per Foto erkennen">' + '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>' : '<span style="width:44px"></span>'}</div>
-  <h1 class="ex-name" style="margin-top:4px">${pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>
+  <h1 class="ex-name" style="margin-top:4px">${window.GLOWREP_SWIFTUI ? (add ? 'Was soll dazu?' : `Was statt ${esc(EX[base].n)}?`) : pa ? (pa === 'r' ? 'Reha-Übung hinzufügen' : 'Aufwärmen hinzufügen') : add ? 'Übung hinzufügen' : 'Statt ' + esc(EX[base].n)}</h1>${window.GLOWREP_SWIFTUI ? `<p class="cap">${add ? 'Tippen fügt die Übung nur für heute hinzu.' : 'Diese Übungen trainieren dieselben Muskeln.'}</p>` : ''}
   <input class="inp pick-q" id="pickQ" type="search" placeholder="Suchen, z. B. Maschine, Curl" autocomplete="off" value="${esc(SH.pickQ || '')}">
   <div class="pick-cats" id="pickCats" role="tablist" aria-label="Kategorie">${pickChips()}</div>
   <div class="card pick-l" id="pickList">${pickList(SH.pickQ || '')}</div>`;
@@ -4580,7 +4580,7 @@ function warmSwipe(s0, i) {
 }
 function warmPickHTML() {
   const s = S.sessions[sidFor(curDate(), SH.day)], w = PW(s)[SH.warm], cur = warmEx(s, w), list = (w.area ? [...new Set(REHA[w.area].items.map(x => x.ex))] : WARM_ALT[w.ex === 'erg' || WARM_ALT.cardio.includes(w.ex) ? 'cardio' : 'mob']).filter(id => EX[id] && (id === w.ex || !WARM.some(x => x.ex === id && x !== w) || WARM_ALT.cardio.includes(id)));
-  return `<div class="sh-top"><button class="icon-btn" id="wpickClose" aria-label="Zurück">${CHEV_L}</button><span class="cap">Übung tauschen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">Statt ${esc(EX[w.ex].n)}</h1><div class="card pick-l" style="margin-top:14px">${list.map(id => `<button class="pick-r ${id === cur ? 'on' : ''}" data-wswap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}${id === w.ex ? ' <span class="cap">(Plan)</span>' : ''}</span></span></button>`).join('')}</div>`;
+  return `<div class="sh-top"><button class="icon-btn" id="wpickClose" aria-label="Zurück">${CHEV_L}</button><span class="cap">Übung tauschen</span><span style="width:44px"></span></div><h1 class="ex-name" style="margin-top:4px">${window.GLOWREP_SWIFTUI ? `Was statt ${esc(EX[w.ex].n)}?` : 'Statt ' + esc(EX[w.ex].n)}</h1><div class="card pick-l" style="margin-top:14px">${list.map(id => `<button class="pick-r ${id === cur ? 'on' : ''}" data-wswap="${id}"><span class="thumb">${figSVG(id)}</span><span class="row-txt"><span class="row-name" style="font-size:15px;display:block">${esc(EX[id].n)}${id === w.ex ? ' <span class="cap">(Plan)</span>' : ''}</span></span></button>`).join('')}</div>`;
 }
 
 
@@ -4795,13 +4795,14 @@ function openWorkout(sid, fresh) {
     const when2 = `${DOW_S[dd.getDay()]}, ${dd.getDate()}. ${MON_S[dd.getMonth()]}${from ? ' · ' + hm(from) + (to && to > from ? '–' + hm(to) : '') + ' Uhr' : ''}`;
     const nat = { fresh: !!fresh, day: DAYS[s.day] ? dayName(s.day, s.date) : 'Training', focus: '', when: when2,
       min: r.min, sets: r.sets, vol: Math.round(r.vol), kcal: r.kcal, est: r.est, pain: s.pain != null ? s.pain : null, pvol: prevVol(s), sid, date: s.date, rpe: s.rpe != null ? s.rpe : null,
-      recs: rec.map(x => ({ n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
+      hist: sessionsSorted().filter(([, x]) => x.day === s.day && x.date <= s.date).map(([, x]) => Math.round(trSess(x).vol)).filter(v => v > 0).slice(-4),
+      recs: rec.map(x => ({ ex: x.ex, n: EX[x.ex].n, v: `${fmt(x.v)} ${x.t === 'iso' ? 's' : x.t === 'bw' ? 'Wdh.' : 'kg'}` })) };
     // Muskeln (Haupt/Mitarbeit) und Vergleich zeichnet die App selbst mit der Figur aus der Muskel-Erholung (Jonas 2026-12-08)
     const lvN = woLevels(s); nat.main = Object.keys(lvN).filter(k => lvN[k][1] < .5); nat.help = Object.keys(lvN).filter(k => lvN[k][1] >= .5);
     const pv = woPrev(sid, s);
     if (pv) {
       const p = trSess(pv[1]);
-      const ups = woOrder(s).map(ex => { const t = (TRACK[ex] || {}).type, a = metricOf(bestOf(doneSets(s, ex), t), t), b = metricOf(bestOf(doneSets(pv[1], ex), t), t); return a != null && b != null && a > b ? { n: EX[ex].n, v: `+${fmt(a - b)} ${t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg'}` } : null; }).filter(Boolean);
+      const ups = woOrder(s).map(ex => { const t = (TRACK[ex] || {}).type, a = metricOf(bestOf(doneSets(s, ex), t), t), b = metricOf(bestOf(doneSets(pv[1], ex), t), t); return a != null && b != null && a > b ? { ex, n: EX[ex].n, v: `+${fmt(a - b)} ${t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg'}` } : null; }).filter(Boolean);
       nat.cmp = { date: trDate(pv[1].date), vol: Math.round(p.vol), sets: p.sets, min: p.min, ups };
     }
     // Trainingsnotiz (Jonas 2026-12-19): Tipp fürs nächste Mal (alle Sätze voll -> Gewicht +Schritt) und die Woche in drei Zahlen
@@ -4837,7 +4838,7 @@ function openWorkout(sid, fresh) {
     h += `<h2>Vergleich zum ${esc(trDate(prev[1].date))}</h2><ul class="ins card pad">${L.map(([c, t]) => `<li class="${c}"><i></i>${esc(t)}</li>`).join('')}</ul>`;
   }
   // Protokoll
-  h += `<h2>Trainingsprotokoll</h2>`;
+  h += `<h2>${window.GLOWREP_SWIFTUI ? 'Alle Übungen' : 'Trainingsprotokoll'}</h2>`;
   if (!order.length) h += `<div class="card empty">Keine Sätze eingetragen.</div>`;
   const restAll = [];
   order.forEach(ex => {
@@ -4871,7 +4872,7 @@ function openWorkout(sid, fresh) {
     const tc = { label: 'Durchschnittliche Pause', big: `${Math.floor(avgR / 60)} min ${Math.round(avgR % 60)} s`, range: `${restAll.length} Pausen zwischen den Sätzen`, vals, labels: td.labels, avg: avgR, metric: 'rest', max: mx, axis: [0, 1, 2, 3, 4].map(k => trAxis('rest', mx / 4 * k)), note: 'Pause pro Satz' };
     h += `<div class="card pad tchart" data-tc="${esc(JSON.stringify(tc))}"><div class="cap">${esc(tc.label)}</div><div class="tc-big num">${esc(tc.big)}</div><div class="cap">${esc(tc.range)}</div>${trendSVG(Object.assign(td, { max: mx }), 'rest')}<div class="cap" style="font-size:12px">${tc.note}</div></div>`;
   }
-  if (s.pain != null) { const pc = s.pain <= 2 ? ['good', 'Grün: nächstes Mal steigern erlaubt.'] : s.pain <= 4 ? ['warn', 'Gelb: Gewichte nächstes Mal halten.'] : ['bad', 'Rot: nächstes Mal 20–30 % leichter, Physio informieren.']; h += `<ul class="ins card pad"><li class="${pc[0]}"><i></i>Schmerz ${s.pain}/10. ${pc[1]}</li></ul>`; }
+  if (s.pain != null && !window.GLOWREP_SWIFTUI) { const pc = s.pain <= 2 ? ['good', 'Grün: nächstes Mal steigern erlaubt.'] : s.pain <= 4 ? ['warn', 'Gelb: Gewichte nächstes Mal halten.'] : ['bad', 'Rot: nächstes Mal 20–30 % leichter, Physio informieren.']; h += `<ul class="ins card pad"><li class="${pc[0]}"><i></i>Schmerz ${s.pain}/10. ${pc[1]}</li></ul>`; }
   $('#sheetIn').innerHTML = h;
   $('#shBotIn').innerHTML = fresh ? `<span></span><button class="btn pri" id="shClose2">Fertig</button>` : ''; $('#shBotIn').style.gridTemplateColumns = fresh ? '0 1fr' : '';
   SH.woImg = null; if (order.length) setTimeout(() => { if (SH.wo === sid) woShareImg(sid).then(u => { if (SH.wo === sid) SH.woImg = { sid, u }; }).catch(() => { }); }, 400);
@@ -6308,7 +6309,7 @@ function bkPick(slot, a, used, day, depth) {
   if (!L.length) return depth < 2 && BK_ALT[slot] ? bkPick(BK_ALT[slot], a, used, day, depth + 1) : null;
   const beg = (+a.exp || 2) <= 2;
   const kbAny = !(a.eq || []).length || a.goal === 'strength' && !(a.eq || []).includes('kb');
-  const score = id => bkLike(id, a) + (kbAny && bkGrp(id) === 'kb' ? 2 : 0) + (beg && BK_HARD.includes(id) ? 6 : 0) + (beg && bkGrp(id) === 'machine' && !(a.eq || []).length ? -0.5 : 0) + (used[id] || 0) * 3 + L.indexOf(id) * 0.1;
+  const score = id => bkLike(id, a) + ((a.skip || []).includes(id) ? 12 : 0) + (kbAny && bkGrp(id) === 'kb' ? 2 : 0) + (beg && BK_HARD.includes(id) ? 6 : 0) + (beg && bkGrp(id) === 'machine' && !(a.eq || []).length ? -0.5 : 0) + (used[id] || 0) * 3 + L.indexOf(id) * 0.1;
   return L.slice().sort((x, y) => score(x) - score(y))[0];
 }
 function bkSplit(a) {
@@ -7416,15 +7417,17 @@ window.GW_TODAY = {
     return { can: !t && plan && !logged && !needsSetup(), active: own, undo: own && !logged,
       title: t ? t.title : '', from: t ? t.from : plan ? dayName(key) : '', min: [20, 30, 45, 60, 75].includes(m) ? m : 60 };
   },
-  preview(groups, min) {
-    const t = bkToday(groups, min); if (!t) return { ok: false, why: 'Wähle mindestens eine Muskelgruppe.' };
+  // skip: Übungen, die „Neu mischen“ nicht noch einmal bringen soll
+  mix(skip) { return Object.assign({}, GW_BK.get(), { skip: skip || [] }); },
+  preview(groups, min, skip) {
+    const t = bkToday(groups, min, this.mix(skip)); if (!t) return { ok: false, why: 'Wähle mindestens eine Muskelgruppe.' };
     return { ok: true, title: t.title, min: t.min, from: this.state().from, groups: t.groups,
       ex: t.items.map(it => { const h = exHistory(it.ex), b = h.length ? h[h.length - 1].best : null;
-        return { id: it.ex, n: EX[it.ex].n, sets: it.sets, reps: String(it.reps || ''), g: it.g, ss: it.ss || '', last: b && b.kg ? 'zuletzt ' + askKg(b.kg) + ' kg' : '' }; }) };
+        return { id: it.ex, n: EX[it.ex].n, sets: it.sets, reps: String(it.reps || ''), g: it.g, ss: it.ss || '', plan: rowPlan(it), kg: b && b.kg ? askKg(b.kg) : '', last: b && b.kg ? 'zuletzt ' + askKg(b.kg) + ' kg' : '' }; }) };
   },
-  apply(groups, min) {
+  apply(groups, min, skip) {
     const st = this.state(); if (!st.can) return false;
-    const t = bkToday(groups, min); if (!t || !t.items.length) return false;
+    const t = bkToday(groups, min, this.mix(skip)); if (!t || !t.items.length) return false;
     const d = today(), sid = sidFor(d, FREE);
     S.profile.ovr = Object.assign({}, S.profile.ovr, { [d]: FREE }); persist('profile');
     const s = sess(sid, FREE, d, true); s.today = { title: t.title, from: st.from, groups: t.groups, min: t.min, items: t.items }; s.updated = Date.now(); persist('session', sid);

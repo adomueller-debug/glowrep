@@ -779,9 +779,11 @@ struct SheetScreen: View {
         let ebIdx = step ? raw.prefix(3).firstIndex(where: { $0.t == "text" && ["Neue Vorlage", "Willkommen"].contains($0.str("text") ?? "") }) : nil
         let eyebrow = ebIdx.map { raw[$0].str("text") ?? "" }
         let bodyNodes = ebIdx.map { i in raw.enumerated().filter { $0.offset != i }.map(\.element) } ?? raw
-        let subtitle = [eyebrow, sheet?.str("sub")].compactMap { $0 }.joined(separator: " · ")
+        let subtitle = [eyebrow, sheet?.str("sub")].compactMap { $0 }.joined(separator: ", ")
+        // Während der Plan entsteht, steht der Titel in der Animation selbst
+        let running = bodyNodes.contains { $0.t == "pgRun" || $0.t == "bkRun" }
         NavigationStack {
-            sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide, now: guide && sheet?.bool("now") == true)
+            sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide, now: guide && sheet?.bool("now") == true, title: sheet?.str("title") ?? "")
                 .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -794,19 +796,8 @@ struct SheetScreen: View {
                         }
                     }
                     ToolbarItem(placement: .principal) {
-                        // Lange Fragen des Plan-Assistenten wurden mit „…“ gekürzt („Wie viel Erfahrung hast du mit Gewic…“,
-                        // KI-Tester 2026-12-23): im Assistenten zwei Zeilen, etwas kleiner, „Schritt x von 8“ nur bei kurzen Fragen.
-                        let title = sheet?.str("title") ?? ""
-                        let longQ = step && title.count > 26
-                        VStack(spacing: 1) {
-                            if nat == nil {
-                                Text(title).font(longQ ? .subheadline.weight(.semibold) : .headline)
-                                    .lineLimit(longQ ? 2 : 1).multilineTextAlignment(.center).minimumScaleFactor(0.85)
-                            }
-                            if !subtitle.isEmpty && !longQ {
-                                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
+                        // Der Titel steht groß als Satz im Blatt (Entwürfe 2026-12-25), hier nur, wo man ist: „Schritt 2 von 8“
+                        Text(running ? sheet?.str("title") ?? "" : nat == nil ? subtitle : "").font(.headline).lineLimit(1)
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ForEach(Array((sheet?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
@@ -848,7 +839,7 @@ struct SheetScreen: View {
 
     // Übung im Training: eigene, schnelle Logging-Ansicht; alles andere wie gehabt.
     // `now`: Anleitung der Übung, die gerade dran ist. Ihre Figur läuft schon im Dialog darunter, hier keine zweite (Jonas 2026-12-23)
-    @ViewBuilder private func sheetBody(_ nodes: [UINode], guide: Bool = false, now: Bool = false) -> some View {
+    @ViewBuilder private func sheetBody(_ nodes: [UINode], guide: Bool = false, now: Bool = false, title: String) -> some View {
         if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "pain" }) {
             ScrollView { PainCheck(node: n).padding(16) }
                 .background(Glow.bg.ignoresSafeArea())
@@ -861,8 +852,24 @@ struct SheetScreen: View {
         } else if let run = nodes.first(where: { $0.t == "bkRun" }) {
             PlanBuildRun(node: run)
         } else {
-            NodeList(nodes: now ? nodes.filter { $0.t != "stage" } : nodes, eyebrow: nil, showModeSwitch: false)
+            let shown: [UINode] = now ? nodes.filter { $0.t != "stage" } : nodes
+            let hint: String? = SheetSay.hint(shown)
+            NodeList(nodes: hint == nil ? shown : Array(shown.dropFirst()), eyebrow: nil, showModeSwitch: false,
+                     head: title.isEmpty ? nil : AnyView(PageSay(fact: SheetSay.fact(title), meaning: hint ?? "")))
         }
+    }
+}
+
+// Titel eines Blatts aus index.html als Satz: schwarz der Titel, grau der kurze Text direkt darunter
+enum SheetSay {
+    static func fact(_ s: String) -> String {
+        guard let l = s.last, !".?!:".contains(l) else { return s }
+        return s + "."
+    }
+    static func hint(_ nodes: [UINode]) -> String? {
+        guard let n = nodes.first, n.t == "text", ["body", "cap"].contains(n.str("style") ?? "body"),
+              let s = n.str("text"), s.count > 12, s.count <= 150 else { return nil }
+        return fact(s)
     }
 }
 
@@ -1238,7 +1245,7 @@ struct FoldHeader: View {
     var body: some View {
         Button(action: toggle) {
             HStack {
-                Text(text).font(.title3.weight(.bold)).foregroundStyle(.primary).textCase(nil)
+                Text(text).font(.title3.weight(.semibold)).foregroundStyle(.primary).textCase(nil)
                     .multilineTextAlignment(.leading)
                 Spacer()
                 Image(systemName: "chevron.down").symbolA11y("chevron.down")
@@ -1659,7 +1666,7 @@ struct SectionHeader: View {
     private var plain: some View {
         HStack {
             Text(node.str("text") ?? "")
-                .font(.title3.weight(.bold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.primary)
                 .textCase(nil)
             Spacer()
@@ -1804,34 +1811,20 @@ struct RowView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
 
-    static func tint(_ name: String?) -> Color {
-        switch name {
-        case "purple": return .purple
-        case "gray": return .gray
-        case "blue": return .blue
-        case "orange": return .orange
-        case "teal": return .teal
-        case "red": return .red
-        case "pink": return .pink
-        case "mint": return .mint
-        default: return .green
-        }
-    }
-
     // Bekannte Einstellungs-Zeilen bekommen ein passendes SF-Symbol
     static func settingSymbol(_ title: String?) -> String? {
         switch title ?? "" {
-        case "Aufwärmen": return "flame.fill"
+        case "Aufwärmen": return "flame"
         case "Kalender": return "calendar"
-        case "Pausen-Ton": return "bell.fill"
+        case "Pausen-Ton": return "bell"
         case "Abwechslung": return "shuffle"
-        case "Daten & Backup": return "externaldrive.fill"
-        case "App-Einführung": return "questionmark.circle.fill"
-        case "Apple Health": return "heart.fill"
-        case "Reha", "Reha-Übungen": return "cross.case.fill"
+        case "Daten & Backup": return "externaldrive"
+        case "App-Einführung": return "questionmark.circle"
+        case "Apple Health": return "heart"
+        case "Reha", "Reha-Übungen": return "cross.case"
         case "Copenhagen": return "figure.cooldown"
-        case "Supplements": return "pills.fill"
-        case "Profil": return "person.fill"
+        case "Supplements": return "pills"
+        case "Profil": return "person"
         default: return nil
         }
     }
@@ -1868,16 +1861,10 @@ struct RowView: View {
                     Image(systemName: "plus.circle.fill").symbolA11y("plus.circle.fill")
                         .font(.system(size: 22))
                         .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Glow.ink)
                         .frame(width: 30)
-                } else if let bg = Color(css: node.str("icBg")), let sym = Self.settingSymbol(node.str("title")) {
-                    // Einstellungs-Zeile: kleine Kachel mit SF-Symbol wie in der Einstellungen-App; auf der Plan-Seite Graphit (icInk, Jonas 2026-12-09)
-                    let ink = node.bool("icInk")
-                    Image(systemName: sym).symbolA11y(sym)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(ink ? Glow.onInk : .white)
-                        .frame(width: 29, height: 29)
-                        .background(ink ? Glow.ink : bg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                } else if node.has("icBg"), let sym = Self.settingSymbol(node.str("title")) {
+                    LineSymbol(name: sym)
                 } else if let img = node.node("img"), node.has("icBg") {
                     ImageNode(node: img, maxSide: 19)
                         .frame(width: 19, height: 19)
@@ -1889,12 +1876,7 @@ struct RowView: View {
                         .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else if let ic = node.str("ic") {
-                    // Info-Zeile wie in Einstellungen: farbige Kachel mit weißem Symbol
-                    Image(systemName: ic).symbolA11y(ic)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .background(Self.tint(node.str("icTint")), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    LineSymbol(name: ic)
                 } else if let em = node.str("emoji") {
                     // Eigene Sportart: Bild wie in der Auswahl (Padel- und Tennisschläger gezeichnet)
                     SportIcon(name: node.str("title") ?? "", emoji: em, size: 22)
@@ -2052,24 +2034,34 @@ struct GlowButton: View {
 
     var body: some View {
         let style = node.str("style") ?? "sec"
-        Button { engine.tap(node.str("act")) } label: {
-            Group {
-                if node.bool("icon") {
+        let label = node.str("label") ?? ""
+        Group {
+            if node.bool("icon") {
+                Button { engine.tap(node.str("act")) } label: {
                     Image(systemName: node.str("sf") ?? "circle").symbolA11y(node.str("sf") ?? "circle").font(.body.weight(.semibold))
                         .frame(width: 24, height: 24)
                         .modifier(RedIf(on: style == "danger" && !node.bool("on")))
-                } else {
-                    Text(node.str("label") ?? "").font(.body.weight(.semibold))
-                        .frame(maxWidth: full ? .infinity : nil)
+                        .padding(.vertical, 4)
                 }
+                .glowStyle(prominent: node.bool("on"), floating: floating)
+                .controlSize(.large)
+            } else if !full {
+                Button { engine.tap(node.str("act")) } label: { Text(label).font(.body.weight(.semibold)).fixedSize() }
+                    .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger")
+                    .tint(style == "danger" ? .red : Glow.ink)
+            } else if style == "danger" {
+                Button(label) { engine.tap(node.str("act")) }.buttonStyle(DangerButtonStyle())
+            } else if style == "pri" || node.bool("on") {
+                Button(label) { engine.tap(node.str("act")) }.buttonStyle(NowPrimaryStyle())
+            } else if style == "ghost", !floating {
+                Button(label) { engine.tap(node.str("act")) }.buttonStyle(PlainLinkStyle())
+            } else {
+                Button(label) { engine.tap(node.str("act")) }.buttonStyle(SoftButtonStyle())
             }
-            .padding(.vertical, 4)
         }
-        .glowStyle(prominent: style == "pri" || node.bool("on"), ink: style != "danger", floating: floating)
-        .controlSize(.large)
-        .tint(style == "danger" ? .red : Glow.ink)
         .disabled(node.bool("disabled"))
-        .accessibilityLabel(node.str("label") ?? "")
+        .opacity(node.bool("disabled") ? 0.5 : 1)
+        .accessibilityLabel(label)
     }
 }
 
@@ -2102,7 +2094,7 @@ struct TextNode: View {
         switch node.str("style") ?? "body" {
         case "cap": Text(text).font(.footnote).foregroundStyle(.secondary)
         case "head": Text(text).font(.headline)
-        case "good": Label(text, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.subheadline)
+        case "good": Label(text, systemImage: "checkmark").foregroundStyle(Glow.ink).font(.subheadline)
         case "bad": Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline)
         case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red).font(.subheadline)
         case "info", "note":
@@ -3088,17 +3080,11 @@ struct ChipsView: View {
         FlowLayout(spacing: 8) {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, c in
                 if node.bool("info") || c.str("act") == nil {
-                    Text(c.str("label") ?? "")
-                        .font(.subheadline.weight(c.bool("on") ? .semibold : .regular))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    Text(c.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(HomeTile.track, in: Capsule())
                 } else {
-                    Button { engine.tap(c.str("act")) } label: {
-                        Text([c.str("label"), c.str("sub")].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .glowStyle(prominent: c.bool("on"))
-                    .controlSize(.regular)
+                    ChoicePill(title: [c.str("label"), c.str("sub")].compactMap { $0 }.joined(separator: ", "), on: c.bool("on")) { engine.tap(c.str("act")) }
                 }
             }
         }
@@ -3474,8 +3460,8 @@ struct StepRow: View {
             Text("\(Int(node.num("n") ?? 1))")
                 .font(.subheadline.weight(.bold))
                 .frame(width: 26, height: 26)
-                .foregroundStyle(Glow.onInk)
-                .background(Circle().fill(Glow.ink))
+                .foregroundStyle(Glow.onSoft)
+                .background(Circle().fill(Glow.soft))
             Text(node.str("text") ?? "").padding(.top, 3)
         }
         .padding(.vertical, 2)
@@ -3505,18 +3491,12 @@ struct MuscleChip: View {
     let label: String
     let primary: Bool
     var body: some View {
-        let fg: Color = primary ? Color(red: 0.9, green: 0.35, blue: 0.05) : Color.orange
-        let bg: Color = Color.orange.opacity(primary ? 0.18 : 0.09)
-        let weight: Font.Weight = primary ? .semibold : .regular
-        HStack(spacing: 5) {
-            if primary { Circle().fill(Color.orange).frame(width: 7, height: 7) }
-            Text(name)
-        }
-        .font(.subheadline.weight(weight))
-        .foregroundStyle(fg)
-        .padding(.horizontal, 11).padding(.vertical, 6)
-        .background(bg, in: Capsule())
-        .accessibilityLabel(label + ": " + name)
+        Text(name)
+            .font(.subheadline.weight(primary ? .semibold : .regular))
+            .foregroundStyle(primary ? Glow.onSoft : Color.secondary)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(primary ? Glow.soft : HomeTile.track, in: Capsule())
+            .accessibilityLabel(label + ": " + name)
     }
 }
 
@@ -4360,7 +4340,7 @@ struct ExerciseLog: View {
     @State private var kindAsk: Int?
     @AppStorage("glowrep.hint.swipe") private var hintSeen = 0   // Hinweis „Wischen …“ nur bei den ersten Sätzen
     @State private var extra: ExtraKind?
-    enum ExtraKind: String, Identifiable { case guide, muscles, note; var id: String { rawValue } }
+    enum ExtraKind: String, Identifiable { case guide, note; var id: String { rawValue } }
 
     static func isExercise(_ nodes: [UINode]) -> Bool {
         nodes.contains { $0.t == "stage" } && NodePrune.find(nodes) { $0.t == "sets" } != nil
@@ -4399,7 +4379,6 @@ struct ExerciseLog: View {
     // Muskeln und Notiz liegen hinter drei Knöpfen unter den Sätzen. Sichtbar bleibt nur, was jetzt zählt.
     private func kind(_ n: UINode, _ k: Int, _ list: [UINode]) -> ExtraKind? {
         switch n.t {
-        case "muscles": return .muscles
         case "field" where n.bool("multi"): return .note
         case "header" where (n.str("text") ?? "").hasPrefix("So geht"): return .guide
         case "list" where k > 0 && list[k - 1].t == "header" && (list[k - 1].str("text") ?? "").hasPrefix("So geht"): return .guide
@@ -4418,30 +4397,31 @@ struct ExerciseLog: View {
             if n.t == "header", (n.str("text") ?? "").hasPrefix("Puls bei"), k + 1 < all.count, all[k + 1].t == "hrEx" { continue }
             // Anleitung aus dem Live-Training: die Schritte direkt zeigen, nicht hinter einem zweiten Knopf (KI-Tester 2026-12-24)
             let guideMode = engine.sheet?.bool("guide") == true
+            if n.t == "muscles" { continue }   // stehen unter der Figur
             if let c = kind(n, k, all), !(guideMode && c == .guide) { ex[c, default: []].append(n) } else { main.append(n) }
         }
         return (main, ex)
     }
 
-    private func extrasBar(_ ex: [ExtraKind: [UINode]]) -> some View {
-        let noteFilled = !((ex[.note]?.first?.str("value") ?? "").isEmpty)
-        let items: [(ExtraKind, String, String)] = [(.guide, "Anleitung", "list.number"), (.muscles, "Muskeln", "figure.strengthtraining.traditional"),
-                                                    (.note, noteFilled ? "Notiz ✓" : "Notiz", "square.and.pencil")].filter { ex[$0.0] != nil }
-        return HStack(spacing: 8) {
-            // Symbol über dem Wort: passt auch auf schmalen iPhones ohne „…“
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                Button { extra = it.0 } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: it.2).symbolA11y(it.2).font(.body)
-                        Text(it.1).font(.caption.weight(.semibold)).fixedSize()
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 4)
-                }
-                .glowStyle(prominent: false)
-                .buttonBorderShape(.roundedRectangle(radius: 16))
-                .controlSize(.regular)
-            }
+    @ViewBuilder private func extrasBar(_ ex: [ExtraKind: [UINode]]) -> some View {
+        let note: String = ex[.note]?.first?.str("value") ?? ""
+        let items: [(ExtraKind, String, String, String)] = [
+            (.guide, "Anleitung", "So geht es Schritt für Schritt", "list.number"),
+            (.note, "Notiz", note.isEmpty ? "Zum Beispiel: Sitz auf Stufe 4" : note, "square.and.pencil"),
+        ].filter { ex[$0.0] != nil }
+        RowCard(data: items, id: \.1) { it in
+            Button { extra = it.0 } label: { LineRow(title: it.1, sub: it.2, symbol: it.3, chevron: true) }.buttonStyle(.plain)
         }
+    }
+
+    // „Latzug. Zieh mit den Ellenbogen, nicht mit den Händen.“
+    private var cue: String {
+        let list: [UINode] = rest.filter { $0.t == "list" }
+        return list.first?.strings("items").first.map { SheetSay.fact($0) } ?? ""
+    }
+
+    private func muscles(_ kind: String) -> [String] {
+        rest.filter { $0.t == "muscles" }.flatMap { $0.list("items") }.filter { $0.str("kind") == kind }.flatMap { $0.strings("names") }
     }
 
     var body: some View {
@@ -4453,7 +4433,7 @@ struct ExerciseLog: View {
             .sheet(item: $extra) { k in
                 NavigationStack {
                     NodeList(nodes: sorted.extras[k] ?? [], eyebrow: nil, showModeSwitch: false)
-                        .navigationTitle(k == .guide ? "Anleitung" : k == .muscles ? "Muskeln" : "Notiz")
+                        .navigationTitle(k == .guide ? "Anleitung" : "Notiz")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { extra = nil } } }
                 }
@@ -4495,11 +4475,25 @@ struct ExerciseLog: View {
     }
 
     private var logger: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: SheetSay.fact(engine.sheet?.str("title") ?? "Übung"), meaning: cue)
+            let main: [String] = muscles("p"), side: [String] = muscles("s")
             if let st = stage, !now {
-                ExerciseStage(exercise: st.str("ex") ?? "", level: 1)
-                    .frame(height: 190)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                VStack(alignment: .leading, spacing: 0) {
+                    ExerciseStage(exercise: st.str("ex") ?? "", level: 1)
+                        .frame(height: pre || guide ? 280 : 190)
+                        .background(HomeTile.tray)
+                        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                    if !main.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(main.joined(separator: ", ")).font(.headline)
+                            if !side.isEmpty { Text("Dazu " + side.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
+                    }
+                }
+                .modifier(TileBack(inset: 6))
             }
             VStack(alignment: .leading, spacing: 6) {
                 // Kurz: „3 × 8–10 Wdh“; Dauer, Reserve (RIR) und Pause hinter ⓘ (Jonas 2026-12-08)
@@ -4554,14 +4548,14 @@ struct ExerciseLog: View {
             let fields = r.list("fields")
             VStack(spacing: 10) {
                 HStack {
-                    Text(Int(r.str("i") ?? "") != nil ? "\(setTitle(r, i)) von \(rows.count)" : setTitle(r, i)).font(.caption.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
+                    Text(Int(r.str("i") ?? "") != nil ? "\(setTitle(r, i)) von \(rows.count)" : setTitle(r, i)).font(.subheadline.weight(.semibold))
                     // nach „Weiter“ in der Pause läuft die Zeit für diesen Satz
                     if !done, engine.timer == nil, let go = sets?.num("go"), go > 0 {
                         HStack(spacing: 3) {
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Circle().fill(Glow.ink).frame(width: 6, height: 6)
                             Text(Date(timeIntervalSince1970: go / 1000), style: .timer).monospacedDigit()
                         }
-                        .font(.caption.weight(.bold)).foregroundStyle(.green)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
                         .accessibilityLabel("Satz läuft")
                     }
                     Spacer()
@@ -4579,34 +4573,18 @@ struct ExerciseLog: View {
                     }
                 }
                 VStack(spacing: 6) {
-                    Button {
+                    Button(done ? "Haken entfernen" : "Satz fertig") {
                         engine.tap(r.str("ok"))
                         if !done { checked += 1; hintSeen += 1 }
                         picked = nil
-                    } label: {
-                        InkButtonLabel(title: done ? "Haken entfernen" : "Satz fertig", symbol: done ? "arrow.uturn.backward" : nil)
-                            .padding(.vertical, 4)
                     }
-                    .glowStyle(prominent: !done)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.regular)
+                    .buttonStyle(done ? AnyButtonStyle(SoftButtonStyle()) : AnyButtonStyle(NowPrimaryStyle()))
                 }
             }
-            .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .modifier(TileBack())
             .animation(.snappy, value: i)
         } else if !rows.isEmpty && !pre {
-            HStack(spacing: 12) {
-                Image(systemName: "checkmark.seal.fill").symbolA11y("checkmark.seal.fill").font(.title2).foregroundStyle(.green)
-                    .symbolEffect(.bounce, value: rows.count)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Alle Sätze geschafft").font(.headline)
-                    Text("Weiter mit der nächsten Übung, oder einen Satz antippen, um ihn zu ändern.").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            NoteTile(title: "Alle Sätze geschafft", text: "Weiter mit der nächsten Übung, oder tippe einen Satz an, um ihn zu ändern.")
         }
     }
 
@@ -4677,7 +4655,8 @@ struct ExerciseLog: View {
                         picked = nil
                     } label: {
                         Image(systemName: done ? "checkmark.circle.fill" : "circle").symbolA11y(done ? "checkmark.circle.fill" : "circle").font(.title2)
-                            .foregroundStyle(done ? Color.green : Color(uiColor: .tertiaryLabel))
+                            .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
+                            .tapArea()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(done ? "Haken entfernen" : "Abhaken")
@@ -4701,8 +4680,8 @@ struct ExerciseLog: View {
                 .foregroundStyle(.primary)
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
     private func setSwipes(_ r: UINode, _ i: Int) -> [SwipeAction] {
@@ -4756,11 +4735,11 @@ struct BigValue: View {
                     .focused($focused)
                     .opacity(focused ? 1 : 0)
                     .multilineTextAlignment(.center)
-                    .scaledFont(size: 40, weight: .heavy, design: .rounded).monospacedDigit()
+                    .scaledFont(size: 38, weight: .semibold).monospacedDigit()
                     .minimumScaleFactor(0.5)
                 if !focused {
                     Text(shown)
-                        .scaledFont(size: 40, weight: .heavy, design: .rounded).monospacedDigit()
+                        .scaledFont(size: 38, weight: .semibold).monospacedDigit()
                         .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(dragging ? theme.day : .primary))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .contentTransition(.numericText())
@@ -4834,20 +4813,19 @@ struct BigValue: View {
     }
 }
 
-// Fortschritt der Sätze als Punkte: erledigt grün, aktueller Satz als Ring in der Tagesfarbe
+// Fortschritt der Sätze als Punkte: erledigt mit Haken, aktueller Satz als Ring
 struct SetDots: View {
     let rows: [UINode]
     let focus: Int
-    @ObservedObject private var theme = GlowTheme.shared
     var body: some View {
         HStack(spacing: 5) {
             ForEach(Array(rows.enumerated()), id: \.offset) { k, r in
                 ZStack {
                     if r.bool("done") {
-                        Circle().fill(Color.green)
-                        Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.white)
+                        Circle().fill(Glow.ink)
+                        Image(systemName: "checkmark").symbolA11y("checkmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(Glow.onInk)
                     } else {
-                        Circle().strokeBorder(k == focus ? theme.day : Color(uiColor: .tertiaryLabel), lineWidth: k == focus ? 2 : 1.5)
+                        Circle().strokeBorder(k == focus ? Glow.ink : Color(uiColor: .tertiaryLabel), lineWidth: k == focus ? 2 : 1.5)
                     }
                 }
                 .frame(width: 14, height: 14)
@@ -5527,17 +5505,12 @@ struct HrExerciseCard: View {
         let lo = Double((all.min() ?? 100) - 12), hi = Double((all.max() ?? 160) + 6)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Label {
-                    Text("Puls").font(.headline)
-                } icon: {
-                    Image(systemName: "heart.fill").symbolA11y("heart.fill").foregroundStyle(.red)
-                        .symbolEffect(.pulse, options: .repeating, isActive: !reduce)
-                }
+                Text("Puls").font(.headline)
                 Spacer()
                 if !today.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(today.reduce(0, +) / today.count)").scaledFont(size: 28, weight: .bold, design: .rounded).monospacedDigit()
-                        Text("Ø heute").font(.footnote).foregroundStyle(.secondary).fixedSize()
+                        Text("\(today.reduce(0, +) / today.count)").scaledFont(size: 26, weight: .semibold).monospacedDigit()
+                        Text("im Schnitt").font(.footnote).foregroundStyle(.secondary).fixedSize()
                     }
                 }
             }
@@ -5547,7 +5520,7 @@ struct HrExerciseCard: View {
                         VStack(spacing: 6) {
                             Text("\(hr)").font(.footnote.weight(.semibold)).monospacedDigit()
                             Capsule()
-                                .fill(Glow.ink.gradient)
+                                .fill(Glow.ink)
                                 .frame(width: 26, height: shown ? max(14, 84 * (Double(hr) - lo) / max(1, hi - lo)) : 6)
                                 .animation(reduce ? nil : .spring(duration: 0.7, bounce: 0.25).delay(Double(i) * 0.08), value: shown)
                             Text("Satz \(i + 1)").font(.caption2).foregroundStyle(.secondary).fixedSize()
