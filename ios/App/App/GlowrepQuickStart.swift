@@ -365,7 +365,11 @@ struct FirstStartSheet: View {
         NavigationStack {
             SettingsPage {
                 PageSay(fact: "Wie schwer fangen wir an?", meaning: "Zwei Angaben, dann schlägt celado Gewichte vor.")
-                HomeSectionTitle(text: "Hast du schon mit Gewichten trainiert?")
+                // Das Gewicht zuerst: Auf dem iPhone SE lag die Frage unter dem Knopf, und die 75 kg galten ungesehen
+                HomeSectionTitle(text: "Was wiegst du?")
+                BigStepper(value: text, label: fromHealth ? "kg, aus Apple Health" : "kg",
+                           less: kg <= 30 ? nil : { step(-1) }, more: kg >= 250 ? nil : { step(1) })
+                HomeSectionTitle(text: "Hast du schon mit Gewichten trainiert?").padding(.top, 8)
                 LineCard {
                     ForEach(Self.levels, id: \.0) { l in
                         if l.0 > 1 { RowLine() }
@@ -374,9 +378,6 @@ struct FirstStartSheet: View {
                     }
                 }
                 .sensoryFeedback(.selection, trigger: level)
-                HomeSectionTitle(text: "Was wiegst du?").padding(.top, 8)
-                BigStepper(value: text, label: fromHealth ? "kg, aus Apple Health" : "kg",
-                           less: kg <= 30 ? nil : { step(-1) }, more: kg >= 250 ? nil : { step(1) })
                 Button("Ohne Vorschlag starten") { start("GW_QUICK.first(0,null)") }.buttonStyle(PlainLinkStyle())
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

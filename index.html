@@ -1930,9 +1930,9 @@ function exSec(it) {
   if (it.type === 'cardio') return hiNum(it.reps) * 60 + 60;
   const sides = it.side ? 2 : 1;
   const work = it.type === 'iso' ? hiNum(it.reps) * sides + 10 : it.type === 'carry' ? 45 : hiNum(it.reps) * 3 * sides + 15;
-  return it.sets * work + Math.max(0, it.sets - 1) * (it.rest || 0) + 75;
+  return (it.sets + (it.aw || 0)) * work + Math.max(0, (it.sets + (it.aw || 0)) - 1) * (it.rest || 0) + 75;
 }
-function setSec(it) { return it.sets ? (exSec(it) - 75) / it.sets : 0; }
+function setSec(it) { return it.sets ? (exSec(it) - 75) / (it.sets + (it.aw || 0)) : 0; }
 const mins = sec => Math.max(1, Math.round(sec / 60));
 const fmtMin = sec => { const m = mins(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + '\u00a0min' : ''}`.trim() : m + '\u00a0min'; };
 function dayDur(key, date) {
@@ -3129,8 +3129,9 @@ function itemFor(day, idx, date) {
   if (a && (a.lvl === 0 || a.lvl === 3) && o.type !== 'cardio' && o.ex !== 'copen' && o.sets > 2) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
   // Leichter wegen müder Muskeln nach einer Tour (GW_ENDUR): nur Übungen, deren Hauptmuskel müde ist
   else if (!a && !(ns > 0) && o.sets > 2 && legAdjFor(date, day, o)) o = Object.assign({}, o, { sets: o.sets - 1, adj: 1 });
-  // „Nur 10 Minuten“ (GW_MINI): zwei Übungen im Wechsel, je zwei Sätze, kurze Pause
-  if (a && a.lvl === 4 && o.type !== 'cardio' && o.sets > 2) o = Object.assign({}, o, { sets: 2, adj: 1 });
+  // „Nur 10 Minuten“ (GW_MINI): zwei Übungen im Wechsel, je zwei Sätze, kurze Pause.
+  // Der leichte Satz ist hier einer der zwei: setN() zählt Aufwärmsätze dazu, deshalb bleibt ein Arbeitssatz (aw: 1 für die Dauer)
+  if (a && a.lvl === 4 && o.type !== 'cardio') { const n = Math.min(2, o.sets), f = ((s && s.ex || {})[o.ex] || [])[0], aw = s && s.mini && f && f.w && n > 1 ? 1 : 0; if (aw || n < o.sets) o = Object.assign({}, o, { sets: n - aw, adj: 1 }, aw ? { aw } : {}); }
   const out = restAdj(o);
   // „Weniger Zeit“ (Home, Passt heute nicht): Pausen höchstens 75 s
   const cap = a ? { 3: 75, 4: 60 }[a.lvl] : 0;
@@ -3196,7 +3197,7 @@ window.GW_MINI = {
   info() {
     const td = today(), k = dayKeyFor(td), sid = sidFor(td, k), s = S.sessions[sid]; if (!s || !s.mini) return null;
     const a = dayAdj(td, k) || {}, G = []; let nx = null; for (let i = 1; i < 15 && !nx; i++) { const d = addDays(td, i); if (dayTrains(d)) nx = WD[parseISO(d).getDay()]; }
-    const items = ssVis(k, td, s).map(i => { const it = itemFor(k, i, td), warm = !!s.mini.set[it.ex], v = prefill(it, sid, warm ? 1 : 0); G.push(groupOf(it.ex)); return { ex: it.ex, n: EX[it.ex].n, sets: it.sets, reps: String(it.reps || ''), iso: it.type === 'iso', side: !!it.side, warm, kg: it.type === 'w' && num(v.kg) > 0 ? num(v.kg) : null }; });
+    const items = ssVis(k, td, s).map(i => { const it = itemFor(k, i, td), warm = !!s.mini.set[it.ex], v = prefill(it, sid, warm ? 1 : 0); G.push(groupOf(it.ex)); return { ex: it.ex, n: EX[it.ex].n, sets: it.sets + (it.aw || 0), reps: String(it.reps || ''), iso: it.type === 'iso', side: !!it.side, warm, kg: it.type === 'w' && num(v.kg) > 0 ? num(v.kg) : null }; });
     return { title: dayName(k, td), items, groups: [...new Set(G)], ease: !!a.ease, next: nx, more: this.pairs(k, td).length > 1, turn: s.mini.turn, reha: !!s.mini.wskip };
   },
   // „Noch eine Übung“ direkt danach: das Training geht mit der nächsten Übung des Tages weiter
@@ -5441,7 +5442,7 @@ function trainOpenIdx(s, key, d, copen) {
   if (copen || r.length < 2) return r;
   // Supersatz: im Wechsel – innerhalb der Gruppe ist die Übung mit den wenigsten Sätzen dran (A1, B1, A2, B2 …)
   const G = ssGroups(key, d, s); if (!G.length) return r;
-  const cnt = i => s ? doneSets(s, itemFor(key, i, d).ex).length : 0, out = [], seen = new Set();
+  const cnt = i => { if (!s) return 0; const ex = itemFor(key, i, d).ex; return doneSets(s, ex).length + (s.mini ? ((s.ex || {})[ex] || []).filter(x => x && x.d && x.w).length : 0); }, out = [], seen = new Set();
   r.forEach(i => {
     if (seen.has(i)) return; const g = G.find(x => x.includes(i));
     const grp = g ? g.filter(j => r.includes(j)).sort((x, y) => cnt(x) - cnt(y) || g.indexOf(x) - g.indexOf(y)) : [i];
