@@ -103,6 +103,12 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 - **Lesefehler nie als „leer“ behandeln** (2026-12-25): Solange das iPhone nach dem Neustart gesperrt ist, sind Dateien nicht lesbar. `GlowrepStore.load` wirft dann, index.html wartet und fragt noch einmal. Wer stattdessen leer startet, überschreibt alle Trainings.
 
+## Start und Voreinstellungen
+
+- **Fremdes Home vor dem Startbildschirm** (2026-12-25): Die Seite meldete sich an iOS, bevor feststand, ob jemand angemeldet ist. `GB.booting` ist auf dem iPhone deshalb von Anfang an `true` und wird erst mit der Entscheidung `false`.
+- **Alter Ersatzwert landet in neuen Daten** (2026-12-25): „Knie“ eingeschaltet, gespeichert „Leiste, Knie“. `rehaAreas()` liefert ohne Liste den alten Leisten-Block. Beschwerden nur über `rehaSwitch()` ein- und ausschalten.
+- **„Alles erledigt“ ohne Training** (2026-12-25): Vergangene Tage zählen nicht als erledigt, dafür gibt es `logged`.
+
 ## Apple Watch
 
 - **Kein Puls, keine Satz-Erkennung** (119): Das Workout startet nicht ohne Health-Freigabe. Beim Öffnen fragen und den Grund anzeigen.

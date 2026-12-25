@@ -13,6 +13,8 @@ const assert = require('assert'), path = require('path'), { chromium } = require
       if (m.action === 'storeSave') { if (m.data) st.files[m.name] = m.data; else delete st.files[m.name]; return { ok: true }; }
       return null;
     });
+    // Langsames iPhone: Die Seite ist schon da, DOMContentLoaded kommt erst später
+    if (opt.slow) await p.addInitScript(ms => { const add = document.addEventListener.bind(document); document.addEventListener = (t, f, o) => add(t, t === 'DOMContentLoaded' ? e => setTimeout(() => f(e), ms) : f, o); }, opt.slow);
     await p.addInitScript(() => {
       window.GLOWREP_SWIFTUI = true; window.__ui = [];
       window.webkit = { messageHandlers: { glowrepNative: { postMessage: m => { if (m && m.type === 'ui') window.__ui.push(m); } }, glowrepAsk: { postMessage: m => window.__ask(m) }, glowrepStage: { postMessage() { } } } };
@@ -47,6 +49,11 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     await a.p.waitForFunction(() => document.body.classList.contains('gated')); await idle(a.p);
     const g = await a.p.evaluate(() => window.__ui.filter(x => x.gate).pop().gate);
     assert.strictEqual(g.submit.label, 'Loslegen'); assert.ok(g.links.some(l => l.label === 'Ich habe schon ein Konto')); assert.strictEqual(g.fields.length, 0);
+  });
+  await check('Bevor der Startbildschirm feststeht, bekommt iOS keine fremde Startseite', async () => {
+    assert.strictEqual(await a.p.evaluate(() => window.__ui[0].gated), true);
+    const s = await phone({}, {}, { slow: 900 }); await s.p.waitForFunction(() => document.body.classList.contains('gated')); await idle(s.p);
+    assert.strictEqual(await s.p.evaluate(() => window.__ui.filter(x => !x.gated).length), 0); await s.ctx.close();
   });
   await check('Loslegen führt ohne Anmeldung in die Einrichtung, nichts geht auf den Server', async () => {
     await a.p.click('#gbGuest'); await a.settled(); assert.ok(await a.p.evaluate(() => GB.guest && needsSetup())); assert.strictEqual(a.posts.length, 0);

@@ -212,7 +212,7 @@ struct QuickStart: View {
 
     private func tile(_ o: Option, on: Bool, pick: @escaping (Option, String) -> Void) -> some View {
         Button { pick(o, o.key) } label: {
-            PictureTile(title: o.title, sub: o.sub, height: 100, selected: on) {
+            PictureTile(title: o.title, sub: o.sub, height: 84, selected: on) {
                 Image(picture(o.key)).resizable().scaledToFit().padding(8)
             }
         }
@@ -247,6 +247,9 @@ struct QuickStart: View {
 
     @ViewBuilder private func result(_ p: QuickPlan) -> some View {
         PageSay(fact: "Dein Plan steht.", meaning: p.line)
+        if p.minutes + 10 <= p.wanted {
+            SmallPrint("Am Anfang reichen weniger Sätze. Vor dem ersten Training fragt celado nach deiner Erfahrung und passt sie an.")
+        }
         RowCard(p.days) { d in
             NavigationLink { QuickDayPage(day: d).environmentObject(engine) } label: {
                 HStack(spacing: 12) {
@@ -260,9 +263,6 @@ struct QuickStart: View {
             PageRow(title: "Tut dir etwas weh?", sub: "Dann kommen passende Reha-Übungen dazu", symbol: "cross") { RehaSettings() }
             RowLine()
             PageRow(title: "Machst du noch anderen Sport?", sub: "celado plant drumherum", symbol: "figure.run") { SportsPage() }
-        }
-        if p.minutes + 10 <= p.wanted {
-            SmallPrint("Am Anfang reichen weniger Sätze. Vor dem ersten Training fragt celado nach deiner Erfahrung und passt sie an.")
         }
         Button("Noch etwas ändern") {
             close()

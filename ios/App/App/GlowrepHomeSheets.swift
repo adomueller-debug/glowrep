@@ -210,6 +210,7 @@ struct NowAdjustSheet: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { roll in
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Was passt heute nicht?", meaning: "Dein Plan bleibt, celado ändert nur heute.")
@@ -221,7 +222,7 @@ struct NowAdjustSheet: View {
                         tile("Andere Muskeln", "Du wählst selbst", .object(HomeSculpture.ruecken.image(MuscleFigure.resolve(figure)))) { altOpen = true }
                     }
                     if shorter {
-                        timePick.transition(.opacity)
+                        timePick.id("zeit").transition(.opacity)
                     }
                     HomeTileRow {
                         tile("Lieber Sport", "Zählt für heute mit", .object("sport_joggen")) {
@@ -253,6 +254,12 @@ struct NowAdjustSheet: View {
                 }
                 .padding(.horizontal, 16).padding(.bottom, 30)
                 .readableWidth()
+            }
+            // Die Minuten klappen auf dem iPhone SE unter dem Rand auf: hinrollen
+            .onChange(of: shorter) { _, on in
+                guard on else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { withAnimation(.smooth) { roll.scrollTo("zeit", anchor: .bottom) } }
+            }
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)

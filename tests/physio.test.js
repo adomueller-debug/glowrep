@@ -25,5 +25,11 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     const r = await p.evaluate(() => { S.profile.reha = false; S.sessions = {}; hcClear(); buildPrep(); return GW_PHYSIO.data(28); });
     assert.deepStrictEqual([r.on, r.pains.length, r.reha.length, r.load.length, r.lead, r.gain], [false, 0, 0, 0, '', '']);
   });
+  await check('Beschwerden neu eingeschaltet: nur die gewählte Stelle, nicht die Leiste', async p => {
+    const r = await p.evaluate(() => { const P = S.profile, on = v => { rehaSwitch(v); buildPrep(); };
+      P.reha = false; delete P.rehaAreas; on(true); const leer = WARM.filter(w => wg(w) === 'r').length; setRehaAreas(L => L.concat('knee')); const neu = P.rehaAreas.slice();
+      delete P.rehaAreas; P.reha = true; on(false); on(true); return [leer, neu, rehaLegacy()]; }); // wer den alten Block hatte, behält ihn
+    assert.deepStrictEqual(r, [0, ['knee'], true]);
+  });
   await b.close(); process.exit(fail ? 1 : 0);
 })();
