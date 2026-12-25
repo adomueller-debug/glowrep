@@ -67,6 +67,12 @@ enum HomeSculpture: String, CaseIterable {
         }
     }
 
+    // Bild eines Trainings: mit Gewichten die Station, sonst die Skulptur des Bereichs (ganzer Körper: Liegestütz)
+    func training(gear on: Bool) -> HomeTodayInfo.Picture {
+        if on { return .object(gear) }
+        return self == .ganz ? .object(TrainingPicture.full(gear: false)) : .sculpture(self)
+    }
+
     // Gewicht je Muskelgruppe: beim Training Sätze (Hilfsmuskeln halb), am Ruhetag, wie müde sie noch ist
     static func pick(_ w: [String: Double]) -> HomeSculpture {
         let all: Double = w.values.reduce(0, +)

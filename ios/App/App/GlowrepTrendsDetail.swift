@@ -350,18 +350,24 @@ final class TrainingTrendData: ObservableObject {
     }
 }
 
-// Station passend zum Namen des Trainings
+// Bild passend zum Namen des Trainings: Ganzkörper als Skulptur mit Langhantel, ohne Geräte im Liegestütz, sonst die Station
 enum TrainingPicture {
+    static func full(gear: Bool) -> String {
+        let sex: String = MuscleFigure.resolve(UserDefaults.standard.string(forKey: MuscleFigure.key) ?? "auto")
+        return (gear ? "ganzkoerper_" : "ohnegeraete_") + sex
+    }
     static func image(_ title: String) -> String {
         let t: String = title.lowercased()
         func has(_ w: [String]) -> Bool { w.contains { t.contains($0) } }
+        // zuerst: „Ganzkörper · Beine“ ist Ganzkörper, keine Beinpresse (Jonas 2026-12-25)
+        if has(["ganzkörper", "ganzer körper", "full body", "fullbody"]) { return full(gear: !t.contains("ohne geräte")) }
         if has(["push", "brust", "drücken"]) { return HomeSculpture.brust.gear }
         if has(["pull", "rücken", "ziehen"]) { return HomeSculpture.ruecken.gear }
         if has(["bein", "leg", "po", "unterkörper"]) { return HomeSculpture.beine.gear }
         if has(["arm"]) { return HomeSculpture.arm.gear }
         if has(["schulter", "oberkörper"]) { return HomeSculpture.schulter.gear }
         if has(["bauch", "rumpf", "core"]) { return HomeSculpture.bauch.gear }
-        return HomeSculpture.ganz.gear
+        return full(gear: true)
     }
 }
 
