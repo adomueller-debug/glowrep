@@ -241,7 +241,12 @@ struct PlanBoard: View {
                 RowLine()
                 OpenRow(title: "Was tut weh?", sub: d.areas.isEmpty ? "Bereiche wählen" : d.areas.joined(separator: ", "), symbol: "figure.arms.open") { engine.tap(o) }
             }
-            if d.reha { RowLine(); PlanPain(d: d, scale: $scale, open: act("Copenhagen")) }
+            if d.reha {
+                RowLine()
+                PlanPain(d: d, scale: $scale, open: act("Copenhagen"))
+                RowLine()
+                PhysioRow()
+            }
         }
         .padding(.top, 4)
     }

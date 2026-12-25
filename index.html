@@ -2574,6 +2574,26 @@ function painAddArea(k) {
   S.profile.rehaAreas = cur; S.profile.reha = true; if (S.profile.rehaLvl == null) S.profile.rehaLvl = 1;
   syncCopen(); persist('profile'); if (S.tab === 'today') renderToday(); window.dataChanged && dataChanged(); return true;
 }
+/* Bericht für die Physio (Jonas 2026-12-25, Paket D). Liefert nur, was eingetragen ist: keine Diagnose, nichts geschätzt.
+   Das PDF baut GlowrepPhysio.swift auf dem iPhone, hier wird nichts gespeichert oder verschickt. */
+window.GW_PHYSIO = {
+  data(days) {
+    const to = today(), from = addDays(to, -(+days || 28)), A = rehaOn() ? rehaAreas() : [], mus = new Set([].concat(...A.map(k => PAIN_MUS[k] || [])));
+    const P = painPoints().filter(p => p.d >= from && p.d <= to).map(p => ({ d: p.d, v: p.v }));
+    const SS = sessionsSorted().filter(([, s]) => s.date >= from && s.date <= to && (s.finished || Object.keys(s.ex || {}).some(q => doneSets(s, q).length)));
+    const R = SS.filter(([, s]) => rehaIn(s)), seen = new Set();
+    const reha = !A.length ? [] : WARM.filter(w => wg(w) === 'r' && EX[w.ex] && !seen.has(w.ex) && seen.add(w.ex)).map(w => ({ ex: w.ex, n: EX[w.ex].n, dose: w.dose, done: R.filter(([, s]) => s.warm && s.warm[w.ex]).length }));
+    const T = x => (TRACK[x] || {}).type || 'w', unit = t => t === 'iso' ? '\u00a0s' : t === 'carry' ? '\u00a0m' : '';
+    const say = (h, t) => { const b = h.best || {}, kg = num(b.kg), r = t === 'iso' ? b.sec : b.reps; return h.sets.length + ' mal ' + (r != null ? fmt(r) : '') + unit(t) + (kg ? ', ' + fmt(kg) + '\u00a0kg' : ''); };
+    const ids = [...new Set([].concat(...SS.map(([, s]) => Object.keys(s.ex || {}))))].filter(x => EX[x] && TRACK[x] && T(x) !== 'cardio' && !PREP_IDS.has(x));
+    const hist = x => exHistory(x).filter(h => h.date >= from && h.date <= to);
+    const load = !mus.size ? [] : ids.filter(x => { const m = musOf(x); return m && m[0].some(q => mus.has(q)); }).map(x => { const H = hist(x), t = T(x), a = H[0], b = H[H.length - 1]; return !a ? null : { ex: x, n: EX[x].n, c: H.length, a: H.length > 1 ? say(a, t) : '', b: say(b, t), kg: t === 'w' && H.length > 1 && num(a.best.kg) > 0 ? [num(a.best.kg), num(b.best.kg)] : null }; }).filter(Boolean).sort((x, y) => y.c - x.c);
+    const N = S.profile.notes || {}, notes = Object.keys(N).filter(x => EX[x] && N[x] && (ids.includes(x) || seen.has(x))).map(x => ({ n: EX[x].n, t: String(N[x]) }));
+    const f = P[0], l = P[P.length - 1], up = load.filter(x => x.kg && x.kg[1] > x.kg[0]).sort((x, y) => y.kg[1] / y.kg[0] - x.kg[1] / x.kg[0])[0];
+    const lead = P.length > 1 ? (l.v < f.v ? `Der Schmerz ging von ${fmt(f.v)} auf ${fmt(l.v)} zurück.` : l.v > f.v ? `Der Schmerz stieg von ${fmt(f.v)} auf ${fmt(l.v)}.` : `Der Schmerz blieb bei ${fmt(l.v)} von 10.`) : P.length ? `Der Schmerz lag zuletzt bei ${fmt(l.v)} von 10.` : '';
+    return { on: rehaOn(), from, to, name: userName() || '', areas: A.map(k => REHA[k].t), pains: P, reha: reha.sort((x, y) => y.done - x.done), of: R.length, load: load.map(({ n, a, b }) => ({ n, a, b })), notes, lead, gain: up ? `${up.n} stieg in der Zeit von ${fmt(up.kg[0])} auf ${fmt(up.kg[1])}\u00a0kg.` : '' };
+  }
+};
 // Tauschen mitten in einer Übung (KI-Tester 2026-12-24: erledigte Sätze verschwanden, Zähler fiel von 12 auf 9):
 // Die alte Übung bleibt mit ihren erledigten Sätzen stehen, die neue kommt direkt dahinter mit den restlichen Sätzen.
 function swapKeepDone(s, key, d, i, id) {
