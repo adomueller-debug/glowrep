@@ -4106,6 +4106,22 @@ async function exportBackup() {
   } catch (e) { if (e && e.code === 'declined') return; }
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = fn; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast('Export hier nicht möglich'); }
 }
+// Alles löschen außer dem Konto; gefragt wird vorher (Web: #reset, iPhone: Daten und Sicherung)
+function resetAll() { const ids = Object.keys(S.sessions); S.sessions = {}; S.baselines = {}; S.profile = { goals: {}, bw: [], copen: 1 }; S.confirmReset = false; ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile'); renderSetup(); toast('Alle Daten gelöscht'); }
+// Tabelle für Numbers oder Excel: je Satz eine Zeile, danach die Gewichte (Semikolon und Komma wie im Deutschen)
+function tableCSV() {
+  const c = v => { const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const out = [['Datum', 'Art', 'Name', 'Satz', 'kg', 'Wiederholungen', 'Sekunden', 'Minuten', 'Aufwärmsatz']];
+  sessionsSorted().forEach(([, s]) => Object.keys(s.ex || {}).forEach(ex => (s.ex[ex] || []).forEach((x, i) => {
+    if (x && x.d) out.push([s.date, 'Training', EX[ex] ? EX[ex].n : ex, i + 1, num(x.kg), num(x.reps), num(x.sec), num(x.min), x.w ? 'ja' : '']);
+  })));
+  (S.profile.bw || []).slice().sort((a, b) => a.d < b.d ? -1 : 1).forEach(x => { if (num(x.kg) != null) out.push([x.d, 'Gewicht', '', '', num(x.kg), '', '', '', '']); });
+  return '\ufeff' + out.map(r => r.map(c).join(';')).join('\n');
+}
+async function exportTable() {
+  try { if (await window.webkit.messageHandlers.glowrepAsk.postMessage({ type: 'extra', action: 'shareFile', name: `celado-tabelle-${today()}.csv`, data: tableCSV() })) return; } catch (e) { }
+  toast('Export hat nicht geklappt');
+}
 function importBackup(file) {
   if (!file) return;
   const r = new FileReader();
@@ -4125,6 +4141,15 @@ const SUPP_DEF = [['kreatin', 'Kreatin'], ['omega3', 'Omega 3'], ['d3k2', 'Vitam
 const suppList = () => S.profile.supps || (legacy() ? SUPP_DEF : []);
 const hmNow = () => { const n = new Date(); return String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); };
 const suppTaken = (dt, id, t) => !!(((S.profile.suppLog || {})[dt] || {})[id + '_' + t]);
+// Vorrat in Portionen (stock: n am Tag d, davon b an dem Tag schon genommen): jede abgehakte Einnahme zieht eine ab
+const suppUsed = (id, from) => Object.entries(S.profile.suppLog || {}).reduce((n, [d, m]) => d < from ? n : n + Object.keys(m).filter(k => k.startsWith(id + '_')).length, 0);
+const suppStock = (id, n) => ({ n, d: today(), b: Object.keys((S.profile.suppLog || {})[today()] || {}).filter(k => k.startsWith(id + '_')).length });
+const suppLeft = s => s.stock ? Math.max(0, s.stock.n - suppUsed(s.id, s.stock.d) + s.stock.b) : null;
+// Aus den iPhone-Einstellungen: Vorrat behalten, außer er wurde gerade neu eingetragen
+function suppMerge(list) {
+  const old = new Map(suppList().map(s => [s.id, s]));
+  return list.map(x => { const s = Object.assign({}, old.get(x.id), { id: x.id, n: x.n, dose: x.dose, times: x.times }); if (x.refill) { if (x.left == null) delete s.stock; else s.stock = suppStock(x.id, x.left); } return s; });
+}
 function suppDue(dt) {
   const td = today(), now = hmNow(), out = [];
   suppList().forEach(s => (s.times || []).filter(Boolean).forEach(t => {
@@ -4155,6 +4180,9 @@ function toggleSupp(dt, id, t) {
   if (day[k]) delete day[k]; else { day[k] = 1; if (navigator.vibrate) navigator.vibrate(12); }
   if (!Object.keys(day).length) delete log[dt];
   const cut = new Date(); cut.setDate(cut.getDate() - 60); const ci = iso(cut);
+  // Das Protokoll reicht nur 60 Tage: Vorrat vorher auf heute umrechnen, sonst stiege er wieder
+  const roll = addDays(today(), -30);
+  if (suppList().some(s => s.stock && s.stock.d < roll)) S.profile.supps = suppList().map(s => s.stock && s.stock.d < roll ? Object.assign({}, s, { stock: suppStock(s.id, suppLeft(s)) }) : s);
   Object.keys(log).forEach(d => { if (d < ci) delete log[d]; });
   persist('profile');
   const L = suppDue(dt); if (day[k] && L.length && L.every(x => x.taken)) toast('Alle Supplements für heute genommen');
@@ -5604,6 +5632,14 @@ function nativeUIStart(post) {
     // besondere Teile
     if (e.dataset && e.dataset.bk && has(e, 'bkgen')) { try { return Object.assign({ t: 'bkRun' }, JSON.parse(e.dataset.bk)); } catch (x) { } }
     if (e.dataset && e.dataset.pg && (has(e, 'pg') || has(e, 'pr-g'))) { try { return Object.assign({ t: has(e, 'pg') ? 'pgRun' : 'pgGraph' }, JSON.parse(e.dataset.pg)); } catch (x) { } }
+    // Einrichtung und Ziel-Assistent: Antworten als Auswahl mit Bild (Swift PickList). k = „wzg:muscle“ sagt, welche Antwort es ist
+    if ((has(e, 'opts') || has(e, 'sp-grid')) && ctx.kind === 'sheet' && D.querySelector('#sheetIn .prog')) {
+      return { t: 'picks', items: [...e.children].filter(vis).map(b => {
+        const d = Object.entries(b.dataset)[0] || ['', ''], t = b.querySelector('b'), s = b.querySelector('.cap');
+        return { k: d[0] + ':' + d[1], title: one(t || b), sub: s ? one(s) : '', on: b.getAttribute('aria-pressed') === 'true', act: id(b) };
+      }) };
+    }
+    if (has(e, 'pr-days')) return { t: 'trainTiles', items: [...e.querySelectorAll('.prow')].map(r => ({ title: r.dataset.t, sub: r.dataset.s })) };
     if (e.id === 'recCard' && e.dataset.rec) { try { return Object.assign({ t: 'recovery' }, JSON.parse(e.dataset.rec)); } catch (x) { } }
     if (e.dataset && e.dataset.nat) { try { return Object.assign({ t: 'nat', kind: e.dataset.nat }, JSON.parse(e.dataset.json || '{}')); } catch (x) { return SKIP; } }
     if (e.id === 'sync' || (has(e, 'card') && /Als App auf dem iPhone|Erinnerungen aufs iPhone/.test(e.textContent))) return SKIP;
@@ -6026,7 +6062,7 @@ $('#app').addEventListener('click', e => {
   if (t.dataset.parea) { const a = t.dataset.parea; setRehaAreas(L => L.includes(a) ? L.filter(x => x !== a) : L.concat(a)); return; }
   if (t.dataset.plvl) { S.profile.rehaLvl = +t.dataset.plvl; setRehaAreas(L => L); return; }
   if (t.dataset.copen) { S.profile.copen = +t.dataset.copen; persist('profile'); renderSetup(); return; }
-  if (t.id === 'reset') { if (!S.confirmReset) { S.confirmReset = true; renderSetup(); return; } const ids = Object.keys(S.sessions); S.sessions = {}; S.baselines = {}; S.profile = { goals: {}, bw: [], copen: 1 }; S.confirmReset = false; ids.forEach(id => persist('session', id)); persist('baselines'); persist('profile'); renderSetup(); toast('Alle Daten gelöscht'); return; }
+  if (t.id === 'reset') { if (!S.confirmReset) { S.confirmReset = true; renderSetup(); return; } resetAll(); return; }
   if (t.id === 'resetNo') { S.confirmReset = false; renderSetup(); return; }
   if (t.id === 'restExReset') { delete S.profile.restEx; persist('profile'); renderSetup(); toast('Eigene Pausen zurückgesetzt'); return; }
 });
@@ -7010,7 +7046,7 @@ window.GW_SPORTS = {
   list() { return SPORT_PICK.filter(k => k in sportStart()); },
   get() {
     const P = sportStart();
-    return { conf: !!S.profile.sports, all: SPORT_PICK.map(k => ({ k, n: SPORT[k][1] })), sel: this.list().map(k => ({ k, n: SPORT[k][1], s: P[k].s || null, plan: P[k].plan !== 0, leg: P[k].leg !== 0, mus: !!END_MUS[k],
+    return { conf: !!S.profile.sports, all: SPORT_PICK.map(k => ({ k, n: SPORT[k][1] })), sel: this.list().map(k => ({ k, n: SPORT[k][1], s: P[k].s || null, plan: P[k].plan !== 0, leg: P[k].leg !== 0, mus: !!END_MUS[k], musN: Object.keys(END_MUS[k] || {}).map(m => END_NAME[m]),
       days: sportDays(k).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd)).map(a => ({ id: a.id, wd: a.wd, min: +a.min || 60, int: +a.int || 1 })) })) };
   },
   choose(keys) {
@@ -8141,7 +8177,7 @@ function pgResult() {
   <p class="pr-p pr-up" style="--d:.1s">Abgestimmt auf ${keys.length} Trainingstage pro Woche${focus && S.profile.focus !== 'empty' ? `, Schwerpunkt ${esc(focus)}` : ''} und dein Ziel: ${esc(PG_GOAL[a.goal] || '')}.</p>
   <div class="card pr-g pr-up" style="--d:.15s" data-pg="${esc(JSON.stringify(Object.assign({ span: pgSpan(a) }, g.data)))}"><div class="pr-gh"><b>${g.title}</b><span>${pgSpan(a)}</span></div><div class="pr-leg"><span><i></i>Mit deinem Plan</span><span><i class="no"></i>Ohne Plan</span></div>${g.svg}<div class="pr-note">Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.</div></div>
   <div class="pr-tiles pr-up" style="--d:.25s"><div class="pr-tile"><b class="num" data-cnt="${weeks * keys.length}">0</b><span>Trainings</span></div><div class="pr-tile"><b class="num">${g.down ? '−' : '+'}<span data-cnt="${g.down ? Math.round(g.kg * 10) / 10 : g.str}" style="font:inherit;color:inherit">0</span>${g.down ? ' kg' : ' %'}</b><span>${g.down ? 'Körpergewicht' : 'Kraft'}</span></div><div class="pr-tile"><b class="num">${avg ? mins(avg) + '<small style="font-size:.6em;font-weight:700"> min</small>' : '–'}</b><span>pro Training</span></div></div>
-  <h2 class="pr-up" style="--d:.3s;margin-top:6px">Deine Trainingstage</h2><div class="card pr-up" style="--d:.35s">${keys.map(k => { const d = DAYS[k], first = (d.items[0] || {}).ex; return `<div class="prow" style="grid-template-columns:48px 1fr"><span class="thumb">${first ? figSVG(first) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(dayName(k))}</div><div class="cap">${d.items.length ? `${d.items.length} Übungen · ca. ${fmtMin(dayDur(k).total)}` : 'Noch keine Übungen'}</div></div></div>`; }).join('')}</div>`;
+  <h2 class="pr-up" style="--d:.3s;margin-top:6px">Deine Trainingstage</h2><div class="card pr-days pr-up" style="--d:.35s">${keys.map(k => { const d = DAYS[k], first = (d.items[0] || {}).ex; return `<div class="prow" data-t="${esc(dayName(k))}" data-s="${WD[d.wd]}" style="grid-template-columns:48px 1fr"><span class="thumb">${first ? figSVG(first) : `<b>${WD[d.wd].slice(0, 2)}</b>`}</span><div style="min-width:0"><div class="row-name" style="font-size:15px">${WD[d.wd]} · ${esc(dayName(k))}</div><div class="cap">${d.items.length ? `${d.items.length} Übungen · ca. ${fmtMin(dayDur(k).total)}` : 'Noch keine Übungen'}</div></div></div>`; }).join('')}</div>`;
   // goals per exercise: reuse the goal assistant's own summary
   _pgRenderGA(); const tmp = document.createElement('div'); tmp.innerHTML = $('#sheetIn').innerHTML;
   tmp.querySelectorAll('.eyebrow,h1').forEach(x => x.remove());

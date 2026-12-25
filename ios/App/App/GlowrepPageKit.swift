@@ -535,10 +535,10 @@ struct SoftButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Glow.onSoft)
+            .foregroundStyle(Glow.ink)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Glow.soft, in: Capsule())
+            .background(HomeTile.button, in: Capsule())
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.snappy(duration: 0.2), value: configuration.isPressed)

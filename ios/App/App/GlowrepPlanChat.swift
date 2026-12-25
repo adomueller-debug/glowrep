@@ -585,17 +585,14 @@ struct PlanBuildRun: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(done ? "Dein Plan steht" : "celado baut deinen Plan")
-                    .font(.largeTitle.bold())
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
+                PageSay(fact: done ? "Dein Plan steht." : "celado baut deinen Plan.", meaning: done ? "" : "Aus deinen Antworten.")
                     .animation(.smooth, value: done)
                 FlowLayout(spacing: 7) {
                     ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
                         Text(c).font(done || shown > 0 ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                            .foregroundStyle(shown > 0 ? Glow.onSoft : Color.primary)
+                            .foregroundStyle(shown > 0 ? Glow.ink : Color.primary)
                             .padding(.horizontal, shown > 0 ? 9 : 12).padding(.vertical, shown > 0 ? 5 : 8)
-                            .background(shown > 0 ? AnyShapeStyle(Glow.soft) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
+                            .background(shown > 0 ? AnyShapeStyle(HomeTile.button) : AnyShapeStyle(HomeTile.card), in: Capsule())
                     }
                 }
                 .animation(reduceMotion ? nil : .spring(duration: 0.45), value: shown > 0)
@@ -606,7 +603,7 @@ struct PlanBuildRun: View {
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 4)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -688,6 +685,6 @@ struct PlanInfoFold: View {
             Text("Mehr zu deinem Plan").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

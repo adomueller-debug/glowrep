@@ -246,7 +246,6 @@ struct AskSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var data = AskData.shared
-    @ObservedObject private var theme = GlowTheme.shared
     @State private var question = ""
     @State private var turns: [AskTurn] = []
     @State private var busy = false
@@ -256,7 +255,13 @@ struct AskSheet: View {
     @FocusState private var focus: Bool
 
     // Vorschläge aus den eigenen Daten (askIdeas): eine Übung, die du wirklich trainierst, Gewicht nur mit Messungen
-    struct Idea: Hashable { let q: String; let expr: String }
+    struct Idea: Hashable {
+        let q: String, expr: String
+        var symbol: String {
+            let m: [(String, String)] = [("askEx", "chart.line.uptrend.xyaxis"), ("askStats", "chart.bar"), ("askBw", "scalemass"), ("askRecords", "trophy")]
+            return m.first { expr.hasPrefix($0.0) }?.1 ?? "clock"
+        }
+    }
     @State private var ideas: [Idea] = []
 
     var body: some View {
@@ -265,25 +270,21 @@ struct AskSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
                         if turns.isEmpty {
-                            Text(context)
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(ideas, id: \.self) { i in
-                                    Button(i.q) { question = i.q; Task { await ask(direct: i.expr) } }
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Glow.onSoft)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 40)
-                                        .background(Glow.soft, in: Capsule())
-                                        .buttonStyle(.plain)
+                            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                                PageSay(fact: "Was willst du wissen?", meaning: context)
+                                TileGrid {
+                                    ForEach(ideas, id: \.self) { i in
+                                        Button { question = i.q; Task { await ask(direct: i.expr) } } label: { ideaTile(i) }
+                                            .buttonStyle(TilePress())
+                                    }
                                 }
+                                SmallPrint("Kein Ersatz für ärztlichen Rat.")
                             }
                         }
                         ForEach(turns) { t in turnView(t).id(t.id) }
                     }
-                    .padding(20)
+                    .padding(16)
+                    .readableWidth()
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: turns.count) { _, _ in
@@ -292,7 +293,7 @@ struct AskSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .sheet(item: $phaseKind) { k in PhaseSheet(kind: k.id).environmentObject(engine) }
-            .navigationTitle("Frag celado")
+            .navigationTitle(turns.isEmpty ? "" : "Frag celado")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
@@ -310,7 +311,7 @@ struct AskSheet: View {
                         .submitLabel(.send)
                         .onSubmit { Task { await ask() } }
                         .padding(.horizontal, 16).padding(.vertical, 12)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     Button { Task { await ask() } } label: {
                         Image(systemName: "arrow.up").font(.headline).frame(width: 30, height: 30)
                     }
@@ -348,11 +349,43 @@ struct AskSheet: View {
 
     private var context: String {
         switch tab {
-        case "today": return "Du bist gerade bei Fitness. Diese Fragen passen dazu:"
-        case "progress": return "Du bist gerade bei Trends. Diese Fragen passen dazu:"
-        case "setup": return "Du bist gerade im Plan. Diese Fragen passen dazu:"
-        default: return "Frag nach deinen Trainings, deinem Plan, Bestwerten oder deinem Gewicht. Rückfragen gehen auch:"
+        case "today": return "Ich kenne dein Training von heute."
+        case "progress": return "Ich kenne deine letzten Wochen."
+        case "setup": return "Ich kenne deinen Plan."
+        default: return "Ich kenne deinen Plan und deine letzten Wochen."
         }
+    }
+
+    private func ideaTile(_ i: Idea) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: i.symbol).font(.system(size: 20)).foregroundStyle(Glow.ink).frame(height: 24).accessibilityHidden(true)
+            Text(i.q).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minHeight: 96, alignment: .topLeading)
+        .modifier(TileBack())
+    }
+
+    // Antwort wie überall als Satz: der erste schwarz, der Rest grau. Bei „3. Dezember“, „z. B.“ und „ca. 5“ nicht trennen.
+    private static func split(_ a: String) -> (String, String) {
+        let c: [Character] = Array(a)
+        for i in c.indices where i > 1 && i + 1 < c.count && ".!?".contains(c[i]) && c[i + 1].isWhitespace {
+            let next: Character? = c[(i + 1)...].first { !$0.isWhitespace }
+            guard let next, next.isUppercase || next == "„" else { continue }   // „ca. 5“, „Dez. 2026“
+            if c[i] != "." || (c[i - 1].isLetter && c[i - 2].isLetter) || "“)%".contains(c[i - 1]) {
+                return (String(c[0...i]), String(c[(i + 1)...]).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        return (a, "")
+    }
+
+    private func answer(_ a: String) -> some View {
+        let p: (String, String) = Self.split(a)
+        let long: Bool = a.count > 220
+        return PageSay(fact: p.0, meaning: p.1, size: long ? 19 : 24)
+            .contentTransition(.opacity)
+            .animation(.smooth(duration: 0.2), value: a)
+            .textSelection(.enabled)
     }
 
     private func loadIdeas() async {
@@ -374,21 +407,21 @@ struct AskSheet: View {
 
     @ViewBuilder private func turnView(_ t: AskTurn) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(t.q).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(t.q).foregroundStyle(Glow.onInk).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(Glow.ink, in: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22, style: .continuous))
+                .padding(.leading, 56)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel("Du fragst: \(t.q)")
             if t.a.isEmpty && !t.done {
-                // Konkret sagen, was gerade passiert (Apple-Richtlinie statt „Lädt …“)
-                HStack(spacing: 10) { ProgressView(); Text(t.direct == nil ? "Schaue in deine Daten …" : "Formuliere die Antwort …").foregroundStyle(.secondary) }
+                // Konkret sagen, was gerade passiert
+                HStack(spacing: 10) { ProgressView(); Text(t.direct == nil ? "Ich schaue in deine Daten" : "Ich formuliere die Antwort").foregroundStyle(.secondary) }
             } else {
-                Text(t.a).font(.system(.title3, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .animation(.smooth(duration: 0.2), value: t.a)
+                answer(t.a)
             }
             if t.done, let p = t.today { todayCard(t, p) }
             if let k = t.phase {
-                Button { phaseKind = PhaseKind.of(k) } label: {
-                    Text("Zeitraum wählen").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 30)
-                }
-                .glowStyle(prominent: true)
+                Button("Zeitraum wählen") { phaseKind = PhaseKind.of(k) }.buttonStyle(NowPrimaryStyle())
             }
             if t.done && t.series.count >= 2 {
                 VStack(alignment: .leading, spacing: 6) {
@@ -397,14 +430,13 @@ struct AskSheet: View {
                         LineMark(x: .value("Datum", p.date), y: .value(t.unit, p.v))
                             .foregroundStyle(Glow.ink).interpolationMethod(.monotone)
                         PointMark(x: .value("Datum", p.date), y: .value(t.unit, p.v))
-                            .foregroundStyle(p.id == t.series.last?.id ? theme.day : Glow.ink).symbolSize(p.id == t.series.last?.id ? 60 : 18)
+                            .foregroundStyle(Glow.ink).symbolSize(p.id == t.series.last?.id ? 60 : 18)
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .frame(height: 160)
                     .accessibilityLabel("Verlauf \(t.seriesName)")
                 }
-                .padding(16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .modifier(TileBack())
             }
             // Nochmal + Daumen: nur an der letzten, fertigen Antwort des Modells
             if t.done && t.ai && t.id == turns.last?.id {
@@ -437,16 +469,12 @@ struct AskSheet: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Button { Task { await takeToday(t, p) } } label: {
-                    Text("Für heute übernehmen").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 30)
-                }
-                .glowStyle(prominent: true)
+                Button("Für heute übernehmen") { Task { await takeToday(t, p) } }
+                .buttonStyle(NowPrimaryStyle())
                 .disabled(busy)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(TileBack())
     }
 
     private func takeToday(_ t: AskTurn, _ p: TodayPreview) async {
