@@ -7522,12 +7522,67 @@ function cleanPlan(d) {
   Object.entries(d.cust || {}).forEach(([id, c]) => { if (/^c_[a-z0-9_]{1,40}$/.test(id) && c && typeof c.n === 'string' && !(S.profile.custom || {})[id]) S.profile.custom = Object.assign({}, S.profile.custom, { [id]: { n: str(c.n, 40), like: str(c.like, 30), cat: OWN_PM[c.cat] || c.cat === 'Cardio' ? c.cat : '', eq: OWN_EQ.includes(c.eq) ? c.eq : '', g: str(c.g, 30), type: T.includes(c.type) ? c.type : 'w', side: c.side ? 1 : 0 } }); });
   regCustoms();
   (Array.isArray(d.days) ? d.days : []).forEach(x => {
-    const wd = +(x && x.wd); if (!(wd >= 0 && wd <= 6) || seen.has(wd) || !Array.isArray(x.items)) return; seen.add(wd);
+    const wd = x ? +x.wd : NaN; if (!(wd >= 0 && wd <= 6) || seen.has(wd) || !Array.isArray(x.items)) return; seen.add(wd);
     const items = x.items.filter(it => it && typeof it.ex === 'string' && EX[it.ex] && it.ex !== 'copen').slice(0, 20).map(it => { const o = { ex: it.ex, sets: Math.max(1, Math.min(10, Math.round(+it.sets) || 3)), reps: str(it.reps, 12) || '8–12', rir: str(it.rir, 6) || '1–2' }; if (T.includes(it.type)) o.type = it.type; if (+it.rest >= 0) o.rest = Math.min(600, Math.round(+it.rest)); if (+it.inc > 0) o.inc = Math.min(20, +it.inc); if (it.side) o.side = 1; if (it.note) o.note = str(it.note, 200); if (it.ss) o.ss = str(it.ss, 20); return o; });
     days[String.fromCharCode(65 + Object.keys(days).length)] = { wd, title: str(x.title, 40), items };
   });
   return days;
 }
+/* Plan als Datei teilen (Jonas 2026-12-25, Paket E). Die Datei enthält nur Tage, Übungen, Sätze und Wiederholungen,
+   nie Gewichte, Notizen oder Beschwerden. Empfangenes gilt als fremd: cleanPlan prüft jedes Feld, gespeichert wird erst mit take(). */
+window.GW_SHARE = {
+  inbox: null,
+  list: () => Object.entries(DAYS).map(([k, d]) => ({ k, wd: d.wd, title: d.title || 'Training', n: d.items.filter(it => it.ex !== 'copen' && EX[it.ex]).length })).filter(d => d.n),
+  make(keys) {
+    const pick = Object.entries(DAYS).filter(([k]) => (keys || []).includes(k)), cust = {};
+    const days = pick.map(([, d]) => ({ wd: d.wd, title: d.title || 'Training', items: d.items.filter(it => it.ex !== 'copen' && EX[it.ex]).map(it => { const o = planItem(it); delete o.note; delete o.inc; return o; }) })).filter(d => d.items.length);
+    if (!days.length) return null;
+    days.forEach(d => d.items.forEach(it => { const c = (S.profile.custom || {})[it.ex]; if (c) cust[it.ex] = { n: c.n, like: c.like, cat: c.cat, eq: c.eq, g: c.g, type: c.type, side: c.side }; }));
+    const line = it => EX[it.ex].n + (it.type === 'cardio' ? `, ${it.reps} Minuten` : `, ${it.sets} × ${it.reps}${it.type === 'iso' ? ' Sekunden' : ''}`);
+    return { json: JSON.stringify({ celado: 1, n: userName().slice(0, 30), days, cust }), text: 'Mein Trainingsplan aus celado\n\n' + days.map(d => `${WD[d.wd]}, ${d.title}\n` + d.items.map(line).join('\n')).join('\n\n') };
+  },
+  read(text) {
+    let d = null; try { d = JSON.parse(String(text || '').slice(0, 1e6)); } catch (e) { }
+    if (!d || !d.celado || !Array.isArray(d.days)) return null;
+    this.clear(); const before = Object.keys(S.profile.custom || {}), used = new Set([].concat(...d.days.slice(0, 7).map(x => (x && Array.isArray(x.items) ? x.items : []).slice(0, 20).map(it => it && it.ex))));
+    const cust = Object.fromEntries(Object.entries(d.cust && typeof d.cust === 'object' ? d.cust : {}).filter(([id]) => used.has(id)));
+    const days = Object.values(cleanPlan({ days: d.days, cust })).filter(x => x.items.length);
+    this.inbox = { n: typeof d.n === 'string' ? d.n.trim().slice(0, 30) : '', days, cust: Object.keys(S.profile.custom || {}).filter(x => !before.includes(x)) };
+    if (!days.length) { this.clear(); return null; }
+    return this.view();
+  },
+  // Passt zu Ort und Studio? Ohne Angabe zum Ort gilt alles als passend. Fehlendes bekommt eine ähnliche Übung als Vorschlag
+  fits(id) { const bk = S.profile.bk || {}; return !!custOf(id) || (TRACK[id] || {}).type === 'cardio' || (bk.place && bk.place !== 'gym' ? bkOk(id, bk) : studioHas(id)); },
+  view() {
+    const I = this.inbox; if (!I) return null; let n = 0, ok = 0; const swap = [];
+    I.days.forEach((d, di) => { const used = new Set(d.items.map(it => it.ex)); d.items.forEach((it, ii) => {
+      n++; const from = it.was || it.ex; if (!it.was && this.fits(it.ex)) { ok++; return; }
+      if (!it.was) { const alt = Object.keys(EX).filter(id => TRACK[id] && !used.has(id) && !PREP_IDS.has(id) && !custOf(id) && simScore(it.ex, id) >= 2 && this.fits(id)).sort((a, b) => simScore(it.ex, b) - simScore(it.ex, a))[0]; if (!alt) { swap.push({ d: di, i: ii, ex: it.ex, n: EX[it.ex].n, from: '' }); return; } this.put(di, ii, alt); used.add(alt); }
+      const x = I.days[di].items[ii]; swap.push({ d: di, i: ii, ex: x.ex, n: EX[x.ex].n, from: EX[from].n });
+    }); });
+    return { n: I.n, days: I.days.map(d => ({ wd: d.wd, title: d.title || 'Training', c: d.items.length })), all: n, ok, swap, has: Object.keys(DAYS).length > 0 };
+  },
+  put(d, i, id) {
+    const I = this.inbox, it = I && I.days[d] && I.days[d].items[i]; if (!it || !EX[id]) return null;
+    const x = { ex: id, sets: it.sets, reps: it.reps, rir: it.rir, was: it.was || it.ex }, a = (TRACK[it.ex] || {}).type || 'w', b = (TRACK[id] || {}).type || 'w'; if (it.rest != null) x.rest = it.rest; if (it.ss) x.ss = it.ss;
+    if ((a === 'iso') !== (b === 'iso')) x.reps = b === 'iso' ? '30–45' : '8–12'; I.days[d].items[i] = x; return true;
+  },
+  clear() { const I = this.inbox; this.inbox = null; if (I && I.cust.length) { S.profile.custom = Object.assign({}, S.profile.custom); I.cust.forEach(id => { delete S.profile.custom[id]; delete EX[id]; delete TRACK[id]; }); hcClear(); } },
+  drop() { this.clear(); if (needsSetup()) GW_QUICK.open(); return true; },
+  // wds: Wochentag je Training. Der alte Plan bleibt einmal zum Zurückholen liegen
+  take(wds) {
+    const I = this.inbox; if (!I) return false; const W = (wds || []).map(Number); if (W.length !== I.days.length || new Set(W).size !== W.length || W.some(w => !(w >= 0 && w <= 6))) return false;
+    const P = S.profile, fresh = needsSetup(), old = P.myPlan; planKeep();
+    const all = Object.assign({}, old && old.days, P.planOld && P.planOld.plan.days), days = {}, extra = Object.assign({}, old && old.extra);
+    I.days.forEach((d, j) => { let k = newDayKey({ days: Object.assign({}, all, days) }); if (days[k]) k = 'ABCDEGHIJKLMNOPQSTUVWXZ'.split('').find(c => !days[c]); delete extra[W[j]]; days[k] = { wd: W[j], title: d.title, items: d.items.map(it => { const o = Object.assign({}, it); delete o.was; return o; }) }; });
+    P.myPlan = { start: today(), extra, days }; P.setup = 1; if (fresh) P.quick = { d: JSON.stringify(days) };
+    this.inbox = null; S.quickOpen = 0; savePlan(); hcClear(); return true;
+  },
+  old() { const o = S.profile.planOld; return o && o.plan && o.plan.days ? { d: shortDate(o.d), n: Object.keys(o.plan.days).length } : null; },
+  back() { const o = S.profile.planOld; if (!o || !o.plan) return false; const plan = o.plan; planKeep(); S.profile.myPlan = plan; savePlan(); hcClear(); return true; }
+};
+// Den jetzigen Plan merken, bevor ein anderer ihn ersetzt (genau einer, der letzte)
+function planKeep() { const P = S.profile; if (P.myPlan && Object.keys(P.myPlan.days || {}).length) P.planOld = { d: today(), plan: JSON.parse(JSON.stringify(P.myPlan)) }; else delete P.planOld; }
 let planLinkDone = false;
 function checkPlanLink() {
   if (planLinkDone) return; const m = /[#&]plan=([A-Za-z0-9_-]+)/.exec(location.hash || ''); if (!m) return; planLinkDone = true;
@@ -8636,7 +8691,7 @@ window.GW_IMPORT = {
   // mode 'replace': die erkannten Tage werden dein Plan; 'add': kommen auf freie Wochentage dazu
   apply(days, mode) {
     const P = ensureMyPlan(); P.days = Object.assign({}, P.days); P.extra = Object.assign({}, P.extra);
-    if (mode === 'replace') { P.days = {}; }
+    if (mode === 'replace') { planKeep(); P.days = {}; }
     const taken = new Set(Object.values(P.days).map(d => d.wd));
     (days || []).forEach(d => {
       const items = (d.items || []).filter(it => it.ex && EX[it.ex]).map(it => ({ ex: it.ex, sets: clamp(Math.round(+it.sets || 3), 1, 10), reps: String(it.reps || '8–12').replace(/\s*s$/, ''), rir: '1–2' }));

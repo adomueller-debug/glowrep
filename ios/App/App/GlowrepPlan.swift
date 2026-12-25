@@ -231,6 +231,8 @@ struct PlanBoard: View {
                 RowLine()
                 OpenRow(title: "Ziele pro Übung", sub: d.goalsAll > 0 ? "\(d.goalsDone) von \(d.goalsAll) erreicht" : "Startwert und Ziel je Übung", symbol: "scope") { engine.tap(o) }
             }
+            if !trainings.isEmpty { RowLine(); PlanShareRow() }
+            PlanBackRow()
             if d.trend.count >= 2 {
                 RowLine()
                 OpenRow(title: "Gewicht eintragen", sub: d.bwWhen.isEmpty ? "" : "Zuletzt \(d.bwWhen)", symbol: "scalemass") { addWeight = true }
