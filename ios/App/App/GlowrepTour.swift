@@ -104,8 +104,8 @@ struct TourActions: View {
             } else { keep }
             Button(action: plan) {
                 HStack(spacing: 12) {
-                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.onSoft)
-                        .frame(width: 34, height: 34).background(Glow.soft, in: Circle())
+                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
+                        .frame(width: 34, height: 34).background(HomeTile.button, in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Plan anpassen lassen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
@@ -221,8 +221,8 @@ struct TourPlanSheet: View {
 
     private func handRow(_ h: TourHint.HandUnit) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.onSoft)
-                .frame(width: 42, height: 42).background(Glow.soft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.ink)
+                .frame(width: 42, height: 42).background(HomeTile.button, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(h.name).font(.body.weight(.semibold))
@@ -238,8 +238,8 @@ struct TourPlanSheet: View {
 
     private func unit(_ s: SportSession, on: Bool?) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: s.symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.onSoft)
-                .frame(width: 42, height: 42).background(Glow.soft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            Image(systemName: s.symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.ink)
+                .frame(width: 42, height: 42).background(HomeTile.button, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.name), \(Self.when(s.start))").font(.body.weight(.semibold))
@@ -275,8 +275,8 @@ struct TourPlanSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     if !d.kind.isEmpty {
-                        Text(d.kind == "swap" ? "getauscht" : "leichter").font(.caption.weight(.bold)).foregroundStyle(Glow.onSoft)
-                            .fixedSize().padding(.horizontal, 9).padding(.vertical, 5).background(Glow.soft, in: Capsule())
+                        Text(d.kind == "swap" ? "getauscht" : "leichter").font(.caption.weight(.bold)).foregroundStyle(Glow.ink)
+                            .fixedSize().padding(.horizontal, 9).padding(.vertical, 5).background(HomeTile.button, in: Capsule())
                     }
                 }
                 .padding(.vertical, 12).padding(.horizontal, 14)

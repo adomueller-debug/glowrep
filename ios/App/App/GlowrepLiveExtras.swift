@@ -318,10 +318,10 @@ struct RestDial: View {
 struct SoftPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .font(.body.weight(.semibold)).foregroundStyle(Glow.onSoft)
+            .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
             .lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Glow.soft, in: Capsule())
+            .background(HomeTile.button, in: Capsule())
             .contentShape(Capsule())
     }
 }

@@ -12,7 +12,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Gewichtskurve: beim Abnehmen nach unten, beim Aufbau nach oben.
 - **Home ist das Vorbild für jede Seite und jedes Blatt** (Jonas 2026-12-24, alle Entwürfe freigegeben 2026-12-25). Bausteine in `GlowrepPageKit.swift`, neue Seiten nur damit bauen: `PageSay` (schwarz = Tatsache, grau = was es heißt; auf Blättern ist der Satz die Frage), `TileGrid`/`ValueTile` (Zahl zuerst, Grafik unten), `PictureTile` (Wahl mit Rahmen), `RowCard`/`LineRow`, `NoteTile`, `SmallPrint`, `SpanPicker`, `SheetClose`; aus `GlowrepPlan.swift` dazu `LineCard`, `RowLine`, `OpenRow`, `SwitchRow`, `DayPills`. Ein Hauptknopf (`NowPrimaryStyle`), darunter höchstens ein Textlink (`PlainLinkStyle`). Einstellungen: nur Titel und graue Strichsymbole. Dafür gibt es `SettingsPage`, `PageRow`, `PickRow` (Menü), `NumberRow`, `TimeRow` und `KeyboardDone`. Farbe nur für den heutigen Wert, Vergleich immer mit dem eigenen Normalbereich (`OwnRange`).
 - Übungsfigur in der iPhone-App: Schieferblau auf hellem Grund, im dunklen Modus kühles Grau, aktive Muskeln orange (`LOOKS` in index.html, gilt für Vorschaubilder, `GW.poster` und die Live-Figur). Die Web-Seite behält ihre Farben.
-- Dunkle Ansicht: Grund schwarz, Karten dunkelgrau, nur der Hauptknopf ist hell. Zweitknöpfe und runde Schließen-Knöpfe nehmen `HomeTile.button`, nie `Glow.soft` (im Dunkeln fast weiß).
+- Dunkle Ansicht: Grund schwarz, Karten dunkelgrau, nur der Hauptknopf ist hell. Zweitknöpfe und runde Schließen-Knöpfe nehmen `HomeTile.button` mit Schrift in `Glow.ink` (das alte, im Dunkeln fast weiße `Glow.soft` gibt es nicht mehr).
 - „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
 
 ## Navigation
@@ -105,7 +105,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - „Deine Daten“: Sicherung teilen und einspielen, Trainings als Tabelle (`tableCSV()`), zurücksetzen. Einspielen und Zurücksetzen fragen vorher nach.
 - Erinnerungen enthalten den Wochenrückblick am Sonntag um 18 Uhr (`NowNotes.weekKey`).
 - Laden, Anmelden, Einrichtung, Einführung und Health-Frage stehen in `GlowrepStart.swift`. Die Einrichtung kommt als Knoten `picks` (Schlüssel wie „wzg:muscle“ wählen das Bild) und `trainTiles` aus index.html. Tests: `node tests/einrichtung.test.js`.
-- Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur vor einem Großbuchstaben oder „, sonst bricht es bei „ca. 5“.
+- Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur, wenn danach ein Großbuchstabe oder ein Anführungszeichen kommt, sonst bricht es bei „ca. 5“.
 
 ## Apple-KI, Siri, Kamera
 

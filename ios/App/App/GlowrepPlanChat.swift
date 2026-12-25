@@ -590,9 +590,9 @@ struct PlanBuildRun: View {
                 FlowLayout(spacing: 7) {
                     ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
                         Text(c).font(done || shown > 0 ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                            .foregroundStyle(shown > 0 ? Glow.onSoft : Color.primary)
+                            .foregroundStyle(shown > 0 ? Glow.ink : Color.primary)
                             .padding(.horizontal, shown > 0 ? 9 : 12).padding(.vertical, shown > 0 ? 5 : 8)
-                            .background(shown > 0 ? AnyShapeStyle(Glow.soft) : AnyShapeStyle(HomeTile.card), in: Capsule())
+                            .background(shown > 0 ? AnyShapeStyle(HomeTile.button) : AnyShapeStyle(HomeTile.card), in: Capsule())
                     }
                 }
                 .animation(reduceMotion ? nil : .spring(duration: 0.45), value: shown > 0)

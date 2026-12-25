@@ -510,9 +510,9 @@ struct PhaseCard: View {
 
     private func button(_ t: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.onSoft)
+            Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Glow.soft, in: Capsule())
+                .background(HomeTile.button, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

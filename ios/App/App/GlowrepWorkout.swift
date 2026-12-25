@@ -1025,8 +1025,8 @@ struct StepTile: View {
         Button { step(dir) } label: {
             Image(systemName: sf).symbolA11y(sf).font(.title2.weight(.medium))
                 .frame(width: 54, height: 54)
-                .background(Glow.soft, in: Circle())
-                .foregroundStyle(Glow.onSoft)
+                .background(HomeTile.button, in: Circle())
+                .foregroundStyle(Glow.ink)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

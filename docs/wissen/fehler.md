@@ -8,7 +8,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Datei wird nicht kompiliert, „cannot find … in scope“** (2026-12-24): Zwei Threads gaben neuen Dateien dieselben IDs im `project.pbxproj` (SportPrefs und SportMath). Vor dem Eintragen einer Datei prüfen, dass die ID noch nirgends steht (`grep -c <ID> project.pbxproj` = 0).
 - **Main Actor** (45, 65, 66, 147): Helfer außerhalb von Views lesen `@MainActor`-Objekte. Den Typ mit `@MainActor` markieren; in Gesten-Rückrufen (`DragGesture`, `onMove`, `accessibilityAdjustableAction`) `MainActor.assumeIsolated { … }`.
 - **„unable to type-check“** (88, 102, 103, 104): lange Rechnungen, verschachtelte `??` und Ternäre, CGFloat/Double gemischt. In Schritte mit festen Typen teilen oder eigene View machen. Der Tester-Build meldet Ausdrücke über 300 ms.
-- **Doppelte Typnamen** (175): `ExercisePickSheet` gab es zweimal. Vor dem Anlegen suchen.
+- **Doppelte Typnamen** (175, 2026-12-25): `ExercisePickSheet` und `MenuRow` gab es zweimal. Vor dem Anlegen suchen.
 - **Falsche Stelle nach dem Merge** (135): Ein Block landete in `ProfileEditor` statt `PlanBoard`. Nach Konflikten prüfen, in welchem Typ der Code steht.
 - **`self` vor `super.init`** (206), **private Extension von außen benutzt** (191), **Modifier am falschen Typ** (98, 214: `annotationTitles` gehört an die `Annotation`).
 - **`case -1?`** liest Swift als `-(1?)` (135): `case .some(-1)` schreiben.
@@ -39,6 +39,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **3D-Figur zugestellt und zu nah** (KI-Tester 2026-12-24): Die Web-Fläche hatte Knöpfe, Hinweise und Muskelbilder für 36 vh, im Live-Training sind es 120–190 pt. Kamera und Beiwerk nach der Flächenhöhe richten (`ST8.small`), auch bei 343 × 120 ansehen.
 - **Durchscheinender Ziffernblock** (250): Eingabeflächen über Inhalt immer deckend.
 - **Neue Karte, alte Scroll-Position** (KI-Tester 2026-12-24): beim Kartenwechsel nach oben scrollen (`ScrollToNow`).
+- **Zahlentastatur ohne Ausweg** (2026-12-25): Zahlenfelder haben keine Eingabetaste. Jede Seite damit braucht „Fertig“ über der Tastatur (`KeyboardDone`).
+- **Zweitknopf im Dunkeln so hell wie der Hauptknopf** (2026-12-25): Farbe `HomeTile.button` nehmen und jede neue Fläche auch dunkel prüfen.
 - **Alte Teile blieben stehen** (157, 181, 201): zwei Trainingssichten, doppelte Karten. Beim Umbau alle Einstiege suchen und das Alte löschen.
 
 ## Inhalt und Zahlen

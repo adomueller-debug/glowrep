@@ -391,8 +391,8 @@ struct VoiceMicButton: View {
     @ObservedObject private var voice = VoiceLog.shared
     var body: some View {
         Button { voice.present(nil) } label: {
-            Image(systemName: "mic").font(.headline).foregroundStyle(Glow.onSoft).frame(width: 54, height: 54)
-                .background(Glow.soft, in: Circle())
+            Image(systemName: "mic").font(.headline).foregroundStyle(Glow.ink).frame(width: 54, height: 54)
+                .background(HomeTile.button, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(TilePress())

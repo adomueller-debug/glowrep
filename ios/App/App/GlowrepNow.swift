@@ -744,9 +744,9 @@ struct NowHome: View {
                     ForEach(m.chips, id: \.self) { c in
                         Button(c) { chip(c) }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Glow.onSoft)
+                            .foregroundStyle(Glow.ink)
                             .padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(Glow.soft, in: Capsule())
+                            .background(HomeTile.button, in: Capsule())
                             .buttonStyle(.plain)
                     }
                 }

@@ -360,11 +360,11 @@ struct FormCheckCard: View {
             HStack(spacing: 3) {
                 ForEach(1...weeks, id: \.self) { w in
                     if data.checkWeeks.contains(w) {
-                        Circle().strokeBorder(Glow.onSoft, lineWidth: 2)
-                            .background(Circle().fill(w < data.week || (w == data.week && !data.due) ? Glow.onSoft : Color.clear))
+                        Circle().strokeBorder(Glow.ink, lineWidth: 2)
+                            .background(Circle().fill(w < data.week || (w == data.week && !data.due) ? Glow.ink : Color.clear))
                             .frame(width: 14, height: 14)
                     } else {
-                        Capsule().fill(w <= data.week ? Glow.onSoft : Color(.systemGray5)).frame(height: 5).frame(maxWidth: .infinity)
+                        Capsule().fill(w <= data.week ? Glow.ink : Color(.systemGray5)).frame(height: 5).frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -470,7 +470,7 @@ struct FormCheckFlow: View {
     private func round(_ sf: String, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             Image(systemName: sf).font(.title2.weight(.bold)).frame(width: 64, height: 64)
-                .foregroundStyle(Glow.onSoft).background(Glow.soft, in: Circle())
+                .foregroundStyle(Glow.ink).background(HomeTile.button, in: Circle())
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)

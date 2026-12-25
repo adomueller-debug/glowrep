@@ -3208,8 +3208,8 @@ struct StepRow: View {
             Text("\(Int(node.num("n") ?? 1))")
                 .font(.subheadline.weight(.bold))
                 .frame(width: 26, height: 26)
-                .foregroundStyle(Glow.onSoft)
-                .background(Circle().fill(Glow.soft))
+                .foregroundStyle(Glow.ink)
+                .background(Circle().fill(HomeTile.button))
             Text(node.str("text") ?? "").padding(.top, 3)
         }
         .padding(.vertical, 2)
@@ -3241,9 +3241,9 @@ struct MuscleChip: View {
     var body: some View {
         Text(name)
             .font(.subheadline.weight(primary ? .semibold : .regular))
-            .foregroundStyle(primary ? Glow.onSoft : Color.secondary)
+            .foregroundStyle(primary ? Glow.ink : Color.secondary)
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(primary ? Glow.soft : HomeTile.track, in: Capsule())
+            .background(primary ? HomeTile.button : HomeTile.track, in: Capsule())
             .accessibilityLabel(label + ": " + name)
     }
 }
