@@ -430,7 +430,7 @@ final class HomeTraining: ObservableObject {
     @Published var left = false         // heute wurde etwas weggelassen: Weg zum Zurückholen zeigen
     // „Ganzkörper“ statt „Ganzkörper ohne Geräte“ (Jonas 2026-12-25)
     var name: String? { title?.replacingOccurrences(of: " ohne Geräte", with: "") }
-    var part: HomeTodayInfo.Picture { let p = HomeSculpture.pick(muscles); return gear ? .object(p.gear) : .sculpture(p) }
+    var part: HomeTodayInfo.Picture { HomeSculpture.pick(muscles).training(gear: gear) }
     func picture(_ sex: String) -> String {
         switch part {
         case .object(let n): return n
