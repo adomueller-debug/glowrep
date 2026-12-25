@@ -44,7 +44,9 @@ struct PlateSheet: View {
         return out
     }
 
-    private func text(_ v: Double) -> String { TrendFmt.num(v) + "\u{00A0}kg" }
+    // Bis zwei Stellen: eine 1,25er Scheibe darf nicht als 1,3 dastehen
+    private func num(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "de_DE"))) }
+    private func text(_ v: Double) -> String { num(v) + "\u{00A0}kg" }
 
     private var fact: String { plan.list.isEmpty ? "Nur die Stange." : "Je Seite \(text((kg - bar) / 2))." }
     private var meaning: String { plan.list.isEmpty ? "Sie wiegt \(text(bar))." : "Mit der Stange sind das \(text(kg))." }
@@ -64,7 +66,7 @@ struct PlateSheet: View {
                     }
                     .modifier(TileBack())
                     .accessibilityElement(children: .combine)
-                    StepTile(value: TrendFmt.num(kg), unit: "kg gesamt", step: { d in kg = min(500, max(bar, kg + Double(d) * 2.5)) }, hint: "Zurück zum Gewicht aus dem Training", edit: { kg = max(start.kg, bar) })
+                    StepTile(value: num(kg), unit: "kg gesamt", step: { d in kg = min(500, max(bar, kg + Double(d) * 2.5)) }, hint: "Zurück zum Gewicht aus dem Training", edit: { kg = max(start.kg, bar) })
                     Picker("Gewicht der Stange", selection: $bar) {
                         Text("Stange 20\u{00A0}kg").tag(20.0)
                         Text("15\u{00A0}kg").tag(15.0)
