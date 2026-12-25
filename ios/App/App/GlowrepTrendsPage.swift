@@ -279,7 +279,9 @@ struct TrendsPage: View {
 
     private var sportTile: some View {
         let t = SportMath.time(sport.map(\.minutes).reduce(0, +))
-        let main: String = Dictionary(grouping: sport, by: \.sport).max { $0.value.count < $1.value.count }?.key ?? "joggen"
+        // Dieselbe Sportart, die auf der Unterseite „Vor allem …“ heißt
+        let top: String? = SportSum.of(sport).first?.id
+        let main: String = sport.first { $0.name == top }?.sport ?? "joggen"
         return Button { openTrend(.sport) } label: {
             PictureTile(title: "Sport", sub: "\(sport.count) \(sport.count == 1 ? "Einheit" : "Einheiten"), \(t.0)\u{00A0}\(t.1)", height: 104) {
                 Image(HomeTodayInfo.image(main)).resizable().scaledToFit().padding(10)
