@@ -5522,6 +5522,8 @@ function liveInfo() {
   const s = S.sessions[sid], key = s.day; if (!(key in DAYS)) return null;
   const st = liveStep(s, key, s.date);
   try { liveMark(s, st); } catch (e) { }
+  // Freies Training ohne Übung: noch nichts erledigt
+  if (!st && !dayItems(key, s.date).length && !Object.keys(s.ex || {}).some(k => doneSets(s, k).length)) return { sid, key, idx: null, ex: null, phase: null, name: 'Freies Training', next: 'Übung wählen', start: s.started };
   if (!st) return { sid, key, idx: null, ex: null, phase: null, name: 'Alle Übungen erledigt', next: 'Tippen und Training abschließen', start: s.started };
   if (st.warm != null) {
     const P = PW(s), w = P[st.warm], cur = warmEx(s, w), grp = P.filter(x => wg(x) === st.g && !warmSkipped(s, x));
