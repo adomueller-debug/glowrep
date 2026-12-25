@@ -5297,6 +5297,8 @@ function openWorkout(sid, fresh) {
       const ups = woOrder(s).map(ex => { const t = (TRACK[ex] || {}).type, a = metricOf(bestOf(doneSets(s, ex), t), t), b = metricOf(bestOf(doneSets(pv[1], ex), t), t); return a != null && b != null && a > b ? { ex, n: EX[ex].n, v: `+${fmt(a - b)} ${t === 'iso' ? 's' : t === 'bw' ? 'Wdh.' : 'kg'}` } : null; }).filter(Boolean);
       nat.cmp = { date: trDate(pv[1].date), vol: Math.round(p.vol), sets: p.sets, min: p.min, ups };
     }
+    // Trainingsabschluss mit großem Bild (Jonas 2026-12-25): Bild, Übungen mit ihren Sätzen, Verlauf und Woche
+    try { Object.assign(nat, woPage(s, nat)); } catch (e) { }
     // Trainingsnotiz (Jonas 2026-12-19): Tipp fürs nächste Mal (alle Sätze voll -> Gewicht +Schritt) und die Woche in drei Zahlen
     try {
       const its = DAYS[s.day] ? dayItems(s.day, s.date) : [];
@@ -5330,7 +5332,7 @@ function openWorkout(sid, fresh) {
     h += `<h2>Vergleich zum ${esc(trDate(prev[1].date))}</h2><ul class="ins card pad">${L.map(([c, t]) => `<li class="${c}"><i></i>${esc(t)}</li>`).join('')}</ul>`;
   }
   // Protokoll
-  h += `<h2>${window.GLOWREP_SWIFTUI ? 'Alle Übungen' : 'Trainingsprotokoll'}</h2>`;
+  h += `<h2>${window.GLOWREP_SWIFTUI ? 'Alle Sätze' : 'Trainingsprotokoll'}</h2>`;
   if (!order.length) h += `<div class="card empty">Keine Sätze eingetragen.</div>`;
   const restAll = [];
   order.forEach(ex => {
@@ -5375,6 +5377,29 @@ function woLevels(s) {
   const lv = {};
   woOrder(s).forEach(ex => { const pm = musOf(ex); if (!pm || (TRACK[ex] || {}).type === 'cardio') return; pm[1].forEach(k => { if (!lv[k]) lv[k] = [1, .72, .5]; }); pm[0].forEach(k => lv[k] = [1, .42, .16]); });
   return lv;
+}
+// Werte für die Abschluss-Seite der iPhone-App: jede Übung mit den Zahlen ihrer Sätze, dazu Muskeln und Geräte fürs Bild
+function woPage(s, nat) {
+  const recs = new Set((nat.recs || []).map(x => x.ex)), ups = {}; ((nat.cmp || {}).ups || []).forEach(u => { ups[u.ex] = u.v; });
+  const mus = {}; let n = 0, w = 0;
+  const exs = woOrder(s).map(ex => {
+    const t = (TRACK[ex] || {}).type || 'w', arr = doneSets(s, ex).length ? doneSets(s, ex) : loggedSets(s, ex), pm = t !== 'cardio' && musOf(ex);
+    if (pm) { n++; if ((VT[ex] || t) === 'w') w++; [[pm[0], 1], [pm[1], .5]].forEach(q => (q[0] || []).forEach(g => { mus[g] = (mus[g] || 0) + q[1] * arr.length; })); }
+    const val = x => num(t === 'iso' ? x.sec : t === 'cardio' ? x.min : x.reps), kgs = t === 'w' || t === 'carry' ? arr.map(x => num(x.kg)).filter(v => v > 0) : [];
+    const lo = Math.min(...kgs), hi = Math.max(...kgs), one = arr.length === 1, best = recs.has(ex) ? metricOf(bestOf(arr, t), t) : null;
+    const what = t === 'iso' ? (one ? 'Sekunden' : 'Sekunden je Satz') : t === 'cardio' ? 'Minuten' : t === 'carry' ? 'Meter' : one ? 'Wiederholungen' : 'Wiederholungen je Satz';
+    return { ex, n: EX[ex].n, sets: arr.map(val).filter(v => v != null).map(v => fmt(v, 0)), kg: kgs.length ? (lo === hi ? fmt(lo) : `${fmt(lo)} bis ${fmt(hi)}`) + ' kg' : '', what,
+      rec: recs.has(ex), top: best == null ? -1 : arr.findIndex(x => metricOf(bestOf([x], t), t) === best), up: ups[ex] || '' };
+  });
+  const o = { exs, mus, gear: n > 0 && w * 2 >= n, reps: trSess(s).reps, whenL: nat.when.replace(/^[^·]*/, longDate(s.date) + ' ').replace(' · ', ', ').replace('–', ' bis ') };
+  const L = trSessions('2000-01-01', s.date).filter(([, x]) => x === s || x.date < s.date || (x.started || 0) < (s.started || 0)).slice(-4).map(([, x]) => trSess(x));
+  o.mins = L.map(x => x.min); o.kcals = L.map(x => x.kcal);
+  if (s.date === today()) {
+    const R = recovery(), hrs = Math.max(0, ...(nat.main || []).map(k => (R[k] || {}).hrs || 0));
+    if (hrs > 0) { const d = iso(new Date(Date.now() + hrs * 3600e3)); o.ready = d === today() ? 'Heute wieder bereit' : d === addDays(today(), 1) ? 'Morgen wieder bereit' : `Bereit ab ${WD[parseISO(d).getDay()]}`; }
+  }
+  if (s.date >= monday(today())) o.week = weekPlanDays();
+  return o;
 }
 function woPrev(sid, s) {
   const L = sessionsSorted().filter(([id, x]) => id !== sid && x.day === s.day && x.date < s.date && Object.keys(x.ex || {}).some(k => doneSets(x, k).length));
@@ -10077,7 +10102,7 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
     const s = S.sessions[sid];
     if (healthOn() && s && !(s.hr && s.hr.last >= Math.max(0, ...setTs(s)))) {
       // Die Uhr braucht oft ein, zwei Minuten, bis der Puls auf dem iPhone ist
-      [0, 60000, 180000].forEach(t => setTimeout(() => { const c = S.sessions[sid]; if (c && c.hr && c.hr.last >= Math.max(0, ...setTs(c))) return; hrFill(sid).then(ok => { if (ok) summaryHR(sid); }); }, t));
+      [0, 60000, 180000].forEach(t => setTimeout(() => { const c = S.sessions[sid]; if (c && c.hr && c.hr.last >= Math.max(0, ...setTs(c))) return; hrFill(sid).then(ok => { if (!ok) return; if (!window.GLOWREP_SWIFTUI) summaryHR(sid); else if (SH.wo === sid && $('#sheet').classList.contains('show') && document.querySelector('#sheetIn [data-nat="summary"]')) openWorkout(sid, SH.woFresh); }); }, t));   // iPhone-App: Seite mit Puls und Kalorien neu zeichnen
     }
     return r;
   };

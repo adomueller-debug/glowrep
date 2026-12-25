@@ -22,6 +22,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Scrollen hängt ab iOS 18** (128): SwiftUI-`DragGesture`/`LongPressGesture` an Zeilen blockiert die `ScrollView`. `HSwipe` und `HoldDrag` (UIKit-Erkenner) nutzen.
 - **Ziehen in `List`** (78): `onDrop` kommt auf Zeilen nicht an. Eigene Geste mit Zeilenpositionen.
 - **Ein Tipp öffnet alles** (82): mehrere `NavigationLink` in einer Listenzeile. Knöpfe mit `navigationDestination(item:)`.
+- **Kachel schmaler als die anderen, Tipp tut nichts** (Jonas 2026-12-25, „Belastung heute“ nach dem Training): `NavigationLink` in einer Listenzeile stellt einen Pfeil daneben, und im Blatt fehlte das `navigationDestination(for:)` dazu. Im Blatt Knopf plus eigenes `navigationDestination(item:)`.
 - **Falsches Ziel** (138): Schlaf, Erholung und Belastung öffneten alle Erholung. Jedes Feld einzeln prüfen.
 - **Tage-Leiste springt** (148): Band wurde bei jeder Auswahl neu gebaut. Festes Band mit festen IDs, nur Zeichen aktualisieren.
 - **Knopf ohne Wirkung in der Mini-Leiste** (145): Rückfragen aus der Tab-Leiste an der Wurzel-Ansicht zeigen.
@@ -94,6 +95,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Nur der Text reagiert, nicht die Fläche** (KI-Tester 2026-12-24): `frame(minHeight: 44)` und `contentShape` gehören ins Label des Knopfes. Für flache Kapseln `tapTall()`, für runde Knöpfe `tapArea()`.
 - **Grauer Knopf ohne Grund** (KI-Tester 2026-12-24, 999 kg): Ist „Sichern“ gesperrt, steht der erlaubte Bereich am Feld.
 - **Standardwert wie eine Wahl angezeigt** (KI-Tester 2026-12-24, „16:30 Uhr“): Home zeigt `shownTime`, nie `time` direkt.
+- **Puls und Kalorien fehlten nach dem Training** (2026-12-25): Die Uhr liefert sie Sekunden später, nur die Web-Ansicht zeichnete nach. Kommt ein Wert nachträglich, die Seite neu zeichnen, solange sie offen ist (`openWorkout(sid, SH.woFresh)`).
 
 ## Datenverlust
 

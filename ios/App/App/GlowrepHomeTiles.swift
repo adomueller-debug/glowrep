@@ -167,7 +167,7 @@ struct HomeTodayInfo: Equatable {
 // MARK: - Bewegung beim Öffnen
 
 // Läuft beim Erscheinen einmal von 0 auf 1. „Bewegung reduzieren“: sofort fertig.
-private struct HomeEnter: ViewModifier {
+struct HomeEnter: ViewModifier {
     @Binding var p: Double
     let delay: Double
     var duration = 0.9
@@ -181,7 +181,7 @@ private struct HomeEnter: ViewModifier {
 }
 
 // Zahl, die hochzählt
-private struct HomeCount: View, Animatable {
+struct HomeCount: View, Animatable {
     var value: Double
     var digits = 0
     var animatableData: Double { get { value } set { value = newValue } }
@@ -631,7 +631,7 @@ struct HomeWeekTile: View {
 }
 
 // Voll = Training erledigt, Ring = Training geplant, gestrichelt = ausgelassen, zart = Sportart oder Auszeit, grau = frei
-private struct HomeWeekDot: View {
+struct HomeWeekDot: View {
     let day: WeekPlanDay
     var body: some View {
         let size: CGFloat = 13

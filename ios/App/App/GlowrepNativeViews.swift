@@ -813,7 +813,7 @@ struct SheetScreen: View {
             ScrollView { PainCheck(node: n).padding(16) }
                 .background(Glow.bg.ignoresSafeArea())
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "summary" }) {
-            NodeList(nodes: nodes.filter { $0.t != "nat" }, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: n)))
+            SummaryPage(node: n, rest: nodes.filter { $0.t != "nat" })
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "swap" }) {
             SwapBoard(node: n).id(n.str("ex") ?? "")
         } else if let n = nodes.first(where: { $0.t == "nat" && $0.str("kind") == "body" }) {

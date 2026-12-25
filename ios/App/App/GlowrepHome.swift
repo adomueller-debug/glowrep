@@ -540,6 +540,14 @@ struct WeekPlanDay: Identifiable {
     var inPlan: Bool { !train || done || pause || act }
 }
 
+extension WeekPlanDay {
+    // Ein Tag aus weekPlanDays() in index.html
+    init(_ n: UINode) {
+        self.init(label: n.str("d") ?? "", date: n.str("dt") ?? "", train: n.bool("train"), yoga: n.bool("yoga"), done: n.bool("done"), act: n.bool("act"),
+                  sport: n.str("sp"), pause: n.bool("pause"), today: n.bool("today"), future: n.bool("future"))
+    }
+}
+
 // MARK: - Erst erklären, dann fragen (Apple Health)
 // Vor dem Fenster von Apple: was celado liest, wofür, und dass alles auf dem iPhone bleibt.
 struct HealthPrimer: View {
@@ -998,11 +1006,7 @@ final class HomeWeek: ObservableObject {
         kgs = marks.map { $0.1 }
         if let b = marks.last(where: { $0.0 }), let a = marks.last(where: { !$0.0 }) { kgDelta = b.1 - a.1 } else { kgDelta = nil }
         if let a = o["a4"] as? [Any], a.count >= 3 { avg4 = (n(a[0]) ?? 0, n(a[1]) ?? 0, n(a[2]) ?? 0) } else { avg4 = nil }
-        days = (o["days"] as? [[String: Any]] ?? []).map {
-            WeekPlanDay(label: $0["d"] as? String ?? "", date: $0["dt"] as? String ?? "", train: $0["train"] as? Bool ?? false,
-                        yoga: $0["yoga"] as? Bool ?? false, done: $0["done"] as? Bool ?? false, act: $0["act"] as? Bool ?? false, sport: $0["sp"] as? String,
-                        pause: $0["pause"] as? Bool ?? false, today: $0["today"] as? Bool ?? false, future: $0["future"] as? Bool ?? false)
-        }
+        days = (o["days"] as? [[String: Any]] ?? []).map { WeekPlanDay(UINode($0)) }
         need = Int(n(o["need"]) ?? Double(perWeek))
         // Pause auch für die Berechnung in Swift (Ziel, Tageskarte); kommt sie von einem anderen Gerät, neu rechnen
         let p = o["pause"] as? [String: Any]
