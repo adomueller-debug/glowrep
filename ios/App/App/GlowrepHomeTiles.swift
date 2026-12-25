@@ -412,7 +412,7 @@ struct HomeFormTile: View {
     }
 }
 
-private struct HomeFan: View, Animatable {
+struct HomeFan: View, Animatable {
     var p: Double
     let quarter: Int?
     let color: Color

@@ -350,7 +350,7 @@ enum NowEngine {
             default: rest = "Gut gemacht."
             }
             return NowMoment(kind: .reward, label: s.best != nil ? "Neuer Bestwert" : "Geschafft", lead: "\(s.title) geschafft.",
-                             rest: rest, action: "Zusammenfassung")
+                             rest: rest, action: "Training ansehen")
         }
         if weekDone(week), !week.week.isEmpty, !state.isSeen("w|" + week.week) {
             let n = week.days.filter { $0.train && !$0.pause }.count
@@ -460,7 +460,7 @@ enum NowEngine {
         }
         if train.finished != nil, let s = state.session {
             return NowMoment(kind: .done, label: "Geschafft", lead: "\(s.title) erledigt.",
-                             rest: "Iss genug Eiweiß und geh früh ins Bett. Das hilft deinem Körper bei der Erholung.", action: "Zusammenfassung")
+                             rest: "Iss genug Eiweiß und geh früh ins Bett. Das hilft deinem Körper bei der Erholung.", action: "Training ansehen")
         }
         if !train.acts.isEmpty {
             let open = train.acts.filter { !$0.done }
@@ -602,14 +602,7 @@ struct NowHome: View {
         .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
         .onChange(of: phase) { _, p in if p == .active { checkPlace() } }
         .sheet(isPresented: $review) {
-            NavigationStack {
-                ScrollView { WeekReviewCard(week: week).padding(16) }
-                    .background(Glow.bg.ignoresSafeArea())
-                    .navigationTitle("Wochenrückblick").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { review = false } } }
-            }
-            .environmentObject(engine)
-            .presentationDetents([.medium, .large])
+            WeekReviewSheet(week: week).environmentObject(engine)
         }
         .sheet(isPresented: $why) {
             NowWhySheet(train: train, state: state).environmentObject(engine)
@@ -627,18 +620,17 @@ struct NowHome: View {
         .modifier(PhaseEndDialog(open: $endAsk) { await week.endPhase(engine); await train.load(engine, force: true) })
         .sheet(item: Binding(get: { suppTime.map { NowSuppSlot(time: $0) } }, set: { suppTime = $0?.time })) { slot in
             NowSuppSheet(time: slot.time, supps: supps).environmentObject(engine)
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
     }
 
     // Aufbau (Jonas 2026-12-24): Satz, dann Kacheln: heute und Tagesform, die drei Werte, Woche und Ziel, Zeilen
     @ViewBuilder private func content(_ m: NowMoment) -> some View {
-        let color = m.night ? Color.indigo : theme.day
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if m.kind == .reward, let s = state.session {
-                    NowRewardView(session: s, color: color, kurs: m.rest.hasPrefix("Gut gemacht. ") ? String(m.rest.dropFirst(13)) : nil) { act(m) } close: { state.ack("r|" + s.sid) }
+                    NowRewardView(session: s, kurs: m.rest.hasPrefix("Gut gemacht. ") ? String(m.rest.dropFirst(13)) : nil) { state.ack("r|" + s.sid) }
                 } else if m.kind == .sleepAsk, nightAsk {
                     // Ein Ding nach dem anderen: die drei Fragen stehen dort, wo sonst der Satz steht
                     NightAskFlow(day: GlowrepShared.day(Date())) { nightAsk = false }
@@ -648,7 +640,7 @@ struct NowHome: View {
             }
             .id(m.kind.rawValue)
             .transition(.opacity)
-            if m.kind != .reward { tiles(m).padding(.top, 22) }
+            tiles(m).padding(.top, 22)
         }
         .animation(.smooth(duration: 0.45), value: m.kind)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -769,7 +761,8 @@ struct NowHome: View {
     @ViewBuilder private func actions(_ m: NowMoment) -> some View {
         VStack(spacing: 0) {
             if let a = m.action {
-                Button(a) { act(m) }.buttonStyle(NowPrimaryStyle())
+                // Nach dem Training ist nichts mehr zu tun: der Knopf bleibt leise
+                Button(a) { act(m) }.buttonStyle(m.kind == .reward || m.kind == .done ? AnyButtonStyle(SoftButtonStyle()) : AnyButtonStyle(NowPrimaryStyle()))
             } else if let h = m.tour {
                 TourActions(hint: h) { js in
                     Task {
@@ -971,156 +964,6 @@ struct NowSpark: Shape {
     }
 }
 
-// MARK: - Warum? Worauf der Coach-Satz beruht (Gemini-Abgleich 2026-12-15)
-// Im Alltag unsichtbar, ein Tipp entfernt: Plan, Schlaf, Erholung, Muskeln, Befinden, Belastung und was daraus folgt.
-struct NowWhySheet: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject var train: HomeTraining
-    @ObservedObject var state: NowState
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @StateObject private var muscles = MuscleRecoveryData()
-    @Environment(\.dismiss) private var dismiss
-
-    private struct Row: Identifiable { let id: String; let symbol: String; let title: String; let text: String }
-
-    private var rows: [Row] {
-        let t = coach.today
-        var r: [Row] = []
-        if let title = train.title, train.dayKey != nil {
-            r.append(Row(id: "plan", symbol: "calendar", title: "Im Plan",
-                         text: "Heute \(title)" + (train.shownTime.map { " um \($0) Uhr" } ?? "") + (train.exercises.isEmpty ? "." : ", \(train.exercises.count) Übungen.")))
-        } else {
-            r.append(Row(id: "plan", symbol: "calendar", title: "Im Plan",
-                         text: "Heute ist kein Training geplant." + (train.nextTitle.map { " Morgen: \($0)." } ?? "")))
-        }
-        if let n = t?.night, n.asleep >= 60 {
-            let need = t?.sleepNeed ?? 480
-            r.append(Row(id: "sleep", symbol: "moon", title: "Schlaf",
-                         text: (n.manual ? "Letzte Nacht etwa \(CoachMath.hm(n.asleep)), von dir geschätzt" : "Letzte Nacht \(CoachMath.hm(n.asleep))") + ", dein Bedarf war \(CoachMath.hm(need))."))
-        } else {
-            r.append(Row(id: "sleep", symbol: "moon", title: "Schlaf", text: "Für letzte Nacht liegt keine Messung vor."))
-        }
-        if let v = t?.recovery.value {
-            var s = "\(v) %" + (t?.recovery.word.isEmpty == false ? ", \(t!.recovery.word)" : "") + "."
-            if t?.recovery.estimated == true { s += " Geschätzt aus deinen Antworten, von der Nacht fehlten Messdaten." }
-            else if t?.recovery.provisional == true { s += " Vorläufig, die HRV der Nacht fehlt noch." }
-            r.append(Row(id: "rec", symbol: "heart", title: "Erholung", text: s))
-        }
-        if muscles.anyTrained {
-            let text = [muscles.waitText ?? muscles.readyText, muscles.tip?.replacingOccurrences(of: "**", with: "")].compactMap { $0 }.joined(separator: " ")
-            r.append(Row(id: "mus", symbol: "figure.strengthtraining.traditional", title: "Muskeln", text: text))
-        }
-        if let f = t?.feel {
-            r.append(Row(id: "feel", symbol: "face.smiling", title: "Befinden", text: "Du hast heute „\(f.title)“ angegeben."))
-        }
-        if let last = t?.path.last, (t?.path.count ?? 0) >= 2 {
-            let s = last.state == 1 ? "Die letzten 7 Tage waren mehr, als du gewohnt bist."
-                : last.state == -1 ? "Die letzten 7 Tage waren weniger als gewohnt, du hast Luft nach oben."
-                : "Deine Belastung passt zu dem, was du gewohnt bist."
-            r.append(Row(id: "load", symbol: "waveform.path.ecg", title: "Belastung", text: s))
-        }
-        if let w = state.wegWhy {
-            r.append(Row(id: "weg", symbol: "flag", title: "Dein Weg" + (state.weg?.kursText.map { ": \($0)" } ?? ""), text: w))
-        }
-        return r
-    }
-
-    private var canEase: Bool {
-        train.dayKey != nil && train.adj == nil && !train.eased && train.started == nil && train.finished == nil && coach.today?.level == 0
-    }
-
-    private var verdict: String? {
-        switch coach.today?.level {
-        case .some(2): return "Gut erholt: Startgewicht +5 % ist drin."
-        case .some(1): return "Alles im Rahmen: trainier wie geplant."
-        // Rat statt Behauptung: gekürzt wird erst auf Tipp (KI-Tester 2026-12-24: „ein Satz weniger“ stand da, der Plan blieb gleich)
-        case .some(0):
-            if train.adj == 0 { return "Für heute angepasst: ein Satz weniger und etwa 10 % weniger Gewicht." }
-            return canEase ? "Noch müde: Ein Satz weniger und etwa 10 % weniger Gewicht täten dir heute gut." : "Noch müde: Lass es heute ruhig angehen."
-        case .some(-1): return "Zu viele Warnzeichen: heute lieber Pause."
-        default: return nil
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if state.whyNight {
-                        Text("Gut einschlafen").font(.title3.weight(.semibold))
-                        list(SleepTips.all.map { Row(id: $0.title, symbol: $0.symbol, title: $0.title, text: $0.text) })
-                        Divider()
-                    }
-                    if let st = TagesStufe.from(coach.today) {
-                        Text("Tagesform: \(st.word)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    if let v = verdict {
-                        Text(v).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if canEase {
-                        Button("Heute leichter trainieren") {
-                            engine.js("setDayAdj(0)")
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(250))
-                                await train.load(engine, force: true)
-                            }
-                        }
-                        .buttonStyle(NowPrimaryStyle())
-                    }
-                    // Was die Tagesform hebt und was sie senkt (aus den Hinweisen der Nacht und dem Befinden)
-                    let moves = (coach.today?.chips ?? []).filter { $0.tone != 0 }
-                    if !moves.isEmpty {
-                        VStack(spacing: 0) {
-                            ForEach(Array(moves.enumerated()), id: \.element.id) { i, c in
-                                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                    Text(c.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 8)
-                                    Text(c.tone > 0 ? "hebt" : "senkt").font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(c.tone > 0 ? Color.green : Color.orange)
-                                        .fixedSize()
-                                }
-                                .padding(.vertical, 10)
-                                .overlay(alignment: .top) { if i > 0 { Divider() } }
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    list(rows)
-                    Text("celado leitet den Satz mit festen Regeln aus diesen Werten ab. Die Apple-KI formuliert ihn höchstens um und erfindet keine Zahlen.")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(20)
-            }
-            .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Warum?").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-        }
-        .task { await muscles.load(engine) }
-    }
-
-    private func list(_ items: [Row]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(items) { r in
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: r.symbol).font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Glow.onSoft)
-                        .frame(width: 32, height: 32).background(Glow.soft, in: Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(r.title).font(.subheadline.weight(.semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(r.text).font(.subheadline).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-}
-
 // MARK: - Schlaf-Tipps am Abend (Jonas 2026-12-24: konkret statt „Zimmer kühl“). Quellen: docs/wissen/stand.md
 struct SleepTips {
     let title: String
@@ -1140,91 +983,6 @@ struct SleepTips {
     ]
 }
 
-// MARK: - Passt heute nicht? Widerspruch mit einem Tipp, der Plan baut sich sofort um
-struct NowAdjustSheet: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject var train: HomeTraining
-    @ObservedObject var week: HomeWeek
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var phaseOpen = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                option("timer", "Weniger Zeit", "Ein Satz weniger pro Übung, Pausen höchstens 75 Sekunden.", on: train.adj == 3) {
-                    engine.js("setDayAdj(3)")
-                }
-                option("battery.25percent", "Bin platt", "Ein Satz weniger und etwa 10 % weniger Startgewicht.", on: train.adj == 0) {
-                    CoachFeel.set(GlowrepShared.day(Date()), .tired)
-                    coach.recompute()
-                    engine.js("setDayAdj(0)")
-                }
-                if train.phase == nil {
-                    option("calendar.badge.clock", "Auf morgen schieben", "Tauscht mit morgen, der Rest der Woche bleibt.", on: false) {
-                        engine.js("moveTomorrow()")
-                    }
-                }
-                row("calendar", train.phase == nil ? "Mehrere Tage anders" : "Programm ändern", "Urlaub, krank oder unterwegs: eigenes Programm für ein paar Tage.", on: false) { phaseOpen = true }
-                if train.adj != nil || train.eased {
-                    Button("Doch wie geplant trainieren") { apply { engine.js(train.adj != nil ? "setDayAdj(null)" : "GW_ENDUR.unease()") } }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-            }
-            .padding(20)
-            }
-            .background(Glow.bg.ignoresSafeArea())
-            .sheet(isPresented: $phaseOpen) {
-                PhaseSheet {
-                    await train.load(engine, force: true)
-                    await week.load(engine)
-                    dismiss()
-                }
-                .environmentObject(engine)
-            }
-            .navigationTitle("Passt heute nicht?").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-        }
-    }
-
-    private func option(_ symbol: String, _ title: String, _ text: String, on: Bool, _ run: @escaping () -> Void) -> some View {
-        row(symbol, title, text, on: on) { apply(run) }
-    }
-
-    private func row(_ symbol: String, _ title: String, _ text: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
-        Button(action: tap) {
-            HStack(spacing: 12) {
-                Image(systemName: on ? "checkmark" : symbol).font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(on ? Glow.onInk : Glow.onSoft)
-                    .frame(width: 36, height: 36).background(on ? Glow.ink : Glow.soft, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                    Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func apply(_ run: () -> Void) {
-        run()
-        dismiss()
-        Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            await train.load(engine, force: true)
-            await week.load(engine)
-        }
-    }
-}
-
 struct NowPrimaryStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -1234,54 +992,6 @@ struct NowPrimaryStyle: ButtonStyle {
             .background(Glow.ink, in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.snappy(duration: 0.2), value: configuration.isPressed)
-    }
-}
-
-struct NowSuppSlot: Identifiable { let time: String; var id: String { time } }
-
-// Supplemente einer Uhrzeit abhaken (ersetzt die Supplement-Karte auf Home)
-struct NowSuppSheet: View {
-    let time: String
-    @ObservedObject var supps: HomeSupps
-    @EnvironmentObject var engine: GlowrepEngine
-    @Environment(\.dismiss) private var dismiss
-    @State private var manage = false
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(supps.items.filter { $0.time == time }) { x in
-                        Button { Task { await supps.toggle(x, engine) } } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: x.taken ? "checkmark.circle.fill" : "circle")
-                                    .symbolA11y(x.taken ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3).foregroundStyle(x.taken ? Glow.ink : Color.secondary)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(x.name).foregroundStyle(.primary)
-                                    if !x.dose.isEmpty { Text(x.dose).font(.footnote).foregroundStyle(.secondary) }
-                                }
-                                Spacer()
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(x.taken ? "genommen" : "offen")
-                    }
-                }
-                Section {
-                    Button {
-                        let open = supps.items.filter { $0.time == time && !$0.taken }
-                        Task { for x in open { await supps.toggle(x, engine) }; dismiss() }
-                    } label: { Text("Alle genommen").frame(maxWidth: .infinity) }
-                    .disabled(supps.items.filter { $0.time == time && !$0.taken }.isEmpty)
-                    NavigationLink("Supplemente bearbeiten") { SuppEditor().environmentObject(engine) }
-                }
-            }
-            .navigationTitle("\(time) Uhr")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-        }
     }
 }
 
@@ -1311,45 +1021,29 @@ struct NowWegCurve: Shape {
 
 // MARK: - Belohnung nach dem Training: Funken-Explosion, rollende Zahl, Eckdaten
 
-// Neuer Bestwert (Entwurf celado/bestwert, Jonas 2026-12-16 „So bauen“): eine Karte mit großer Zahl, die hochzählt,
-// „+10 kg“-Marke, Balken vom Start über den bisherigen zum neuen Bestwert. Beim ersten Öffnen einmal Konfetti.
+// Geschafft: Satz wie immer, bei einem Rekord dazu eine Kachel mit der Zahl, die hochzählt, und dem Balken
+// über den alten Bestwert hinaus. Beim ersten Öffnen einmal Konfetti. Darunter steht Home wie an jedem Tag.
 struct NowRewardView: View {
     let session: NowSession
-    let color: Color
-    let summary: () -> Void
-    let close: () -> Void
-    var kurs: String?          // was die Einheit fürs Ziel heißt („Du liegst vor deinem Zielkurs.“)
+    var kurs: String?
+    let seen: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var shown = false
-    @State private var value: Double
+    @State private var value: Double = 0
     @State private var party = false
-
+    @State private var since = Date()
     private static let partyKey = "glowrep.now.confetti"
-    private static let glut = Color(red: 0.886, green: 0.345, blue: 0.180)
 
-    init(session: NowSession, color: Color, kurs: String? = nil, summary: @escaping () -> Void, close: @escaping () -> Void) {
-        self.session = session
-        self.color = color
-        self.kurs = kurs
-        self.summary = summary
-        self.close = close
-        _value = State(initialValue: session.best.map { $0.value - $0.delta } ?? 0)
+    private var facts: String {
+        let sets: String = "\(session.sets)\u{00A0}\(session.sets == 1 ? "Satz" : "Sätze")"
+        let time: String = "\(session.minutes)\u{00A0}\(session.minutes == 1 ? "Minute" : "Minuten")"
+        return "\(sets) in \(time)." + (kurs.map { " " + $0 } ?? "")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                NowMark(color: color)
-                Text(session.best != nil ? "Neuer Bestwert" : "Geschafft").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .fixedSize()
-                Spacer()
-                Button(action: close) {
-                    Image(systemName: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Schließen")
-            }
-            card.padding(.top, 10)
+        VStack(alignment: .leading, spacing: 20) {
+            NowSentence(lead: "\(session.title) geschafft.", rest: facts).padding(.horizontal, 4).padding(.top, 10)
+            if let b = session.best { best(b) }
         }
         .overlay(alignment: .top) {
             if party {
@@ -1362,116 +1056,66 @@ struct NowRewardView: View {
         }
         .sensoryFeedback(.success, trigger: shown)
         .onAppear(perform: start)
+        // Einmal in Ruhe gesehen reicht. Kürzer zählt nicht, Home baut sich beim Öffnen neu auf.
+        .onDisappear { if Date().timeIntervalSince(since) > 3 { seen() } }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let b = session.best {
-                HStack(alignment: .top) {
-                    Text(b.name).font(.headline).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    NowSpark().fill(Self.glut).frame(width: 26, height: 26)
-                        .scaleEffect(shown ? 1 : 0.2).rotationEffect(.degrees(shown ? 0 : -90))
-                        .accessibilityHidden(true)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(NowState.num(value))
-                        .font(.system(size: 72, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: value))
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    Text(b.unit).font(.title.weight(.bold)).fixedSize()
-                    Spacer(minLength: 8)
-                    Text("+\(NowState.num(b.delta)) \(b.unit)")
-                        .font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Self.glut, in: Capsule())
-                        .fixedSize()
-                        .scaleEffect(shown ? 1 : 0.3).opacity(shown ? 1 : 0)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 14 }
-                }
-                bar(b).padding(.top, 14)
-                if let k = kurs {
-                    Text(k).font(.subheadline).foregroundStyle(.primary.opacity(0.85))
-                        .fixedSize(horizontal: false, vertical: true).padding(.top, 14)
-                }
-            } else {
-                NowSentence(lead: "\(session.title) geschafft.", rest: kurs.map { "Gut gemacht. " + $0 } ?? "Gut gemacht. Iss genug Eiweiß und geh früh ins Bett.")
+    private func best(_ b: NowBest) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(NowState.num(value)).scaledFont(size: 42, weight: .semibold)
+                    .monospacedDigit().contentTransition(.numericText(value: value))
+                Text(b.unit).font(.body).foregroundStyle(.secondary)
             }
-            Divider().padding(.top, 16)
-            HStack(spacing: 0) {
-                fact("\(session.minutes) min", "Dauer")
-                fact("\(session.sets)", session.sets == 1 ? "Satz" : "Sätze")
-                if session.volume > 0 { fact(NowState.num(session.volume, digits: 0) + " kg", "bewegt") }
-            }
-            .padding(.top, 14)
-            Button("Zusammenfassung", action: summary).buttonStyle(NowPrimaryStyle()).padding(.top, 18)
+            .fixedSize()
+            Text("\(b.name), neuer Rekord").font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            bar(b).padding(.top, 16)
         }
-        .padding(20)
-        .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
-                .overlay(alignment: .topTrailing) {
-                    Circle().fill(RadialGradient(colors: [Self.glut.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: 130))
-                        .frame(width: 260, height: 260).offset(x: 90, y: -110)
-                        .opacity(session.best == nil ? 0 : 1)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        }
+        .modifier(TileBack())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(b.name), neuer Rekord: \(NowState.num(b.value)) \(b.unit), vorher \(NowState.num(b.value - b.delta)) \(b.unit)")
     }
 
-    // Start → bisher → jetzt: der alte Bestwert als Strich, der Balken wächst darüber hinaus
+    // Der alte Bestwert als Strich, der Balken wächst darüber hinaus
     private func bar(_ b: NowBest) -> some View {
-        let old = b.value - b.delta
-        let lo = min(b.start ?? old, old)
-        let span = max(0.0001, b.value - lo)
-        let oldF = (old - lo) / span
-        let fill = max(0, min(1, (value - lo) / span))
-        return VStack(spacing: 6) {
+        let old: Double = b.value - b.delta
+        let lo: Double = min(b.start ?? old * 0.8, old * 0.95)
+        let span: Double = max(0.0001, b.value - lo)
+        let oldF: Double = (old - lo) / span
+        let fill: Double = max(0, min(1, (value - lo) / span))
+        return VStack(spacing: 8) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.07))
-                    Capsule().fill(LinearGradient(colors: [Glow.ink, Self.glut], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(8, g.size.width * fill))
-                    Rectangle().fill(Color.secondary).frame(width: 2, height: 16)
-                        .offset(x: g.size.width * oldF - 1)
+                    Capsule().fill(HomeTile.track)
+                    Capsule().fill(Glow.ink).frame(width: max(8, g.size.width * CGFloat(fill)))
+                    Rectangle().fill(HomeTile.card).frame(width: 2.5)
+                        .offset(x: g.size.width * CGFloat(oldF) - 1)
                 }
             }
             .frame(height: 8)
             HStack {
-                if let s = b.start, s < old { Text("Start \(NowState.num(s)) \(b.unit)") }
-                Spacer()
-                Text("bisher \(NowState.num(old)) \(b.unit)")
-                Spacer()
-                Text("jetzt \(NowState.num(b.value)) \(b.unit)")
+                Text("Vorher \(NowState.num(old))\u{00A0}\(b.unit)").fixedSize()
+                Spacer(minLength: 8)
+                Text("+\(NowState.num(b.delta))\u{00A0}\(b.unit)").fontWeight(.semibold).foregroundStyle(.primary).fixedSize()
             }
-            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.8)
+            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Bisher \(NowState.num(old)) \(b.unit), jetzt \(NowState.num(b.value)) \(b.unit)")
     }
 
     private func start() {
+        since = Date()
         // Konfetti nur beim ersten Öffnen dieses Trainings
         var seen = UserDefaults.standard.stringArray(forKey: Self.partyKey) ?? []
         let first = session.best != nil && !seen.contains(session.sid)
         if first { seen = Array((seen + [session.sid]).suffix(30)); UserDefaults.standard.set(seen, forKey: Self.partyKey) }
-        guard let b = session.best else { withAnimation(still ? nil : .spring(response: 0.5, dampingFraction: 0.6).delay(0.2)) { shown = true }; return }
+        guard let b = session.best else { shown = true; return }
         if still { shown = true; value = b.value; return }
+        value = b.value - b.delta
         if first { party = true }
         withAnimation(.spring(response: 0.5, dampingFraction: 0.55).delay(0.25)) { shown = true }
         withAnimation(.smooth(duration: 1.2).delay(0.35)) { value = b.value }
         if first { DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { withAnimation(.easeOut(duration: 0.4)) { party = false } } }
-    }
-
-    private func fact(_ v: String, _ l: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(v).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-            Text(l).font(.footnote).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 

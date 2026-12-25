@@ -10,7 +10,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Farben: Light Mode Nebelblau `#4A6A8F` (123), Dark Mode Graphit und unverändert. Farbe zeigt die Tagesform, Orange nur Belastung (115). Glas nur bei Schwebendem.
 - Tage heißen nach Trainingsart, nie A/B/C (`dayName()`, 126).
 - Gewichtskurve: beim Abnehmen nach unten, beim Aufbau nach oben.
-- **Home ist das Vorbild für jede Seite und jedes Blatt** (Jonas 2026-12-24, alle Entwürfe freigegeben 2026-12-25). Bausteine in `GlowrepPageKit.swift`, neue Seiten nur damit bauen: `PageSay` (schwarz = Tatsache, grau = was es heißt; auf Blättern ist der Satz die Frage), `TileGrid`/`ValueTile` (Zahl zuerst, Grafik unten), `PictureTile` (Wahl mit Rahmen), `RowCard`/`LineRow`, `NoteTile`, `SmallPrint`, `SpanPicker`, `SheetClose`. Ein Hauptknopf (`NowPrimaryStyle`), darunter höchstens ein Textlink (`PlainLinkStyle`). Einstellungen: nur Titel und graue Strichsymbole. Farbe nur für den heutigen Wert, Vergleich immer mit dem eigenen Normalbereich (`OwnRange`).
+- **Home ist das Vorbild für jede Seite und jedes Blatt** (Jonas 2026-12-24, alle Entwürfe freigegeben 2026-12-25). Bausteine in `GlowrepPageKit.swift`, neue Seiten nur damit bauen: `PageSay` (schwarz = Tatsache, grau = was es heißt; auf Blättern ist der Satz die Frage), `TileGrid`/`ValueTile` (Zahl zuerst, Grafik unten), `PictureTile` (Wahl mit Rahmen), `RowCard`/`LineRow`, `NoteTile`, `SmallPrint`, `SpanPicker`, `SheetClose`; aus `GlowrepPlan.swift` dazu `LineCard`, `RowLine`, `OpenRow`, `SwitchRow`, `DayPills`. Ein Hauptknopf (`NowPrimaryStyle`), darunter höchstens ein Textlink (`PlainLinkStyle`). Einstellungen: nur Titel und graue Strichsymbole. Farbe nur für den heutigen Wert, Vergleich immer mit dem eigenen Normalbereich (`OwnRange`).
 - Übungsfigur in der iPhone-App: Schieferblau auf hellem Grund, im dunklen Modus kühles Grau, aktive Muskeln orange (`LOOKS` in index.html, gilt für Vorschaubilder, `GW.poster` und die Live-Figur). Die Web-Seite behält ihre Farben.
 - „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
 
@@ -28,6 +28,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Das Bild der Heute-Kachel zeigt dauernd die passende Bewegung, nicht einfach eine Drehung: Fahrrad mit drehenden Rädern und Kurbel, Bank mit Langhantel auf und ab, Yogamatte rollt sich aus. Bälle springen, Boxhandschuhe schlagen abwechselnd, das Rudergerät zieht. Nur die Skulpturen drehen sich. Noch ohne Video und deshalb still: Tennis, Padel, Klettern, Tanzen, HIIT und die übrigen Skulpturen (`HomeSpin`, Videos `HomeDreh/<Bildname>_l.mp4` und `_d.mp4`, 480x432, ohne Ton). Neues Video nur in den Ordner legen, er ist als Ganzes im Projekt. Der Grund im Video ist genau `HomeTile.tray`: Ändert sich diese Farbe, müssen die Videos neu gerechnet werden. Ohne Video und bei „Bewegung reduzieren“ steht das Bild still, im Stromsparmodus läuft es weiter (Jonas 2026-12-24).
 - Skulpturen: `HomeBody/skulptur_<m|w>_<Bereich>`. Welche passt, rechnet `HomeSculpture.pick` aus den Sätzen je Muskelgruppe. Frauenfigur ohne eigenen Bauch und einzelnes Bein, `image(_:)` nimmt dafür Oberkörper und beide Beine.
 - Bewegung läuft beim Öffnen einmal (`HomeEnter`), danach ist Home ruhig; „Bewegung reduzieren“ zeigt sofort das Ende.
+- Blätter und Zeilen von Home stehen in `GlowrepHomeSheets.swift`: „Warum?“, „Was passt heute nicht?“, Supplemente, Befinden, Wochenrückblick. „Was passt heute nicht?“ ändert nur heute: weniger Zeit, andere Muskeln, Sport, Schmerzen, platt, verschieben, ausruhen (`GW_PLAN.skip`), länger weg.
+- Befinden (`FeelSheet`): vier Stufen und Muskelkater. Home zeigt die Frage nur bei auffälligen Werten (`FeelRow`), der bleibende Weg ist die Zeile unter „Warum?“. Muskelkater (`SoreStore`) bleibt auf dem Gerät und geht über `GW_ENDUR.sore` nur in den Speicher von index.html: Der Muskel gilt sofort als müde, das klingt in 48 Stunden ab.
+- Nach dem Training („Geschafft“) bleibt Home ganz stehen, ein Rekord bekommt eine eigene Kachel. Drei Sekunden gesehen gilt als gelesen, danach kommt der ruhige Satz.
 - Moment und Werte-Pillen (`HomeHeadRow`) erscheinen nur noch als Kopf beim Scrollen.
 - Tagesform als Wort mit Skala (190), Schlaf ohne Uhr per drei Fragen (199), „Bist du im Studio?“ und Deine Orte (197, 210; Orte bleiben auf dem Gerät).
 - **Diese Woche** zählt nur Tage ab dem Planstart, gleiche Regel wie `weekNeed` (`planFrom`). Die Ziel-Kachel zeigt die letzte Messung, der 7-Tage-Schnitt steht unter „Warum?“. Dort gibt es bei schwacher Tagesform „Heute leichter trainieren“.
@@ -72,20 +75,22 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Aufbau: ein Satz, Kachel Gewicht, dann je zwei Kacheln (Kraft, Trainings, Muskeln, bewegtes Gewicht, Fitnessalter, Sport, Schlaf), „Aufgefallen“, darunter Zeilen zu den Unterseiten. Der Zeitraum gilt für die ganze Seite. Wischkarten, Scheibenstapel und Bestwerte-Liste gibt es nicht mehr.
 - Muskel-Erholung: Skulpturen je Bereich, müde Muskeln schieferblau, bereite hell (`MuscleArea`, `MuscleTint`; Jonas 2026-12-25). Kein Grün, Gelb, Rot.
 - Körperwerte (Körperfett, Muskeln, Bauch, Oberarm) von Hand: `BodyStore` in `GlowrepBody.swift`, nur auf dem Gerät.
-- Wochenrückblick (`WeekReviewSheet`) steht sonntags und montags in Trends.
+- Wochenrückblick (`WeekReviewSheet`) steht sonntags und montags auf Home und immer in Trends. Teilen gibt nur Trainings weiter, kein Gewicht und keinen Schlaf.
+- Hantelscheiben (`GlowrepPlates.swift`): was je Seite auf die Stange kommt, bei Langhantel (20 kg) und SZ-Stange (10 kg, `barOf`). Einstieg auf der Seite der Übung und im Live-Training unter „Mehr“.
 - **Gewicht pro Woche** rechnen Plan und Trends gemeinsam über `WeightPace` (Trend der letzten 6 Wochen, ab 3 Messungen über 10 Tage).
 
 ## Plan
 
 - Plan-Baukasten mit 7 Fragen oder im Gespräch (203). Bis 4 Tage Ganzkörper, Fachbegriffe nur aufklappbar (212).
 - Trainingsdauer 20, 30, 45, 60 oder 75+ Minuten, auch bei „Heute was anderes“. 20 Minuten baut `bkShort()`: 3 bis 4 Übungen, kurze Pausen, 4 Minuten Aufwärmen ohne Mobilisation.
+- Aufbau (`GlowrepPlan.swift`, Jonas 2026-12-25): Satz mit Ziel und Woche, Ziel-Kachel mit Kurve, Woche, „Alltag anders?“, Trainings als Bildkacheln, Zeilen für alles Weitere. Verschieben, Vorlage, Ziel und Training bearbeiten sind Blätter im selben Stil. „Diese Woche ausfallen lassen“ (`GW_PLAN.skip(dt)`) betrifft nur den einen Tag und hat „Rückgängig“.
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
 - Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
-- Blatt mit drei Fragen (Was ist los? Bis wann? Was machst du trotzdem?), darunter jeder Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (oberste Zeile), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
+- Blatt mit zwei Schritten: erst der Anlass als Bildkachel, dann Zeitraum und Programm mit jedem Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (unter der Woche), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
 - Programm ohne Geräte (20, 30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
 - Danach fragt Home einmal, ob man leichter anfangen will (nach Krankheit oder 7 Tagen ohne Krafttraining). Nichts wird von selbst gesenkt.

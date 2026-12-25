@@ -119,7 +119,7 @@ struct PlanImportSheet: View {
                 if busy {
                     VStack(spacing: 14) {
                         ProgressView().controlSize(.large)
-                        Text("Plan wird gelesen …").foregroundStyle(.secondary)
+                        Text("Plan wird gelesen").foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if days.isEmpty {
@@ -128,11 +128,12 @@ struct PlanImportSheet: View {
                     review
                 }
             }
-            .navigationTitle(days.isEmpty ? "Plan importieren" : "Erkannt")
+            .background(Glow.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(days.isEmpty ? "Schließen" : "Zurück") { if days.isEmpty { dismiss() } else { withAnimation { days = [] } } }
+                    Button { if days.isEmpty { dismiss() } else { withAnimation { days = [] } } } label: { Image(systemName: days.isEmpty ? "xmark" : "chevron.left") }
+                        .accessibilityLabel(days.isEmpty ? "Schließen" : "Zurück")
                 }
             }
         }
@@ -157,7 +158,7 @@ struct PlanImportSheet: View {
                     .padding(.horizontal, 12)
                     .overlay(alignment: .topLeading) {
                         if pasted.isEmpty {
-                            Text("Plan hier einfügen, z. B.\n\nTag A Oberkörper\nBankdrücken 4x8\nLatzug 3x10 …").foregroundStyle(.tertiary).padding(.horizontal, 17).padding(.top, 8).allowsHitTesting(false)
+                            Text("Plan hier einfügen, z. B.\n\nTag A Oberkörper\nBankdrücken 4x8\nLatzug 3x10").foregroundStyle(.tertiary).padding(.horizontal, 17).padding(.top, 8).allowsHitTesting(false)
                         }
                     }
                     .navigationTitle("Text einfügen").navigationBarTitleDisplayMode(.inline)
@@ -192,42 +193,23 @@ struct PlanImportSheet: View {
 
     private var sources: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Hol deinen Plan aus einem Foto, einer Datei oder einer anderen App. Die App erkennt Tage und Übungen, du prüfst alles, bevor es gespeichert wird. Nichts verlässt dein iPhone.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                LazyVGrid(columns: Glow.columns(2, spacing: 12), spacing: 12) {
-                    tile("camera.viewfinder", "Foto oder Screenshot", "z. B. vom Trainer oder aus einer App") { showPhotos = true }
-                    tile("doc.text", "Datei", "PDF, Bild, Excel als CSV, Text") { showFile = true }
-                    tile("square.and.arrow.down", "Aus anderer App", "CSV-Export deiner bisherigen App") { showFile = true }
-                    tile("text.cursor", "Text einfügen", "aus Notizen oder Chat") { showText = true }
+            VStack(alignment: .leading, spacing: HomeTile.gap) {
+                PageSay(fact: "Bring deinen Plan mit.", meaning: "celado liest ihn direkt auf dem iPhone, und du prüfst alles, bevor es gespeichert wird.")
+                LineCard {
+                    OpenRow(title: "Foto oder Screenshot", sub: "Auch handgeschrieben", symbol: "camera") { showPhotos = true }
+                    RowLine()
+                    OpenRow(title: "Datei", sub: "PDF, Tabelle als CSV oder Text", symbol: "doc") { showFile = true }
+                    RowLine()
+                    OpenRow(title: "Aus einer anderen App", sub: "Dort die Daten als CSV exportieren", symbol: "square.and.arrow.down") { showFile = true }
+                    RowLine()
+                    OpenRow(title: "Text einfügen", sub: "Aus Notizen oder einer Nachricht", symbol: "text.alignleft") { showText = true }
                 }
-                if failed {
-                    Label("Darin habe ich keine Übungen gefunden. Am besten klappt es mit einer Liste wie „Bankdrücken 4x8“, ein Tag pro Abschnitt.", systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.red)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("So klappt es am besten").font(.footnote.weight(.semibold))
-                    Text("• Pro Übung eine Zeile mit Sätzen und Wiederholungen, z. B. „Kniebeuge 4x6–8“.\n• Tage als Überschrift, z. B. „Tag A“, „Push“ oder „Montag“.\n• Aus einer anderen App: dort in den Einstellungen „Daten exportieren“ wählen und die CSV-Datei hier öffnen.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                .padding(.top, 4)
+                if failed { NoteTile(title: "Keine Übungen gefunden", text: "Am besten klappt es mit einer Liste wie „Bankdrücken 4x8“ und einem Tag pro Abschnitt.") }
+                NoteTile(title: "So klappt es am besten", text: "Eine Zeile je Übung mit Sätzen und Wiederholungen, zum Beispiel „Kniebeuge 4x8“. Die Tage stehen als Überschrift darüber, zum Beispiel „Push“ oder „Montag“.")
             }
-            .padding(20)
+            .padding(.horizontal, 16).padding(.bottom, 20)
+            .readableWidth()
         }
-    }
-
-    private func tile(_ sf: String, _ t: String, _ sub: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: sf).symbolA11y(sf).font(.title2).foregroundStyle(Glow.ink)
-                Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                Text(sub).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-            }
-            .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
-            .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: Prüfen
@@ -235,11 +217,9 @@ struct PlanImportSheet: View {
     private var review: some View {
         List {
             Section {
-                Text("\(days.count) \(days.count == 1 ? "Tag" : "Tage") · \(count) Übungen\(unsure > 0 ? " · \(unsure) bitte prüfen" : "")\(source.isEmpty ? "" : " · aus \(source)")")
-                    .font(.subheadline.weight(.semibold))
-                if unsure > 0 {
-                    Text("Orange markierte Übungen antippen und die richtige wählen. Wischen entfernt eine Zeile.").font(.footnote).foregroundStyle(.secondary)
-                }
+                PageSay(fact: count == 1 ? "Eine Übung erkannt." : "\(CountWord.of(count, start: true)) Übungen erkannt.",
+                        meaning: unsure == 0 ? "Schau kurz drüber, dann kannst du sie übernehmen." : unsure == 1 ? "Eine davon bitte prüfen, tippe sie an." : "\(CountWord.of(unsure, start: true)) davon bitte prüfen, tippe sie an.")
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
             ForEach(days.indices, id: \.self) { di in
                 Section {
@@ -256,35 +236,40 @@ struct PlanImportSheet: View {
                 }
             }
             Section {
-                Button { askReplace = true } label: { Text("Als meinen Plan übernehmen").frame(maxWidth: .infinity).fontWeight(.semibold) }
-                    .glowStyle(prominent: true).controlSize(.large).buttonBorderShape(.capsule)
-                    .disabled(count == 0)
+                Button("Als meinen Plan übernehmen") { askReplace = true }
+                    .buttonStyle(NowPrimaryStyle())
+                    .disabled(count == 0).opacity(count == 0 ? 0.4 : 1)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                Button { apply("add") } label: { Text("Zu meinem Plan hinzufügen").frame(maxWidth: .infinity) }
+                Button("Zu meinem Plan hinzufügen") { apply("add") }
+                    .buttonStyle(PlainLinkStyle())
                     .disabled(count == 0)
                     .listRowBackground(Color.clear)
             } footer: {
-                Text("Hinzufügen legt die Tage auf freie Wochentage. Nicht erkannte Zeilen werden nicht übernommen.")
+                Text("Hinzufügen legt die Tage auf freie Wochentage. Nicht erkannte Zeilen werden nicht übernommen. Wischen entfernt eine Zeile.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, 0, for: .scrollContent)
     }
 
     @ViewBuilder private func itemRow(_ di: Int, _ ii: Int) -> some View {
         let it = days[di].items[ii]
         Button { picking = (di, ii) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: it.ex == nil ? "questionmark.circle.fill" : it.unsure ? "exclamationmark.circle.fill" : "checkmark.circle.fill").symbolA11y(it.ex == nil ? "questionmark.circle.fill" : it.unsure ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(.white, it.ex == nil ? Color.gray : it.unsure ? Color.orange : Color.green)
-                    .font(.title3)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(it.name ?? "Nicht erkannt").font(.body.weight(.semibold)).foregroundStyle(it.ex == nil ? Color.secondary : Color.primary)
-                    Text(it.raw).font(.caption).foregroundStyle(.secondary).strikethrough(it.ex != nil, color: .secondary).lineLimit(1)
+            HStack(spacing: 12) {
+                if let ex = it.ex { ExercisePicture(ex: ex, size: 48) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(it.name ?? "„\(it.raw)“").font(.body.weight(.semibold)).foregroundStyle(it.ex == nil ? Color.secondary : Color.primary)
+                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)").font(.footnote).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Text("\(it.sets) × \(it.reps)").font(.footnote.weight(.semibold).monospacedDigit())
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if it.ex == nil || it.unsure {
+                    Text(it.ex == nil ? "Wählen" : "Prüfen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
+                } else {
+                    PickMark(on: true)
+                }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {

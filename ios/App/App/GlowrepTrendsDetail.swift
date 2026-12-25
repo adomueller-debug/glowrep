@@ -687,6 +687,7 @@ struct ExerciseSession: Identifiable {
 final class ExerciseHistoryData: ObservableObject {
     @Published var name = ""
     @Published var type = "w"
+    @Published var bar: Double?          // Gewicht der Stange, wenn die Übung eine hat
     @Published var goal: Double?
     @Published var baseline: Double?
     @Published var sessions: [ExerciseSession] = []
@@ -694,7 +695,7 @@ final class ExerciseHistoryData: ObservableObject {
 
     func load(_ engine: GlowrepEngine, ex: String) async {
         let js = """
-        (function(ex){try{var t=TRACK[ex].type,h=exHistory(ex);return JSON.stringify({n:EX[ex].n,t:t,g:goalOf(ex),b:metricOf(baselineOf(ex),t),
+        (function(ex){try{var t=TRACK[ex].type,h=exHistory(ex);return JSON.stringify({n:EX[ex].n,t:t,bar:barOf(ex),g:goalOf(ex),b:metricOf(baselineOf(ex),t),
           h:h.map(function(x){return [x.date,x.sets.map(function(s){return [num(s.kg),num(s.reps),num(s.sec)];})];})});}catch(e){return '';}})(\(jsString(ex)))
         """
         guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
@@ -702,6 +703,7 @@ final class ExerciseHistoryData: ObservableObject {
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         name = o["n"] as? String ?? ""
         type = o["t"] as? String ?? "w"
+        bar = n(o["bar"])
         goal = n(o["g"])
         baseline = n(o["b"])
         sessions = (o["h"] as? [[Any]] ?? []).enumerated().map { i, a in
@@ -723,6 +725,7 @@ struct ExerciseProgressDetail: View {
     @State private var mode = "kg"
     @State private var poster: UIImage?          // größeres Bild derselben Übung
     @State private var sel: Date?
+    @State private var plates: PlateTarget?
 
     private var weighted: Bool { data.type == "w" || data.type == "carry" }
     private var unit: String { data.type == "iso" ? "s" : data.type == "bw" ? "Wdh." : "kg" }
@@ -802,6 +805,15 @@ struct ExerciseProgressDetail: View {
                     }
                     .padding(.horizontal, 16)
                     .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                }
+                if let b = data.bar {
+                    let last: Double? = data.sessions.last?.sets.compactMap(\.kg).max()
+                    LineCard {
+                        OpenRow(title: "Hantelscheiben", sub: last.map { "Für \(TrendFmt.num($0))\u{00A0}kg wie zuletzt" } ?? "Was auf jede Seite kommt", symbol: "circle.circle") {
+                            plates = PlateTarget(kg: last ?? b, bar: b)
+                        }
+                    }
+                    .modifier(PlateHost(target: $plates))
                 }
                 if !data.sessions.isEmpty {
                     HomeSectionTitle(text: "Letzte Male")

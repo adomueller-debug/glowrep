@@ -6,10 +6,12 @@ import SwiftUI
 // die Eingabe (PhaseSheet), die Karte auf der Plan-Seite (PhaseCard) und die Worte für Frag celado (PhaseWords).
 
 struct PhaseKind: Identifiable {
-    let id: String, title: String, symbol: String
-    static let all = [PhaseKind(id: "urlaub", title: "Urlaub", symbol: "sun.max"), PhaseKind(id: "reise", title: "Unterwegs", symbol: "suitcase"),
-                      PhaseKind(id: "krank", title: "Krank", symbol: "bed.double"), PhaseKind(id: "verletzt", title: "Verletzt", symbol: "bandage"),
-                      PhaseKind(id: "auszeit", title: "Auszeit", symbol: "pause")]
+    let id: String, title: String, sub: String, picture: String
+    static let all = [PhaseKind(id: "urlaub", title: "Urlaub", sub: "Übungen ohne Geräte", picture: "sport_schwimmen"),
+                      PhaseKind(id: "reise", title: "Unterwegs", sub: "Kurz und überall", picture: "sport_wandern"),
+                      PhaseKind(id: "krank", title: "Krank", sub: "Pause, dann sanft", picture: "sport_yoga"),
+                      PhaseKind(id: "verletzt", title: "Verletzt", sub: "Rest weiter trainieren", picture: "sport_kampfsport"),
+                      PhaseKind(id: "auszeit", title: "Auszeit", sub: "Einfach mal nichts", picture: "")]
     static func of(_ id: String) -> PhaseKind { all.first { $0.id == id } ?? all[0] }
     // „So sieht dein Urlaub aus“
     static func headline(_ id: String) -> String {
@@ -100,6 +102,7 @@ struct PhaseSheet: View {
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var step = 0             // 0 Anlass, 1 Zeitraum und Programm
     @State private var picked = "urlaub"
     @State private var from = Date()
     @State private var to = Date()
@@ -128,26 +131,36 @@ struct PhaseSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Text("Alltag anders?").font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
-                    reasons
-                    period
-                    program
-                    list
+                VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    if step == 0 { reasons } else {
+                        PageSay(fact: fact, meaning: meaning)
+                        period
+                        program
+                        list
+                    }
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.bottom, 20)
+                .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            .safeAreaInset(edge: .bottom) {
-                Button { Task { await apply() } } label: {
-                    Text("Übernehmen").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 30)
+            .toolbar {
+                if step == 0 {
+                    SheetClose { dismiss() }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { withAnimation(.snappy) { step = 0 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                    }
                 }
-                .glowStyle(prominent: true, floating: true)
-                .disabled(busy || days.isEmpty)
-                .padding(.horizontal, 20).padding(.bottom, 8)
+            }
+            .safeAreaInset(edge: .bottom) {
+                if step == 1 {
+                    Button(["urlaub", "auszeit"].contains(picked) ? "\(PhaseKind.of(picked).title) starten" : "Übernehmen") { Task { await apply() } }
+                        .buttonStyle(NowPrimaryStyle())
+                        .disabled(busy || days.isEmpty).opacity(days.isEmpty ? 0.4 : 1)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(Glow.bg)
+                }
             }
         }
         .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
@@ -157,31 +170,39 @@ struct PhaseSheet: View {
         .sensoryFeedback(.selection, trigger: edits)
     }
 
-    private func head(_ t: String) -> some View { Text(t).font(.headline).fixedSize(horizontal: false, vertical: true) }
+    private func head(_ t: String) -> some View { HomeSectionTitle(text: t) }
+
+    private var length: Int {
+        let cal = Calendar.current
+        return (cal.dateComponents([.day], from: cal.startOfDay(for: from), to: cal.startOfDay(for: to)).day ?? 0) + 1
+    }
+    private var fact: String { "\(PhaseKind.of(picked).title) bis \(TrendFmt.date(GlowrepShared.day(to), length > 6 ? "d. MMMM" : "EEEE"))." }
+    private var meaning: String {
+        let n: String = length == 1 ? "Ein Tag" : "\(CountWord.of(length, start: true)) Tage"
+        return "\(n), danach geht dein Plan normal weiter."
+    }
 
     // Was ist los?
-    private var reasons: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            head("Was ist los?")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : typeSize >= .xLarge ? 2 : 3), spacing: 8) {
-                ForEach(PhaseKind.all) { k in
-                    let on = picked == k.id
-                    Button { choose(k.id) } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: k.symbol).font(.system(size: 19, weight: .medium)).frame(height: 24).accessibilityHidden(true)
-                            Text(k.title).font(.subheadline.weight(.semibold)).fixedSize()
-                        }
-                        .foregroundStyle(on ? Glow.ink : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: 72)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Glow.ink : .clear, lineWidth: 2))
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+    @ViewBuilder private var reasons: some View {
+        PageSay(fact: "Was ist los bei dir?", meaning: "celado legt den Plan zur Seite und holt dich danach ab.")
+        TileGrid {
+            ForEach(PhaseKind.all.filter { !$0.picture.isEmpty }) { k in
+                Button { go(k.id) } label: {
+                    PictureTile(title: k.title, sub: k.sub) { Image(k.picture).resizable().scaledToFit().padding(12) }
                 }
+                .buttonStyle(TilePress())
             }
         }
+        LineCard {
+            ForEach(PhaseKind.all.filter { $0.picture.isEmpty }) { k in
+                OpenRow(title: k.title, sub: k.sub, symbol: "moon") { go(k.id) }
+            }
+        }
+    }
+
+    private func go(_ k: String) {
+        choose(k)
+        withAnimation(.snappy) { step = 1 }
     }
 
     // Bis wann? Höchstens 28 Tage
@@ -189,7 +210,6 @@ struct PhaseSheet: View {
         let start = Calendar.current.startOfDay(for: Date())
         let last = Calendar.current.date(byAdding: .day, value: 27, to: from) ?? from
         return VStack(alignment: .leading, spacing: 10) {
-            head("Bis wann?")
             VStack(spacing: 0) {
                 DatePicker("Von", selection: Binding(get: { from }, set: { moveStart($0) }), in: start..., displayedComponents: .date)
                     .frame(minHeight: 52)
@@ -197,9 +217,10 @@ struct PhaseSheet: View {
                 DatePicker("Bis", selection: Binding(get: { to }, set: { to = $0; datesTouched = true }), in: from...last, displayedComponents: .date)
                     .frame(minHeight: 52)
             }
+            .font(.body.weight(.semibold))
             .tint(Glow.ink)
-            .padding(.horizontal, 14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 16)
+            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         }
         .environment(\.locale, Locale(identifier: "de_DE"))
     }
@@ -243,8 +264,8 @@ struct PhaseSheet: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(16)
+            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         }
         .animation(.snappy(duration: 0.25), value: trainOn)
     }
@@ -253,7 +274,7 @@ struct PhaseSheet: View {
 
     private func label(_ symbol: String, _ title: String, _ sub: String) -> some View {
         HStack(spacing: 12) {
-            GlowIcon(symbol: symbol, size: 34).accessibilityHidden(true)
+            LineSymbol(name: symbol)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
                 Text(sub).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -266,8 +287,8 @@ struct PhaseSheet: View {
         if !days.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(PhaseKind.headline(picked)).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
-                    Text("Tippe auf einen Tag, um ihn zu ändern.").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    head(PhaseKind.headline(picked))
+                    SmallPrint("Tippe auf einen Tag, um ihn zu ändern.")
                 }
                 VStack(spacing: 0) {
                     ForEach(days) { d in
@@ -277,9 +298,8 @@ struct PhaseSheet: View {
                     }
                 }
                 .padding(.vertical, 6)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Text("Dein Plan bleibt, wie er ist, und läuft ab \(next) weiter. Deine Serie bleibt.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                SmallPrint("Dein Plan läuft ab \(next) weiter. Deine Serie bleibt.")
                 if let r = replaces {
                     Label("Es geht nur eine Ausnahme zur Zeit. „\(r)“ fällt damit weg.", systemImage: "exclamationmark.triangle")
                         .font(.subheadline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
@@ -357,6 +377,7 @@ struct PhaseSheet: View {
         let old = await PhaseState.load(engine)
         if let s = old, kind == nil || kind == s.kind {
             picked = s.kind
+            step = 1
             let start = Calendar.current.startOfDay(for: Date())
             from = Swift.max(start, GlowrepShared.date(s.from, time: "12:00") ?? start)
             to = Swift.max(from, GlowrepShared.date(s.to, time: "12:00") ?? from)
@@ -375,6 +396,7 @@ struct PhaseSheet: View {
         } else {
             replaces = old?.label
             picked = kind ?? "urlaub"
+            if kind != nil { step = 1 }
             await defaults(picked)
         }
         ready = true
@@ -431,18 +453,29 @@ struct PhaseEndDialog: ViewModifier {
 // MARK: - Plan-Seite: leise Zeile ohne Ausnahme, Karte mit „Ändern“ und „Beenden“, wenn eine läuft oder geplant ist
 
 struct PhaseCard: View {
+    // Plan-Seite: läuft eine Ausnahme, steht sie oben, sonst unter der Woche der Weg dorthin
+    enum Place { case running, entry }
+    var place: Place
     var changed: () async -> Void = {}
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var state: PhaseState?
+    @State private var loaded = false
     @State private var open = false
     @State private var ending = false
 
     var body: some View {
         Group {
-            if let s = state { running(s) } else { entry }
+            if let s = state {
+                if place == .running { running(s) }
+            } else if place == .entry, loaded {
+                Button("Alltag anders?") { open = true }.buttonStyle(SoftButtonStyle())
+                    .accessibilityHint("Urlaub, krank oder unterwegs")
+            } else {
+                Color.clear.frame(height: 0)
+            }
         }
-        .task(id: engine.dataRev) { state = await PhaseState.load(engine) }
+        .task(id: engine.dataRev) { state = await PhaseState.load(engine); loaded = true }
         .sheet(isPresented: $open) {
             PhaseSheet { await reload() }.environmentObject(engine)
         }
@@ -454,28 +487,11 @@ struct PhaseCard: View {
         await changed()
     }
 
-    private var entry: some View {
-        Button { open = true } label: {
-            HStack(spacing: 12) {
-                GlowIcon(symbol: "calendar", size: 34).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Alltag anders?").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                    Text("Urlaub, krank oder unterwegs").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-            }
-            .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
     private func running(_ s: PhaseState) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                GlowIcon(symbol: PhaseKind.of(s.kind).symbol, size: 34).accessibilityHidden(true)
+                let pic: String = PhaseKind.of(s.kind).picture
+                if !pic.isEmpty { RowPicture(name: pic) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.active ? s.until : "\(s.label) geplant").font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(s.active ? s.program : "\(PhaseSheet.short(s.from)) bis \(PhaseSheet.short(s.to))\n\(s.program)")
@@ -489,9 +505,7 @@ struct PhaseCard: View {
                 button("Beenden") { ending = true }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(TileBack())
     }
 
     private func button(_ t: String, _ run: @escaping () -> Void) -> some View {

@@ -2200,6 +2200,7 @@ LIB_MORE.forEach(([id, n, like, g, type, side, eq, p, s2, cues]) => {
 });
 const custOf = id => (S.profile && S.profile.custom && S.profile.custom[id]) || null;
 const eqOf = id => EQ[id] || (custOf(id) || {}).eq || EQ[likeOf(id)] || '';
+const barOf = id => ({ 'Langhantel': 20, 'SZ-Stange': 10 })[eqOf(id)] || null;   // Gewicht der Stange, für die Hantelscheiben
 const capOf = id => [catsOf(id).join(' · ') || groupOf(id), eqOf(id)].filter(Boolean).join(' · ');
 const pickHit = (id, nq) => !nq || [EX[id].n, groupOf(id), eqOf(id), (typeof famOf === 'function' && famOf(id) || [''])[0]].concat(catsOf(id)).some(x => normQ(x).includes(nq));
 function groupOf(ex) {
@@ -3762,6 +3763,8 @@ const REC_TXT = { fresh: 'Frisch trainiert', rec: 'Erholt sich', ready: 'Bereit'
 function recContrib(now, noEndur) {
   const C = {};
   if (!noEndur) endurContrib(C, now);
+  // Muskelkater (nur im Speicher, kommt vom iPhone): gilt sofort als müde und klingt in 48 Stunden ab
+  (END.sore || []).forEach(x => { if (x.ts <= now && now - x.ts < 48 * 3600e3) x.m.forEach(k => (C[k] = C[k] || []).push({ w: 3, ts: x.ts, h: 48 })); });
   sessionsSorted().forEach(([, s]) => {
     const t0 = parseISO(s.date).getTime() + 17 * 3600e3;
     if (now - t0 > 14 * 864e5) return;
@@ -5092,7 +5095,7 @@ const GW = window.GW = {
   before(it, sid, rows, fl) {
     const h = exHistory(it.ex, sid), a = h.length ? h[h.length - 1].all.filter(x => x && x.d && !x.w) : [];
     const j = rows.filter((x, k) => !x.w && k < Math.max(0, rows.findIndex(y => !y.d))).length, x = a[j] || a[a.length - 1];
-    return { inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, last: x ? setSay(x, it.type) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
+    return { inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, last: x ? setSay(x, it.type) : null, bar: it.type === 'w' ? barOf(it.ex) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
   },
   // zuletzt abgehakter Satz: Satz in der Pause und „Wie schwer war der Satz?“
   lastSet(s, items) {
@@ -7303,7 +7306,7 @@ window.GW_PLAN = {
   },
   _day(dt, k, td, p) { const tr = isTrainKey(k);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k, dt) : '', n: tr && k !== 'Y' ? dayItems(k, dt).length : 0,
-        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')) };
+        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')), sp: (actsFor(dt)[0] || {}).sp || null };
   },
   // fester Wochenplan (jede Woche)
   base() {
@@ -7327,6 +7330,18 @@ window.GW_PLAN = {
     moveDay(a, b, quiet ? '' : `${dayName(ka)} ${isTrainKey(kb) ? 'getauscht' : 'verschoben'}`); return true;
   },
   undo(dt) { undoMove(dt); return true; },
+  // Training fällt nur an diesem Tag aus, der Plan bleibt
+  skip(dt) {
+    const k = dayKeyFor(dt); if (!isTrainKey(k) || phaseLock(dt, dt)) return false;
+    const old = ['ovr', 'ovm', 'ovt'].map(f => [f, S.profile[f] ? Object.assign({}, S.profile[f]) : null]);
+    const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
+    if (m[dt]) { delete m[m[dt]]; delete m[dt]; }
+    ovPut(o, dt, 'R');
+    const t = S.profile.ovt = Object.assign({}, S.profile.ovt); delete t[dt]; if (!Object.keys(t).length) delete S.profile.ovt;
+    ovTidy(); persist('profile'); hcClear(); rerender();
+    toast(`${dayName(k)} fällt aus`, 'Rückgängig', () => { old.forEach(([f, v]) => { if (v) S.profile[f] = v; else delete S.profile[f]; }); persist('profile'); hcClear(); rerender(); });
+    return true;
+  },
   // Uhrzeit nur für diesen Tag
   time(dt, hm) { const o = S.profile.ovt = Object.assign({}, S.profile.ovt); if (hm) o[dt] = hm; else delete o[dt]; Object.keys(o).forEach(k => { if (k < addDays(today(), -30)) delete o[k]; }); if (!Object.keys(o).length) delete S.profile.ovt; persist('profile'); hcClear(); rerender(); return true; },
   // jede Woche: Trainingstag von Wochentag a auf b, steht dort einer, tauschen die beiden
@@ -7343,7 +7358,7 @@ window.GW_PLAN = {
 /* ---------- Trainings, Vorlagen und Ziel für die native Plan-Seite (Jonas 2026-12-15) ---------- */
 window.GW_TRAIN = {
   // eine Karte je Wochentag mit Training (wie „Jede Woche“), auch wenn zwei Tage dasselbe Training haben
-  card(k, wd) { const d = DAYS[k] || {}, T = calTimes(); wd = wd == null ? d.wd : +wd; return { key: k, name: dayName(k), base: dayBase(k), emph: dayEmph(k), wd, n: (d.items || []).length, min: dayMin(k), time: calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk) }; },
+  card(k, wd) { const d = DAYS[k] || {}, T = calTimes(); wd = wd == null ? d.wd : +wd; return { key: k, name: dayName(k), base: dayBase(k), emph: dayEmph(k), wd, n: (d.items || []).length, min: dayMin(k), time: calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk), mus: Object.entries(dayMus(k)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]) }; },
   list() { return WD_ORDER.filter(w => { const k = WD_MAP[w]; return k && k !== 'Y' && DAYS[k]; }).map(w => this.card(WD_MAP[w], w)); },
   detail(k, wd) { if (!DAYS[k]) return null; const o = this.card(k, wd); o.used = Object.keys(WD_MAP).map(Number).filter(w => w !== o.wd && WD_MAP[w] && isTrainKey(WD_MAP[w]));
     o.items = ((DAYS[k] || {}).items || []).map(it => { const tr = TRACK[it.ex], st = tr && tr.type !== 'cardio' ? sgStart(it.ex) : null; return { ex: it.ex, name: (EX[it.ex] || {}).n || it.ex, sets: it.sets, reps: String(it.reps || ''), rest: +it.rest || 90, unit: it.type === 'iso' ? 's' : '', start: st, goal: st ? sgGoal(it.ex) : null }; });
@@ -7692,6 +7707,7 @@ window.GW_ENDUR = {
     END.all = (list || []).filter(e => e && END_MUS[e.sp] && e.min >= (e.sp === 'spazieren' ? 60 : 20)).map(e => ({ id: String(e.id), sp: e.sp, end: +e.end, min: +e.min, load: e.load == null ? null : +e.load, easy: !!e.easy }));
     hcClear(); return END.all.length;
   },
+  sore(list) { END.sore = (list || []).filter(x => x && Array.isArray(x.m) && +x.ts > 0).map(x => ({ m: x.m.filter(k => MNAME[k]), ts: +x.ts })); hcClear(); return END.sore.length; },
   today() { if (localStorage.getItem(END_SKIP) === today()) return null; const h = endHint(today()); return h ? endText(h) : null; },
   // Heute steht schon die leichtere Version
   eased() { const a = (S.profile.legAdj || {})[today()]; return !!a && a.day === dayKeyFor(today()); },

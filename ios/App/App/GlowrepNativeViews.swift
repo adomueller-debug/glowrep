@@ -379,7 +379,7 @@ struct TabScreen: View {
     @StateObject private var weekMorph = MorphHead()
     @State private var trendRoute: TrendRoute?      // Trends: Detailseite der getippten Kachel
     @AppStorage(TrendsPeriod.key) private var trendDays = 30
-    @State private var planHead: (String, String?)?  // Plan: „Noch 11 Wochen“ / „bis 70,5 kg“
+    @State private var planHead: (String, String?)?  // Plan: „Woche 3 von 13“
     @Environment(\.wideLayout) private var wide
     @State private var coachDetail: CoachKind?       // Trends aufgeklappt: Gesundheitswert rechts
 
@@ -586,15 +586,10 @@ struct TabScreen: View {
     }
 
     private func loadPlanHead() async {
-        let o = await engine.json("(function(){var P=S.profile.plan||{},g=goalWeek(today()),sp=+P.span||0,kg=bwGoalVal();return {left:g.pre||!sp?null:sp-g.w+1,kg:kg==null?null:+kg};})()") as? [String: Any]
-        let left = (o?["left"] as? NSNumber)?.intValue
-        let kg = (o?["kg"] as? NSNumber)?.doubleValue
-        let kgText = kg.map { "bis " + ($0.truncatingRemainder(dividingBy: 1) == 0 ? String(Int($0)) : String(format: "%.1f", $0).replacingOccurrences(of: ".", with: ",")) + "\u{00A0}kg" }
-        if let l = left {
-            planHead = (l <= 0 ? "Plan geschafft" : l == 1 ? "Noch 1 Woche" : "Noch \(l) Wochen", kgText)
-        } else {
-            planHead = ("Dein Plan", kgText)
-        }
+        let o = await engine.json("(function(){var P=S.profile.plan||{},g=goalWeek(today()),sp=+P.span||0;return {w:g.pre||!sp?0:Math.min(g.w,sp),n:sp};})()") as? [String: Any]
+        let w: Int = (o?["w"] as? NSNumber)?.intValue ?? 0
+        let n: Int = (o?["n"] as? NSNumber)?.intValue ?? 0
+        planHead = w > 0 ? ("Woche \(w) von \(n)", nil) : ("Dein Plan", nil)
     }
 
     @ViewBuilder private var webTab: some View {

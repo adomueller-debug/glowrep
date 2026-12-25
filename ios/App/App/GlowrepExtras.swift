@@ -162,6 +162,17 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
         return st
     }
 
+    // „In 30 Minuten erinnern“ im Supplement-Blatt
+    func remindLater(items: [(id: String, n: String, dose: String)], time: String, minutes: Int) async -> Bool {
+        if await status() == "ask" { _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge]) }
+        guard await status() == "on", !items.isEmpty else { return false }
+        let day = GlowrepShared.day(Date())
+        let content = Self.content(items: items, time: time, day: day, keys: items.map { "\($0.id)_\(time)" })
+        let req = UNNotificationRequest(identifier: "\(Self.snoozePrefix)\(day).\(time)", content: content,
+                                        trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes) * 60, repeats: false))
+        return (try? await center.add(req)) != nil
+    }
+
     private static func content(items: [(id: String, n: String, dose: String)], time: String, day: String, keys: [String]) -> UNMutableNotificationContent {
         let c = UNMutableNotificationContent()
         c.title = items.count == 1 ? "Zeit für \(items[0].n)" : "Zeit für deine Supplements"
