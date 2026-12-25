@@ -2200,6 +2200,7 @@ LIB_MORE.forEach(([id, n, like, g, type, side, eq, p, s2, cues]) => {
 });
 const custOf = id => (S.profile && S.profile.custom && S.profile.custom[id]) || null;
 const eqOf = id => EQ[id] || (custOf(id) || {}).eq || EQ[likeOf(id)] || '';
+const barOf = id => ({ 'Langhantel': 20, 'SZ-Stange': 10 })[eqOf(id)] || null;   // Gewicht der Stange, für die Hantelscheiben
 const capOf = id => [catsOf(id).join(' · ') || groupOf(id), eqOf(id)].filter(Boolean).join(' · ');
 const pickHit = (id, nq) => !nq || [EX[id].n, groupOf(id), eqOf(id), (typeof famOf === 'function' && famOf(id) || [''])[0]].concat(catsOf(id)).some(x => normQ(x).includes(nq));
 function groupOf(ex) {
@@ -3762,6 +3763,8 @@ const REC_TXT = { fresh: 'Frisch trainiert', rec: 'Erholt sich', ready: 'Bereit'
 function recContrib(now, noEndur) {
   const C = {};
   if (!noEndur) endurContrib(C, now);
+  // Muskelkater (nur im Speicher, kommt vom iPhone): gilt sofort als müde und klingt in 48 Stunden ab
+  (END.sore || []).forEach(x => { if (x.ts <= now && now - x.ts < 48 * 3600e3) x.m.forEach(k => (C[k] = C[k] || []).push({ w: 3, ts: x.ts, h: 48 })); });
   sessionsSorted().forEach(([, s]) => {
     const t0 = parseISO(s.date).getTime() + 17 * 3600e3;
     if (now - t0 > 14 * 864e5) return;
@@ -5092,7 +5095,7 @@ const GW = window.GW = {
   before(it, sid, rows, fl) {
     const h = exHistory(it.ex, sid), a = h.length ? h[h.length - 1].all.filter(x => x && x.d && !x.w) : [];
     const j = rows.filter((x, k) => !x.w && k < Math.max(0, rows.findIndex(y => !y.d))).length, x = a[j] || a[a.length - 1];
-    return { inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, last: x ? setSay(x, it.type) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
+    return { inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, last: x ? setSay(x, it.type) : null, bar: it.type === 'w' ? barOf(it.ex) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
   },
   // zuletzt abgehakter Satz: Satz in der Pause und „Wie schwer war der Satz?“
   lastSet(s, items) {
@@ -7704,6 +7707,7 @@ window.GW_ENDUR = {
     END.all = (list || []).filter(e => e && END_MUS[e.sp] && e.min >= (e.sp === 'spazieren' ? 60 : 20)).map(e => ({ id: String(e.id), sp: e.sp, end: +e.end, min: +e.min, load: e.load == null ? null : +e.load, easy: !!e.easy }));
     hcClear(); return END.all.length;
   },
+  sore(list) { END.sore = (list || []).filter(x => x && Array.isArray(x.m) && +x.ts > 0).map(x => ({ m: x.m.filter(k => MNAME[k]), ts: +x.ts })); hcClear(); return END.sore.length; },
   today() { if (localStorage.getItem(END_SKIP) === today()) return null; const h = endHint(today()); return h ? endText(h) : null; },
   // Heute steht schon die leichtere Version
   eased() { const a = (S.profile.legAdj || {})[today()]; return !!a && a.day === dayKeyFor(today()); },

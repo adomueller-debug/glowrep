@@ -371,21 +371,6 @@ struct TrendsPage: View {
     }
 }
 
-// Der Wochenrückblick als Blatt, auf Home und Trends
-struct WeekReviewSheet: View {
-    @ObservedObject var week: HomeWeek
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            ScrollView { WeekReviewCard(week: week).padding(.horizontal, 16).padding(.bottom, 24) }
-                .background(Glow.bg.ignoresSafeArea())
-                .toolbar { SheetClose { dismiss() } }
-                .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.large])
-    }
-}
-
 // MARK: - Aufgefallen (Jonas 2026-12-19): höchstens drei Sätze mit kleiner Kurve, Auffälliges zuerst.
 // Gewicht, Kraft insgesamt und Serie stehen schon im Satz der Seite.
 struct TrendsNote: Identifiable {

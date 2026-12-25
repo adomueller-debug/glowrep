@@ -2758,7 +2758,7 @@ struct PlanExercisePickSheet: View {
             .sheet(item: $photo.req) { r in PhotoExerciseSheet(req: r).environmentObject(engine) }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Brust, Maschine, Curl")
             .navigationTitle("Übung hinzufügen").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .toolbar { SheetClose { dismiss() } }
             .task(id: "\(q)|\(cat)") {
                 if !q.isEmpty { try? await Task.sleep(nanoseconds: 150_000_000) }
                 guard !Task.isCancelled else { return }
@@ -2777,29 +2777,15 @@ struct PlanExercisePickSheet: View {
     private var catBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("", "Alle")
-                ForEach(Self.cats, id: \.self) { c in chip(c, c) }
+                ChoicePill(title: "Alle", on: cat.isEmpty) { withAnimation(.snappy) { cat = "" } }
+                ForEach(Self.cats, id: \.self) { c in ChoicePill(title: c, on: cat == c) { withAnimation(.snappy) { cat = c } } }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
+        .sensoryFeedback(.selection, trigger: cat)
         .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
         .scrollClipDisabled()
-    }
-
-    private func chip(_ v: String, _ t: String) -> some View {
-        let on = cat == v
-        return Button {
-            UISelectionFeedbackGenerator().selectionChanged()
-            withAnimation(.snappy) { cat = v }
-        } label: {
-            Text(t).font(.subheadline.weight(.semibold)).fixedSize()
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .foregroundStyle(on ? Glow.onInk : Color.primary)
-                .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private func row(_ h: Hit) -> some View {
@@ -2900,23 +2886,16 @@ struct ClashBanner: View {
     var body: some View {
         Group {
             if let d = hit {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill").symbolA11y("exclamationmark.triangle.fill")
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.orange)
-                        .frame(width: 34, height: 34).background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Training und Termin überschneiden sich").font(.headline).fixedSize(horizontal: false, vertical: true)
-                        Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { otherButton(d); okButton(d) }
-                            VStack(alignment: .leading, spacing: 8) { otherButton(d); okButton(d) }
-                        }
-                        .padding(.top, 6)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Training und Termin überschneiden sich").font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("Andere Zeit") { fix = d }.buttonStyle(SoftButtonStyle())
+                        Button("Passt so") { withAnimation(.snappy) { okKey = "\(d.id)|\(d.time ?? "")" } }.buttonStyle(PlainLinkStyle())
                     }
-                    Spacer(minLength: 0)
+                    .padding(.top, 10)
                 }
-                .padding(16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .modifier(TileBack())
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -2925,15 +2904,6 @@ struct ClashBanner: View {
             ClashSheet(day: d, week: week) { c in resolve(d, c) }
                 .presentationDetents([.medium, .large])
         }
-    }
-
-    private func otherButton(_ d: PlanDay) -> some View {
-        Button { fix = d } label: { Text("Andere Zeit").font(.subheadline.weight(.semibold)).fixedSize() }
-            .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.small)
-    }
-    private func okButton(_ d: PlanDay) -> some View {
-        Button { withAnimation(.snappy) { okKey = "\(d.id)|\(d.time ?? "")" } } label: { Text("Passt so").font(.subheadline.weight(.semibold)).fixedSize() }
-            .tint(Glow.ink).glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
     }
 
     private func load() async {

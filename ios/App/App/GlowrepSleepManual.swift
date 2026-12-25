@@ -280,22 +280,13 @@ struct NightAskFlow: View {
         VStack(alignment: .leading, spacing: 0) {
             PageSay(fact: day == HealthDay.today ? "Und wie fühlst du dich jetzt?" : "Wie ging es dir an dem Tag?",
                     meaning: "Dein Gefühl ersetzt zum Teil den Puls der Nacht.")
-            VStack(spacing: 8) {
-                ForEach(CoachFeel.allCases) { f in
-                    Button { feel = f } label: {
-                        Text(f.title).font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .foregroundStyle(feel == f ? Glow.onInk : Color.primary)
-                            .background(feel == f ? Glow.ink : Color(uiColor: .secondarySystemGroupedBackground),
-                                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(feel == f ? .isSelected : [])
-                }
+            FeelTiles(feel: $feel).padding(.top, 16)
+            Button { feel = feel == .sick ? nil : .sick } label: {
+                LineCard { LineRow(title: "Ich bin krank", symbol: "bed.double") { PickMark(on: feel == .sick) } }
             }
-            .padding(.top, 16)
-            .sensoryFeedback(.selection, trigger: feel?.rawValue)
+            .buttonStyle(TilePress())
+            .accessibilityAddTraits(feel == .sick ? .isSelected : [])
+            .padding(.top, HomeTile.gap)
             Button("Fertig", action: save)
                 .buttonStyle(NowPrimaryStyle())
                 .disabled(feel == nil || !valid)

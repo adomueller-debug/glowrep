@@ -57,6 +57,7 @@ enum TourBridge {
         }
         guard let d = try? JSONSerialization.data(withJSONObject: list), let json = String(data: d, encoding: .utf8) else { return }
         _ = await engine.json("GW_ENDUR.set(\(json))")
+        _ = await engine.json("GW_ENDUR.sore(\(SoreStore.json))")
         await check(engine)
     }
 

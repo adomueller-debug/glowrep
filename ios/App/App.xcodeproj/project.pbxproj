@@ -58,6 +58,8 @@
 		C0AF7E000000000000000002 /* GlowrepHomeTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AF7E000000000000000001 /* GlowrepHomeTiles.swift */; };
 		C0FD7E000000000000000002 /* GlowrepFactData.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FD7E000000000000000001 /* GlowrepFactData.swift */; };
 		C0FA7E000000000000000002 /* GlowrepFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FA7E000000000000000001 /* GlowrepFacts.swift */; };
+		E76456F0F8A09DB3BC01AA01 /* GlowrepPlates.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76456F0F8A09DB3BC01AA02 /* GlowrepPlates.swift */; };
+		2216AD7A9A6056C023FFAA01 /* GlowrepHomeSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2216AD7A9A6056C023FFAA02 /* GlowrepHomeSheets.swift */; };
 		955EC80237C189578ED2AA01 /* GlowrepPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 955EC80237C189578ED2AA02 /* GlowrepPlan.swift */; };
 		59931B5E9FC304AD6B3EAA01 /* GlowrepFitness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59931B5E9FC304AD6B3EAA02 /* GlowrepFitness.swift */; };
 		98C484BBACFF569FBBA4AA01 /* GlowrepBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98C484BBACFF569FBBA4AA02 /* GlowrepBody.swift */; };
@@ -191,6 +193,8 @@
 		C0AF7E000000000000000001 /* GlowrepHomeTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepHomeTiles.swift; sourceTree = "<group>"; };
 		C0FD7E000000000000000001 /* GlowrepFactData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepFactData.swift; sourceTree = "<group>"; };
 		C0FA7E000000000000000001 /* GlowrepFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepFacts.swift; sourceTree = "<group>"; };
+		E76456F0F8A09DB3BC01AA02 /* GlowrepPlates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepPlates.swift; sourceTree = "<group>"; };
+		2216AD7A9A6056C023FFAA02 /* GlowrepHomeSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepHomeSheets.swift; sourceTree = "<group>"; };
 		955EC80237C189578ED2AA02 /* GlowrepPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepPlan.swift; sourceTree = "<group>"; };
 		59931B5E9FC304AD6B3EAA02 /* GlowrepFitness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepFitness.swift; sourceTree = "<group>"; };
 		98C484BBACFF569FBBA4AA02 /* GlowrepBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepBody.swift; sourceTree = "<group>"; };
@@ -297,6 +301,8 @@
 				C0AF7E000000000000000001 /* GlowrepHomeTiles.swift */,
 				C0FD7E000000000000000001 /* GlowrepFactData.swift */,
 				C0FA7E000000000000000001 /* GlowrepFacts.swift */,
+				E76456F0F8A09DB3BC01AA02 /* GlowrepPlates.swift */,
+				2216AD7A9A6056C023FFAA02 /* GlowrepHomeSheets.swift */,
 				955EC80237C189578ED2AA02 /* GlowrepPlan.swift */,
 				59931B5E9FC304AD6B3EAA02 /* GlowrepFitness.swift */,
 				98C484BBACFF569FBBA4AA02 /* GlowrepBody.swift */,
@@ -572,6 +578,8 @@
 				C0AF7E000000000000000002 /* GlowrepHomeTiles.swift in Sources */,
 				C0FD7E000000000000000002 /* GlowrepFactData.swift in Sources */,
 				C0FA7E000000000000000002 /* GlowrepFacts.swift in Sources */,
+				E76456F0F8A09DB3BC01AA01 /* GlowrepPlates.swift in Sources */,
+				2216AD7A9A6056C023FFAA01 /* GlowrepHomeSheets.swift in Sources */,
 				955EC80237C189578ED2AA01 /* GlowrepPlan.swift in Sources */,
 				59931B5E9FC304AD6B3EAA01 /* GlowrepFitness.swift in Sources */,
 				98C484BBACFF569FBBA4AA01 /* GlowrepBody.swift in Sources */,

@@ -187,7 +187,7 @@ struct HomeScreen: View {
                     // Darunter nur, was eine Eingabe braucht. Werte, Rhythmus und Tipps gehören nach Trends.
                     // Während Home nach der Nacht ohne Uhr fragt, kommt das Befinden dort als dritte Frage
                     let asking = top.map { $0.kind == .sleepAsk } ?? (coach.today?.askNight == true)
-                    if let t = coach.today, !asking { FeelCard(t: t, week: week) }
+                    if let t = coach.today, !asking { FeelRow(t: t, week: week) }
                     // Nacht fehlt noch: bleibt bis Mitternacht stehen, auch wenn Studio oder Training die Frage verdrängt
                     if coach.today?.nightMissing == true, !asking { NightMissingRow(day: HealthDay.today) }
                     // Schlaf heute von Hand geschätzt: ruhige Zeile mit „Ändern“ (Jonas 2026-12-20)
@@ -195,7 +195,7 @@ struct HomeScreen: View {
                         NightEstimatedRow(day: HealthDay.today)
                     }
                     if week.showCheck { SundayCheckCard(week: week) }
-                    if week.showReview { WeekReviewCard(week: week) }
+                    if week.showReview { WeekReviewRow(week: week) }
                     // Supplemente stehen als Zeile unter den Kacheln und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
@@ -499,76 +499,6 @@ final class HomeTraining: ObservableObject {
     }
 }
 
-// MARK: - Befinden mit einem Tipp (Jonas 2026-12-09)
-// Erscheint, wenn die Werte auffällig sind (Erholung niedrig/vorläufig/kalibriert, kurze Nacht, Infekt-Zeichen),
-// oder immer bzw. nie, je nach Einstellung. Die Antwort fließt in Empfehlung und Ziel (CoachMath.adjust).
-struct FeelCard: View {
-    let t: CoachToday
-    @ObservedObject var week: HomeWeek
-    @ObservedObject private var coach = GlowrepCoach.shared
-    @AppStorage(CoachFeel.askKey) private var ask = "off"
-    @State private var editing = false
-    @State private var sick = false      // Blatt „Alltag anders?“ mit „Krank“
-    @EnvironmentObject var engine: GlowrepEngine
-
-    private var offValues: Bool {
-        (t.recovery.value ?? 100) < 34 || t.recovery.provisional || t.recovery.calibrating || (t.sleep.value ?? 100) < 60 || t.level == -1
-    }
-    private var show: Bool {
-        guard t.pause == nil, t.carryDay == nil, ask != "never" else { return false }
-        let h = Calendar.current.component(.hour, from: Date())
-        guard h >= 5 && h < 21 else { return false }
-        return t.feel != nil || ask == "always" || offValues
-    }
-
-    var body: some View {
-        if show {
-            HomeCard {
-                if let f = t.feel, !editing {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "face.smiling").symbolA11y("face.smiling").foregroundStyle(.secondary)
-                            Text("Befinden heute: ").foregroundColor(.secondary) + Text(f.title).fontWeight(.semibold)
-                            Spacer()
-                            Button("Ändern") { withAnimation(.snappy) { editing = true } }
-                                .font(.subheadline).tint(.secondary)
-                        }
-                        if f == .sick {
-                            Button("Krank eintragen") { sick = true }
-                                .font(.subheadline.weight(.semibold)).glowStyle(prominent: false).buttonBorderShape(.capsule)
-                        }
-                    }
-                    .font(.subheadline)
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Wie fühlst du dich heute?").font(.headline)
-                        Text(offValues ? "Deine Werte sind heute nicht eindeutig. Dein Gefühl hilft celado, den Tag richtig einzuschätzen." : "Dein Gefühl fließt in die Empfehlung für heute ein.")
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 6) {
-                            ForEach(CoachFeel.allCases) { f in
-                                Button { pick(f) } label: {
-                                    Text(f.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                                        .frame(maxWidth: .infinity, minHeight: 38)
-                                        .foregroundStyle(t.feel == f ? Glow.onInk : Color.primary)
-                                        .background(t.feel == f ? Glow.ink : Color(uiColor: .tertiarySystemFill), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-            .sensoryFeedback(.selection, trigger: t.feel?.rawValue)
-            .sheet(isPresented: $sick) { PhaseSheet(kind: "krank") { await week.load(engine) }.environmentObject(engine) }
-        }
-    }
-
-    private func pick(_ f: CoachFeel) {
-        CoachFeel.set(GlowrepShared.day(Date()), f)
-        withAnimation(.snappy) { editing = false; coach.recompute() }
-    }
-}
-
 // MARK: - Dein Rhythmus (Jonas 2026-12-09)
 // Oben: gleitende 7-Tage-Belastung im Korridor deiner 4-Wochen-Belastung (0,8–1,3 ×). Kein Tagesziel, das man
 // verfehlt, sondern ein Bereich, der mit dir mitwandert. Unten: die Woche als Punkte. Ruhetage, Yoga und
@@ -597,41 +527,25 @@ struct HealthPrimer: View {
     @ObservedObject private var coach = GlowrepCoach.shared
 
     var body: some View {
-        HomeCard {
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "heart.text.square.fill").symbolA11y("heart.text.square.fill").font(.system(size: 30)).foregroundStyle(Glow.ink)
-                Text("Schlaf, Erholung und Belastung").font(.title3.bold())
-                Text("Damit celado dir jeden Morgen sagt, wie viel heute drin ist, liest die App einige Werte aus Apple Health. Gleich fragt Apple, welche du freigeben willst.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 10) {
-                    row("bed.double.fill", "Schlaf", "wie lange und wie ruhig du geschlafen hast")
-                    row("waveform.path.ecg", "HRV und Ruhepuls", "wie gut dein Körper sich erholt hat")
-                    row("heart.fill", "Puls, Schritte, Trainings", "wie viel du heute schon geleistet hast")
-                    row("lock.fill", "Bleibt auf dem iPhone", "celado speichert nur deine Trainings und dein Gewicht in Health und schickt keine Gesundheitsdaten weg")
-                }
-                Button { Task { await coach.requestAccess() } } label: {
-                    Text("Weiter").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
-                }
-                .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.large)
-                Button { withAnimation(.smooth) { later = true } } label: {
-                    Text("Später").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Text("Ohne Freigabe funktioniert das Trainingstagebuch trotzdem. Du kannst das später in den Einstellungen nachholen.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            PageSay(fact: "Wie viel ist heute drin?", meaning: "Das sagt dir celado jeden Morgen aus deinen Werten in Apple Health.", size: 24)
+            LineCard {
+                row("moon", "Schlaf", "Wie lange und wie ruhig")
+                RowLine()
+                row("waveform.path.ecg", "HRV und Ruhepuls", "Wie gut du erholt bist")
+                RowLine()
+                row("heart", "Puls, Schritte, Trainings", "Was du heute schon geleistet hast")
+                RowLine()
+                row("lock", "Bleibt auf dem iPhone", "celado speichert in Health nur Trainings und Gewicht und schickt keine Gesundheitsdaten weg")
             }
+            Button("Weiter") { Task { await coach.requestAccess() } }.buttonStyle(NowPrimaryStyle()).padding(.top, 6)
+            Button("Später") { withAnimation(.smooth) { later = true } }.buttonStyle(PlainLinkStyle())
+            SmallPrint("Als Nächstes fragt Apple, welche Werte du freigibst. Ohne Freigabe funktioniert dein Training trotzdem, nachholen kannst du das in den Einstellungen.")
         }
     }
 
-    private func row(_ sf: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 24)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    private func row(_ symbol: String, _ title: String, _ text: String) -> some View {
+        LineRow(title: title, sub: text, symbol: symbol) { EmptyView() }.accessibilityElement(children: .combine)
     }
 }
 
@@ -975,6 +889,11 @@ final class HomeWeek: ObservableObject {
     @Published var perWeek = 1
     @Published var streak = 0
     @Published var top: (String, Double, String)?
+    @Published var topEx = ""                                  // Übung des größten Sprungs, für ihr Bild
+    @Published var vols: [Double] = []                         // bewegtes Gewicht: drei Wochen davor und die Rückblick-Woche
+    @Published var dots: [Bool] = []                           // Rückblick-Woche: an welchen Tagen trainiert wurde
+    @Published var kgs: [Double] = []                          // Körpergewicht der letzten vier Wochen
+    @Published var kgDelta: Double?                            // letzte Messung der Woche gegen die letzte davor
     @Published var avg4: (t: Double, s: Double, v: Double)?   // Schnitt der 4 Wochen vor der Rückblick-Woche
     @Published var days: [WeekPlanDay] = []                    // diese Woche (Mo–So) für „Dein Rhythmus“
     @Published var need = 1                                    // Trainings, die diese Woche zählen (ohne Pausentage)
@@ -988,8 +907,10 @@ final class HomeWeek: ObservableObject {
           var a4=rangeStats(addDays(rw,-28),rw),n4=sessionsSorted().some(function(x){return x[1].date<addDays(rw,-21);});
           return {wd:wd,wk:wk,c:c||null,reha:rehaOn(),groin:hasGroin(),bw:bwNow(),rw:rw,hid:hid,label:weekLabel(rw),
             cur:[cur.trainings,cur.sets,cur.vol],prev:[prev.trainings,prev.sets,prev.vol],pw:perWeek(),st:streak(),
+            vols:[-21,-14,-7,0].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+7)).vol;}),dots:[0,1,2,3,4,5,6].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+1)).trainings>0;}),
+            bws:(S.profile.bw||[]).filter(function(b){return b.d<addDays(rw,7)&&b.d>=addDays(rw,-28);}).sort(function(a,b){return a.d<b.d?-1:1;}).map(function(b){return [b.d>=rw?1:0,b.kg];}),
             a4:n4?[a4.trainings/4,a4.sets/4,a4.vol/4]:null,days:weekPlanDays(),need:weekNeed(wk),pause:(function(){var p=GW_PHASE.state();return p&&p.rest?{from:p.from,why:p.kind}:null;})(),
-            top:top?[EX[top.ex].n,top.d,top.t==='iso'?'s':top.t==='bw'?'Wdh.':'kg']:null};})()
+            top:top?[EX[top.ex].n,top.d,top.t==='iso'?'s':top.t==='bw'?'Wdh.':'kg',top.ex]:null};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
@@ -1013,6 +934,12 @@ final class HomeWeek: ObservableObject {
         perWeek = Int(n(o["pw"]) ?? 1)
         streak = Int(n(o["st"]) ?? 0)
         if let t = o["top"] as? [Any], t.count >= 3 { top = (t[0] as? String ?? "", n(t[1]) ?? 0, t[2] as? String ?? "") } else { top = nil }
+        topEx = ((o["top"] as? [Any])?.last as? String) ?? ""
+        vols = (o["vols"] as? [Any] ?? []).compactMap { n($0) }
+        dots = o["dots"] as? [Bool] ?? []
+        let marks: [(Bool, Double)] = (o["bws"] as? [[Any]] ?? []).compactMap { a in a.count == 2 ? n(a[1]).map { ((n(a[0]) ?? 0) == 1, $0) } : nil }
+        kgs = marks.map { $0.1 }
+        if let b = marks.last(where: { $0.0 }), let a = marks.last(where: { !$0.0 }) { kgDelta = b.1 - a.1 } else { kgDelta = nil }
         if let a = o["a4"] as? [Any], a.count >= 3 { avg4 = (n(a[0]) ?? 0, n(a[1]) ?? 0, n(a[2]) ?? 0) } else { avg4 = nil }
         days = (o["days"] as? [[String: Any]] ?? []).map {
             WeekPlanDay(label: $0["d"] as? String ?? "", date: $0["dt"] as? String ?? "", train: $0["train"] as? Bool ?? false,
@@ -1051,17 +978,15 @@ struct SundayCheckCard: View {
         HomeCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    Image(systemName: "checklist").symbolA11y("checklist").font(.headline).foregroundStyle(.white)
-                        .frame(width: 34, height: 34).background(Color.teal, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Sonntags-Check").font(.headline)
-                        Text(week.checkDone && !editing ? "Erledigt für diese Woche" : "Einmal pro Woche, morgens nüchtern").font(.caption).foregroundStyle(.secondary)
+                        Text(week.checkDone && !editing ? "Erledigt für diese Woche" : "Einmal pro Woche, morgens nüchtern").font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if week.checkDone && !editing {
                         Button("Ändern") { kg = week.checkKg.map(ProfileEditor.fmt) ?? ""; pain = week.checkPain; editing = true }
-                            .font(.subheadline.weight(.semibold))
-                            .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).buttonStyle(.plain)
+                            .fixedSize().frame(minHeight: 44).contentShape(Rectangle())
                     }
                 }
                 if week.checkDone && !editing {
@@ -1081,30 +1006,29 @@ struct SundayCheckCard: View {
                     }
                     if let h = health, kg.isEmpty {
                         Button { kg = ProfileEditor.fmt(h) } label: {
-                            Label("Aus Apple Health: \(ProfileEditor.fmt(h)) kg", systemImage: "heart.fill").font(.footnote.weight(.semibold))
+                            Text("\(ProfileEditor.fmt(h))\u{00A0}kg aus Apple Health übernehmen")
                         }
-                        .tint(.pink).glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
+                        .buttonStyle(PlainLinkStyle())
                     }
                     if week.reha {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(week.groin ? "Squeeze-Test: Schmerz 0–10" : "Beschwerden diese Woche: 0–10").font(.subheadline)
                             HStack(spacing: 4) {
                                 ForEach(0...10, id: \.self) { i in
-                                    let c: Color = i <= 2 ? .green : i <= 4 ? .orange : .red
                                     Button { pain = i } label: {
                                         Text("\(i)").font(.caption.weight(.bold)).monospacedDigit()
-                                            .frame(maxWidth: .infinity, minHeight: 30)
-                                            .foregroundStyle(pain == i ? .white : c)
-                                            .background(pain == i ? c : c.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .foregroundStyle(pain == i ? Glow.onInk : Color.primary)
+                                            .background(pain == i ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
                         }
                     }
-                    Button { save() } label: { Text("Check speichern").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
-                        .glowStyle(prominent: true)
-                        .buttonBorderShape(.capsule)
+                    Button { save() } label: { Text("Check speichern") }
+                        .buttonStyle(NowPrimaryStyle())
+                        .opacity(ProfileEditor.num(kg) == nil && pain == nil ? 0.4 : 1)
                         .disabled(ProfileEditor.num(kg) == nil && pain == nil)
                 }
             }
@@ -1131,95 +1055,5 @@ struct SundayCheckCard: View {
         """)
         editing = false
         Task { try? await Task.sleep(nanoseconds: 300_000_000); await week.load(engine) }
-    }
-}
-
-struct WeekReviewCard: View {
-    @ObservedObject var week: HomeWeek
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject private var coach = GlowrepCoach.shared
-
-    // Schnitt von Schlaf und Erholung in der Rückblick-Woche und der Woche davor
-    private func avg(_ pts: [CoachPoint], from: String, days: Int) -> Int? {
-        let to = CoachMath.addDays(from, days)
-        let v = pts.filter { $0.day >= from && $0.day < to }.map(\.value)
-        return v.isEmpty ? nil : Int((Double(v.reduce(0, +)) / Double(v.count)).rounded())
-    }
-
-    var body: some View {
-        let t = coach.today
-        let prevWeek = CoachMath.addDays(week.reviewWeek, -7)
-        HomeCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("WOCHENRÜCKBLICK").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                        Text(week.label).font(.headline)
-                    }
-                    Spacer()
-                    Button {
-                        engine.js("(function(){try{localStorage.setItem('glowrep.rev',\(jsString(week.reviewWeek)));}catch(e){S.revHidden=\(jsString(week.reviewWeek));}renderToday();})()")
-                        withAnimation { week.reviewHidden = true }
-                    } label: {
-                        Image(systemName: "xmark").symbolA11y("xmark").font(.caption.weight(.bold)).frame(width: 14, height: 14)
-                    }
-                    .tint(.secondary)
-                    .glowStyle(prominent: false).buttonBorderShape(.circle).controlSize(.small)
-                    .accessibilityLabel("Ausblenden")
-                }
-                // Vergleich nur mit dir selbst: Schnitt deiner letzten 4 Wochen (sonst die Vorwoche)
-                let base: (t: Double, s: Double, v: Double) = week.avg4 ?? (t: Double(week.prev.t), s: Double(week.prev.s), v: week.prev.v)
-                HStack(spacing: 10) {
-                    tile("\(week.cur.t)/\(week.perWeek)", "Trainings", delta(Double(week.cur.t), base.t), Glow.ink)
-                    tile("\(week.cur.s)", "Sätze", delta(Double(week.cur.s), base.s), Glow.ink)
-                    tile(String(format: "%.1f t", week.cur.v / 1000).replacingOccurrences(of: ".", with: ","), "Volumen", delta(week.cur.v, base.v), Glow.ink)
-                }
-                Text(week.avg4 != nil ? "Verglichen mit deinem Schnitt der letzten 4 Wochen" : "Verglichen mit der Vorwoche")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let t = t {
-                    let s1 = avg(t.sleep.long, from: week.reviewWeek, days: 7), s0 = avg(t.sleep.long, from: prevWeek, days: 7)
-                    let r1 = avg(t.recovery.long, from: week.reviewWeek, days: 7), r0 = avg(t.recovery.long, from: prevWeek, days: 7)
-                    if s1 != nil || r1 != nil {
-                        HStack(spacing: 10) {
-                            if let s = s1 { tile("Ø \(s)", "Schlaf", s0.map { Double(s - $0) }, CoachColors.colors(.sleep, s).last ?? .indigo) }
-                            if let r = r1 { tile("Ø \(r)", "Erholung", r0.map { Double(r - $0) }, CoachColors.colors(.recovery, r).last ?? .green) }
-                        }
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    // Ruhetage und Pausen zählen mit: die Serie misst, ob du im Plan bleibst, nicht wie oft du dich quälst
-                    line(week.streak > 0 ? "flame.fill" : "leaf", week.streak > 0 ? Glow.ink : .secondary,
-                         week.streak > 0 ? "Serie: \(week.streak) \(week.streak == 1 ? "Woche" : "Wochen") im Plan. Ruhetage und Pausen zählen mit."
-                         : week.cur.t >= week.perWeek ? "Alle Trainings geschafft, deine Serie startet." : "\(week.cur.t) von \(week.perWeek) Trainings. Jede Woche ist ein neuer Anfang.")
-                    if let top = week.top {
-                        line("arrow.up.right.circle.fill", .green, "Größter Sprung: \(top.0) +\(ProfileEditor.fmt(top.1)) \(top.2).")
-                    }
-                }
-            }
-        }
-    }
-
-    private func delta(_ a: Double, _ b: Double) -> Double? { b > 0 ? (a / b - 1) * 100 : nil }
-
-    private func tile(_ v: String, _ l: String, _ d: Double?, _ c: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(v).font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(l).font(.caption).foregroundStyle(.secondary)
-            if let d = d, abs(d) >= 1 {
-                // weniger ist kein Fehler: grau statt Warnfarbe
-                Text(l == "Schlaf" || l == "Erholung" ? "\(d > 0 ? "+" : "−")\(Int(abs(d).rounded()))" : "\(d > 0 ? "+" : "−")\(Int(abs(d).rounded())) %")
-                    .font(.caption2.weight(.bold)).foregroundStyle(d > 0 ? Color.green : Color.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(c.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func line(_ sym: String, _ c: Color, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: sym).symbolA11y(sym).foregroundStyle(c)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-        }
     }
 }

@@ -126,6 +126,25 @@ test('abgehakt: Vorschlag nennt die Einheit, „War locker“ zählt sie halb', 
   assert.deepStrictEqual(r[0], [{ n: 'HIIT, gestern', sub: '3 Stunden, von Hand abgehakt' }]); assert.ok(r[2] < r[1]);
 });
 
+test('Muskelkater: sofort müde, nach 48 Stunden vorbei, kein Tour-Vorschlag', async p => {
+  const r = await p.evaluate(() => {
+    GW_ENDUR.set([]); const vor = recovery().chest.st; GW_ENDUR.sore([{ m: ['chest', 'gibtsnicht'], ts: Date.now() }]);
+    const st = recovery().chest.st, t = GW_ENDUR.today(), f = recAt(recContrib(Date.now() + 49 * 36e5).chest, Date.now() + 49 * 36e5); GW_ENDUR.sore([]);
+    return [vor === 'fresh', st, t, f, recovery().chest.st === vor];
+  });
+  assert.deepStrictEqual(r, [false, 'fresh', null, 0, true]);
+});
+test('Heute ausfallen lassen: nur dieser Tag, Plan bleibt, Rückgängig stellt her', async p => {
+  const r = await p.evaluate(() => {
+    const k = dayKeyFor(today()), next = dayKeyFor(addDays(today(), 7)), ok = GW_PLAN.skip(today());
+    return [ok, k in DAYS, dayKeyFor(today()) in DAYS, dayKeyFor(addDays(today(), 7)) === next, GW_PLAN.skip(today())];
+  });
+  assert.deepStrictEqual(r, [true, true, false, true, false]);
+});
+test('Hantelstange: nur Langhantel und SZ-Stange', async p => {
+  assert.deepStrictEqual(await p.evaluate(() => [barOf('deadlift'), barOf('dbbench')]), [20, null]);
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [name, fn] of T) {

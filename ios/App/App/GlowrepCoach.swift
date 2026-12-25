@@ -216,7 +216,7 @@ struct CoachPathPoint: Identifiable {
 enum CoachFeel: Int, CaseIterable, Identifiable {
     case great = 1, good, okay, tired, sick
     var id: Int { rawValue }
-    var title: String { ["Super", "Gut", "Okay", "Schlapp", "Krank"][rawValue - 1] }
+    var title: String { ["Topfit", "Gut", "Geht so", "Schlapp", "Krank"][rawValue - 1] }
     static let key = "glowrep.feel"
     static let askKey = "glowrep.feel.ask"   // "off" (nur wenn Werte auffällig, Standard), "always", "never"
     static func get(_ day: String) -> CoachFeel? {
