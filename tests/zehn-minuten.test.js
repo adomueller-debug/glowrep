@@ -34,10 +34,10 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     assert.ok(!r.before && r.mini && r.w === 1 && r.kg < r.work && r.n === 2, JSON.stringify(r));
   });
   await check('Vier Sätze im Wechsel: leichter Satz, andere Übung, Arbeitssatz, andere Übung', async p => {
-    const r = await p.evaluate(() => { const k = dayKeyFor(today()), sid = sidFor(today(), k), out = []; GW_MINI.on(false, 0); S.selDate = today(); liveStart(); const s = S.sessions[sid];
-      const rows = ssVis(k, today(), s).map(i => GW.item(GW.live(), i).rows.length); for (let n = 0; n < 9; n++) { const st = liveStep(s, k, today()); if (!st || st.g !== 't') break; const it = GW.item(GW.live(), st.idx), j = it.rows.findIndex(x => !x.d); out.push(it.ex + (it.rows[j].w ? ' leicht' : '')); if (!GW.tick(st.idx, j)) { out.push('fehlt'); break; } }
-      return { rows, out }; });
-    assert.deepStrictEqual(r.rows, [2, 2]); assert.strictEqual(r.out.length, 4, r.out.join()); assert.ok(/leicht/.test(r.out[0])); assert.strictEqual(r.out[1], r.out[3]); assert.strictEqual(r.out[0].split(' ')[0], r.out[2]); assert.notStrictEqual(r.out[0].split(' ')[0], r.out[1]);
+    const r = await p.evaluate(() => { const k = dayKeyFor(today()), sid = sidFor(today(), k), out = [], rest = [], count = []; GW_MINI.on(false, 0); S.selDate = today(); liveStart(); const s = S.sessions[sid];
+      const rows = ssVis(k, today(), s).map(i => GW.item(GW.live(), i).rows.length); for (let n = 0; n < 9; n++) { const st = liveStep(s, k, today()); if (!st || st.g !== 't') break; const it = GW.item(GW.live(), st.idx), j = it.rows.findIndex(x => !x.d); out.push(it.ex + (it.rows[j].w ? ' leicht' : '')); if (!GW.tick(st.idx, j)) { out.push('fehlt'); break; } rest.push(!!($('#timer').classList.contains('on') && TM.end)); stopTimer(); const T = GW.model() ? GW.model().blocks.find(b => b.g === 't').items : []; count.push(T.reduce((a, x) => a + x.done, 0) + '/' + T.reduce((a, x) => a + x.sets, 0)); }
+      return { rows, out, rest, count, sum: trSess(s).sets }; });
+    assert.deepStrictEqual(r.rows, [2, 2]); assert.deepStrictEqual(r.count, ['1/4', '2/4', '3/4', '4/4']); assert.strictEqual(r.sum, 4); assert.deepStrictEqual(r.rest.slice(0, 3), [false, true, false]); assert.strictEqual(r.out.length, 4, r.out.join()); assert.ok(/leicht/.test(r.out[0])); assert.strictEqual(r.out[1], r.out[3]); assert.strictEqual(r.out[0].split(' ')[0], r.out[2]); assert.notStrictEqual(r.out[0].split(' ')[0], r.out[1]);
   });
   await b.close(); process.exit(fail ? 1 : 0);
 })();

@@ -32,7 +32,7 @@ enum HomeDuration {
         return min % 60 == 0 ? "\(min / 60)\u{00A0}h" : "\(min / 60)\u{00A0}h\u{00A0}\(min % 60)\u{00A0}min"
     }
     static func text(_ min: Int) -> String {
-        if min < 60 { return "\(min)\u{00A0}Minuten" }
+        if min < 60 { return "\(min)\u{00A0}\(min == 1 ? "Minute" : "Minuten")" }
         if min % 60 == 0 { return min == 60 ? "1\u{00A0}Stunde" : "\(min / 60)\u{00A0}Stunden" }
         return short(min)
     }

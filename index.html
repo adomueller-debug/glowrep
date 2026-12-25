@@ -3114,8 +3114,8 @@ function restGo(key, d, s, i, it) {
   if (!s || !s.started || s.finished || d !== today()) { if (TM.over) stopTimer(); return; }
   const g = it && it.ex !== 'copen' && i != null ? ssGroupOf(key, d, s, i) : null;
   if (g) {
-    const n = doneSets(s, it.ex).length, others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
-    if (others.some(x => { const dn = doneSets(s, x.ex).length; return dn < n && dn < x.sets; })) { if (TM.over) stopTimer(); return; }
+    const n = roundSets(s, it.ex), others = g.filter(j => j !== i).map(j => itemFor(key, j, d));
+    if (others.some(x => { const dn = roundSets(s, x.ex); return dn < n && dn < x.sets + (x.aw || 0); })) { if (TM.over) stopTimer(); return; }
     const sec = Math.max(0, ...g.map(j => +itemFor(key, j, d).rest || 0)) || (TRACK[it.ex] || {}).rest || 90;
     startTimer(sec, SS_NAME(g.length)); TM.ex = null; return;
   }
@@ -3512,6 +3512,9 @@ function sessionsSorted() { if (HC.ss) return HC.ss; return HC.ss = Object.entri
 // Aufwärmsätze kommen zu den geplanten Sätzen dazu, sie ersetzen keinen Arbeitssatz (Jonas 2026-12-14)
 function setN(it, arr) { arr = arr || []; return Math.max(it.sets + arr.filter(x => x && x.w).length, arr.length); }
 function doneSets(sess, ex) { return ((sess.ex || {})[ex] || []).filter(x => x && x.d && !x.w); }
+// „Nur 10 Minuten“: Dort ist der leichte Satz einer der geplanten. Zähler, Wechsel und Pausen zählen ihn mit, Bestwerte und Gewichte nicht
+const miniWarm = (sess, ex) => sess && sess.mini ? ((sess.ex || {})[ex] || []).filter(x => x && x.d && x.w).length : 0;
+const roundSets = (sess, ex) => doneSets(sess, ex).length + miniWarm(sess, ex);
 function bestOf(sets, type) {
   if (!sets.length) return null;
   if (type === 'w' || type === 'carry') {
@@ -4376,7 +4379,7 @@ const MON_S = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', '
 const DOW_S = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 function trSess(s) {
   let sets = 0, reps = 0, vol = 0; const ts = [];
-  Object.keys(s.ex || {}).forEach(ex => { const t = (TRACK[ex] || {}).type; doneSets(s, ex).forEach(x => { sets++; const r = num(x.reps) || 0; if (t !== 'iso' && t !== 'cardio') reps += r; if (t === 'w') vol += (num(x.kg) || 0) * r; if (x.ts) ts.push(x.ts); }); });
+  Object.keys(s.ex || {}).forEach(ex => { const t = (TRACK[ex] || {}).type; doneSets(s, ex).forEach(x => { sets++; const r = num(x.reps) || 0; if (t !== 'iso' && t !== 'cardio') reps += r; if (t === 'w') vol += (num(x.kg) || 0) * r; if (x.ts) ts.push(x.ts); }); sets += miniWarm(s, ex); });
   let min = ts.length > 1 ? (Math.max(...ts) - Math.min(...ts)) / 60000 + 3 : sets * 2.5;
   if (s.started && s.finished && s.finished > s.started) min = (s.finished - s.started) / 60000;
   min = Math.round(Math.min(min, 240));
@@ -5442,7 +5445,7 @@ function trainOpenIdx(s, key, d, copen) {
   if (copen || r.length < 2) return r;
   // Supersatz: im Wechsel – innerhalb der Gruppe ist die Übung mit den wenigsten Sätzen dran (A1, B1, A2, B2 …)
   const G = ssGroups(key, d, s); if (!G.length) return r;
-  const cnt = i => { if (!s) return 0; const ex = itemFor(key, i, d).ex; return doneSets(s, ex).length + (s.mini ? ((s.ex || {})[ex] || []).filter(x => x && x.d && x.w).length : 0); }, out = [], seen = new Set();
+  const cnt = i => s ? roundSets(s, itemFor(key, i, d).ex) : 0, out = [], seen = new Set();
   r.forEach(i => {
     if (seen.has(i)) return; const g = G.find(x => x.includes(i));
     const grp = g ? g.filter(j => r.includes(j)).sort((x, y) => cnt(x) - cnt(y) || g.indexOf(x) - g.indexOf(y)) : [i];
@@ -5565,7 +5568,7 @@ const GW = window.GW = {
     const arr = (s.ex || {})[it.ex] || [], n = setN(it, arr), fl = fieldsFor(it.type);
     const lab = setLabels(Array.from({ length: n }, (_, j) => arr[j] || null));
     const rows = Array.from({ length: n }, (_, j) => { const x = arr[j], v = prefill(it, sid, j) || {}; return { lab: lab[j], d: !!(x && x.d), w: !!(x && x.w), v: fl.map(([f]) => v[f] == null ? '' : fmt(v[f], 2)) }; });
-    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: rowPlan(it), fields: fl.map(f => f[1]), rows, sets: it.sets, done: doneSets(s, it.ex).length, ss: it.ss || null, ...GW.before(it, sid, rows, fl) };
+    return { kind: 'ex', i, ex: it.ex, name: EX[it.ex].n, sub: rowPlan(it), fields: fl.map(f => f[1]), rows, sets: it.sets + (it.aw || 0), done: roundSets(s, it.ex), ss: it.ss || null, ...GW.before(it, sid, rows, fl) };
   },
   // Derselbe Satz beim letzten Mal: als Text für den Satz oben und als Werte für den Ziffernblock
   before(it, sid, rows, fl) {
