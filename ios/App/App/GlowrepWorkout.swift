@@ -309,7 +309,8 @@ struct LiveWorkout: View {
     // Während der Pause steht sie groß an der Stelle der Übung (Entwurf C5, Jonas 2026-12-25). Ist die Zeit um, kommt die Übung
     // zurück und nur eine schmale Leiste bleibt unten: Zeit im Minus, länger, weiter.
     private func restPanel(_ t: UINode) -> some View {
-        barLayout(typeSize) {
+        let lay: AnyLayout = barLayout(typeSize)
+        return lay {
             VStack(alignment: .leading, spacing: 0) {
                 RestLeft(node: t).scaledFont(size: 24, weight: .semibold).fixedSize()
                 Text("Pause vorbei").font(.footnote).foregroundStyle(.secondary).fixedSize()
@@ -1142,6 +1143,8 @@ struct PainCheck: View {
                         .buttonStyle(.plain)
                     }
                 }
+                // Elf Zahlen nebeneinander: noch größer werden sie breiter als der Bildschirm und schieben die ganze Seite hinaus
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 // VoiceOver: eine Skala zum Wischen nach oben/unten statt 11 einzelner Zahlen (HIG accessibility.md)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Schmerz von 0 bis 10")

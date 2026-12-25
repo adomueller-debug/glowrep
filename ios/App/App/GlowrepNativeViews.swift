@@ -91,7 +91,7 @@ struct MainTabs: View {
                 ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                     SwiftUI.Tab(tab.title, systemImage: tab.symbol, value: tab.id) {
                         TabScreen(tabID: tab.id).tint(Glow.ink)
-                            .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
+                            .modifier(BarInset(shown: barKept(tab.id)) { floatingBar(tab.id) })
                     }
                 }
                 // Frag celado als eigener schwebender Glas-Kreis rechts neben der Leiste (Jonas 2026-12-20).
@@ -119,7 +119,7 @@ struct MainTabs: View {
             ForEach(GlowrepTabBarController.nativeTabs, id: \.id) { tab in
                 TabScreen(tabID: tab.id)
                     .tint(Glow.ink)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { floatingBar(tab.id) }
+                    .modifier(BarInset(shown: barKept(tab.id)) { floatingBar(tab.id) })
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab.id)
             }
@@ -147,7 +147,7 @@ struct MainTabs: View {
 
     // Pausen-/Live-Leiste als Einschub unten im Tab-Inhalt (statt Overlay mit festen 92 pt über der Tab-Leiste):
     // so steht sie immer direkt über der Tab-Leiste, und auf dem aufgeklappten iPhone Duo, wo die Tab-Leiste
-    // senkrecht am Rand steht, unten im Inhalt. Listen bekommen den Platz automatisch, nichts wird verdeckt.
+    // senkrecht am Rand steht, unten im Inhalt. Den Platz am Seitenende geben BarInset und barRoom() weiter.
     // Läuft ein Training, steckt die Satzpause in der Live-Leiste (kein extra schwebender Bereich).
     // Aufgeklappt steht das laufende Training rechts neben Fitness: dort braucht es keine Live-Leiste.
     @ViewBuilder private func floatingBar(_ tabID: String) -> some View {
@@ -158,6 +158,12 @@ struct MainTabs: View {
         } else if engine.sheet == nil, !usesAccessory, let live = engine.live {
             LiveBar(node: live, timer: engine.timer).frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
         }
+    }
+
+    // Läuft für diesen Tab eine Leiste, auch wenn sie gerade hinter einem Blatt ausgeblendet ist?
+    private func barKept(_ tabID: String) -> Bool {
+        if wide, tabID == "today", engine.live != nil { return false }
+        return engine.live != nil || engine.timer != nil
     }
 
     @AppStorage(AIUse.ask.key) private var askOff = false
@@ -642,6 +648,7 @@ struct TabScreen: View {
                          }))
                 }
                 }
+                .barRoom()
                 // gleicher Hintergrund wie Home, ohne Absatz zwischen Liste und Rand
                 .scrollContentBackground(.hidden)
                 .morphScroll([morph, weekMorph])
@@ -680,6 +687,7 @@ struct TabScreen: View {
                     }
             } else {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
+                    .barRoom()
                     .navigationTitle(screen?.str("title") ?? "")
                     .navigationBarTitleDisplayMode(.inline)
                     .navigationBarBackButtonHidden(true)
@@ -1454,17 +1462,51 @@ enum WideLayout {
 
 private struct WideLayoutKey: EnvironmentKey { static let defaultValue = false }
 private struct OpenCoachKey: EnvironmentKey { static let defaultValue: ((CoachKind) -> Void)? = nil }
+private struct BarRoomKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
 
 extension EnvironmentValues {
     var wideLayout: Bool {
         get { self[WideLayoutKey.self] }
         set { self[WideLayoutKey.self] = newValue }
     }
+    // Höhe der schwebenden Live-/Pausenleiste über der Tab-Leiste, 0 ohne Leiste (BarInset)
+    var barRoom: CGFloat {
+        get { self[BarRoomKey.self] }
+        set { self[BarRoomKey.self] = newValue }
+    }
     // Gesetzt nur aufgeklappt: Schlaf/Erholung/Belastung öffnen sich dann rechts statt als neue Seite
     var openCoach: ((CoachKind) -> Void)? {
         get { self[OpenCoachKey.self] }
         set { self[OpenCoachKey.self] = newValue }
     }
+}
+
+// Schwebende Leiste unten im Tab. Ein Einschub außen am NavigationStack kommt bei den Seiten darin nicht an, das Seitenende
+// lag deshalb unter der Leiste. Ihre Höhe geht über die Umgebung an die Seiten, die sich mit barRoom() Platz lassen.
+struct BarInset<Bar: View>: ViewModifier {
+    let shown: Bool
+    @ViewBuilder let bar: () -> Bar
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.barRoom, shown ? height : 0)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) { bar() }
+                    // Hinter einem Blatt ist die Leiste kurz weg: Höhe behalten, sonst springt die Seite
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in if h > 0 { height = h } }
+            }
+    }
+}
+
+private struct BarRoom: ViewModifier {
+    @Environment(\.barRoom) private var room
+    func body(content: Content) -> some View { content.safeAreaPadding(.bottom, room) }
+}
+
+extension View {
+    // Für jede scrollende Seite in einem Tab: Platz für die schwebende Leiste am Seitenende
+    func barRoom() -> some View { modifier(BarRoom()) }
 }
 
 // Verweis auf eine Gesundheits-Detailseite: normal ein NavigationLink, aufgeklappt ein Knopf für die rechte Spalte
@@ -3249,7 +3291,8 @@ struct TimerBar: View {
             let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
             let pct = left.map { 1 - Double(max(0, $0)) / total } ?? (node.num("pct") ?? 0)
             let c: Color = (left ?? 1) < 0 ? .red : theme.day
-            barLayout(typeSize) {
+            let lay: AnyLayout = barLayout(typeSize)
+            lay {
                 HStack(spacing: 12) {
                     ZStack {
                         Circle().stroke(c.opacity(0.2), lineWidth: 4)

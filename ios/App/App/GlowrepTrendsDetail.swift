@@ -139,6 +139,7 @@ extension View {
     func trendPage(_ title: String) -> some View {
         modifier(TrendBarTitle(title: title))
             .readableWidth()
+            .barRoom()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
