@@ -20,7 +20,7 @@ struct SportPick: Identifiable, Equatable {
     var to: Int?
     var plan = true
     var legs = true
-    var muscles = false  // celado weiß, welche Muskeln die Sportart belastet
+    var muscles: [String] = []  // Muskeln, die celado für die Sportart mitzählt, leer = keine
     var days: [SportDay] = []
 
     static let months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
@@ -69,7 +69,7 @@ final class SportPrefs: ObservableObject {
             guard let k = x["k"] as? String else { return nil }
             let s = x["s"] as? [Any] ?? []
             return SportPick(id: k, name: x["n"] as? String ?? k, from: s.count == 2 ? int(s[0]) : nil, to: s.count == 2 ? int(s[1]) : nil,
-                             plan: x["plan"] as? Bool ?? true, legs: x["leg"] as? Bool ?? true, muscles: x["mus"] as? Bool ?? false,
+                             plan: x["plan"] as? Bool ?? true, legs: x["leg"] as? Bool ?? true, muscles: x["musN"] as? [String] ?? [],
                              days: (x["days"] as? [[String: Any]] ?? []).compactMap { d in
                                  guard let id = d["id"] as? String, let wd = int(d["wd"]), (0...6).contains(wd) else { return nil }
                                  return SportDay(id: id, wd: wd, minutes: int(d["min"]) ?? 60, intensity: int(d["int"]) ?? 1)
@@ -105,204 +105,77 @@ final class SportPrefs: ObservableObject {
     }
 }
 
-// MARK: - Seite in den Einstellungen
+// MARK: - Seite in den Einstellungen (Entwurf F6)
 
+// Gewählte Sportarten tragen einen Rahmen und öffnen ihre Seite, die anderen kommen mit einem Tipp dazu
 struct SportsPage: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var prefs = SportPrefs.shared
     @ObservedObject private var store = SportStore.shared
-    @State private var picking = false
-    @State private var loaded = false
-
-    // In Apple Health gefunden, aber nicht gewählt
-    private var found: [SportName] {
-        guard prefs.configured else { return [] }
-        return prefs.all.compactMap { s in
-            let n = store.recent.filter { $0.sport == s.id && $0.minutes >= 20 }.count
-            return n > 0 && !prefs.on(s.id) ? SportName(id: s.id, name: s.name, count: n) : nil
-        }
-    }
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(prefs.picks) { p in
-                    NavigationLink { SportDetailSettings(id: p.id) } label: {
-                        SportPickRow(id: p.id, title: p.name, sub: p.sub)
-                    }
-                }
-                Button { picking = true } label: {
-                    SportPickRow(id: nil, title: prefs.configured ? "Auswahl ändern" : "Sportarten auswählen", sub: nil)
-                }
-                .foregroundStyle(Glow.ink)
-            } footer: {
-                Text(prefs.configured
-                     ? "Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan. Aufgezeichnete Einheiten bleiben gespeichert."
-                     : "Wähle, was du neben dem Krafttraining machst. celado zeigt dir dann nur das.")
-            }
-            if !found.isEmpty {
-                Section("In Apple Health gefunden") {
-                    ForEach(found) { f in
-                        HStack(spacing: 12) {
-                            SportPickRow(id: f.id, title: f.name, sub: "\(f.count)-mal in 30 Tagen")
-                            Spacer(minLength: 4)
-                            Button("Dazu") { Task { await prefs.run("add(\(jsString(f.id)))", engine) } }
-                                .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("\(f.name) dazunehmen")
-                        }
-                    }
-                }
-            }
-            Section {
-                NavigationLink { ConnectAppsPage() } label: {
-                    SettingLabel(title: "Deine Apps und Uhren", symbol: "link", color: .blue)
-                }
-            } header: { Text("Woher die Daten kommen") }
-        }
-        .listStyle(.insetGrouped)
-        .readableWidth()
-        .navigationTitle("Deine Sportarten")
-        .task {
-            await prefs.load(engine)
-            // Beim allerersten Besuch direkt fragen
-            if !loaded, !prefs.configured, prefs.picks.isEmpty { picking = true }
-            loaded = true
-        }
-        .sheet(isPresented: $picking) { SportPickSheet().environmentObject(engine) }
-    }
-}
-
-private struct SportPickRow: View {
-    let id: String?
-    let title: String
-    let sub: String?
-    var body: some View {
-        HStack(spacing: 12) {
-            GlowIcon(symbol: id.map(HomeAct.icon) ?? "plus", size: 34).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
-                if let sub { Text(sub).font(.footnote).foregroundStyle(.secondary) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(minHeight: 44)
-    }
-}
-
-// MARK: - „Was machst du außer Fitnessstudio?“
-
-struct SportPickSheet: View {
-    @EnvironmentObject var engine: GlowrepEngine
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var prefs = SportPrefs.shared
-    @State private var chosen: Set<String> = []
     @State private var more = false
-    @State private var saving = false
-    private static let top = 7   // die häufigsten stehen in GW_SPORTS vorn
+    private static let top = 8
 
-    private var shown: [SportName] {
-        more ? prefs.all : Array(prefs.all.prefix(Self.top))
+    private func count(_ id: String) -> Int { store.recent.filter { $0.sport == id && $0.minutes >= 20 }.count }
+    // Gewählte zuerst, dann in Apple Health gefundene, dann die häufigsten
+    private var list: [SportName] {
+        let on: Set<String> = Set(prefs.picks.map(\.id))
+        let mine: [SportName] = prefs.picks.map { SportName(id: $0.id, name: $0.name) }
+        let rest: [SportName] = prefs.all.filter { !on.contains($0.id) }.map { SportName(id: $0.id, name: $0.name, count: count($0.id)) }
+        return mine + rest.filter { $0.count > 0 } + rest.filter { $0.count == 0 }
     }
-    // Abgewählte Sportarten mit festen Tagen: vorher sagen, was passiert
-    private var ending: [String] { prefs.picks.filter { !chosen.contains($0.id) && !$0.days.isEmpty }.map(\.name) }
+    private var shown: [SportName] {
+        more ? list : Array(list.prefix(max(Self.top, prefs.picks.count + prefs.picks.count % 2)))
+    }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Was machst du außer Fitnessstudio?").font(.title.weight(.bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("celado zeigt dir nur, was du auswählst. Du kannst es jederzeit ändern.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    LazyVGrid(columns: Glow.columns(2, spacing: 10), spacing: 10) {
-                        ForEach(shown) { s in tile(s.id, s.name) }
-                        if !more {
-                            Button { withAnimation(.smooth) { more = true } } label: { face("plus", "Weitere", on: false) }
-                                .buttonStyle(.plain)
+        SettingsPage {
+            PageSay(fact: "Was machst du neben dem Studio?", meaning: "celado plant drumherum und zeigt nur, was du wählst.")
+            TileGrid {
+                ForEach(shown) { s in
+                    if let p = prefs.picks.first(where: { $0.id == s.id }) {
+                        NavigationLink { SportDetailSettings(id: p.id) } label: { SportTile(id: p.id, name: p.name, sub: p.sub, on: true) }
+                            .buttonStyle(TilePress())
+                            .accessibilityAddTraits(.isSelected)
+                    } else {
+                        Button { Task { await prefs.run("add(\(jsString(s.id)))", engine) } } label: {
+                            SportTile(id: s.id, name: s.name, sub: s.count > 0 ? "\(s.count)-mal in 30\u{00A0}Tagen" : "Nicht dabei")
                         }
+                        .buttonStyle(TilePress())
+                        .accessibilityHint("Nimmt die Sportart dazu")
                     }
-                    .padding(.top, 12)
                 }
-                .padding(20)
             }
-            .background(Glow.bg.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 4) {
-                    if !ending.isEmpty {
-                        Text("Die festen Tage für \(ending.joined(separator: " und ")) entfallen ab jetzt.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.bottom, 4)
-                    }
-                    Button("Speichern") { save(Array(chosen)) }
-                        .buttonStyle(NowPrimaryStyle())
-                        .disabled(chosen.isEmpty || saving)
-                        .opacity(chosen.isEmpty ? 0.4 : 1)
-                    Button("Nur Fitnessstudio") { save([]) }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .buttonStyle(.plain)
-                        .disabled(saving)
+            if !more, list.count > shown.count {
+                Button("Alle \(list.count) zeigen") { withAnimation(.smooth) { more = true } }.buttonStyle(PlainLinkStyle())
+            }
+            if !prefs.configured {
+                Button("Nur Fitnessstudio") {
+                    Task { await prefs.run("choose([])", engine); prefs.declineRest() }
                 }
-                .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(.bar)
+                .buttonStyle(SoftButtonStyle())
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            .navigationBarTitleDisplayMode(.inline)
+            LineCard { PageRow(title: "Deine Apps und Uhren", sub: "Woher Touren und Puls kommen", symbol: "link") { ConnectAppsPage() } }.padding(.top, 6)
+            SmallPrint("Aufgezeichnete Einheiten bleiben gespeichert, auch wenn du eine Sportart entfernst.")
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast).environmentObject(engine) }
-        .onAppear {
-            chosen = Set(prefs.picks.map(\.id))
-            more = !chosen.isSubset(of: Set(prefs.all.prefix(Self.top).map(\.id)))
-        }
-    }
-
-    private func save(_ keys: [String]) {
-        saving = true
-        let list = prefs.all.map(\.id).filter { keys.contains($0) }.map(jsString).joined(separator: ",")
-        Task {
-            await prefs.run("choose([\(list)])", engine)
-            prefs.declineRest()
-            dismiss()
-        }
-    }
-
-    private func tile(_ id: String, _ name: String) -> some View {
-        let on = chosen.contains(id)
-        return Button {
-            if on { chosen.remove(id) } else { chosen.insert(id) }
-        } label: { face(HomeAct.icon(id), name, on: on) }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(on ? .isSelected : [])
-            .sensoryFeedback(.selection, trigger: on)
-    }
-
-    private func face(_ symbol: String, _ name: String, on: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundStyle(on ? Glow.ink : Color.secondary)
-                Spacer(minLength: 4)
-                if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(Glow.ink) }
-            }
-            .frame(height: 24)
-            .accessibilityHidden(true)
-            Text(name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Glow.ink, lineWidth: on ? 2 : 0))
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(.smooth, value: prefs.picks)
+        .sensoryFeedback(.selection, trigger: prefs.picks.count)
+        .task { await prefs.load(engine) }
     }
 }
 
-// MARK: - Eine Sportart: übliche Tage, Saison, was celado damit macht
+struct SportTile: View {
+    let id: String
+    let name: String
+    let sub: String
+    var on = false
+    var body: some View {
+        PictureTile(title: name, sub: sub, height: 100, selected: on) {
+            Image(HomeTodayInfo.image(id)).resizable().scaledToFit().padding(8)
+        }
+    }
+}
+
+// MARK: - Eine Sportart: übliche Tage, Saison, was celado damit macht (Entwurf F7)
 
 struct SportDetailSettings: View {
     let id: String
@@ -315,30 +188,9 @@ struct SportDetailSettings: View {
     private func run(_ call: String) { Task { await prefs.run(call, engine) } }
 
     var body: some View {
-        List {
-            if let p = prefs.picks.first(where: { $0.id == id }) {
-                days(p)
-                season(p)
-                Section {
-                    Toggle("In der Woche einplanen", isOn: Binding(get: { p.plan }, set: { run("flag(\(key),'plan',\($0))") }))
-                    if p.muscles {
-                        Toggle("Für müde Muskeln zählen", isOn: Binding(get: { p.legs }, set: { run("flag(\(key),'leg',\($0))") }))
-                    }
-                } header: { Text("Was celado damit macht") } footer: {
-                    Text(p.muscles
-                         ? "Zählt die Sportart für müde Muskeln, schlägt celado nach harten Einheiten ein passendes Krafttraining vor."
-                         : "Eingeplante Tage stehen auf Home und in deiner Woche.")
-                }
-                .tint(Glow.toggle)
-                Section {
-                    Button("Sportart entfernen", role: .destructive) { removing = true }
-                        .frame(maxWidth: .infinity)
-                }
-            }
+        SettingsPage {
+            if let p = prefs.picks.first(where: { $0.id == id }) { page(p) }
         }
-        .listStyle(.insetGrouped)
-        .readableWidth()
-        .navigationTitle(prefs.name(id))
         .confirmationDialog("\(prefs.name(id)) entfernen?", isPresented: $removing, titleVisibility: .visible) {
             Button("Entfernen", role: .destructive) {
                 Task {
@@ -351,62 +203,76 @@ struct SportDetailSettings: View {
         } message: { Text("Feste Tage entfallen ab jetzt. Was du schon gemacht hast, bleibt gespeichert.") }
     }
 
-    private func days(_ p: SportPick) -> some View {
-        Section {
-            HStack(spacing: 0) {
-                ForEach(SportPick.week, id: \.self) { w in
-                    let on = p.days.contains { $0.wd == w }
-                    Button { run("day(\(key),\(w))") } label: {
-                        Text(SportPick.short[w]).font(.footnote.weight(.bold)).fixedSize()
-                            .foregroundStyle(on ? Glow.onInk : Color.secondary)
-                            .frame(width: 36, height: 36)
-                            .background(on ? Glow.ink : Color(uiColor: .tertiarySystemFill), in: Circle())
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(SportPick.long[w])
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
+    private func fact(_ p: SportPick) -> String {
+        guard let a = p.from, let b = p.to else { return "\(p.name), das ganze Jahr." }
+        return a == b ? "\(p.name), nur im \(SportPick.months[a - 1])." : "\(p.name), von \(SportPick.months[a - 1]) bis \(SportPick.months[b - 1])."
+    }
+    private func meaning(_ p: SportPick) -> String {
+        if p.from != nil { return "Danach verschwindet es von selbst." }
+        return p.days.isEmpty ? "Ohne feste Tage zählt, was du wirklich machst." : "Deine festen Tage stehen im Plan."
+    }
+
+    @ViewBuilder private func page(_ p: SportPick) -> some View {
+        PageSay(fact: fact(p), meaning: meaning(p))
+        Image(HomeTodayInfo.image(id)).resizable().scaledToFit().padding(14)
+            .frame(maxWidth: .infinity).frame(height: 180)
+            .background(HomeTile.tray)
+            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            .modifier(TileBack(inset: 6))
+            .accessibilityHidden(true)
+        season(p)
+        HomeSectionTitle(text: "Feste Tage")
+        DayPills(on: Set(p.days.map(\.wd))) { run("day(\(key),\($0))") }
+        ForEach(p.days) { d in day(d) }
+        LineCard {
+            SwitchRow(title: "In der Woche einplanen", sub: "Feste Tage stehen auf Home und im Plan", on: Binding(get: { p.plan }, set: { run("flag(\(key),'plan',\($0))") }))
+            if !p.muscles.isEmpty {
+                RowLine()
+                SwitchRow(title: "Ins Training einrechnen", sub: "Müde Muskeln bekommen Pause", on: Binding(get: { p.legs }, set: { run("flag(\(key),'leg',\($0))") }))
             }
-            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
-            ForEach(p.days) { d in
-                VStack(alignment: .leading, spacing: 10) {
-                    Stepper(value: Binding(get: { d.minutes }, set: { run("tune(\(jsString(d.id)),\($0),\(d.intensity))") }), in: 15...600, step: 15) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(SportPick.long[d.wd]).font(.body.weight(.semibold))
-                            Text(d.minutes < 60 ? "\(d.minutes) min" : CoachMath.hm(Double(d.minutes))).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    }
-                    Picker("Härte am \(SportPick.long[d.wd])", selection: Binding(get: { d.intensity }, set: { run("tune(\(jsString(d.id)),\(d.minutes),\($0))") })) {
-                        Text("Locker").tag(1)
-                        Text("Intensiv").tag(2)
-                        Text("Sehr hart").tag(3)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .padding(.vertical, 4)
-            }
-        } header: { Text("Übliche Tage") } footer: {
-            if p.days.isEmpty { Text("Ohne feste Tage zählt celado nur, was du wirklich machst.") }
         }
+        .padding(.top, 6)
+        if !p.muscles.isEmpty, p.legs { NoteTile(title: "Diese Muskeln zählen mit", text: Self.join(p.muscles)) }
+        Button("Sportart entfernen") { removing = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
+    }
+
+    private static func join(_ l: [String]) -> String {
+        l.count > 1 ? l.dropLast().joined(separator: ", ") + " und " + l[l.count - 1] : l.first ?? ""
+    }
+
+    private func day(_ d: SportDay) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Stepper(value: Binding(get: { d.minutes }, set: { run("tune(\(jsString(d.id)),\($0),\(d.intensity))") }), in: 15...600, step: 15) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(SportPick.long[d.wd]).font(.body.weight(.semibold))
+                    Text(d.minutes < 60 ? "\(d.minutes)\u{00A0}min" : CoachMath.hm(Double(d.minutes))).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            Picker("Härte am \(SportPick.long[d.wd])", selection: Binding(get: { d.intensity }, set: { run("tune(\(jsString(d.id)),\(d.minutes),\($0))") })) {
+                Text("Locker").tag(1)
+                Text("Intensiv").tag(2)
+                Text("Sehr hart").tag(3)
+            }
+            .pickerStyle(.segmented)
+        }
+        .modifier(TileBack())
     }
 
     private func season(_ p: SportPick) -> some View {
-        Section("Saison") {
-            Toggle("Ganzes Jahr", isOn: Binding(get: { p.from == nil }, set: { run($0 ? "season(\(key))" : (id == "ski" ? "season(\(key),12,3)" : "season(\(key),4,10)")) }))
-                .tint(Glow.toggle)
+        LineCard {
+            SwitchRow(title: "Ganzes Jahr", symbol: "sun.max", on: Binding(get: { p.from == nil }, set: { run($0 ? "season(\(key))" : (id == "ski" ? "season(\(key),12,3)" : "season(\(key),4,10)")) }))
             if let a = p.from, let b = p.to {
+                RowLine()
                 month("Von", a) { run("season(\(key),\($0),\(b))") }
+                RowLine()
                 month("Bis", b) { run("season(\(key),\(a),\($0))") }
             }
         }
     }
 
     private func month(_ title: String, _ v: Int, _ set: @escaping (Int) -> Void) -> some View {
-        Picker(title, selection: Binding(get: { v }, set: set)) {
-            ForEach(1...12, id: \.self) { Text(SportPick.months[$0 - 1]).tag($0) }
-        }
+        let options: [[String]] = (1...12).map { ["\($0)", SportPick.months[$0 - 1]] }
+        return PickRow(title: title, pick: Binding(get: { "\(v)" }, set: { set(Int($0) ?? v) }), options: options)
     }
 }
 

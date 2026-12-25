@@ -571,35 +571,6 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 }
 
-// MARK: - Einstellungen > Training: Zeile „Deine Orte“ (ersetzt die versteckte Studio-Zeile)
-
-struct StudioSettingsRow: View {
-    @ObservedObject private var studio = NowStudio.shared
-
-    private var value: String {
-        switch studio.studios.count {
-        case 0: return "Kein Studio"
-        case 1: return "1 Studio"
-        default: return "\(studio.studios.count) Studios"
-        }
-    }
-
-    var body: some View {
-        NavigationLink { PlacesSettings() } label: {
-            HStack(spacing: 10) {
-                Text("Deine Orte").foregroundStyle(.primary).fixedSize()
-                Spacer(minLength: 8)
-                Text(value).foregroundStyle(.secondary).fixedSize()
-                Image(systemName: "chevron.right").symbolA11y("chevron.right")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - Seite „Deine Orte“
 
 struct PlacesSettings: View {
@@ -615,71 +586,55 @@ struct PlacesSettings: View {
 
     private var locationOff: Bool { studio.auth == .denied || studio.auth == .restricted }
 
+    private var fact: String {
+        studio.studios.isEmpty ? "Noch kein Studio gemerkt." : "Im Studio startet celado mit dir."
+    }
+    private var meaning: String {
+        if locationOff { return "Der Standort ist aus. Erlaube ihn, dann erkennt celado dein Studio." }
+        return studio.studios.isEmpty ? "Bist du dort, fragt Home einmal, ob es deins ist." : "Zuhause fragt es dich nie danach."
+    }
+
     var body: some View {
-        Form {
-            Section {
-                ForEach(studio.studios) { s in
-                    HStack(spacing: 12) {
-                        Image(systemName: "dumbbell.fill").symbolA11y("dumbbell.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Glow.ink)
-                            .frame(width: 34, height: 34)
-                            .background(Glow.ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(s.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                            Text(sub(s)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        SettingsPage {
+            PageSay(fact: fact, meaning: meaning)
+            if locationOff {
+                Button("iPhone-Einstellungen öffnen") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                    .buttonStyle(NowPrimaryStyle()).padding(.bottom, 6)
+            }
+            if !studio.studios.isEmpty {
+                RowCard(studio.studios) { s in
+                    LineRow(title: s.name, sub: sub(s), symbol: "dumbbell") {
+                        Menu {
+                            Button("Studio vergessen", role: .destructive) { withAnimation(.smooth) { studio.forget(s) } }
+                        } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
-                        Spacer(minLength: 0)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) { studio.forget(s) } label: { Label("Vergessen", systemImage: "trash") }
+                        .accessibilityLabel("\(s.name) bearbeiten")
                     }
                 }
-                if studio.canAddStudio {
-                    Button { studio.remember() } label: {
-                        Label(studio.busy && !studio.homeBusy ? "Ort wird bestimmt …" : "Ich bin im Studio: Ort merken", systemImage: "mappin.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .font(.body.weight(.semibold))
-                    }
-                    .disabled(studio.busy)
+            }
+            if studio.canAddStudio, !locationOff {
+                Button(studio.busy && !studio.homeBusy ? "Ort wird bestimmt" : "Ich bin gerade im Studio") { studio.remember() }
+                    .buttonStyle(SoftButtonStyle()).disabled(studio.busy)
+            }
+            HomeSectionTitle(text: "Zuhause").padding(.top, 8)
+            HomePlaceCard(studio: studio)
+            LineCard {
+                SwitchRow(title: "Fragen, wenn du ankommst", sub: "Home fragt im Studio, ob du trainierst", on: $studio.askOn)
+                RowLine()
+                if studio.auth == .authorizedAlways {
+                    LineRow(title: "Beim Ankommen melden", sub: "Auch wenn celado geschlossen ist") { Text("An").foregroundStyle(.secondary) }
+                } else {
+                    OpenRow(title: "Beim Ankommen melden", sub: studio.studios.isEmpty ? "Erst ein Studio merken" : "Braucht den Standort „Immer“") { studio.enableArrival() }
+                        .disabled(studio.studios.isEmpty)
                 }
-            } header: { Text("Studios") } footer: {
-                Text(locationOff ? "Der Standort ist für celado aus. Erlaube ihn in den Einstellungen, sonst kann celado dein Studio nicht erkennen."
-                                 : "Bist du in einem Studio, fragt Home einmal, ob es deins ist. Bis zu drei Studios, zum Beispiel für den Urlaub. Zum Vergessen nach links wischen.")
             }
-
-            Section {
-                HomePlaceCard(studio: studio)
-                    .listRowInsets(EdgeInsets())
-            } header: { Text("Zuhause") } footer: {
-                Text("Ohne Antippen lernt celado dein Zuhause selbst: den Ort, an dem du die App spät abends und früh morgens öffnest.")
-            }
-
-            Section {
-                Toggle("Nach Studio fragen", isOn: $studio.askOn).tint(Glow.toggle)
-                HStack(spacing: 10) {
-                    Text("Beim Ankommen melden").fixedSize()
-                    Spacer(minLength: 8)
-                    if studio.auth == .authorizedAlways {
-                        Text("An").foregroundStyle(.secondary).fixedSize()
-                    } else {
-                        Button("Einschalten") { studio.enableArrival() }
-                            .font(.body.weight(.semibold)).fixedSize()
-                            .disabled(studio.studios.isEmpty)
-                    }
-                }
-            } header: { Text("Erkennen") } footer: {
-                Text("Für die Mitteilung bei geschlossener App braucht celado den Standort „Immer“. Ohne sie zeigt Home „Training starten“, sobald du die App im Studio öffnest.")
-            }
-
-            Section {
-                Button("Alle Orte löschen", role: .destructive) { confirmAll = true }
-            } footer: {
-                Text("Orte bleiben nur auf diesem iPhone und werden nicht hochgeladen. Für den Namen des Studios fragt dein iPhone Apple Karten nach Orten in der Nähe. Zu Hause sucht celado nie.")
+            .padding(.top, 6)
+            SmallPrint("Orte bleiben auf diesem iPhone. Für den Namen des Studios fragt es Apple Karten nach Orten in der Nähe.")
+            if !studio.studios.isEmpty || studio.hasHome {
+                Button("Alle Orte löschen") { confirmAll = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
             }
         }
-        .navigationTitle("Deine Orte")
-        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Alle Orte löschen?", isPresented: $confirmAll, titleVisibility: .visible) {
             Button("Alle Orte löschen", role: .destructive) { studio.forgetAll() }
         } message: {
@@ -711,9 +666,9 @@ struct HomePlaceCard: View {
                     HomeEmpty(failed: studio.homeFailed).transition(.opacity)
                 }
             }
-            .frame(height: 190)
+            .frame(height: 170)
             .frame(maxWidth: .infinity)
-            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
 
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -723,23 +678,19 @@ struct HomePlaceCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button { studio.rememberHome() } label: {
-                    Label(studio.hasHome ? "Hier neu merken" : "Ich bin zu Hause: hier merken", systemImage: "location.fill")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 30)
+                    Text(studio.hasHome ? "Hier neu merken" : "Ich bin gerade zu Hause")
                 }
-                .glowStyle(prominent: !studio.hasHome)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(SoftButtonStyle())
                 .disabled(studio.homeBusy || studio.busy)
                 if studio.hasHome {
-                    Button("Zuhause vergessen", role: .destructive) { confirmForget = true }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                    Button("Zuhause vergessen") { confirmForget = true }
+                        .buttonStyle(PlainLinkStyle())
                         .disabled(studio.homeBusy)
                 }
             }
-            .buttonStyle(.borderless)
-            .padding(16)
+            .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 10)
         }
+        .modifier(TileBack(inset: 6))
         .animation(.smooth(duration: 0.45), value: studio.homeBusy)
         .animation(.smooth(duration: 0.45), value: studio.hasHome)
         .confirmationDialog("Zuhause vergessen?", isPresented: $confirmForget, titleVisibility: .visible) {
@@ -750,7 +701,7 @@ struct HomePlaceCard: View {
     }
 
     private var title: String {
-        if studio.homeBusy { return "Standort wird bestimmt …" }
+        if studio.homeBusy { return "Standort wird bestimmt" }
         if studio.homeJustSaved { return "Zuhause gemerkt" }
         if studio.hasHome { return "Dein Zuhause" }
         return studio.homeFailed ? "Standort nicht gefunden" : "Noch nicht erkannt"
@@ -816,7 +767,7 @@ struct HomeLocating: View {
 
     var body: some View {
         ZStack {
-            Glow.soft
+            HomeTile.tray
             if still {
                 Image(systemName: "location.fill").symbolA11y("location.fill")
                     .font(.system(size: 22, weight: .semibold)).foregroundStyle(Glow.onInk)
@@ -848,13 +799,11 @@ struct HomeEmpty: View {
     var failed = false
     var body: some View {
         ZStack {
-            Glow.soft
+            HomeTile.tray
             Image(systemName: failed ? "location.slash.fill" : "house")
                 .symbolA11y(failed ? "location.slash.fill" : "house")
                 .font(.system(size: 34, weight: .regular))
-                .foregroundStyle(Glow.onSoft)
-                .frame(width: 76, height: 76)
-                .background(Glow.bg.opacity(0.6), in: Circle())
+                .foregroundStyle(.secondary)
         }
         .accessibilityHidden(true)
     }

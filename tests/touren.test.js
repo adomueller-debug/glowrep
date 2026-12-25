@@ -144,6 +144,30 @@ test('Heute ausfallen lassen: nur dieser Tag, Plan bleibt, Rückgängig stellt h
 test('Hantelstange: nur Langhantel und SZ-Stange', async p => {
   assert.deepStrictEqual(await p.evaluate(() => [barOf('deadlift'), barOf('dbbench')]), [20, null]);
 });
+test('Vorrat: Abhaken zieht ab, Speichern behält ihn, neu eintragen zählt ab jetzt', async p => {
+  const r = await p.evaluate(() => {
+    const T = today(), L = () => suppLeft(suppList()[0]);
+    S.profile.suppLog = {}; S.profile.supps = [{ id: 's1', n: 'Kreatin', dose: '5 g', times: ['08:00', '20:00'] }, { id: 's12', n: 'Zink', dose: '', times: ['20:00'] }];
+    const out = [L()];
+    toggleSupp(T, 's1', '08:00');
+    S.profile.supps = suppMerge([{ id: 's1', n: 'Kreatin', dose: '5 g', times: ['08:00', '20:00'], refill: true, left: 30 }, { id: 's12', n: 'Zink', dose: '', times: ['20:00'] }]);
+    out.push(L()); toggleSupp(T, 's1', '20:00'); toggleSupp(T, 's12', '20:00'); out.push(L());
+    S.profile.supps = suppMerge([{ id: 's1', n: 'Kreatin', dose: '3 g', times: ['20:00'] }]); out.push(L(), suppList()[0].dose);
+    toggleSupp(T, 's1', '20:00'); out.push(L());
+    // lange her: wird auf heute umgerechnet, bevor das Protokoll gekürzt wird
+    S.profile.supps[0].stock = { n: 30, d: addDays(T, -70), b: 0 }; S.profile.suppLog = { [addDays(T, -65)]: { 's1_20:00': 1 }, [addDays(T, -5)]: { 's1_20:00': 1 } };
+    toggleSupp(T, 's1', '20:00'); out.push(L(), S.profile.supps[0].stock.d === T);
+    return out;
+  });
+  assert.deepStrictEqual(r, [null, 30, 29, 29, '3 g', 30, 27, true]);
+});
+test('Tabelle: Sätze und Gewicht als CSV', async p => {
+  const r = await p.evaluate(() => {
+    S.sessions = { x: { date: '2026-12-20', ex: { deadlift: [{ kg: 82.5, reps: 5, d: 1 }, { kg: 90, reps: 5 }] } } }; S.profile.bw = [{ d: '2026-12-19', kg: 80.4 }]; hcClear();
+    return tableCSV().split('\n').slice(1);
+  });
+  assert.strictEqual(r.length, 2); assert.ok(/^2026-12-20;Training;.+;1;82,5;5;;;$/.test(r[0]), r[0]); assert.strictEqual(r[1], '2026-12-19;Gewicht;;;80,4;;;;');
+});
 
 (async () => {
   const b = await chromium.launch(); let fail = 0;

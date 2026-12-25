@@ -398,6 +398,8 @@ struct ConnectAppsPage: View {
     private struct Guide: Identifiable { let id: String; let steps: [String]; var note: String? = nil }
     private static let noHRV = "Die Herzfrequenzvariabilität kommt nicht mit. Deine Erholung bleibt deshalb vorläufig."
     @State private var sources: [HealthSource] = []
+    @State private var loaded = false
+    @State private var open: String?      // Anbieter mit offener Anleitung
     private var missing: [Guide] {
         guides.filter { g in !sources.contains { ($0.name + " " + $0.id).lowercased().contains(g.id.lowercased()) } }
     }
@@ -412,48 +414,52 @@ struct ConnectAppsPage: View {
         Guide(id: "Fitbit", steps: ["In der App Google Health „Verbindungen“ öffnen", "„Apps und Dienste“, dann „Apple Health“ wählen", "Alle Kategorien erlauben"])
     ]
 
+    private var fact: String {
+        sources.isEmpty ? "Noch keine Quelle." : sources.count == 1 ? "Eine Quelle ist verbunden." : "\(CountWord.of(sources.count, start: true)) Quellen sind verbunden."
+    }
+
     var body: some View {
-        List {
-            if !sources.isEmpty {
-                Section("Verbunden") {
-                    ForEach(sources) { s in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name).font(.body.weight(.semibold))
-                            Text(s.sub).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
+        SettingsPage {
+            if loaded { PageSay(fact: fact, meaning: "Alles läuft über Apple Health, ohne neues Konto.") }
+            if !sources.isEmpty { RowCard(sources) { s in LineRow(title: s.name, sub: s.sub, symbol: Self.symbol(s)) } }
+            if !missing.isEmpty {
+                HomeSectionTitle(text: "Hinzufügen").padding(.top, 8)
+                RowCard(missing) { g in guide(g) }
+            }
+            NoteTile(title: "Doppelte Trainings?", text: "Erkennt celado dieselbe Einheit zweimal, zählt sie nur einmal.")
+            SmallPrint("Die Menüs können je nach Version etwas anders heißen.")
+        }
+        .task { sources = await HealthSource.load(); loaded = true }
+    }
+
+    private static func symbol(_ s: HealthSource) -> String {
+        let n: String = s.name.lowercased()
+        return n.contains("watch") ? "applewatch" : n.contains("iphone") ? "iphone" : "link"
+    }
+
+    private func guide(_ g: Guide) -> some View {
+        let on: Bool = open == g.id
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.smooth) { open = on ? nil : g.id } } label: {
+                LineRow(title: g.id, symbol: "link") {
+                    Text(on ? "Schließen" : "Anleitung").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
                 }
             }
-            Section {
-                ForEach(missing) { g in
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(g.steps.enumerated()), id: \.offset) { i, s in
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit()
-                                    Text(s).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            if let n = g.note {
-                                Text(n).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            }
+            .buttonStyle(TilePress())
+            .accessibilityValue(on ? "Anleitung offen" : "")
+            if on {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(g.steps.enumerated()), id: \.offset) { i, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit()
+                            Text(s).fixedSize(horizontal: false, vertical: true)
                         }
-                        .font(.subheadline)
-                        .padding(.vertical, 6)
-                    } label: { Text(g.id).font(.body.weight(.semibold)) }
+                    }
+                    if let n = g.note { Text(n).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
-            } header: { Text("Was nutzt du noch?") } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("celado liest alles aus Apple Health. Schreibt deine App dorthin, erscheinen Touren, Puls und Schlaf hier von selbst.")
-                    Text("Tragen zwei Apps dieselbe Tour ein, zählt celado sie nur einmal. Die Menüs können je nach Version etwas anders heißen.")
-                }
+                .font(.subheadline)
+                .padding(.leading, 37).padding(.bottom, 16)
             }
         }
-        .listStyle(.insetGrouped)
-        .readableWidth()
-        .task { sources = await HealthSource.load() }
-        .navigationTitle("Deine Apps und Uhren")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -11,6 +11,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // Neue Ansicht ganz in SwiftUI (GlowrepNative.swift) oder die bisherige (GlowrepTabs.swift).
         // Umschalten: in der App unter Plan, oder Einstellungen → celado.
         window?.rootViewController = GlowrepMode.makeRoot()
+        window?.overrideUserInterfaceStyle = GlowLook.style   // Einstellungen: hell, dunkel oder wie das iPhone
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)

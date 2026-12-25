@@ -1370,6 +1370,7 @@ enum NowModel {
 enum NowNotes {
     nonisolated static let trainKey = "glowrep.note.train"
     nonisolated static let bedKey = "glowrep.note.bed"
+    nonisolated static let weekKey = "glowrep.note.week"   // Wochenrückblick, erst nach Einschalten
     private static let prefix = "glowrep.note."
     private static var last = Date.distantPast
 
@@ -1417,6 +1418,10 @@ enum NowNotes {
                 if let c = cache["bed"] { text = (c.0, rule.1) } else { text = await phrase(rule, label: "Abend"); cache["bed"] = text }
                 add(center, id: prefix + "bed." + GlowrepShared.day(at), title: text.0, body: i == 0 ? text.1 : rule.1, at: at)
             }
+        }
+        if UserDefaults.standard.bool(forKey: weekKey),
+           let at = cal.nextDate(after: now, matching: DateComponents(hour: 18, minute: 0, weekday: 1), matchingPolicy: .nextTime) {
+            add(center, id: prefix + "week." + GlowrepShared.day(at), title: "Deine Woche ist fertig.", body: "Der Rückblick steht auf Home.", at: at)
         }
     }
 
