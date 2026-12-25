@@ -391,7 +391,7 @@ struct TabScreen: View {
             WideSplit(wide: wide) { webTab } right: {
                 WidePane {
                     if let k = coachDetail {
-                        ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay)
+                        ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
                     } else {
                         TrendRouteView(route: trendRoute ?? .training)
                     }
@@ -1671,6 +1671,7 @@ struct WideSplit<Left: View, Right: View>: View {
 
 // Rechte Spalte: eigener Navigationsstapel, damit Detailseiten darin weiter verlinken können
 struct WidePane<C: View>: View {
+    @EnvironmentObject private var engine: GlowrepEngine
     @ViewBuilder let content: () -> C
 
     init(@ViewBuilder content: @escaping () -> C) { self.content = content }
@@ -1679,7 +1680,7 @@ struct WidePane<C: View>: View {
         NavigationStack {
             content()
                 .navigationDestination(for: CoachKind.self) { k in
-                    ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay)
+                    ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
                 }
         }
         .background(Glow.bg.ignoresSafeArea())

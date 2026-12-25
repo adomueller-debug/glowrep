@@ -30,6 +30,7 @@ struct CoachNight {
     var wakeups = 0
     var manual = false         // von Hand geschätzt (Uhr nachts nicht getragen, GlowrepSleepManual.swift)
     var quality = 3            // nur geschätzt: 1 mies … 5 super
+    var stages: [CoachStage] = []   // Verlauf der Phasen, für die Kurve der Nacht
     var wakeAnswer = 1         // nur geschätzt: 0 nie, 1 ein- bis zweimal, 2 öfter wach
     // Tagschlaf nach einer Nachtschicht: Einschlafen zwischen 5 und 15 Uhr, mindestens 2 h
     var byDay: Bool {
@@ -39,6 +40,15 @@ struct CoachNight {
     var hasStages: Bool { deep + rem + core > 0 }
     var span: Double { max(asleep, wake.timeIntervalSince(bed) / 60) }
     var efficiency: Double { span > 0 ? asleep / span : 0 }
+}
+
+// Ein Stück der Nacht in einer Phase
+struct CoachStage: Identifiable {
+    enum Kind: Int { case awake = 0, rem, core, deep }
+    let from: Date
+    let to: Date
+    let kind: Kind
+    var id: Date { from }
 }
 
 struct CoachRaw {
@@ -70,6 +80,7 @@ struct CoachFactor: Identifiable {
     let name: String
     let detail: String
     let effect: Int   // +1 hilft, 0 neutral, -1 drückt
+    var push = 0.0    // wie stark, −1…1 (Balken nach rechts oder links), gleiche Richtung wie effect
 }
 
 struct CoachScore {
@@ -80,6 +91,7 @@ struct CoachScore {
     var word = ""          // gut / mittel / niedrig
     var sub = ""           // kleine Zeile unter dem Ring
     var summary = ""
+    var driver = ""        // Erholung: was den Wert heute am meisten bewegt
     var factors: [CoachFactor] = []
     var morning: Int?                // Erholung: Wert vom Morgen, wenn der Tag ihn schon verändert hat
     var history: [CoachPoint] = []   // letzte 7 Tage (Details)
@@ -186,6 +198,7 @@ struct CoachToday {
     var feel: CoachFeel?              // Befinden heute (selbst eingetragen)
     var pause: CoachPause?            // laufende Pause (krank, verletzt, Auszeit)
     var askNight = false              // Home fragt nach der Nacht (Uhr nicht getragen), siehe CoachManual.shouldAsk
+    var sick = false                  // Infekt-Zeichen in der Nacht
     var nightMissing = false          // Nacht fehlt noch und lässt sich nachtragen (bis Mitternacht), siehe CoachManual.missing
 }
 
@@ -617,17 +630,19 @@ final class GlowrepCoach: ObservableObject {
             let m = s.endDate.timeIntervalSince(s.startDate) / 60
             n.asleep += m
             switch HKCategoryValueSleepAnalysis(rawValue: s.value) ?? .asleepUnspecified {
-            case .asleepDeep: n.deep += m
-            case .asleepREM: n.rem += m
-            case .asleepCore: n.core += m
+            case .asleepDeep: n.deep += m; n.stages.append(CoachStage(from: s.startDate, to: s.endDate, kind: .deep))
+            case .asleepREM: n.rem += m; n.stages.append(CoachStage(from: s.startDate, to: s.endDate, kind: .rem))
+            case .asleepCore: n.core += m; n.stages.append(CoachStage(from: s.startDate, to: s.endDate, kind: .core))
             default: break
             }
             if s.startDate.timeIntervalSince(end) >= 5 * 60 { n.wakeups += 1 } // Lücke ab 5 min = aufgewacht
             end = max(end, s.endDate)
         }
         n.wake = end
-        n.awake = list.filter { $0.value == HKCategoryValueSleepAnalysis.awake.rawValue && $0.startDate >= n.bed && $0.endDate <= n.wake }
-            .reduce(0) { $0 + $1.endDate.timeIntervalSince($1.startDate) / 60 }
+        let up = list.filter { $0.value == HKCategoryValueSleepAnalysis.awake.rawValue && $0.startDate >= n.bed && $0.endDate <= n.wake }
+        n.awake = up.reduce(0) { $0 + $1.endDate.timeIntervalSince($1.startDate) / 60 }
+        n.stages += up.map { CoachStage(from: $0.startDate, to: $0.endDate, kind: .awake) }
+        n.stages.sort { $0.from < $1.from }
         return n
     }
 
@@ -1045,7 +1060,7 @@ enum CoachMath {
                 f.append(CoachFactor(name: "Regelmäßigkeit", detail: (reg >= 0.8 ? "feste Schlafzeiten" : reg < 0.4 ? "Schlafzeiten schwanken stark" : "Schlafzeiten schwanken etwas") + share("Regelmäßigkeit"), effect: eff(reg)))
             }
             f.append(CoachFactor(name: "Tiefschlaf und REM", detail: "Ohne Uhr nicht messbar, zählt heute nicht", effect: 0))
-            return SleepResult(value: Int(score.rounded()), factors: f, need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
+            return SleepResult(value: Int(score.rounded()), factors: pushed(f, parts), need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
         }
         f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
         f.append(CoachFactor(name: "Schlafmangel vor dieser Nacht", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
@@ -1059,7 +1074,23 @@ enum CoachMath {
         if let reg = pts("Regelmäßigkeit") {
             f.append(CoachFactor(name: "Regelmäßigkeit", detail: (reg >= 0.8 ? "feste Schlafzeiten" : reg < 0.4 ? "Schlafzeiten schwanken stark" : "Schlafzeiten schwanken etwas") + share("Regelmäßigkeit"), effect: eff(reg)))
         }
-        return SleepResult(value: Int(score.rounded()), factors: f, need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
+        return SleepResult(value: Int(score.rounded()), factors: pushed(f, parts), need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
+    }
+
+    // Wie stark jeder Baustein den Schlafwert hebt oder senkt. Schwellen wie bei `effect` (ab 80 % hebt, unter 50 % senkt),
+    // schwere Bausteine bekommen den längeren Balken.
+    private static func pushed(_ f: [CoachFactor], _ parts: [(String, Double, Double)]) -> [CoachFactor] {
+        let part: [String: String] = ["Dauer": "Dauer", "Dauer (geschätzt)": "Dauer", "Schlafmangel vor dieser Nacht": "Schlafmangel",
+                                      "Effizienz": "Effizienz", "Wachphasen": "Wachphasen", "Tiefschlaf und REM": "Phasen",
+                                      "Regelmäßigkeit": "Regelmäßigkeit", "Wie die Nacht war": "Erholsamkeit"]
+        return f.map { x in
+            var y = x
+            guard x.effect != 0, let name = part[x.name], let p = parts.first(where: { $0.0 == name }) else { return y }
+            let weight: Double = 0.5 + 0.5 * p.1 / 40
+            let size: Double = x.effect > 0 ? 0.4 + (p.2 - 0.8) * 3 : 0.4 + (0.5 - p.2) * 1.2
+            y.push = Double(x.effect) * clamp(size, 0.2, 1) * weight
+            return y
+        }
     }
 
     // MARK: Erholung
@@ -1270,6 +1301,7 @@ enum CoachMath {
         t.acwr = load?.ratio
         let rec = recovery(raw: raw, day: day, sleepScore: sl?.value, load: load)
         t.recovery.value = rec.value
+        t.sick = rec.sick
         t.recovery.calibrating = rec.calibrating
         t.recovery.provisional = rec.missingHRV && rec.value != nil
         t.recovery.factors = rec.factors
@@ -1280,6 +1312,7 @@ enum CoachMath {
                 : v >= 67 ? "Gut erholt. Dein Nervensystem ist im Gleichgewicht, du kannst heute normal bis intensiv trainieren."
                 : v >= 34 ? "Mittel erholt. Normal trainieren geht, steigere nur, wenn sich die ersten Sätze gut anfühlen."
                 : "Wenig erholt. Dein Körper arbeitet noch an den letzten Tagen. Heute leichter trainieren oder aktiv erholen."
+            t.recovery.driver = rec.driver
             if !rec.sick && !rec.driver.isEmpty { t.recovery.summary += " " + rec.driver }
             if rec.missingHRV, t.night?.manual == true {
                 t.recovery.estimated = true
