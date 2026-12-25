@@ -4295,19 +4295,15 @@ struct ExerciseLog: View {
                 }
                 .modifier(TileBack(inset: 6))
             }
-            VStack(alignment: .leading, spacing: 6) {
-                // Kurz: „3 × 8–10 Wdh“; Dauer, Reserve (RIR) und Pause hinter ⓘ (Jonas 2026-12-08)
+            // Passt der Name der Art nicht neben die Sätze, bekommt er eine eigene Zeile, nie „…“ (Jonas 2026-12-25)
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    if let t = target {
-                        Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                        Button { showInfo = true } label: { Image(systemName: "info.circle").symbolA11y("info.circle").font(.subheadline) }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
-                            .popover(isPresented: $showInfo) {
-                                InfoLine(node: t).presentationCompactAdaptation(.popover)
-                            }
-                    }
+                    targetInfo
                     Spacer(minLength: 0)
+                    if let v = variant { variantMenu(v).fixedSize() }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    targetInfo
                     if let v = variant { variantMenu(v) }
                 }
             }
@@ -4320,6 +4316,21 @@ struct ExerciseLog: View {
         .padding(.top, 4)
     }
 
+    // Kurz: „3 × 8–10 Wdh“; Dauer, Reserve (RIR) und Pause hinter ⓘ (Jonas 2026-12-08)
+    @ViewBuilder private var targetInfo: some View {
+        if let t = target {
+            HStack(spacing: 8) {
+                Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+                Button { showInfo = true } label: { Image(systemName: "info.circle").symbolA11y("info.circle").font(.subheadline) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
+                    .popover(isPresented: $showInfo) {
+                        InfoLine(node: t).presentationCompactAdaptation(.popover)
+                    }
+            }
+        }
+    }
+
     // Gerät/Variante: Knopf öffnet eine Auswahl mit Bildern (Jonas 2026-12-08). Vorher ein Menü in der Listenzeile,
     // das nach dem Wechsel manchmal verschwand.
     private func variantMenu(_ v: UINode) -> some View {
@@ -4328,7 +4339,7 @@ struct ExerciseLog: View {
         return Button { showVariants = true } label: {
             HStack(spacing: 6) {
                 Text(v.str("label") ?? "Variante").foregroundStyle(.secondary)
-                Text(cur).lineLimit(1)
+                Text(cur).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption2.weight(.bold))
             }
             .font(.subheadline.weight(.semibold))

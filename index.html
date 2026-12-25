@@ -8284,14 +8284,31 @@ $('#shBot').addEventListener('click', e => {
 GB.ready.then(uid => { LKEY = 'gymbuch.v1.' + uid; loadLocal(); renderToday(); initSync(); setTimeout(restRestore, 600); });
 
 /* ---------- variant choice (v31) ---------- */
+// Zurück zur Art, von der schon Sätze erledigt sind: die beiden Hälften wieder zu einer Übung zusammenlegen, statt sie doppelt zu zeigen
+function varBack(key, d, idx, id) {
+  const s = S.sessions[sidFor(d, key)], cur = s && itemFor(key, idx, d), own = s && slotKey(key, idx), ex = own && own[0] === '+' ? own.slice(1) : '';
+  if (!cur || !(s.add || []).includes(ex) || doneSets(s, cur.ex).length) return false;
+  const j = dayItems(key, d).findIndex((_, i) => i !== idx && itemFor(key, i, d).ex === id); if (j < 0) return false;
+  const k = slotKey(key, j), n = itemFor(key, j, d).sets + cur.sets;
+  s.add = s.add.filter(x => x !== ex); SLOT_MAPS.forEach(f => { if (s[f]) { s[f] = Object.assign({}, s[f]); delete s[f][own]; } });
+  if (s.addAs) { s.addAs = Object.assign({}, s.addAs); delete s.addAs[ex]; }
+  if (Array.isArray(s.ord)) s.ord = s.ord.filter(x => x !== own);
+  s.nset = Object.assign({}, s.nset, { [k]: n }); s.updated = Date.now(); persist('session', sidFor(d, key));
+  SH.idx = dayItems(key, d).findIndex((_, i) => slotKey(key, i) === k); SH.draft = {}; SH.extra = 0; hcClear(); return true;
+}
 document.addEventListener('change', e => {
   const t = e.target; if (!t || !t.dataset) return;
   if (t.dataset.var) {
-    const id = t.value, key = SH.day, idx = SH.idx, d = curDate(), sid = sidFor(d, key), s = sess(sid, key, d, true), P = DAYS[key].items;
-    if (!EX[id]) return;
-    if (idx < P.length) { const sk = slotKey(key, idx); s.sw = Object.assign({}, s.sw, { [sk]: id }); persist('session', sid); hcClear(); SH.draft = {}; SH.extra = 0; renderSheet(); renderToday();
-      if (id !== P[idx].ex) toast(`${varLabel(id)}: nur heute`, 'Immer so', () => { peEdit(Pl => { const it = Pl.days[key] && Pl.days[key].items[idx]; if (it) { it.ex = id; const tr = TRACK[id] || {}; it.side = tr.side ? 1 : 0; if (it.type !== 'cardio') it.type = VT[id] || tr.type || it.type; } }); const s2 = S.sessions[sid]; if (s2 && s2.sw) { delete s2.sw[sk]; persist('session', sid); } hcClear(); renderSheet(); toast('Im Plan gespeichert'); });
-    } else { const cur = itemFor(key, idx, d).ex, j = (s.add || []).indexOf(cur); if (j < 0) return; s.add = s.add.slice(); s.add[j] = id; persist('session', sid); hcClear(); SH.draft = {}; renderSheet(); renderToday(); }
+    // Gleicher Weg wie „Tauschen“. Vorher ging der Wechsel nur bei Übungen aus dem Plan und selbst hinzugefügten: an Tagen ohne Plan
+    // (Urlaub, Heute anders, freies Training) blieben Figur, Muskeln und Hinweise bei der alten Art (Jonas 2026-12-25)
+    const id = t.value, key = SH.day, idx = SH.idx, d = curDate(), sid = sidFor(d, key), sk = slotKey(key, idx), P = DAYS[key].items, own = !isFree(key) && idx < P.length;
+    if (varBack(key, d, idx, id)) { renderSheet(); renderToday(); return; }
+    if (!EX[id] || !doSwap(key, d, idx, id)) { renderSheet(); return; }
+    // Schon Sätze erledigt: die alte Art bleibt mit ihnen stehen, weiter geht es mit der neuen direkt dahinter
+    const kept = itemFor(key, idx, d).ex !== id;
+    if (kept) SH.idx = dayItems(key, d).findIndex((_, i) => itemFor(key, i, d).ex === id);
+    renderSheet(); renderToday();
+    if (own && !kept && id !== P[idx].ex) toast(`${varLabel(id)}: nur heute`, 'Immer so', () => { peEdit(Pl => { const it = Pl.days[key] && Pl.days[key].items[idx]; if (it) { it.ex = id; const tr = TRACK[id] || {}; it.side = tr.side ? 1 : 0; if (it.type !== 'cardio') it.type = VT[id] || tr.type || it.type; } }); const s2 = S.sessions[sid]; if (s2 && s2.sw) { delete s2.sw[sk]; persist('session', sid); } hcClear(); renderSheet(); toast('Im Plan gespeichert'); });
     return;
   }
   if (t.dataset.pevar) { const [k, i] = t.dataset.pevar.split(':'), id = t.value; if (!EX[id]) return; peEdit(Pl => { const it = Pl.days[k] && Pl.days[k].items[+i]; if (!it) return; it.ex = id; const tr = TRACK[id] || {}; it.side = tr.side ? 1 : 0; if (it.type !== 'cardio') it.type = VT[id] || tr.type || it.type; }); }
@@ -10289,7 +10306,7 @@ function keyPose(spec, c) { // c in [0,1] along A -> (M) -> B
 function timeline(spec, t) {
   spec = norm(spec);
   const mode = spec.mode || 'pp';
-  if (mode === 'loop') { const per = spec.per || 1.2, f = (t % per) / per, r = spec.fn(f); return { pose: r.pose, c: r.c, ph: 'con', rep: Math.floor(t / (per * 3)) }; }
+  if (mode === 'loop') { const per = spec.per || 1.2, f = (t % per) / per, r = spec.fn(f); return { pose: r.pose, c: r.c, ph: r.ph || 'con', rep: Math.floor(t / (per * 3)) }; }
   if (mode === 'iso') { const br = .5 + .5 * Math.sin(t * 2.2); return { pose: keyPose(spec, br), c: .8 + .2 * br, ph: 'hold', rep: Math.floor(t / 6) }; }
   if (mode === 'seq') {
     const K = spec.K, seg = spec.seg || 1.4, hold = .5, n = K.length, tot = n * (seg + hold), s = t % tot, i = Math.floor(s / (seg + hold)), r = s - i * (seg + hold);
@@ -10533,7 +10550,7 @@ const DYN = {
   landmine(G, o) { // o.mid: hands hold the bar between them (V-handle); o.pl: plate offset along the bar from the hands (+ = beyond the hands)
     const P = V3(...o.p), b = mesh(CYL, MAT.chrome, G), pl = cylAt(G, MAT.plate, [0, 0, 0], o.pr || .2, .05, null, CYL8), vh = o.mid ? boxAt(G, MAT.chrome, [0, 0, 0], [.03, .03, .16]) : null;
     return R => { if (o.mid) { gripPoint(R, 1, _g2); gripPoint(R, -1, _g3); _g1.copy(_g2).add(_g3).multiplyScalar(.5); _g1.y += .03; } else gripPoint(R, o.s || 1, _g1);
-      const d = _g2.copy(_g1).sub(P).normalize(); const e = _g3.copy(_g1).addScaledVector(d, (o.pl || 0) + .14); stick(b, P, e, .02); pl.position.copy(_g1).addScaledVector(d, o.pl ?? -.25); pl.quaternion.setFromUnitVectors(_up, d);
+      const d = _g2.copy(_g1).sub(P).normalize(); const e = _g3.copy(_g1).addScaledVector(d, Math.max(.07, (o.pl || 0) + .14)); stick(b, P, e, .02); pl.position.copy(_g1).addScaledVector(d, o.pl ?? -.25); pl.quaternion.setFromUnitVectors(_up, d);
       if (vh) { vh.position.copy(_g1); vh.position.y -= .03; vh.lookAt(_g1.x + d.x, vh.position.y, _g1.z + d.z); } }; },
   beltw(G, o) { // belt squat: chain from the front of the belt straight down to a hanging plate
     const ln = mesh(CYL8, MAT.chrome, G), pl = cylAt(G, MAT.plate, [0, 0, 0], .2, .05, null, CYL8);
@@ -10560,6 +10577,21 @@ const DYN = {
   footplate(G, o = {}) { const g = grp(G); boxAt(g, MAT.dark, [0, 0, 0], [.6, .55, .05]); // o.one: only the right foot pushes (single-leg press)
     return R => { R.leg[1].foot.localToWorld(_g1.set(0, -.07, -.05)); R.leg[-1].foot.localToWorld(_g2.set(0, -.07, -.05)); if (o.one) { _g1.x = 0; _g2.copy(_g1); } g.position.copy(_g1).add(_g2).multiplyScalar(.5); g.rotation.set(-PI / 4 + PI / 2, 0, 0); g.position.y -= .02; g.position.z -= .02; }; },
   seatUnder(G) { const g = boxAt(G, MAT.pad, [0, 0, 0], [.3, .06, .32]); return R => { R.pelvis.getWorldPosition(_g1); g.position.set(0, .26, _g1.z + .02); }; },
+  lever(G, o) { // machine arm(s) from a fixed pivot o.piv (right side, mirrored) to 'hand' | 'foot' | 'shin' | a bone point ['chest'|'pelvis', x, y, z]; o.ext: runs on beyond the joint; o.one: right side only
+    const sides = o.one ? [1] : [1, -1], rods = sides.map(s => { cylAt(G, MAT.chrome, [s * o.piv[0], o.piv[1], o.piv[2]], .04, .05, [0, 0, PI / 2]); return mesh(CYL8, MAT.dark, G); }), P = V3(), E = V3();
+    return R => sides.forEach((s, i) => { P.set(s * o.piv[0], o.piv[1], o.piv[2]);
+      if (o.to === 'hand') gripPoint(R, s, E); else if (o.to === 'foot') R.leg[s].foot.localToWorld(E.set(0, -.08, -.05)); else if (o.to === 'shin') R.leg[s].knee.localToWorld(E.set(0, -.1, .07)); else { const [b, x, y, z] = o.to; R[b].localToWorld(E.set(s * x, y, z)); }
+      if (o.side != null) { E.x = s * o.side; } if (o.ext) E.addScaledVector(_g3.copy(E).sub(P).normalize(), o.ext);
+      stick(rods[i], P, E, o.r || .022); }); },
+  kneePad(G, o) { // assisted pull-up / dip: padded platform under both shins, on an arm to the weight column in front
+    const pad = boxAt(G, MAT.pad, [0, 0, 0], [.42, .07, .4]), arm = mesh(CYL8, MAT.dark, G);
+    return R => { R.leg[1].knee.getWorldPosition(_g1); R.leg[-1].knee.getWorldPosition(_g2); _g1.add(_g2).multiplyScalar(.5); pad.position.set(0, _g1.y - .1, _g1.z + .16); stick(arm, _g2.set(0, _g1.y - .15, _g1.z + .2), _g3.set(0, _g1.y - .15, o.z ?? -.55), .03); }; },
+  footPad(G, o) { // roller / plate behind one foot (glute kickback machine)
+    const b = boxAt(G, MAT.pad, [0, 0, 0], [.2, .26, .05]);
+    return R => { R.leg[o.s || 1].foot.localToWorld(b.position.set(0, -.09, -.05)); R.leg[o.s || 1].foot.getWorldQuaternion(b.quaternion); b.rotateX(PI / 2); }; },
+  steps(G, o) { // stair climber: treads travel down and back; phase from the pose (stp 0..1 = one tread)
+    const N = 5, tr = Array.from({ length: N }, () => boxAt(G, MAT.dark, [0, 0, 0], [.5, .05, o.run]));
+    return (R, X) => { const f = (X.pose && X.pose.stp) || 0; tr.forEach((b, i) => { const k = i - 2 - f; b.position.set(0, o.y + k * o.rise, o.z - k * o.run); b.visible = b.position.y > .05; }); }; },
   boneBox(G, o) { const m = boxAt(G, MAT.pad, [0, 0, 0], o.s);
     return R => { const b = o.bone === 'chest' ? R.chest : o.bone === 'pelvis' ? R.pelvis : R.lumbar; b.localToWorld(m.position.set(...o.off)); b.getWorldQuaternion(m.quaternion); }; },
   mach(G, o) { // selectorized machine: weight-stack column + a lever per side from a fixed pivot (o.piv, right side, mirrored) to the hand handle or an arm pad
@@ -10758,7 +10790,7 @@ const MOT = {
     pr: [['box', { at: [-.1, .7], size: [.45, .44, .34] }], DBS], cam: [2.0, .1], con: 'BA', lb: ['Hochdrücken', 'Senkrecht runter'] },
   stepup: { A: ST(H2(.3, -.07, -.01, 'p'), E2(.2, 0, 1), GA_NEU, { p: [0, .9, .12], fR: [.12, .53, -.3], fL: [-.12, .08, .2] }, K2(.1, 0, -1)), M: { p: [0, 1.12, -.12], fL: [-.12, .3, -.02] }, B: { p: [0, 1.36, -.25], fL: [-.12, .54, -.28] },
     pr: [['box', { at: [0, -.32], size: [.5, .45, .42] }], DBS], cam: [2.0, .1], lb: ['Hochsteigen', 'Langsam absteigen'] },
-  latlunge: { A: ST({ fR: [.15, .08, 0], fL: [-.15, .08, 0] }, H2(.05, .02, -.28, 'c'), E2(.3, -1, 0), K2(.2, 0, -1)), B: { p: [.32, .52, .15], r: [.45, 0, 0], fR: [.62, .08, 0], fyR: -.2 },
+  latlunge: { A: ST({ fR: [.15, .08, 0], fL: [-.15, .08, 0] }, H2(.05, .02, -.28, 'c'), E2(.3, -1, 0), K2(.2, 0, -1)), B: { p: [.55, .52, .17], r: [.5, 0, 0], fR: [.8, .08, 0], fyR: -.2 },
     cam: [3.14, .15], con: 'BA', lb: ['Zurückdrücken', 'Zur Seite und runter'] },
   calf: { A: ST({ p: [0, 1.04, .02], fR: [.12, .2, .04], fL: [-.12, .2, .04], tR: -.45, tL: -.45 }), B: { p: [0, 1.14, .02], fR: [.12, .3, .04], fL: [-.12, .3, .04], tR: .55, tL: .55 },
     pr: [['box', { at: [0, -.07], size: [.6, .12, .2] }], ['db', { s: 1 }]], cam: [1.9, .05], h1: .5, h2: 1, lb: ['Hochdrücken', 'Unten dehnen'] },
@@ -10855,10 +10887,10 @@ const LATPULL_V2 = {
 MOT.latpull = LATPULL_V2;
 // variants that reuse a technique
 Object.assign(MOT, {
-  latpullmach: MOT.latpull, assistpull: MOT.pullup, chinup: O(MOT.pullup, { A: O(MOT.pullup.A, H2(.2, 2.2, 0)) }), seatedrow: MOT.cablerow, bike: MOT.erg, gobletslow: O(MOT.gobletsq, { te: 3 }),
+  chinup: O(MOT.pullup, { A: O(MOT.pullup.A, H2(.2, 2.2, 0)) }), seatedrow: MOT.cablerow, bike: MOT.erg, gobletslow: O(MOT.gobletsq, { te: 3 }),
   // hammer curl: neutral grip (palms face each other, thumbs up), handle stays vertical-ish along the forearm's plane: knuckle line turns with the forearm angle a -> [0, -sin a, cos a]
   hammer: O(MOT.curl, { A: O(MOT.curl.A, { ga: [0, -Math.sin(.2), Math.cos(.2)] }), M: O(MOT.curl.M, { ga: [0, -Math.sin(1.4), Math.cos(1.4)] }), B: O(MOT.curl.B, { ga: [0, -Math.sin(2.3), Math.cos(2.3)] }) }), ropepush: O(MOT.pushdown, { pr: [['tower', { p: [0, 2.05, -.45], back: -.1 }], ['cable', { p: [0, 2.05, -.45], h: 'rope' }]] }),
-  smithincline: O(MOT.bbincline, { pr: [['incline', { h: .47, ang: 35, back: .85 }], BAR, ['smith', { z: .15 }]] }), glutemach: O(MOT.hipthrust, { pr: [['box', { at: [0, .5], size: [1.1, .44, .32] }], ['bar', { plates: 0 }]] }),
+  smithincline: O(MOT.bbincline, { pr: [['incline', { h: .47, ang: 35, back: .85 }], BAR, ['smith', { z: .15 }]] }),
 });
 
 /* ---------- muscle activation per exercise: peak load 0..1 (main ~1, helpers lower; anything not listed stays grey) ---------- */
@@ -10871,7 +10903,7 @@ actG(['csrow', 'dbrow', 'cablerow1', 'cablerow', 'rowmach', 'seatedrow', 'tbarro
 actG(['dbbench', 'bbbench', 'chestpress'], { chest: 1, delt: .6, tri: .55 });
 actG(['pecdeck', 'cablefly', 'dbfly'], { chest: 1, delt: .4, bi: .15 });
 actG(['pushup'], { chest: 1, tri: .55, delt: .5, abs: .35 });
-actG(['dips'], { chest: .8, tri: 1, delt: .5 });
+actG(['dips'], { chest: 1, tri: .75, delt: .5 });
 actG(['incline', 'inclinemach', 'bbincline', 'smithincline'], { chest: 1, delt: .7, tri: .5 });
 actG(['dbohp', 'shouldermach', 'arnold', 'landmine'], { delt: 1, tri: .6, upback: .35, abs: .2 });
 actG(['latraise', 'cablelat', 'latraisemach'], { delt: 1, upback: .3 });
@@ -10904,8 +10936,8 @@ actG(['kneewall', 'calfstretch'], { calf: .4 });
 actG(['hipflexor'], { quad: .35, glute: .3, abs: .2 });
 actG(['ninety'], { glute: .5, adduct: .35 });
 actG(['openbook'], { upback: .45, oblique: .35, chest: .2 });
-actG(['erg', 'rower'], { lat: .8, quad: .9, upback: .7, glute: .6, bi: .4, ham: .3 });
-actG(['bike', 'crosstrainer'], { quad: .9, glute: .5, calf: .4, ham: .3 });
+actG(['rower'], { lat: .8, quad: .9, upback: .7, glute: .6, bi: .4, ham: .3 });
+actG(['erg', 'bike', 'crosstrainer'], { quad: .9, glute: .5, calf: .4, ham: .3 });
 actG(['stepper'], { glute: .8, quad: .8, calf: .5 });
 actG(['treadincline'], { glute: .7, calf: .7, quad: .6, ham: .4 });
 actG(['sled'], { quad: 1, glute: .9, calf: .6, ham: .3 });
@@ -10922,7 +10954,7 @@ Object.assign(MOT, {
     B: { p: sidePlank(1.36, [-.56, .33, 0]), r: [0, 0, 1.36] }, pr: [['mat', { w: 1.9, l: .7, at: [.2, 0] }]], cam: [3.14, .15], lb: ['Halten', ''] },
   bridge: { A: { p: [0, .1, -.1], r: [-PI / 2, 0, 0], hd: .1, fR: [.14, .08, -.45], kR: [.15, 1, -.3], fL: [-.14, .08, -.45], kL: [-.15, 1, -.3], hR: [.32, .04, .1], hL: [-.32, .04, .1] },
     B: { p: [0, .35, -.04], r: [-2.07, 0, 0] }, pr: [['mat', { l: 1.8, at: [0, 0] }]], cam: [1.9, .2], lb: ['Becken hoch', 'Langsam senken'] },
-  catcamel: { A: QUAD({ p: [0, .62, .02], sp: [.3, 0, 0], hd: .35 }), B: { sp: [-.25, 0, 0], hd: -.3 }, pr: [['mat', { l: 1.6, at: [0, 0] }]], cam: [1.75, .2], tc: 1.8, te: 1.8, lb: ['Rund machen', 'Durchhängen lassen'] },
+  catcamel: { A: QUAD({ p: [0, .58, .02], r: [PI / 2 + .14, 0, 0], sp: [-.3, 0, 0], hd: -.3 }), B: { p: [0, .63, .02], r: [PI / 2 - .2, 0, 0], sp: [.42, 0, 0], hd: .35 }, pr: [['mat', { l: 1.6, at: [0, 0] }]], cam: [1.75, .2], tc: 1.8, te: 1.8, lb: ['Rund machen', 'Durchhängen lassen'] },
   birddog: { mode: 'alt', A: QUAD({}), B: { hR: [.15, .62, -1.05], eR: [.2, -1, 0], fL: [-.12, .62, .95], kL: [0, -1, 0], tL: 1 }, C: { hL: [-.15, .62, -1.05], eL: [-.2, -1, 0], fR: [.12, .62, .95], kR: [0, -1, 0], tR: 1 },
     pr: [['mat', { l: 1.6, at: [0, 0] }]], cam: [1.75, .2], h1: 1, lb: ['Arm und Bein strecken', 'Zurück'] },
   curlup: { mode: 'iso', A: { p: [0, .14, 0], r: [-PI / 2, 0, 0], hd: .05, fR: [.14, .08, -.45], kR: [.15, 1, -.3], fL: [-.12, .07, -.85], kL: [0, 1, 0], hR: [.12, .06, -.2, 'p'], hL: [-.12, .06, -.2, 'p'], eR: [.8, .3, 0], eL: [-.8, .3, 0] },
@@ -10972,7 +11004,7 @@ Object.assign(MOT, {
 actG(['sideadd'], { adduct: 1, oblique: .4 }); actG(['clamshell', 'abdiso'], { glute: 1 }); actG(['sidehip', 'hiphike'], { glute: 1, oblique: .3 });
 actG(['sideplank'], { oblique: 1, abs: .6, glute: .4, delt: .3 }); actG(['bridge'], { glute: 1, ham: .45, abs: .2 }); actG(['catcamel'], { erector: .5, abs: .5 });
 actG(['birddog'], { erector: .8, glute: .8, rdelt: .4, abs: .4 }); actG(['curlup'], { abs: 1, oblique: .4 }); actG(['wallsit'], { quad: 1, glute: .5 }); actG(['slr'], { quad: 1, abs: .3 });
-actG(['tke'], { quad: 1 }); actG(['stepdown'], { quad: 1, glute: .8, calf: .2 }); actG(['bandwalk'], { glute: 1, quad: .4 }); actG(['wallslide'], { ltrap: .8, upback: .7, delt: .5 });
+actG(['tke'], { quad: 1 }); actG(['stepdown'], { quad: 1, glute: .8, calf: .2 }); actG(['bandwalk'], { glute: 1, quad: .4 }); actG(['wallslide'], { ltrap: .8, upback: .7, delt: .5, rdelt: .4 });
 actG(['extrot'], { rdelt: 1, upback: .5 }); actG(['pullapart'], { rdelt: 1, upback: .9, ltrap: .6 }); actG(['calfiso', 'heeldrop'], { calf: 1 }); actG(['extender'], { ham: 1, quad: .3 });
 actG(['nordic'], { ham: 1, glute: .4, calf: .3 }); actG(['balance'], { glute: .7, calf: .7, quad: .4 }); actG(['starex'], { glute: .9, quad: .8, calf: .5 });
 /* REHA-END */
@@ -11002,7 +11034,7 @@ Object.assign(MOT, {
   dbpullover: { A: SUP(H2(.05, 1.12, .32), E2(.6, -.2, .6)), B: H2(.05, .58, 1.02), pr: [['bench', { h: .47, len: 1.2, z0: -.45 }], ['goblet', {}]], cam: [1.5, .35], con: 'BA', te: 2.2, lb: ['Über die Brust ziehen', 'Langsam hinter den Kopf'] },
   inclinepush: { A: O({ p: [0, .74, -.08], r: [.95, 0, 0], hd: .2 }, F2(.1, .12, .72), K2(0, -1, 0), { foR: 'free', foL: 'free', tR: 1.3, tL: 1.3 }, H2(.3, .47, -.74), E2(.7, 1, .5)), B: { p: [0, .6, -.16], r: [1.1, 0, 0] },
     pr: [['box', { at: [0, -.74], size: [1.0, .45, .32] }]], cam: [1.9, .25], con: 'BA', lb: ['Hochdrücken', 'Langsam ablassen'] },
-  declinepush: { A: O({ p: [0, .6, -.02], r: [1.78, 0, 0], hd: .2 }, F2(.1, .5, .78), K2(0, -1, 0), { foR: 'free', foL: 'free', tR: 1.4, tL: 1.4 }, H2(.3, .05, -.56), E2(.7, 1, .5)), B: { p: [0, .46, -.1], r: [1.86, 0, 0] },
+  declinepush: { A: O({ p: [0, .56, -.08], r: [1.51, 0, 0], hd: .1 }, F2(.1, .5, .78), K2(0, -1, 0), { foR: 'free', foL: 'free', tR: 1.4, tL: 1.4 }, H2(.3, .05, -.62), E2(.7, 1, .5)), B: { p: [0, .38, -.07], r: [1.73, 0, 0] },
     pr: [['box', { at: [0, .8], size: [.8, .45, .35] }], ['mat', { l: 1.2, at: [0, -.4] }]], cam: [1.9, .25], con: 'BA', lb: ['Hochdrücken', 'Langsam ablassen'] },
   kneepush: { A: O({ p: [0, .4, .02], r: [1.18, 0, 0], hd: .25 }, F2(.1, .3, .62), K2(0, -1, .1), { foR: 'free', foL: 'free', tR: 1.2, tL: 1.2 }, H2(.3, .05, -.5), E2(.7, 1, .5)), B: { p: [0, .25, -.02], r: [1.42, 0, 0] },
     pr: [['mat', { l: 1.9, at: [0, .05] }]], cam: [1.9, .25], con: 'BA', lb: ['Hochdrücken', 'Langsam ablassen'] },
@@ -11082,7 +11114,7 @@ Object.assign(MOT, {
   curtsy: O(MOT.lunge, { B: O(MOT.lunge.B, { fL: [.2, .12, .44], r: [.08, .15, 0] }) }),
   cossack: O(MOT.latlunge, { A: O(MOT.latlunge.A, F2(.36, .08, 0), H2(.05, .1, -.38, 'c')), B: O(MOT.latlunge.B, { p: [.4, .42, .12], fR: [.66, .08, 0], fL: [-.36, .08, 0], tL: -.5, foL: 'g' }) }),
   boxjump: { mode: 'seq', seg: .55, K: [O(ST(H2(.26, .92, .05), E2(.8, -.3, .5)), { c: 0 }), { p: [0, .68, .16], r: [.5, 0, 0], hR: [.26, .72, .25], hL: [-.26, .72, .25], c: .7 }, { p: [0, 1.35, -.3], r: [.1, 0, 0], fR: [.13, .75, -.38], fL: [-.13, .75, -.38], foR: 'free', foL: 'free', tR: .5, tL: .5, hR: [.26, 1.45, -.6], hL: [-.26, 1.45, -.6], c: 1 },
-    { p: [0, 1.05, -.42], r: [.45, 0, 0], fR: [.13, .53, -.55], fL: [-.13, .53, -.55], foR: 'g', foL: 'g', tR: 0, tL: 0, hR: [.26, 1.15, -.75], hL: [-.26, 1.15, -.75], c: .6 }, { p: [0, 1.38, -.55], r: [0, 0, 0], hR: [.26, 1.36, -.52], hL: [-.26, 1.36, -.52], c: .2 },
+    { p: [0, 1.05, -.42], r: [.45, 0, 0], fR: [.13, .53, -.55], fL: [-.13, .53, -.55], foR: 'g', foL: 'g', tR: 0, tL: 0, hR: [.26, 1.15, -.75], hL: [-.26, 1.15, -.75], c: .6 }, { p: [0, 1.38, -.55], r: [0, 0, 0], fR: [.13, .53, -.55], fL: [-.13, .53, -.55], hR: [.26, 1.36, -.52], hL: [-.26, 1.36, -.52], c: .2 },
     { p: [0, 1.1, -.25], r: [.05, 0, 0], fR: [.13, .53, -.55], fL: [-.13, .1, 0], foL: 'free', c: 0 }].map((k, i, a) => i ? O(a[0], k) : k), pr: [['box', { at: [0, -.6], size: [.6, .45, .45] }]], cam: [1.75, .1], lb: ['Springen, weich landen', ''] },
   adductcable: { A: ST({ fR: [.12, .08, 0], fL: [-.36, .14, -.02], foL: 'free', kL: [0, 0, -1], hL: [-.62, 1.2, -.05], eL: [-.4, -1, .3], hR: [.2, .12, -.02, 'p'], eR: [.6, 0, .3] }), B: { fL: [.1, .14, -.16] },
     pr: [['tower', { p: [-.95, .12, 0] }], ['cable', { p: [-.95, .12, 0], foot: -1 }]], cam: [3.0, .15], lb: ['Bein heranziehen', 'Langsam zurück'] },
@@ -11109,7 +11141,7 @@ Object.assign(MOT, {
   /* core */
   crunch: { A: FLOOR(TEMPLE), B: { sp: [.55, 0, 0], hd: .1 }, pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .3], lb: ['Schultern einrollen', 'Langsam zurück'] },
   situp: { A: FLOOR(H2(.1, .2, -.17, 'c'), E2(.6, -1, -.3)), M: { r: [-1.1, 0, 0], sp: [.45, 0, 0] }, B: { r: [-.35, 0, 0], sp: [.15, 0, 0] }, pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .2], lb: ['Aufrollen', 'Kontrolliert ablegen'] },
-  revcrunch: { A: { p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: .05, fR: [.1, -.45, -.44, 'p'], fL: [-.1, -.45, -.44, 'p'], kR: [0, -1, -.3], kL: [0, -1, -.3], foR: 'free', foL: 'free', hR: [.3, .03, .15], hL: [-.3, .03, .15], eR: [.5, .2, 0], eL: [-.5, .2, 0] }, B: { p: [0, .2, .06], r: [-PI / 2 - .7, 0, 0] },
+  revcrunch: { A: { p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: .05, fR: [.1, -.45, -.44, 'p'], fL: [-.1, -.45, -.44, 'p'], kR: [0, -1, -.3], kL: [0, -1, -.3], foR: 'free', foL: 'free', hR: [.3, .03, .15], hL: [-.3, .03, .15], eR: [.5, .2, 0], eL: [-.5, .2, 0] }, B: { p: [0, .3, .04], r: [-PI / 2 - .75, 0, 0], sp: [.62, 0, 0], hd: .05 },
     pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .3], lb: ['Becken einrollen', 'Langsam senken'] },
   legraise: { A: { p: [0, .12, 0], r: [-PI / 2, 0, 0], hd: .05, fR: legInP(.1, .02), fL: legInP(-.1, .02), kR: [0, 1, 0], kL: [0, 1, 0], foR: 'free', foL: 'free', hR: [.24, .03, -.02], hL: [-.24, .03, -.02], eR: [.4, .2, 0], eL: [-.4, .2, 0] }, M: { fR: legInP(.1, .8), fL: legInP(-.1, .8) }, B: { fR: legInP(.1, 1.5), fL: legInP(-.1, 1.5) },
     pr: [['mat', { l: 1.9, at: [0, .2] }]], cam: [1.7, .3], lb: ['Beine heben', 'Langsam senken'] },
@@ -11149,7 +11181,7 @@ Object.assign(MOT, {
     pr: [['cable', { p: [.15, .08, -2.6], to: 1, r: .02 }], ['cable', { p: [-.15, .08, -2.6], to: -1, r: .02 }]], cam: [2.3, .15], lb: ['Seile schlagen', ''] },
   run: { mode: 'loop', per: .72, fn: f => ({ pose: walkPose(f, { stride: .42, lift: .26, lean: .1, y0: .155, hip: .9, slope: .12, hands: ph => ({ hR: [.2, 1.06 + .05 * Math.cos(ph), -.08 - .2 * Math.cos(ph)], hL: [-.2, 1.06 - .05 * Math.cos(ph), -.08 + .2 * Math.cos(ph)], eR: [.2, -.2, 1], eL: [-.2, -.2, 1] }) }), c: .75 }), pr: [['treadmill', { ang: 2 }]], cam: [1.75, .1], lb: ['Locker laufen', ''] },
   airbike: { mode: 'loop', per: .9, fn: f => { const r = MOT.erg.fn(f), ph = 2 * PI * f; r.pose.hR = [.24, 1.1, -.4 - .13 * Math.cos(ph)]; r.pose.hL = [-.24, 1.1, -.4 + .13 * Math.cos(ph)]; return r; },
-    pr: [['bike', { c: [0, .33, -.26], s: [0, .95, .14], b: [0, 1.06, -.45] }], ['pedals', {}]], cam: [2.0, .1], lb: ['Arme und Beine zusammen', ''] },
+    pr: [['bike', { c: [0, .33, -.26], s: [0, .95, .14], b: [0, 1.06, -.45] }], ['pedals', {}], ['lever', { piv: [.24, .45, -.42], to: 'hand', ext: .05 }]], cam: [2.0, .1], lb: ['Arme und Beine zusammen', ''] },
   skierg: { A: ST({ p: [0, .93, .02] }, F2(.15, .08, 0), K2(.15, 0, -1), H2(.22, 1.95, -.38), E2(.4, -.6, .5), GA_NEU_UP), M: O({ p: [0, .9, .06], r: [.3, 0, 0] }, H2(.22, 1.3, -.55), E2(.4, -1, .3)), B: O({ p: [0, .84, .14], r: [.6, 0, 0] }, H2(.22, .82, .06), E2(.3, 0, 1)),
     pr: [['frame', { z: -.6, w: .5, h: 2.3 }], ['cable', { p: [.2, 2.2, -.6], to: 1, h: 'd' }], ['cable', { p: [-.2, 2.2, -.6], to: -1, h: 'd' }]], cam: [1.8, .1], tc: .6, te: .9, h1: .05, h2: .1, lb: ['Kraftvoll runterziehen', 'Hoch strecken'] },
   sledpull: { mode: 'loop', per: 1.1, fn: f => ({ pose: walkPose(1 - f, { lean: -.15, hip: .84, stride: .22, hands: () => O(H2(.14, 1.0, -.42), E2(.3, -1, .4), { ga: [0, 1, 0] }) }), c: .8 }),
@@ -11195,6 +11227,42 @@ Object.assign(MOT, {
   kbgoblet: KBV(MOT.gobletsq), kbsumo: KBV(MOT.sumosq), kblunge: KBV(MOT.lunge), kbthruster: KBV(MOT.thruster), kbrow: KBV(MOT.dbrow),
   kbpress: KBV(MOT.dbohp), kbfloor: KBV(MOT.floorpress), kbcurl: KBV(MOT.curl), kbrussian: KBV(MOT.russian),
 });
+/* ---------- own figures for machine variants (2026-12-25): a variant must look like its own exercise, never borrow the picture of another one ---------- */
+const KNEEL = (y, z) => O(F2(.09, y - .42, z + .42), K2(0, -1, -.3), { foR: 'free', foL: 'free', tR: 1.4, tL: 1.4 }); // shins flat on the assistance pad, y/z = pelvis
+const lp = (a, b, u) => a + (b - a) * clamp(u, 0, 1);
+Object.assign(MOT, {
+  latpullmach: O(MOT.latpull, { A: O(MOT.latpull.A, H2(.3, 1.62, -.06), E2(.7, -.3, .1), GA_NEU_UP), KP: MOT.latpull.KP.map(([k, d]) => [k, d.hR ? O(d, H2(.3, d.hR[1], d.hR[2] - .06), k > .5 ? E2(.4, -1.2, .4) : E2(.7, -.4, .1)) : d]),
+    pr: [['seat', { at: [0, .02], h: .5 }], ['roller', { c: [0, .72, -.3], r: .055, w: .46 }], ['mach', { piv: [.3, 1.95, -.9], stack: [0, -.95], ch: 2.0, stackDz: -.14 }]] }),
+  assistpull: O(MOT.pullup, { A: O(MOT.pullup.A, KNEEL(1.17, .02), { hR: [.36, 2.2, 0], hL: [-.36, 2.2, 0] }), B: O(MOT.pullup.B, KNEEL(1.48, .08)), pr: [['pullbar', { y: 2.25 }], ['kneePad', { z: -.62 }], ['stack', { at: [0, -.72], h: 2.0 }]] }),
+  assistdip: O(MOT.dips, { A: O(MOT.dips.A, KNEEL(1.25, .07)), B: O(MOT.dips.B, KNEEL(.96, .12)), pr: [['dipbars', { y: 1.15 }], ['kneePad', { z: -.62 }], ['stack', { at: [0, -.72], h: 1.7 }]] }),
+  sealrow: { A: O({ p: [0, .98, .36], r: [PI / 2, 0, 0], hd: -.1 }, F2(.1, .95, 1.2), K2(0, -1, 0), { foR: 'free', foL: 'free', tR: 1.4, tL: 1.4 }, H2(.27, .45, -.17), E2(.4, .2, 1), GA_NEU), B: O(H2(.29, .86, .06), E2(.4, 1, .5)),
+    pr: [['bench', { h: .86, len: 1.55, w: .3, z0: -.38 }], DBS], cam: [2.1, .15], lb: ['Zur Hüfte ziehen', 'Langsam ablassen'] },
+  curlmach: O(MOT.preacher, { pr: [['seat', { at: [0, .05] }], ['pad', { c: [0, .82, -.3], rot: [-.75, 0, 0], s: [.42, .3, .06], post: 1 }], ['mach', { piv: [.36, .86, -.27], stack: [0, -.95], ch: 1.4, stackDz: -.14 }]], A: O(MOT.preacher.A, { gp: undefined }, GA_SUP), B: O(MOT.preacher.B, { ga: [-1, 0, 0] }) }),
+  trimach: { A: SEAT({ p: [0, .56, .05], r: [.12, 0, 0] }, H2(.2, 1.23, -.22), E2(.15, -.5, -1), { ga: [0, 0, 1] }), M: O(H2(.2, 1.15, -.5), E2(.15, -.8, -.6)), B: O(H2(.2, .86, -.55), E2(.15, -.8, .3)),
+    pr: [['seat', { at: [0, .05], back: 4 }], ['pad', { c: [0, .88, -.24], rot: [-.35, 0, 0], s: [.46, .06, .26], post: 1 }], ['mach', { piv: [.36, .98, -.29], stack: [0, -.95], ch: 1.5, stackDz: -.14 }]], cam: [2.1, .15], lb: ['Arme strecken', 'Langsam zurück'] },
+  pendulumsq: { A: O({ p: [0, .97, .2], r: [-.3, 0, 0] }, F2(.15, .14, -.12), K2(.3, .2, -1), H2(.28, .26, -.02, 'c'), E2(.4, -1, .3), { foR: 'g', foL: 'g', fpR: -.3, fpL: -.3 }), M: { p: [0, .72, .34], r: [-.16, 0, 0] }, B: { p: [0, .5, .42], r: [.06, 0, 0] },
+    pr: [['boneBox', { bone: 'chest', off: [0, .05, .2], s: [.42, .75, .06] }], ['pad', { c: [0, .07, -.12], rot: [-.3, 0, 0], s: [.6, .04, .5] }], ['lever', { piv: [.34, 1.75, -.72], to: ['chest', .2, .2, .22], side: .34, r: .028 }], ['frame', { z: -.78, w: .72, h: 1.78 }]], cam: [2.0, .15], con: 'BA', lb: ['Hochdrücken', 'Langsam runter'] },
+  hackslide: O(MOT.smithsquat, { A: O(MOT.smithsquat.A, { p: [0, .84, .08], r: [-.04, 0, 0] }, F2(.16, .08, -.28)), B: { p: [0, .44, .1], r: [.02, 0, 0] }, pr: [BAR, ['smith', { z: .24 }]] }),
+  kickbackmach: { A: ST({ p: [0, .92, .08], r: [.75, 0, 0], hd: -.1, fL: [-.1, .08, .02], fR: [.12, .34, .06], kR: [0, .2, -1], foR: 'free', tR: -.1 }, H2(.2, 1.02, -.62), E2(.4, -1, .3)), B: { fR: [.12, .62, .82], kR: [0, -1, 0], tR: -.1 },
+    pr: [['boneBox', { bone: 'chest', off: [0, .04, -.17], s: [.36, .4, .07] }], ['frame', { z: -.64, w: .46, h: 1.02 }], ['footPad', { s: 1 }], ['lever', { piv: [.32, .92, .06], to: 'foot', one: 1 }], ['stack', { at: [-.6, -.3], h: 1.4 }]], cam: [1.8, .1], lb: ['Bein nach hinten oben', 'Langsam zurück'] },
+  glutemach: O(MOT.hipthrust, { pr: [['box', { at: [0, .5], size: [1.1, .44, .32] }], ['boneBox', { bone: 'pelvis', off: [0, .02, -.17], s: [.46, .14, .1] }], ['lever', { piv: [.42, .5, .45], to: ['pelvis', .42, .02, -.17], side: .42, r: .026 }], ['stack', { at: [-.8, .5], h: 1.3 }]] }),
+  backextmach: O(MOT.backextmach, { pr: [['seat', { at: [0, .06] }], ['boneBox', { bone: 'chest', off: [0, .26, .18], s: [.4, .22, .08] }], ['lever', { piv: [.3, .56, .1], to: ['chest', .3, .26, .2], side: .3 }], ['stack', { at: [0, .95], h: 1.4 }]] }),
+  stepper: O(MOT.stepper, { pr: [['frame', { z: -.42, w: .6, h: 1.25 }], ['box', { at: [0, -.2], size: [.5, .1, .9], mat: 'dark' }], ['pedals', {}], ['lever', { piv: [.13, .22, -.6], to: 'foot', r: .025 }]] }),
+  stairs: { mode: 'loop', per: 1.9, fn: f => { const RI = .19, RU = .25, P = { p: [0, 1.27, .02], r: [.1, 0, 0], hR: [.27, 1.33, -.36], hL: [-.27, 1.33, -.36], eR: [.4, -1, .5], eL: [-.4, -1, .5], stp: (f * 2) % 1 };
+    for (const [s, k, o] of [[1, 'R', 0], [-1, 'L', .5]]) { const g = (f + o) % 1, st = .6; let y, z; // stance: the foot rides down with its tread, swing: up to the next free one
+      const at = u => [.5 - u * 2 * RI, -.2 + u * 2 * RU];
+      if (g < st) [y, z] = at(g); else { const u = (g - st) / (1 - st), e = ease(u), a = at(st), b = at(0); y = lerp(a[0], b[0], e) + .09 * Math.sin(PI * u); z = lerp(a[1], b[1], e); }
+      P['f' + k] = [s * .12, y + .08, z]; P['k' + k] = [s * .05, 0, -1]; P['fo' + k] = 'g'; }
+    P.p[1] += .015 * Math.cos(4 * PI * f); return { pose: P, c: .75 }; },
+    pr: [['steps', { y: .5, z: -.24, rise: .19, run: .25 }], ['frame', { z: -.4, w: .62, h: 1.3 }], ['rails', { a: [0, .1, .4], b: [0, .95, -.6] }]], cam: [2.0, .1], lb: ['Gleichmäßig steigen', ''] },
+  crosstrainer: O(MOT.crosstrainer, { pr: [['pedals', {}], ['lever', { piv: [.25, .62, -.56], to: 'hand', ext: .06 }], ['lever', { piv: [.12, .3, -.62], to: 'foot', ext: .3, r: .026 }], ['box', { at: [0, -.6], size: [.44, .68, .2], mat: 'dark' }], ['box', { at: [0, .1], size: [.5, .05, 1.7], mat: 'dark' }], ['box', { at: [0, .72], size: [.34, .5, .4], mat: 'dark' }]] }),
+  curtsy: O(MOT.curtsy, { cam: [2.75, .1] }),
+  // up on both legs, down on one: the second foot joins at the bottom
+  heeldrop: { mode: 'loop', per: 6.4, fn: f => { const up = ease(clamp((f - .78) / .16, 0, 1)), down = ease(clamp((f - .16) / .47, 0, 1)), h = 1 - down + up, off = ease(clamp((f - .04) / .1, 0, 1)) - ease(clamp((f - .66) / .1, 0, 1));
+    const y = lp(.2, .3, h), t = lp(-.45, .55, h);
+    return { pose: ST({ p: [.05 * off, lp(1.04, 1.14, h), .025], fR: [.12, y, .04], fL: [-.12, y + .08 * off, .04 + .17 * off], tR: t, tL: lp(t, .55, off), kL: [0, 0, -1], hR: [.26, -.05, 0, 'p'], hL: [-.26, -.05, 0, 'p'] }), c: f >= .78 ? .3 + .5 * h : .55 + .45 * down, ph: f >= .76 ? 'con' : 'ecc' }; },
+    pr: MOT.heeldrop.pr, cam: [1.9, .05], lb: MOT.heeldrop.lb },
+});
 /* REHA2-BEGIN */
 /* ---------- reha v2: more complaint areas (neck, arms, hand, hip flexor, thigh front, patellar tendon, shin, foot) ----------
    Sources per area: reha/reha-recherche-v2.md. Hand-only parts (fingers) are not articulated in the 3D figure, so those
@@ -11203,7 +11271,7 @@ const WR = MOT.wristcurl, WRA = WR.A;
 const SEATH = (o) => SEAT({ p: [0, .56, .05], r: [-.02, 0, 0], hd: 0 }, H2(.15, .6, -.3), E2(.5, 0, .4), o); // seated upright, hands resting on the thighs
 Object.assign(MOT, {
   chintuck: { A: SEATH({ hd: -.05 }), B: { hd: .16 }, pr: [['bench', { h: .45, len: .6, z0: -.2 }]], cam: [1.57, .05], tc: 1.2, te: 1.2, h1: 2.2, lb: ['Kinn nach hinten, halten', 'Lösen'] },
-  neckiso: { mode: 'iso', A: SEATH({ hd: 0, hR: [.03, 1.29, -.16], eR: [.6, -.3, -.4] }), B: { hd: -.02 }, pr: [['bench', { h: .45, len: .6, z0: -.2 }]], cam: [1.2, .1], lb: ['Stirn gegen die Hand drücken', ''] },
+  neckiso: { mode: 'iso', A: SEATH({ hd: 0, hR: [.03, 1.35, -.1], eR: [.7, -.6, -.4], gaR: [1, 0, 0] }), B: { hd: -.02 }, pr: [['bench', { h: .45, len: .6, z0: -.2 }]], cam: [1.2, .1], lb: ['Stirn gegen die Hand drücken', ''] },
   pecstretch: { A: ST({ hd: 0, hR: [.5, 1.72, .02], eR: [1, -.2, .1], hL: [-.22, .1, -.02, 'p'], eL: [-.6, 0, .3], fL: [-.13, .08, 0] }), B: { p: [0, .9, -.12], r: [.04, -.12, 0], fL: [-.13, .08, -.3], kL: [-.08, 0, -1] },
     pr: [['box', { at: [.56, .06], size: [.1, 2.1, .14], mat: 'wall' }]], cam: [2.4, .25], tc: 1.6, te: 1.6, h1: 2, lb: ['Sanft nach vorne lehnen', 'Zurück'] },
   biceiso: { mode: 'iso', A: ST(H2(...curlArc(.3, 1.17, -.05, 1.55)), E2(.15, 0, 1), GA_SUP), B: O(H2(...curlArc(.3, 1.17, -.05, 1.6)), GA_SUP), pr: [DBS], cam: [2.2, .1], lb: ['Bei 90° halten', ''] },
@@ -11288,8 +11356,9 @@ function setupWorld(W, id) {
   W.spec = spec; W.id = id; [W.prim, W.sec] = musFor(id); W.act = actFor(id, spec, W.prim, W.sec);
   // framing from sampled poses
   const box = new THREE.Box3(), v = V3();
-  for (const t of [0, .4, .8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6]) {
-    poseWorld(W, t);
+  const len = spec.mode === 'seq' ? spec.K.length * ((spec.seg || 1.4) + .5) : 3.6, steps = spec.mode === 'seq' ? spec.K.length * 2 : 9; // sequences run longer than one rep: sample all of it, else the head leaves the picture
+  for (let i = 0; i <= steps; i++) {
+    poseWorld(W, len * i / steps);
     for (const o of [R.head, R.pelvis, R.chest, R.arm[1].hand, R.arm[-1].hand, R.leg[1].foot, R.leg[-1].foot, R.leg[1].knee, R.leg[-1].knee, R.arm[1].fa, R.arm[-1].fa]) box.expandByPoint(o.getWorldPosition(v));
   }
   box.expandByScalar(.12); box.min.y = Math.max(0, box.min.y - .05);
@@ -11297,7 +11366,7 @@ function setupWorld(W, id) {
   return true;
 }
 function poseWorld(W, t) {
-  const tl = timeline(W.spec, t); applyPose(W.rig, tl.pose);
+  const tl = timeline(W.spec, t); applyPose(W.rig, tl.pose); W.pose = tl.pose;
   for (const u of W.dyn) try { u(W.rig, W); } catch (e) { }
   setMuscles(W.rig, W.prim, W.sec, tl.c, W.act, tl.ph);
   return tl;
