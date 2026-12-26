@@ -132,9 +132,13 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Fitness zeigte Inhalte von „Plan“** (2026-12-25, nach der Einrichtung mit „Tut dir etwas weh?“): `renderSetup()` lief, während in der Engine Fitness offen war, und überschrieb `#app`. `renderSetup()` zeichnet jetzt nur, wenn wirklich „Plan“ offen ist, sonst den offenen Tab. Test: `node tests/schneller-start.test.js`.
 - **Schwebende Leisten brechen bei sehr großer Schrift mitten in Zeit und Wort um** (2026-12-25): `barLayout` stellt die Knöpfe unter die Zeit, die Schrift ist dort auf die erste Bedienungshilfen-Stufe begrenzt.
 - **Seitenende unter der Live-Leiste** (2026-12-25, „Training öffnen“ auf Fitness): Ein `safeAreaInset` außen am `NavigationStack` kommt bei den Seiten darin nicht an. `BarInset` misst die Leiste und gibt die Höhe weiter, jede neue scrollende Seite in einem Tab braucht `.barRoom()`.
+- **Langes Wort bricht trotz `WholeWords` ohne Trennstrich** (2026-12-26, „Schrägbankdrück/en“): Ohne Silbentrennung bricht iOS mitten im Wort, wenn es allein nicht in die Zeile passt. Übungsname mit Gewicht daneben über `NameValueRow`, dann rutscht das Gewicht darunter.
+- **Einheit unter der Zahl winzig, leere Fläche in Kacheln, Bogen mal klein, mal riesig** (2026-12-26, Live-Training): Die Seite verteilt die Höhe auf alles, was nachgibt. Texte mit `minimumScaleFactor` und den ganzen Stapel mit `fixedSize(horizontal: false, vertical: true)` festhalten und Größen selbst angeben (`RestDial(width:)`), nie auf das Zusammendrücken bauen.
+- **Knöpfe im Live-Blatt im Dunkeln unsichtbar** (2026-12-26): Auf Karten in Blättern `HomeTile.knob` statt `HomeTile.button`.
 
 ## Datenverlust
 
+- **Eigenes Zielgewicht nach „Etwas ändern“ weg** (2026-12-26): `GW_QUICK.save` rechnete es immer neu. Selbst gewählte Werte merken (`GW_QUICK.mine`), nur Vorschläge neu rechnen.
 - **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.
 - **Blatt weggewischt, Eingabe weg** (217): beim Schließen speichern; neue Einträge erst beim Speichern in die Liste.
 - **Uhr-Sätze verfallen** (217): Warteschlange auf dem iPhone hält 30 Tage.

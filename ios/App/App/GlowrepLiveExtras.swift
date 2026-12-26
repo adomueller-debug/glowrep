@@ -268,16 +268,27 @@ struct SetPad: View {
 // Bogen aus feinen Strichen: läuft mit der Pause leer, in der Mitte die Restzeit
 struct RestDial: View {
     let node: UINode
+    var width: CGFloat = 300
+    @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         let end: Double = (node.num("end") ?? 0) / 1000
         let total: Double = max(1, node.num("total") ?? 1)
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             let left: Double = max(0, end - ctx.date.timeIntervalSince1970)
             VStack(spacing: 0) {
+                if size.isAccessibilitySize {
+                    // Sehr große Schrift passt nicht in den Bogen: Zeit, Text und Balken untereinander
+                    VStack(spacing: 8) {
+                        RestLeft(node: node).scaledFont(size: 40, weight: .semibold).fixedSize()
+                        Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        MeterBar(share: left / total)
+                    }
+                } else {
                 Ticks(share: left / total)
                     .aspectRatio(1.9, contentMode: .fit)
                     // Mindesthöhe: sonst drückt die Seite den Bogen zusammen und die Zahl liegt auf den Strichen
-                    .frame(maxWidth: 300, minHeight: 96)
+                    .frame(maxWidth: width, minHeight: 96)
                     .overlay {
                         // Auf dem iPhone SE ist der Bogen flacher: Die Zahl wächst mit ihm, sonst ragt sie über die Striche
                         GeometryReader { g in
@@ -288,6 +299,7 @@ struct RestDial: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         }
                     }
+                }
             }
             .frame(maxWidth: .infinity)
             .sensoryFeedback(trigger: left <= 0) { _, over in over ? .impact(weight: .heavy, intensity: 1) : nil }
@@ -326,7 +338,7 @@ struct SoftPill: ViewModifier {
             .font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
             .lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(HomeTile.button, in: Capsule())
+            .background(HomeTile.knob, in: Capsule())
             .contentShape(Capsule())
     }
 }

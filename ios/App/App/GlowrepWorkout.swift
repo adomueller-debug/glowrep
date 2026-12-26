@@ -340,8 +340,8 @@ struct LiveWorkout: View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
             PageSay(fact: s.0, meaning: s.1, size: saySize)
             VStack(spacing: 14) {
-                RestDial(node: t)
-                HStack(spacing: 10) {
+                RestDial(node: t, width: small ? 184 : 300)   // auf dem iPhone SE bleibt so „Nächster Satz“ sichtbar
+                pair {
                     Button { act("GW.restBy(-15)") } label: { Text("15\u{00A0}s kürzer").modifier(SoftPill()) }
                     Button {
                         if heldRest { heldRest = false } else { act("GW.restBy(15)") }
@@ -363,11 +363,10 @@ struct LiveWorkout: View {
                 RowCard(data: [it], id: \.id) { it in
                     Button { openPad(it, j, 0) } label: {
                         HStack(spacing: 12) {
-                            ExerciseThumb(image: data.thumbs[it.ex])
-                            LineRow(title: "\(it.name), Satz \(j + 1) von \(it.rows.count)", sub: Self.repsText(it.rows[j], it.fields)) {
-                                if let kg = Self.kgText(it, j) { Text(kg).monospacedDigit().fixedSize() }
-                                Image(systemName: "pencil").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                            }
+                            if !typeSize.isAccessibilitySize { ExerciseThumb(image: data.thumbs[it.ex]) }
+                            NameValueRow(name: "\(it.name), Satz\u{00A0}\(j + 1)\u{00A0}von\u{00A0}\(it.rows.count)", sub: Self.repsText(it.rows[j], it.fields), value: Self.kgText(it, j))
+                                .padding(.vertical, 13)
+                            Image(systemName: "pencil").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                         }
                     }
                     .buttonStyle(.plain)
@@ -378,6 +377,12 @@ struct LiveWorkout: View {
             if let l = m.last, l.ask { SetEffort(last: l) { v in act("GW.effort(\(l.index),\(l.row),\(v))") }.id("\(l.index):\(l.row)") }
             if let f = restFact, let text = f.pause { RestFact(text: text).modifier(TileBack()) }
         }
+        .fixedSize(horizontal: false, vertical: true)   // sonst dehnen sich die Kacheln und unten bleibt eine leere Fläche
+    }
+
+    // Zwei Knöpfe nebeneinander, bei sehr großer Schrift untereinander statt abgeschnitten
+    private var pair: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
     }
 
     // Der Knopf sagt, was nach der Pause kommt
@@ -736,15 +741,7 @@ struct LiveWorkout: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.snappy) { act("GW.focus('\(it.kind)',\(it.index))") }
                 } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                            Text(subLine(it)).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if let kg = Self.kgText(it, it.rows.firstIndex { !$0.done } ?? 0) { Text(kg).monospacedDigit().foregroundStyle(.primary).fixedSize() }
-                    }
+                    NameValueRow(name: it.name, sub: subLine(it), value: Self.kgText(it, it.rows.firstIndex { !$0.done } ?? 0))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -1030,6 +1027,7 @@ struct StepTile: View {
                         .contentTransition(.numericText())
                         .animation(.snappy(duration: 0.18), value: value)
                     Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
+                        .fixedSize(horizontal: false, vertical: true)      // schrumpft sonst, weil die Zahl die Höhe behält
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
                 .frame(maxWidth: .infinity)
@@ -1049,13 +1047,52 @@ struct StepTile: View {
         Button { step(dir) } label: {
             Image(systemName: sf).symbolA11y(sf).font(.title2.weight(.medium))
                 .frame(width: 54, height: 54)
-                .background(HomeTile.button, in: Circle())
+                .background(HomeTile.knob, in: Circle())
                 .foregroundStyle(Glow.ink)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(dir < 0 ? "Weniger \(unit)" : "Mehr \(unit)")
+    }
+}
+
+// Name links, Gewicht rechts. Passt das längste Wort daneben nicht ganz hin („Schrägbankdrücken“ auf dem iPhone SE), steht das Gewicht darunter.
+struct NameValueRow: View {
+    let name: String
+    let sub: String
+    let value: String?
+    @Environment(\.dynamicTypeSize) private var size
+
+    private var word: CGFloat {
+        let base: UIFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let font: UIFont = UIFont.systemFont(ofSize: base.pointSize, weight: .semibold)
+        let widths: [CGFloat] = name.split(whereSeparator: { $0 == " " || $0 == "-" }).map { (String($0) as NSString).size(withAttributes: [.font: font]).width }
+        return (widths.max() ?? 0).rounded(.up) + 2
+    }
+
+    var body: some View {
+        if let value {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    texts.frame(minWidth: word, idealWidth: word, maxWidth: .infinity, alignment: .leading)
+                    weight(value)
+                }
+                VStack(alignment: .leading, spacing: 3) { texts; weight(value) }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            texts.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func weight(_ v: String) -> some View { Text(v).monospacedDigit().foregroundStyle(.primary).fixedSize() }
+
+    private var texts: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name).font(.body.weight(.semibold)).foregroundStyle(.primary)
+            Text(sub).font(.footnote).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }
 

@@ -464,6 +464,7 @@ struct DayPills: View {
                 .accessibilityAddTraits(sel ? .isSelected : [])
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // größer passt „Mo“ nicht mehr in den Kreis
         .sensoryFeedback(.selection, trigger: on)
     }
 }

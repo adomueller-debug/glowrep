@@ -7366,7 +7366,7 @@ window.GW_QUICK = {
   suggest(n) { return GW_QUICK.explain(aroundDays(n)); },
   explain(ds) { ds = WD_ORDER.filter(w => ds.includes(w)); return Object.assign({ days: ds }, aroundSay(ds)); },
   // Gewicht und Zielgewicht direkt nach der Einrichtung
-  weight(kg, to, health) { bwSet(kg, health); const g = num(to); if (g != null && g >= 30 && g <= 250) S.profile.bwGoal = g; persist('profile'); dataChanged(); return GW_QUICK.goal(); },
+  weight(kg, to, health) { bwSet(kg, health); const g = num(to); if (g != null && g >= 30 && g <= 250) { S.profile.bwGoal = g; GW_QUICK.mine = g !== bwGoalFrom(Object.assign({}, S.profile.plan, { bw: kg })) ? g : null; } persist('profile'); dataChanged(); return GW_QUICK.goal(); },
   goal() {
     const P = S.profile, p = P.plan || {}, kg = num(bwNow()), to = bwGoalVal(), lose = p.goal === 'fat' || p.goal === 'recomp'; if (!lose) return null;
     const w = kg != null && to != null && to < kg ? Math.max(1, Math.round((kg - to) / (kg * (+p.rate || .5) / 100))) : null; return { kg, to, weeks: w, rate: +p.rate || .5 };
@@ -7376,7 +7376,7 @@ window.GW_QUICK = {
     const both = a.goal === 'both', P = S.profile, xp = +a.exp >= 1 && +a.exp <= 4 ? +a.exp : 0, e = GW_QUICK.xp(xp || 1); GW_QUICK.use(both ? Object.assign({}, a, { goal: 'muscle' }) : a, xp);
     P.myPlan = wizPlan(); P.setup = 1; P.bk = wzAnswers(); const sp = bkSplit(P.bk); P.focus = sp === 'mix' ? 'ppl' : sp; P.exp = e; P.warm = WZ.warm; P.mob = WZ.mob;
     P.plan = { goal: both ? 'recomp' : a.goal === 'fat' ? 'fat' : BK2GA[WZ.goal], span: '13', exp: e, rate: both ? '0.25' : '0.5', date: today() }; P.quick = Object.assign({ d: JSON.stringify(P.myPlan.days) }, xp ? { xp } : {});
-    if (bwNow() != null) { P.bwStart = num(bwNow()); P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
+    if (bwNow() != null) { P.bwStart = num(bwNow()); const g = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); P.bwGoal = g != null && GW_QUICK.mine != null ? GW_QUICK.mine : g; }   // selbst gewähltes Ziel bleibt bei „Etwas ändern“
     applyPlan(); persist('profile'); rerender(); dataChanged();
     // Echte Dauer wie auf Home und im Plan, nicht die Wunschzeit: am Anfang sind es weniger Sätze
     const td = today(), dow = parseISO(td).getDay(), L = Object.entries(P.myPlan.days).map(([k, d]) => dayDur(k, addDays(td, (d.wd - dow + 7) % 7)).total / 60), real = L.length ? Math.max(5, Math.round(L.reduce((x, y) => x + y, 0) / L.length / 5) * 5) : WZ.min;

@@ -38,6 +38,10 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     const r = await p.evaluate(a => { GW_QUICK.save(a); const x = [GW_QUICK.ask('A')]; const g = GW_QUICK.weight(82, null); x.push(GW_QUICK.ask('A'), g, S.profile.bwGoal); GW_QUICK.weight(82, 78); x.push(S.profile.bwGoal); return x; }, A);
     assert.deepStrictEqual([r[0], r[1], r[2].kg, r[2].to, r[3], r[4]], [true, false, 82, 79.5, 79.5, 78]); assert.ok(r[2].weeks >= 11 && r[2].weeks <= 14);
   });
+  await check('„Etwas ändern“ behält ein selbst gewähltes Zielgewicht, ein Vorschlag wird neu gerechnet', async p => {
+    const r = await p.evaluate(a => { const g = () => S.profile.bwGoal, x = []; GW_QUICK.save(a); GW_QUICK.weight(76, 73); GW_QUICK.save(a); x.push(g()); GW_QUICK.weight(76, 73.5); GW_QUICK.save(Object.assign({}, a, { goal: 'fat' })); x.push(g()); GW_QUICK.weight(76, 73); GW_QUICK.save(Object.assign({}, a, { goal: 'strength' })); x.push(g()); return x; }, A);
+    assert.deepStrictEqual(r, [73, 71, null]);
+  });
   await check('Alle Trainingstage am Spiel: trotzdem einmal Beine pro Woche', async p => {
     const r = await p.evaluate(() => { GW_QUICK.sports([{ k: 'fussball', days: [{ wd: 0, game: true }] }]); GW_QUICK.save({ goal: 'muscle', days: [1, 6], min: 45, place: 'gym' }); return 1; }); assert.ok(r);
     assert.deepStrictEqual(await wk(p), [[1, 'Ganzkörper'], [6, 'Oberkörper']]);

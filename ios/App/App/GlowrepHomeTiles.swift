@@ -15,6 +15,8 @@ enum HomeTile {
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let track = Color(uiColor: .tertiarySystemFill)
     // Zweitknopf: im Dunkeln dunkelgrau, sonst sähe er aus wie der helle Hauptknopf
+    // Knöpfe auf Karten im Blatt: `button` ist dort im Dunkeln so hell wie die Karte selbst
+    static let knob = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.tertiarySystemFill.resolvedColor(with: $0) : UIColor(HomeTile.button).resolvedColor(with: $0) })
     static let button = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.173, green: 0.173, blue: 0.180, alpha: 1)       // #2C2C2E
         : UIColor(red: 0.890, green: 0.918, blue: 0.953, alpha: 1) })    // #E3EAF3

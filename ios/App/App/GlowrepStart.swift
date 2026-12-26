@@ -257,7 +257,7 @@ struct GlowrepTour: View {
     private struct Slide { let fact: String; let meaning: String; let art: Int }
     private let all: [Slide] = [
         Slide(fact: "Jeden Morgen ein Satz.", meaning: "Er sagt dir, was heute dran ist und warum.", art: 0),
-        Slide(fact: "Ein Tipp je Satz.", meaning: "Gewicht anpassen, „Satz fertig“ tippen, die Pause läuft von selbst.", art: 1),
+        Slide(fact: "Ein Tipp je Satz.", meaning: "Gewicht anpassen, „Satz\u{00A0}fertig“ tippen, die Pause läuft von selbst.", art: 1),
         Slide(fact: "Du siehst, ob du stärker wirst.", meaning: "Trends zeigt jede Übung, dein Gewicht und deinen Schlaf.", art: 2),
         Slide(fact: "Dein Plan bleibt beweglich.", meaning: "Tippe ein Training an und verschiebe, tausche oder ändere es.", art: 3),
     ]
@@ -409,7 +409,7 @@ struct TourArt: View {
             VStack(alignment: .leading, spacing: 4) {
                 ValueText(value: "+6", unit: "%")
                 Text("stärker als vor vier Wochen").font(.subheadline).foregroundStyle(.secondary)
-                MiniLine(values: [40, 41, 41, 43, 44, 46, 50]).frame(height: 84).padding(.top, 10)
+                MiniLine(values: [40, 41, 41, 43, 44, 46, 50]).frame(height: 60).padding(.top, 10)   // höher ragt die Karte auf dem iPhone SE unten heraus
                     .mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * p + 6) } }
             }
             .modifier(TileBack())

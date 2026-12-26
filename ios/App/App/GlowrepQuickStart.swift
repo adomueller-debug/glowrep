@@ -110,6 +110,7 @@ struct QuickStart: View {
 
     @EnvironmentObject var engine: GlowrepEngine
     @AppStorage(MuscleFigure.key) private var figure = "auto"
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var step = 0
     @State private var goal = "muscle"
     @State private var days: Set<Int> = [1, 3, 5]
@@ -335,7 +336,7 @@ struct QuickStart: View {
                 .padding(.horizontal, 13).frame(minHeight: 44)
                 .background(level == v ? Glow.ink : HomeTile.tray, in: Capsule()).contentShape(Capsule())
         }
-        .buttonStyle(TilePress()).accessibilityLabel(v == 1 ? "Ganz neu" : title + " Jahre").accessibilityAddTraits(level == v ? .isSelected : [])
+        .buttonStyle(TilePress()).accessibilityLabel(v == 1 ? "Ganz neu" : v == 2 ? "Unter einem Jahr" : title + " Jahre").accessibilityAddTraits(level == v ? .isSelected : [])
     }
 
     private func move(_ by: Int) {
@@ -411,16 +412,16 @@ struct QuickStart: View {
         RowCard(p.days) { d in
             if d.sport.isEmpty {
                 NavigationLink { QuickDayPage(day: d).environmentObject(engine) } label: {
-                    HStack(spacing: 12) {
+                    dayRow {
                         ExercisePicture(ex: d.ex)
-                        LineRow(title: CalendarSettings.dayName(d.wd), sub: d.note.isEmpty ? d.title : "\(d.title), \(d.note)", chevron: true) { long(d.minutes) }
+                        LineRow(title: CalendarSettings.dayName(d.wd), sub: daySub(d), chevron: true) { long(d.minutes) }
                     }
                 }
                 .buttonStyle(TilePress())
             } else {
-                HStack(spacing: 12) {
+                dayRow {
                     RowPicture(name: HomeTodayInfo.image(d.sport))
-                    LineRow(title: CalendarSettings.dayName(d.wd), sub: d.title) { long(d.minutes) }
+                    LineRow(title: CalendarSettings.dayName(d.wd), sub: daySub(d)) { long(d.minutes) }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -436,8 +437,24 @@ struct QuickStart: View {
         .buttonStyle(PlainLinkStyle())
     }
 
-    private func long(_ minutes: Int) -> some View {
-        Text("\(minutes)\u{00A0}min").font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+    // Sehr große Schrift: Bild darüber, Dauer im Text darunter. Daneben blieb für „Donnerstag“ kein Platz.
+    @ViewBuilder private func dayRow<V: View>(@ViewBuilder _ row: () -> V) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0, content: row).padding(.top, 13)
+        } else {
+            HStack(spacing: 12, content: row)
+        }
+    }
+
+    private func daySub(_ d: QuickPlan.Day) -> String {
+        let text: String = d.note.isEmpty ? d.title : "\(d.title), \(d.note)"
+        return typeSize.isAccessibilitySize ? "\(text), \(d.minutes)\u{00A0}min" : text
+    }
+
+    @ViewBuilder private func long(_ minutes: Int) -> some View {
+        if !typeSize.isAccessibilitySize {
+            Text("\(minutes)\u{00A0}min").font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+        }
     }
 
     // Die Einführung läuft gleich hier weiter. Als eigene Ansicht danach blitzte dazwischen kurz Home auf.
