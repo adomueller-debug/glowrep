@@ -268,7 +268,7 @@ private struct WelcomeCard: View, Equatable {
     @ViewBuilder private var content: some View {
         switch tile.kind {
         case .yoga: head("Yoga").overlay(alignment: .topLeading) { form("sport_yoga", 92, 12).offset(x: 10, y: 14) }
-        case .ball: head("Fußball", "Mittwoch").overlay(alignment: .topLeading) { WelcomeHop(still: still, start: start) { form("sport_fussball", 68, 14) }.offset(x: 17, y: 46) }
+        case .ball: head("Fußball", "Mittwoch").overlay(alignment: .topLeading) { WelcomeHop(still: still, start: start) { form("sport_fussball", 68, 14) }.offset(x: 17, y: 53) }
         case .moon:
             ZStack(alignment: .topLeading) {
                 form("nacht", 62, 8).offset(x: 18, y: 8)
