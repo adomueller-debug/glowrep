@@ -3,110 +3,173 @@ import Charts
 import AVFoundation
 
 // Ideen aus Apples neuer Health-App (iOS 27.3), in celados eigenem Stil (Jonas 2026-12-19, Entwurf celado/health-ideen/):
-// 3 Fitnessalter mit fünf Bereichen (Trends) und 4 Form-Check alle vier Wochen (Plan).
+// 3 Fitnessalter mit drei Bereichen (Trends) und 4 Form-Check alle vier Wochen (Plan).
 // Tagesform als Wort steht in GlowrepNow.swift, Trainingsnotiz in GlowrepWorkout.swift, Aufgefallen in GlowrepTrendsPage.swift.
 
-// MARK: - Fitnessalter
+// MARK: - Fitnessalter in drei Bereichen: Fitness, Bewegung, Schlaf
+// Rechnung in GlowrepFitAgeMath.swift, Quellen in docs/wissen/fitnessalter.md.
 
-struct FitArea: Identifiable {
+struct FitAgeItem: Identifiable {
     let id: String
     let name: String
-    let tone: Int?           // 1 stark, 0 im Mittel, -1 ausbaufähig, nil noch keine Daten
     let detail: String
-    var word: String { tone.map { $0 > 0 ? "stark" : $0 == 0 ? "im Mittel" : "ausbaufähig" } ?? "noch offen" }
+    let years: Double?       // plus = älter, minus = jünger, nil = noch keine Daten
+}
+
+struct FitAgeArea: Identifiable {
+    let id: String
+    let items: [FitAgeItem]
+    var years: Double? {
+        let v: [Double] = items.compactMap(\.years)
+        return v.isEmpty ? nil : v.reduce(0, +)
+    }
 }
 
 struct FitAgeResult {
     let age: Int
     let value: Int
-    let precise: Bool        // mit Ausdauerwert (VO2max) der Watch
-    let areas: [FitArea]
-    let lever: String
+    let areas: [FitAgeArea]
+    let hasWatch: Bool       // VO2max der Uhr in den letzten 90 Tagen
+    var known: Int { areas.filter { $0.years != nil }.count }
 }
 
 @MainActor
 enum FitAgeModel {
-    static let weeksKey = "glowrep.fitage.weeks"   // [Montag: Fitnessalter], einmal pro Woche festgehalten
+    private static let weeksKey = "glowrep.fitage.weeks2"   // [Montag: Fitnessalter], neueste Rechnung der Woche
 
-    // Durchschnittliche VO2max nach Alter, grob nach den Normwerten der HUNT-Fitness-Studie (Nes et al. 2013)
-    static func norm(_ age: Double, female: Bool) -> Double { female ? 40 - 0.27 * (age - 20) : 48 - 0.32 * (age - 20) }
+    // Sportarten, die Ausdauer sind. Alles andere (Spaziergang, Ski, Unbekanntes) zählt ab 64 % vom Maximalpuls (ACSM: mittlere Anstrengung).
+    private static let endurance: Set<String> = ["joggen", "rad", "wandern", "schwimmen", "rudern", "fussball", "basketball", "handball", "hockey", "tennis", "badminton", "tanzen", "kampfsport", "hiit"]
+    private static let strength: Set<String> = ["Kraft", "Core"]
+    private static let never: Set<String> = ["Kraft", "Core", "Yoga", "Dehnen"]
 
-    static func compute(strengthPct: Double?, done: Int, need: Int) -> FitAgeResult? {
+    private static func aerobic(_ s: SportSession, hrMax: Double) -> Bool {
+        if never.contains(s.name) { return false }
+        if endurance.contains(s.sport) || s.name == "Langlauf" { return true }
+        return (s.avgHR ?? 0) >= 0.64 * hrMax
+    }
+
+    private static func avg(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
+    private static func one(_ v: Double) -> String { ProfileEditor.fmt((v * 10).rounded() / 10) }
+
+    private static func whole(_ v: Double) -> String { Int(v.rounded()).formatted(.number.locale(TrendFmt.de)) }
+
+    // Rechnet neu und hält den Wert der Woche fest. nil: Alter fehlt, unter 20 oder weniger als zwei Bereiche mit Daten.
+    @discardableResult
+    static func refresh(_ engine: GlowrepEngine) async -> FitAgeResult? {
         let coach = GlowrepCoach.shared
-        guard let raw = coach.raw, let age = raw.age, age >= 16 else { return nil }
-        let a = Double(age)
-        func avg(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
-        let vo2 = raw.vo2.sorted { $0.key < $1.key }.last?.value
-        let today = GlowrepShared.day(Date())
-        let from14 = CoachMath.addDays(today, -14), from30 = CoachMath.addDays(today, -30)
-        let rhr = avg(raw.rhr.filter { $0.key >= from14 }.map(\.value))
-        let t = coach.today
-        let sleep = avg((t?.sleep.long ?? []).filter { $0.day >= from30 }.map { Double($0.value) })
-        let rec = avg((t?.recovery.long ?? []).filter { $0.day >= from30 }.map { Double($0.value) })
-        let ratio = need > 0 ? Double(done) / Double(need) : nil
-
-        // Grundwert: Alter, bei dem deine VO2max dem Durchschnitt entspricht (sonst dein echtes Alter)
-        var base = a
-        if let v = vo2 {
-            let slope = raw.female ? 0.27 : 0.32, n20 = raw.female ? 40.0 : 48.0
-            base = min(a + 15, max(a - 15, 20 + (n20 - v) / slope))
-        }
-        var adj = 0.0
-        if let r = rhr { adj += r < 55 ? -1.5 : r < 60 ? -0.5 : r > 75 ? 2 : r > 70 ? 1 : 0 }
-        if let s = sleep { adj += s >= 80 ? -1 : s >= 70 ? -0.5 : s < 55 ? 1 : 0 }
-        if let q = ratio { adj += q >= 0.8 ? -1 : q < 0.5 ? 1 : 0 }
-        if let k = strengthPct, k >= 3 { adj -= 0.5 }
-        if let r = rec { adj += r >= 67 ? -0.5 : r < 34 ? 0.5 : 0 }
-        let value = Int(min(a + 20, max(max(18, a - 20), base + adj)).rounded())
-
-        func tone(_ v: Double?, good: Double, mid: Double) -> Int? { v.map { $0 >= good ? 1 : $0 >= mid ? 0 : -1 } }
-        let vRatio = vo2.map { $0 / norm(a, female: raw.female) }
-        let areas = [
-            FitArea(id: "kraft", name: "Kraft", tone: tone(strengthPct, good: 3, mid: 0),
-                    detail: strengthPct.map { "In 3 Monaten \($0 >= 0 ? "+" : "−")\(Int(abs($0).rounded())) % bei deinen Übungen" } ?? "Noch zu wenige Trainings"),
-            FitArea(id: "ausdauer", name: "Ausdauer", tone: tone(vRatio, good: 1.1, mid: 0.9),
-                    detail: vo2.map { "VO2max \(ProfileEditor.fmt(($0 * 10).rounded() / 10)), Schnitt in deinem Alter \(Int(norm(a, female: raw.female).rounded()))" } ?? "Keine Messung der Apple Watch"),
-            FitArea(id: "erholung", name: "Erholung", tone: tone(rec, good: 67, mid: 34),
-                    detail: rec.map { "Erholung im Schnitt \(Int($0.rounded())) in 30 Tagen" } ?? "Noch keine Werte"),
-            FitArea(id: "schlaf", name: "Schlaf", tone: tone(sleep, good: 80, mid: 65),
-                    detail: sleep.map { "Schlafwert im Schnitt \(Int($0.rounded())) in 30 Tagen" } ?? "Noch keine Werte"),
-            FitArea(id: "rhythmus", name: "Regelmäßigkeit", tone: tone(ratio, good: 0.8, mid: 0.5),
-                    detail: need > 0 ? "\(done) von \(need) geplanten Trainings in 30 Tagen" : "Noch kein Plan")
+        guard let raw = coach.raw, let age = coach.age(), age >= 20 else { return nil }
+        let month = TrendsPageData()
+        await month.load(engine, days: 30)
+        let sport: [SportSession] = await SportStore.shared.period(28)
+        let own: [[Any]] = await engine.json("window.GW_SPORT?GW_SPORT.own():[]") as? [[Any]] ?? []
+        let areas: [FitAgeArea] = [
+            fitness(raw, age: age, female: MuscleFigure.female, sport: sport, trainings: month.done, kg: month.weightNow),
+            movement(raw, sport: sport, own: own, trainings: month.done),
+            sleep(raw)
         ]
-        return FitAgeResult(age: age, value: value, precise: vo2 != nil, areas: areas, lever: lever(areas, hasVO2: vo2 != nil))
-    }
-
-    private static func lever(_ areas: [FitArea], hasVO2: Bool) -> String {
-        let order = ["ausdauer", "rhythmus", "schlaf", "kraft", "erholung"]
-        let weak = order.compactMap { id in areas.first { $0.id == id } }
-        let pick = weak.first { $0.tone == -1 } ?? weak.first { $0.tone == 0 }
-        switch pick?.id {
-        case "ausdauer":
-            return hasVO2 ? "Zwei lockere Ausdauer-Einheiten pro Woche, zum Beispiel 30 Minuten zügig gehen oder Rad fahren. Das hebt deinen Ausdauerwert am stärksten."
-                : "Geh ab und zu 20 Minuten zügig draußen mit der Apple Watch. Dann schätzt sie deinen Ausdauerwert und das Fitnessalter wird genauer."
-        case "rhythmus": return "Halte deine geplanten Trainings ein. Regelmäßigkeit bringt mehr als einzelne harte Einheiten."
-        case "schlaf": return "Geh eine halbe Stunde früher ins Bett. Mehr Schlaf senkt den Ruhepuls und hebt die Erholung."
-        case "kraft": return "Steigere bei deinen Hauptübungen das Gewicht, sobald alle Sätze klappen."
-        case "erholung": return "Plane nach harten Tagen einen leichten Tag ein, zum Beispiel Yoga oder einen Spaziergang."
-        default: return "Weiter so. Halte deinen Rhythmus, dann bleibt dein Fitnessalter niedrig."
-        }
-    }
-
-    // Einmal pro Woche festhalten (Montag als Schlüssel). Angezeigt wird der Wert der Woche, damit er nicht täglich springt.
-    static func weekly(_ r: FitAgeResult) -> Int {
-        let mon = monday(Date())
+        let hasWatch: Bool = watch(raw) != nil
+        guard areas.filter({ $0.years != nil }).count >= 2 else { return nil }
+        let value: Int = FitAgeMath.age(age, years: areas.compactMap(\.years))
         var d = UserDefaults.standard.dictionary(forKey: weeksKey) as? [String: Int] ?? [:]
-        if let v = d[mon] { return v }
-        d[mon] = r.value
+        d[monday(Date())] = value
         UserDefaults.standard.set(d, forKey: weeksKey)
-        return r.value
+        UserDefaults.standard.removeObject(forKey: "glowrep.fitage.weeks")   // Werte der alten Rechnung, nicht vergleichbar
+        return FitAgeResult(age: age, value: value, areas: areas, hasWatch: hasWatch)
+    }
+
+    private static func since(_ days: Int) -> String { CoachMath.addDays(GlowrepShared.day(Date()), -days) }
+    private static func watch(_ raw: CoachRaw) -> Double? {
+        let from = since(90)
+        return avg(raw.vo2.filter { $0.key >= from }.map(\.value))
+    }
+
+    // Ausdauer: Uhr (Mittel aus 90 Tagen) und Formel aus Ruhepuls, BMI und Bewegung
+    private static func fitness(_ raw: CoachRaw, age: Int, female: Bool, sport: [SportSession], trainings: Int, kg: Double?) -> FitAgeArea {
+        let from = since(30)
+        let rhr: Double? = avg(raw.rhr.filter { $0.key >= from }.map(\.value))
+        let bmi: Double? = kg.flatMap { BodyFacts.bmi($0) }
+        let minutes: Double = sport.filter { aerobic($0, hrMax: raw.hrMax) }.map(\.minutes).reduce(0, +) / 4
+        let level: Int = FitAgeMath.level(aerobicMinutes: minutes, active: trainings + sport.count >= 4)
+        var formula: Double?
+        if let r = rhr, let b = bmi { formula = FitAgeMath.formula(age: Double(age), female: female, bmi: b, rhr: r, level: level) }
+        let w: Double? = watch(raw)
+        guard let v = FitAgeMath.combine(watch: w, formula: formula) else {
+            var miss: [String] = []
+            if rhr == nil { miss.append("Ruhepuls") }
+            if BodyFacts.height == nil { miss.append("Größe") }
+            if kg == nil { miss.append("Gewicht") }
+            let say: String = miss.isEmpty ? "Noch keine Messung der Uhr" : "Es fehlt: \(miss.joined(separator: ", "))"
+            return FitAgeArea(id: "Fitness", items: [FitAgeItem(id: "vo2", name: "Ausdauer", detail: say, years: nil)])
+        }
+        let norm: Double = FitAgeMath.norm(Double(age), female: female)
+        let from2: String = w != nil && formula != nil ? "aus Uhr \(one(w ?? 0)) und Formel \(one(formula ?? 0))" : w != nil ? "von der Uhr" : "aus Ruhepuls, BMI und Bewegung"
+        let item = FitAgeItem(id: "vo2", name: "Ausdauer", detail: "VO₂max \(one(v)) \(from2), üblich in deinem Alter \(one(norm))",
+                              years: FitAgeMath.vo2Years(v, age: Double(age), female: female))
+        return FitAgeArea(id: "Fitness", items: [item])
+    }
+
+    private static func movement(_ raw: CoachRaw, sport: [SportSession], own: [[Any]], trainings: Int) -> FitAgeArea {
+        let from = since(28), today = GlowrepShared.day(Date())
+        // Heute ist noch nicht vorbei; Tage unter 500 Schritten lag das iPhone herum
+        let days: [Double] = raw.steps.filter { $0.key >= from && $0.key < today && $0.value >= 500 }.map(\.value)
+        let steps: Double? = days.count >= 7 ? avg(days) : nil
+        let stepSay: String = steps.map { "\(whole($0)) am Tag, üblich \(whole(FitAgeMath.usualSteps))" } ?? "Noch zu wenige Tage"
+        // celados Trainings haben oft Beginn und Ende, sonst zählt jedes 45 Minuten
+        let start: Double = (Date().timeIntervalSince1970 - 28 * 86400) * 1000
+        let times: [Double] = own.compactMap { t -> Double? in
+            guard t.count == 2, let a = (t[0] as? NSNumber)?.doubleValue, let b = (t[1] as? NSNumber)?.doubleValue, b > a, a >= start else { return nil }
+            return min(180, (b - a) / 60000)
+        }
+        let mine: Double = times.isEmpty ? Double(trainings) * 45 : times.reduce(0, +)
+        let other: Double = sport.filter { strength.contains($0.name) }.map(\.minutes).reduce(0, +)
+        let week: Double = (mine + other) / 4
+        let power = FitAgeItem(id: "kraft", name: "Krafttraining", detail: "\(Int(week.rounded())) Minuten pro Woche, volle Wirkung ab 40", years: FitAgeMath.strengthYears(week))
+        return FitAgeArea(id: "Bewegung", items: [FitAgeItem(id: "schritte", name: "Schritte", detail: stepSay, years: steps.map(FitAgeMath.stepYears)), power])
+    }
+
+    // Nur gemessene Nächte der letzten 30 Tage
+    private static func sleep(_ raw: CoachRaw) -> FitAgeArea {
+        let from = since(30)
+        let nights: [CoachNight] = raw.nights.filter { $0.key >= from && !$0.value.manual && $0.value.asleep >= 120 }.map(\.value)
+        let hours: Double? = nights.count >= 7 ? avg(nights.map { $0.asleep / 60 }) : nil
+        var days: [Int: [ClosedRange<Double>]] = [:]
+        let cal = Calendar.current
+        for n in nights {
+            guard let noon = GlowrepShared.date(CoachMath.addDays(n.day, -1), time: "12:00") else { continue }
+            let nr: Int = cal.dateComponents([.day], from: Date(timeIntervalSince1970: 0), to: noon).day ?? 0
+            let asleep: [CoachStage] = n.stages.filter { $0.kind != .awake }
+            let parts: [(Date, Date)] = asleep.isEmpty ? [(n.bed, n.wake)] : asleep.map { ($0.from, $0.to) }
+            days[nr] = parts.filter { $0.1 > $0.0 }.map { p in p.0.timeIntervalSince(noon) / 60 ... p.1.timeIntervalSince(noon) / 60 }
+        }
+        let sri: Double? = nights.count >= 7 ? FitAgeMath.regularity(days) : nil
+        let long: String = hours.map { "\(one($0)) Stunden im Schnitt, ab 7 ist es genug" } ?? "Noch zu wenige gemessene Nächte"
+        let even: String = sri.map { "\(Int($0.rounded())) von 100, üblich \(Int(FitAgeMath.usualRegularity))" } ?? "Noch zu wenige Nächte hintereinander"
+        return FitAgeArea(id: "Schlaf", items: [
+            FitAgeItem(id: "dauer", name: "Schlafdauer", detail: long, years: hours.map(FitAgeMath.sleepYears)),
+            FitAgeItem(id: "zeiten", name: "Feste Schlafzeiten", detail: even, years: sri.map(FitAgeMath.regularityYears))
+        ])
+    }
+
+    // Der Punkt, der dich am meisten älter macht, sonst Ausdauer
+    static func lever(_ r: FitAgeResult) -> String {
+        let all: [FitAgeItem] = r.areas.flatMap(\.items)
+        let worst: FitAgeItem? = all.filter { ($0.years ?? 0) >= 0.3 }.max { ($0.years ?? 0) < ($1.years ?? 0) }
+        switch worst?.id {
+        case "schritte": return "Mehr Schritte im Alltag. Schon 2.000 mehr am Tag machen einen Unterschied."
+        case "dauer": return "Geh eine halbe Stunde früher ins Bett, bis du auf sieben Stunden kommst."
+        case "zeiten": return "Geh jeden Tag ungefähr zur gleichen Zeit schlafen und steh zur gleichen Zeit auf, auch am Wochenende."
+        case "vo2": return "Ein bis drei Stunden Ausdauer pro Woche, zum Beispiel laufen, Rad fahren oder schwimmen. Krafttraining allein hebt die Ausdauer kaum."
+        default:
+            return r.hasWatch ? "Weiter so. Am meisten Luft nach oben ist fast immer bei der Ausdauer."
+                : "Geh ab und zu 20 Minuten zügig draußen mit der Apple Watch. Dann schätzt sie deine Ausdauer und das Fitnessalter wird genauer."
+        }
     }
 
     static var history: [(String, Int)] {
         (UserDefaults.standard.dictionary(forKey: weeksKey) as? [String: Int] ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
-    static var current: Int? { (UserDefaults.standard.dictionary(forKey: weeksKey) as? [String: Int])?[monday(Date())] ?? history.last?.1 }
+    static var current: Int? { history.last?.1 }
 
     static func monday(_ d: Date) -> String {
         var cal = Calendar(identifier: .gregorian); cal.firstWeekday = 2
@@ -118,73 +181,99 @@ enum FitAgeModel {
 struct FitAgePage: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
-    @StateObject private var long = TrendsPageData()     // 3 Monate: Kraft
-    @StateObject private var month = TrendsPageData()    // 30 Tage: Regelmäßigkeit
     @State private var result: FitAgeResult?
-    @State private var shown: Int?
     @State private var ready = false
+    @State private var askHeight = false
+    @State private var heightText = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
-                if let r = result, let v = shown {
-                    PageSay(fact: "Dein Körper ist wie \(v).", meaning: meaning(r, v))
-                    hero(r, v)
-                    tiles
-                    NoteTile(title: "Was am meisten bringt", text: r.lever)
-                    HomeSectionTitle(text: "Was hineinzählt")
-                    RowCard(r.areas) { a in
-                        LineRow(title: a.name, sub: a.detail) { Text(a.word).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
-                    }
-                    if !r.precise {
-                        Button("Ausdauerwert aus Health freigeben") { Task { await coach.askAgain(); compute() } }.buttonStyle(PlainLinkStyle())
-                    }
-                    SmallPrint("Schätzung, jeden Montag neu: aus Ausdauer (VO₂max der Apple Watch), Ruhepuls, Schlaf, Erholung, Kraft und Regelmäßigkeit, angelehnt an das Fitnessalter der HUNT-Studie (Nes et al. 2013). Kein medizinischer Befund.")
-                } else if ready {
-                    PageSay(fact: "Dein Fitnessalter ist noch offen.", meaning: "celado braucht dafür dein Geburtsdatum aus Apple Health und Werte deiner Apple Watch.")
-                    Button("Zugriff auf Health prüfen") { Task { await coach.askAgain(); compute() } }.buttonStyle(NowPrimaryStyle())
-                } else {
+                if let r = result { content(r) } else if ready { empty } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .alert("Wie groß bist du in cm?", isPresented: $askHeight) {
+            TextField("175", text: $heightText).keyboardType(.decimalPad)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Übernehmen") {
+                if let v = ProfileEditor.num(heightText), v >= 100, v <= 230 { BodyFacts.setHeight(v); Task { await load() } }
+            }
+        } message: { Text("Deine Größe bleibt auf diesem iPhone.") }
         .trendPage("Fitnessalter")
-        .task(id: engine.ready) {
+        .task(id: "\(engine.ready)-\(coach.today?.updated.timeIntervalSince1970 ?? 0)") {
             guard engine.ready else { return }
-            await long.load(engine, days: 90)
-            await month.load(engine, days: 30)
-            compute()
+            await load()
         }
     }
 
-    private func compute() {
-        result = FitAgeModel.compute(strengthPct: long.strengthPct, done: month.done, need: month.need)
-        if let r = result { shown = FitAgeModel.weekly(r) }
+    private func load() async {
+        result = await FitAgeModel.refresh(engine)
         ready = true
     }
 
-    private func meaning(_ r: FitAgeResult, _ v: Int) -> String {
-        let d = r.age - v
+    @ViewBuilder private func content(_ r: FitAgeResult) -> some View {
+        PageSay(fact: "Dein Körper ist etwa wie mit \(r.value).", meaning: meaning(r))
+        hero(r)
+        tiles
+        NoteTile(title: "Was am meisten bringt", text: FitAgeModel.lever(r))
+        ForEach(r.areas) { a in
+            HomeSectionTitle(text: a.id)
+            RowCard(a.items) { i in
+                LineRow(title: i.name, sub: i.detail) { Text(Self.say(i.years)).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
+            }
+        }
+        if !r.hasWatch {
+            Button("Ausdauerwert aus Health freigeben") { Task { await coach.askAgain(); await load() } }.buttonStyle(PlainLinkStyle())
+        }
+        heightButton
+        SmallPrint("Grobe Schätzung, kein medizinischer Befund. Große Studien zeigen, wie stark Ausdauer, Schritte, Krafttraining und Schlaf mit der Lebenserwartung zusammenhängen. celado rechnet das in Jahre um und zählt sie zu deinem Alter. Null heißt: wie der Durchschnitt, ohne Krafttraining. Die Werte überschneiden sich teilweise.")
+    }
+
+    @ViewBuilder private var empty: some View {
+        if let a = coach.age(), a < 20 {
+            PageSay(fact: "Das Fitnessalter gibt es ab 20.", meaning: "Für Jüngere fehlen passende Vergleichswerte.")
+        } else {
+            PageSay(fact: "Dein Fitnessalter ist noch offen.", meaning: "celado braucht dein Alter und eine Woche mit Schritten, Schlaf oder Ruhepuls aus Apple Health.")
+            Button("Zugriff auf Health prüfen") { Task { await coach.askAgain(); await load() } }.buttonStyle(NowPrimaryStyle())
+            heightButton
+        }
+    }
+
+    @ViewBuilder private var heightButton: some View {
+        if BodyFacts.height == nil {
+            Button("Größe eintragen") { askHeight = true }.buttonStyle(PlainLinkStyle())
+        }
+    }
+
+    // „−1,4 Jahre“; unter einem Zehntel ist es der Durchschnitt
+    private static func say(_ y: Double?) -> String {
+        guard let y else { return "noch offen" }
+        let v: Double = (abs(y) * 10).rounded() / 10
+        if v == 0 { return "±0" }
+        return "\(y > 0 ? "+" : "−")\(ProfileEditor.fmt(v))\u{00A0}\(v == 1 ? "Jahr" : "Jahre")"
+    }
+
+    private func meaning(_ r: FitAgeResult) -> String {
+        let d = r.age - r.value
         if d == 0 { return "Genau so alt wie im Ausweis." }
         let n: String = abs(d) == 1 ? "Ein Jahr" : "\(CountWord.of(abs(d), start: true)) Jahre"
         return "\(n) \(d > 0 ? "jünger" : "älter") als im Ausweis."
     }
 
-    private func hero(_ r: FitAgeResult, _ v: Int) -> some View {
-        let hist = FitAgeModel.history
-        let cutoff = CoachMath.addDays(FitAgeModel.monday(Date()), -84)
-        let old = hist.last { $0.0 <= cutoff } ?? (hist.count >= 2 ? hist[hist.count - 2] : nil)
-        let since: String = old.map { o -> String in o.0 <= cutoff ? "Vor drei Monaten waren es \(o.1)" : "Letzte Woche waren es \(o.1)" } ?? "Nächsten Montag kommt der nächste Wert"
+    private func hero(_ r: FitAgeResult) -> some View {
+        let note: String = r.known == 3 ? "Grobe Schätzung aus drei Bereichen" : "Erst zwei von drei Bereichen, noch ungenau"
         return VStack(alignment: .leading, spacing: 1) {
-            ValueText(value: "\(v)", unit: "Jahre", size: 40)
-            Text(r.precise ? since : "Ohne Ausdauerwert der Uhr ungenauer").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            FitAgeScale(age: r.age, value: v).frame(height: 48).padding(.top, 14)
+            ValueText(value: "\(r.value)", unit: "Jahre", size: 40)
+            Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            FitAgeScale(age: r.age, value: r.value).frame(height: 48).padding(.top, 14)
         }
         .modifier(TileBack())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Fitnessalter \(v) Jahre, du bist \(r.age). \(since)")
+        .accessibilityLabel("Fitnessalter \(r.value) Jahre, du bist \(r.age). \(note)")
     }
 
     @ViewBuilder private var tiles: some View {

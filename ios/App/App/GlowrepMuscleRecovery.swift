@@ -19,6 +19,14 @@ enum MuscleFigure {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
         return (try? store.biologicalSex().biologicalSex) == .female
     }
+    // Fürs Rechnen zählt Apple Health, die gewählte Figur nur, wenn dort nichts steht
+    static var female: Bool {
+        if HKHealthStore.isHealthDataAvailable(), let s = try? store.biologicalSex().biologicalSex {
+            if s == .female { return true }
+            if s == .male { return false }
+        }
+        return UserDefaults.standard.string(forKey: key) == "w"
+    }
     private static let store = HKHealthStore()
 }
 

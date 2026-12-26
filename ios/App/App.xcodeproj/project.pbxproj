@@ -94,6 +94,7 @@
 		C0AF61000000000000000002 /* GlowrepSport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AF61000000000000000001 /* GlowrepSport.swift */; };
 		C0AF64000000000000000002 /* GlowrepSportDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AF64000000000000000001 /* GlowrepSportDetail.swift */; };
 		C0AF63000000000000000002 /* GlowrepSportMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AF63000000000000000001 /* GlowrepSportMath.swift */; };
+		C0AF91000000000000000002 /* GlowrepFitAgeMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AF91000000000000000001 /* GlowrepFitAgeMath.swift */; };
 		C0AC4C000000000000000002 /* GlowrepAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AC4C000000000000000001 /* GlowrepAI.swift */; };
 		C0AC4D000000000000000002 /* GlowrepVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AC4D000000000000000001 /* GlowrepVoice.swift */; };
 		C0AC4E000000000000000002 /* GlowrepPain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AC4E000000000000000001 /* GlowrepPain.swift */; };
@@ -251,6 +252,7 @@
 		C0AF61000000000000000001 /* GlowrepSport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepSport.swift; sourceTree = "<group>"; };
 		C0AF64000000000000000001 /* GlowrepSportDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepSportDetail.swift; sourceTree = "<group>"; };
 		C0AF63000000000000000001 /* GlowrepSportMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepSportMath.swift; sourceTree = "<group>"; };
+		C0AF91000000000000000001 /* GlowrepFitAgeMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepFitAgeMath.swift; sourceTree = "<group>"; };
 		C0AC4C000000000000000001 /* GlowrepAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepAI.swift; sourceTree = "<group>"; };
 		C0AC4D000000000000000001 /* GlowrepVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepVoice.swift; sourceTree = "<group>"; };
 		C0AC4E000000000000000001 /* GlowrepPain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepPain.swift; sourceTree = "<group>"; };
@@ -381,6 +383,7 @@
 				C0AF61000000000000000001 /* GlowrepSport.swift */,
 				C0AF64000000000000000001 /* GlowrepSportDetail.swift */,
 				C0AF63000000000000000001 /* GlowrepSportMath.swift */,
+				C0AF91000000000000000001 /* GlowrepFitAgeMath.swift */,
 				C0AC4C000000000000000001 /* GlowrepAI.swift */,
 				C0AC4D000000000000000001 /* GlowrepVoice.swift */,
 				C0AC4E000000000000000001 /* GlowrepPain.swift */,
@@ -680,6 +683,7 @@
 				C0AF61000000000000000002 /* GlowrepSport.swift in Sources */,
 				C0AF64000000000000000002 /* GlowrepSportDetail.swift in Sources */,
 				C0AF63000000000000000002 /* GlowrepSportMath.swift in Sources */,
+				C0AF91000000000000000002 /* GlowrepFitAgeMath.swift in Sources */,
 				C0AC4C000000000000000002 /* GlowrepAI.swift in Sources */,
 				C0AC4D000000000000000002 /* GlowrepVoice.swift in Sources */,
 				C0AC4E000000000000000002 /* GlowrepPain.swift in Sources */,
