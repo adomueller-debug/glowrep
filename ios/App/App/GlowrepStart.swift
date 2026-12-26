@@ -35,7 +35,6 @@ struct LoadingScreen: View {
 
 struct LoginScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
-    @AppStorage(MuscleFigure.key) private var figure = "auto"
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var typing = -1        // Feld mit dem Cursor
     @State private var ticks: [Int: Int] = [:]
@@ -57,8 +56,8 @@ struct LoginScreen: View {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 // Beim Tippen auf kleinen Geräten ohne Bild: sonst liegen Passwort und Knopf unter der Tastatur
                 if !(small && typing >= 0) {
-                    Image(HomeSculpture.ganz.image(MuscleFigure.resolve(figure))).resizable().scaledToFit()
-                        .frame(maxWidth: .infinity).frame(height: small ? 96 : 230)
+                    Image("geraet_kurzhanteln").resizable().scaledToFit()
+                        .frame(maxWidth: .infinity).frame(height: small ? 96 : 190)
                         .padding(.top, small ? 8 : 40)
                         .accessibilityHidden(true)
                 }
