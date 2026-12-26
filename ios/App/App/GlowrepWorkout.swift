@@ -1064,7 +1064,9 @@ struct NameValueRow: View {
     let value: String?
     @Environment(\.dynamicTypeSize) private var size
 
-    private var word: CGFloat {
+    private var word: CGFloat { Self.word(name, size) }
+    // Breite des längsten Worts in dieser Schriftgröße
+    static func word(_ name: String, _ size: DynamicTypeSize) -> CGFloat {
         let base: UIFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
         let font: UIFont = UIFont.systemFont(ofSize: base.pointSize, weight: .semibold)
         let widths: [CGFloat] = name.split(whereSeparator: { $0 == " " || $0 == "-" }).map { (String($0) as NSString).size(withAttributes: [.font: font]).width }
@@ -1242,13 +1244,14 @@ struct EffortPicker: View {
     var body: some View {
         VStack(spacing: 10) {
             Text("Wie schwer war es?").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            // Vier in einer Reihe, bei großer Schrift zwei und zwei
+            // Vier in einer Reihe, bei großer Schrift zwei und zwei, bei sehr großer untereinander
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { ForEach(Self.steps, id: \.0) { choice($0) } }
                 VStack(spacing: 8) {
                     HStack(spacing: 8) { ForEach(Self.steps.prefix(2), id: \.0) { choice($0) } }
                     HStack(spacing: 8) { ForEach(Self.steps.suffix(2), id: \.0) { choice($0) } }
                 }
+                VStack(spacing: 8) { ForEach(Self.steps, id: \.0) { choice($0) } }
             }
             Text(value == 0 ? "Damit rechnet celado deine Belastung genauer." : "Gespeichert, deine Belastung ist jetzt genauer.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)

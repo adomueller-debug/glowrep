@@ -708,10 +708,12 @@ struct PlanWeekBoard: View {
     }
 
     private func load() async {
+        let asked: Int = mode
         let expr = base ? "GW_PLAN.base()" : "GW_PLAN.week(\(mode))"
         guard let a = await engine.json(expr) as? [[String: Any]] else { return }
         let list = a.map { PlanDay($0, base: base) }
         await planFocus.load(engine)
+        guard asked == mode else { return }   // inzwischen andere Woche gewählt: die alte Antwort würde sie überschreiben
         days = list
     }
 

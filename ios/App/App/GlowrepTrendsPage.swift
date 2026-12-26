@@ -124,6 +124,7 @@ struct TrendsPage: View {
             // Nur Sport, noch kaum Krafttraining: Kacheln zeigen, Kraft weglassen
             if data.loaded && data.sessions < 2 && sport.isEmpty { empty } else { full }
         }
+        .fixedSize(horizontal: false, vertical: true)   // sonst staucht die Listenzeile bei sehr großer Schrift die Zeilen ineinander
         .padding(.bottom, 8)
         .sheet(isPresented: $addWeight) {
             WeightEntrySheet(start: data.weightNow, weights: data.weights) { day, kg in
