@@ -20,6 +20,8 @@ struct FlowItem: Identifiable, Equatable {
     var days = 0               // Urlaubsblatt: an wie vielen Tagen
     var sid = ""               // fertiges Training: seine Einheit, ein Tipp öffnet die Zusammenfassung
     var did = ""               // „45 min, 7 Sätze“
+    var at: Int?               // wann es wirklich war, Minuten seit Mitternacht
+    var begun = false          // Training läuft
 
     init?(_ o: [String: Any]) {
         guard let k = o["k"] as? String, let kd = (o["kind"] as? String).flatMap(Kind.init) else { return nil }
@@ -37,6 +39,8 @@ struct FlowItem: Identifiable, Equatable {
         days = (o["days"] as? NSNumber)?.intValue ?? 0
         sid = o["sid"] as? String ?? ""
         did = o["sub"] as? String ?? ""
+        at = (o["at"] as? NSNumber)?.intValue
+        begun = o["started"] as? Bool ?? false
     }
 
     var title: String { sport == "ski" ? "Ski fahren" : name }
@@ -83,11 +87,12 @@ struct DayFlow: Equatable {
         cut = FlowCut(o["cut"] as? [String: Any])
     }
 
-    // Tag geschafft (GW_FLOW.closed): auch ein einzelner Punkt, alle abgehakt
-    init?(closed v: Any?) {
+    // Ganzer Tag (GW_FLOW.day, GW_FLOW.closed): auch ein einzelner Punkt
+    init?(day v: Any?) {
         guard let o = v as? [String: Any] else { return nil }
         items = (o["items"] as? [[String: Any]] ?? []).compactMap { FlowItem($0) }
         guard !items.isEmpty else { return nil }
+        any = o["any"] as? Bool ?? false
         phase = o["phase"] as? Bool ?? false
     }
 
@@ -116,6 +121,45 @@ enum FlowMatch {
             planned[x.id] = left.remove(at: i)
         }
         return (planned, left)
+    }
+}
+
+// Platz auf der Achse „Dein Tag“ (Jonas 2026-12-26, Entwurf B). Minuten seit Mitternacht, je kleiner der Rang, desto weiter oben
+enum DayOrder {
+    static let now = 50
+    static func minutes(_ hm: String?) -> Int? {
+        let p = (hm ?? "").split(separator: ":").compactMap { Int($0) }
+        return p.count == 2 ? p[0] * 60 + p[1] : nil
+    }
+    static func clock(_ m: Int) -> String { "\(m / 60):" + (m % 60 < 10 ? "0" : "") + "\(m % 60)" }
+
+    static func rank(_ minute: Int, _ tie: Int = 0) -> Int { minute * 100 + tie }
+
+    // Erledigtes steht, wo es war, nie nach jetzt. Offenes ohne Uhrzeit kommt nach jetzt, die Reihenfolge des Tages bleibt
+    static func ranks(_ items: [FlowItem], starts: [String: Int], minute: Int) -> [String: Int] {
+        var out: [String: Int] = [:]
+        var last = 0
+        for (i, x) in items.enumerated() {
+            let tie: Int = min(i, 30)
+            if x.done {
+                let at: Int = starts[x.id] ?? x.at ?? minutes(x.time) ?? minute
+                out[x.id] = rank(min(at, minute), tie)
+            } else if let t = minutes(x.time) {
+                last = max(last, rank(t, tie))
+                out[x.id] = last
+            } else {
+                last = max(last + 1, rank(max(minute, FlowSay.due(x) ?? 0), now + 10 + tie))
+                out[x.id] = last
+            }
+        }
+        return out
+    }
+
+    // „Seit 2 Stunden offen“, in der ersten Viertelstunde noch nichts
+    static func late(_ m: Int) -> String? {
+        if m < 15 { return nil }
+        if m < 60 { return "Seit \(m)\u{00A0}Minuten offen" }
+        return m < 120 ? "Seit 1\u{00A0}Stunde offen" : "Seit \(m / 60)\u{00A0}Stunden offen"
     }
 }
 

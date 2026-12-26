@@ -1,5 +1,5 @@
 #!/bin/bash
-# Zuordnung „Aufzeichnung zu geplantem Sport“ auf Home prüfen (braucht nur swiftc, kein Xcode-Projekt)
+# Achse „Dein Tag“ auf Home: Zuordnung der Aufzeichnungen und Reihenfolge prüfen (braucht nur swiftc, kein Xcode-Projekt)
 set -e
 cd "$(dirname "$0")/../.."
 T=$(mktemp -d)

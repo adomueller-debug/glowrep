@@ -8703,15 +8703,18 @@ window.GW_FLOW = {
     if (dayKeyFor(d) !== 'Y' || L.some(x => x.sp === 'yoga')) return L;
     return [{ k: 'yoga', kind: 'act', id: '', sp: 'yoga', n: 'Yoga', min: 60, t: '', time: null, done: Object.values(S.sessions).some(x => x && x.date === d && x.yoga) }].concat(L);
   },
-  // Alles Geplante von heute geschafft: die Punkte zum Abhaken-Zeigen, sonst null. Weitere fertige Trainings von heute stehen dabei
-  closed() {
-    if (liveSid()) return null;
+  // Alles von heute für die Achse auf Home, auch bei nur einem Punkt. Weitere fertige Trainings stehen dabei. at: wann es war
+  day() {
     const d = today(), F = flowDay(d), L = this.yoga(d, this.list(F));
-    if (L.some(x => !x.done)) return null;
     Object.keys(S.sessions).forEach(id => { const s = S.sessions[id];
       if (s && s.date === d && s.finished && !L.some(x => x.sid === id)) L.push({ k: 'sid:' + id, kind: 'train', n: s.day in DAYS ? dayName(s.day, d) : 'Training', min: trSess(s).min, t: '', done: true, sid: id, sub: flowDid(s) }); });
-    return L.length ? { items: L, phase: !!F.ph } : null;
+    L.forEach(x => { const s = x.sid && S.sessions[x.sid]; if (!s) return;
+      const T = Object.keys(s.ex || {}).flatMap(k => doneSets(s, k).map(y => y.ts)).concat(+s.started, +s.finished).filter(v => v && iso(new Date(v)) === d);
+      if (T.length) { const z = new Date(Math.min(...T)); x.at = z.getHours() * 60 + z.getMinutes(); } });
+    return L.length ? { items: L, any: F.any, phase: !!F.ph } : null;
   },
+  // Alles Geplante von heute geschafft: die Punkte, sonst null
+  closed() { const R = liveSid() ? null : this.day(); return R && R.items.every(x => x.done) ? R : null; },
   // Ausblick auf morgen: womit der Tag beginnt, item null = frei
   next() {
     const d = addDays(today(), 1), F = flowDay(d), L = this.yoga(d, this.list(F)), x = L[0] || null, fit = x && x.kind === 'train' ? GW_FIT(d) || {} : {};
