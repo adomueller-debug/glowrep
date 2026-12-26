@@ -567,7 +567,7 @@ struct DataSettings: View {
     private func later() { Task { try? await Task.sleep(for: .milliseconds(700)); await load() } }
 
     private func load() async {
-        let expr = "{s:S.sync,g:!!GB.guest,m:GB.mail(),hk:!PRV.cutH(S.profile),p:!PRV.cutC(S.profile),n:Object.keys(S.sessions).length,w:(S.profile.bw||[]).length}"
+        let expr = "{s:S.sync,g:!!GB.guest,m:GB.mail(),hk:!PRV.cutH(S.profile),p:!PRV.cutC(S.profile),n:trSessions('2000-01-01',today()).length,w:(S.profile.bw||[]).length}"
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         state = o["s"] as? String ?? ""
         guest = o["g"] as? Bool ?? false
@@ -875,7 +875,7 @@ struct ProfileEditor: View {
     private func load() async {
         let expr = """
         (function(){var P=S.profile.plan||{},q=function(k){var x=GA_Q.find(function(g){return g.k===k;});return x?x.o:[];},td=today(),
-          acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'',ss=sessionsSorted(),f=ss.map(function(x){return x[1].date;}).sort()[0];
+          acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'',ss=trSessions('2000-01-01',td),f=ss.length?ss[0][1].date:'';
           return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
             email:acc,n:ss.length,wks:f?Math.floor((parseISO(td)-parseISO(f))/6048e5):0,st:streak(),
             per:[7,6,5,4,3,2,1,0].map(function(i){return weekCount(addDays(monday(td),-7*i));}),

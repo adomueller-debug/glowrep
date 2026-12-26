@@ -7944,8 +7944,8 @@ function moveDay(a, b, msg) {
   [a, b].forEach(x => { if (m[x]) { delete m[m[x]]; delete m[x]; } });
   ovPut(o, a, kb); ovPut(o, b, ka);
   if (o[a] || o[b]) { m[a] = b; m[b] = a; }
-  ovTidy(); persist('profile'); hcClear(); renderToday();
-  if (msg) toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); renderToday(); });
+  ovTidy(); persist('profile'); hcClear(); rerender();
+  if (msg) toast(msg, 'Rückgängig', () => { if (back.o) S.profile.ovr = back.o; else delete S.profile.ovr; if (back.m) S.profile.ovm = back.m; else delete S.profile.ovm; persist('profile'); hcClear(); rerender(); });
 }
 // „Passt heute nicht“ auf Home: heutiges Training mit morgen tauschen, der Rest der Woche bleibt
 function moveTomorrow() { const td = today(); if (!(dayKeyFor(td) in DAYS)) return false; if (phaseLock(td, addDays(td, 1))) return false; moveDay(td, addDays(td, 1), 'Training auf morgen verschoben'); return true; }
@@ -7955,13 +7955,13 @@ function setDayKey(d, k) {
   const back = S.profile.ovr ? Object.assign({}, S.profile.ovr) : null;
   const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
   if (m[d]) { delete m[m[d]]; delete m[d]; }
-  ovPut(o, d, k); ovTidy(); persist('profile'); hcClear(); renderToday();
-  toast(`${dayLabel(k)} ${d === today() ? 'heute' : 'am ' + WD[parseISO(d).getDay()]}`, 'Rückgängig', () => { if (back) S.profile.ovr = back; else delete S.profile.ovr; persist('profile'); hcClear(); renderToday(); });
+  ovPut(o, d, k); ovTidy(); persist('profile'); hcClear(); rerender();
+  toast(`${dayLabel(k)} ${d === today() ? 'heute' : 'am ' + WD[parseISO(d).getDay()]}`, 'Rückgängig', () => { if (back) S.profile.ovr = back; else delete S.profile.ovr; persist('profile'); hcClear(); rerender(); });
 }
 function undoMove(d) {
   const p = (S.profile.ovm || {})[d], o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
   delete o[d]; if (p) { delete o[p]; delete m[p]; } delete m[d];
-  ovTidy(); persist('profile'); hcClear(); renderToday();
+  ovTidy(); persist('profile'); hcClear(); rerender();
 }
 function moveCard(d) {
   const p = movedWith(d); if (!p) return '';

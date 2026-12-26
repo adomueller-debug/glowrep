@@ -205,7 +205,8 @@ struct NowAdjustSheet: View {
     @State private var move: PlanDay?
     @State private var days: [PlanDay] = []
 
-    private var free: Bool { train.phase == nil }      // Tage einer Ausnahme verschiebt niemand
+    // Nur eine laufende Ausnahme sperrt den Tag, ein geplanter Urlaub nicht (Rundgang 2026-12-26)
+    private var free: Bool { train.phase?.active != true }
     private var today: PlanDay? { days.first { $0.today && !$0.locked && $0.key != nil } }
 
     var body: some View {

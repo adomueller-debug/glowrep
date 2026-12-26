@@ -60,6 +60,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Aussagen ohne Grundlage in der ersten Woche** (2026-12-26): „0 Trainings“ trotz Training (gezählt wurde höchstens das Wochensoll, in der Startwoche 0), „So stark wie vor einem Monat“ am ersten Tag, Tage vor dem Plan als verpasst. Neue Sätze und Zahlen immer mit einem Konto prüfen, das einen Tag alt ist.
 - **„Sonntag ist frei“ am Spieltag** (2026-12-26): Verschieben sah nur Trainings. Ob ein Tag frei ist, entscheidet `key` und `acts` zusammen.
 - **Geplantes als erledigt genannt** (2026-12-26): Das Modell von Apple las einen Eintrag ohne „erledigt“ als gemacht. Tatsachen fest beantworten (`askDays`), dem Modell den Zustand immer ausdrücklich nennen.
+- **Leere Sitzungen als Training gezählt** (2026-12-26): Profil und „Daten“ zählten `S.sessions` bzw. `sessionsSorted()` und zeigten „3 Trainings geschafft“ ohne ein einziges. Eine Tagesänderung legt schon eine leere Sitzung an. Gemachte Trainings immer über `trSessions()` zählen.
+- **Geplante Ausnahme wie eine laufende behandelt** (2026-12-26): Ein Urlaub nächste Woche blendete heute „Auf einen anderen Tag“ aus. Immer `phase?.active` prüfen, nicht nur ob `phase` da ist.
+- **Alte Heute-Ansicht im Plan-Tab** (2026-12-26): Nach dem Verschieben zeichnete `renderToday()` die falsche Seite. Aktionen, die von mehreren Tabs kommen, rufen `rerender()`.
 - **Health fragte dreimal** (2026-12-26): drei Stellen mit eigenen Listen. Eine Erlaubnis hat eine Stelle.
 - **Fremde Daten im neuen Konto** (1, 110, 118): fester Name, Startplan und Supplements als Rückfall. Nie persönliche Standardwerte, auch nicht vor dem ersten Sync.
 - **Ansicht zeigt alten Stand** (110, 124): nach Änderungen `dataChanged` melden und bei `engine.dataRev` neu laden.
