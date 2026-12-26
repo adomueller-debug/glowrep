@@ -33,7 +33,7 @@ struct NativeRootView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .fullScreenCover(isPresented: Binding(get: { engine.tourShort != nil && !engine.gated },
                                               set: { if !$0 && engine.tourShort != nil { engine.tourDone() } })) {
-            GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }
+            GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }.environmentObject(engine)
         }
         .fullScreenCover(isPresented: Binding(get: { engine.healthAsk && !engine.gated },
                                               set: { if !$0 && engine.healthAsk { engine.healthAnswer(false) } })) {
@@ -48,6 +48,7 @@ struct NativeRootView: View {
         .modifier(QuickStartHost(engine: engine))
         .modifier(PlanInboxHost(engine: engine))
         .environmentObject(engine)
+        .modifier(WholeWords())
         .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
     }
 }
@@ -686,7 +687,7 @@ struct TabScreen: View {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
                     .barRoom()
                     .navigationTitle(screen?.str("title") ?? "")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .inlineBar()
                     .navigationBarBackButtonHidden(true)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
@@ -757,7 +758,7 @@ struct SheetScreen: View {
         NavigationStack {
             sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide, now: guide && sheet?.bool("now") == true, title: sheet?.str("title") ?? "")
                 .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineBar()
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         if let close = sheet?.node("close") {
@@ -769,7 +770,7 @@ struct SheetScreen: View {
                     }
                     ToolbarItem(placement: .principal) {
                         // Der Titel steht groß als Satz im Blatt (Entwürfe 2026-12-25), hier nur, wo man ist: „Schritt 2 von 8“
-                        Text(running ? sheet?.str("title") ?? "" : nat == nil || nat?.str("kind") == "body" ? subtitle : "").font(.headline).lineLimit(1)
+                        Text(running ? sheet?.str("title") ?? "" : nat == nil || nat?.str("kind") == "body" ? SheetSay.short(subtitle) : "").font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ForEach(Array((sheet?.list("toolbar") ?? []).enumerated()), id: \.offset) { _, b in
@@ -833,7 +834,7 @@ struct SheetScreen: View {
             let shown: [UINode] = now ? nodes.filter { $0.t != "stage" } : nodes
             let hint: String? = SheetSay.hint(shown)
             NodeList(nodes: hint == nil ? shown : Array(shown.dropFirst()), eyebrow: nil, showModeSwitch: false,
-                     head: title.isEmpty ? nil : AnyView(StepHead(step: engine.sheet?.str("sub") ?? "", title: SheetSay.fact(title), hint: hint ?? "")))
+                     head: title.isEmpty || engine.searching ? nil : AnyView(StepHead(step: engine.sheet?.str("sub") ?? "", title: SheetSay.fact(title), hint: hint ?? "")))
         }
     }
 }
@@ -853,6 +854,15 @@ struct ButtonGround: View {
 
 // Titel eines Blatts aus index.html als Satz: schwarz der Titel, grau der kurze Text direkt darunter
 enum SheetSay {
+    // „Samstag, 26. Dezember“ passt neben „Eintragen“ nicht in den Kopf: „Sa, 26. Dez.“
+    static func short(_ s: String) -> String {
+        let p: [String] = s.components(separatedBy: ", ")
+        let days = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+        guard p.count == 2, days.contains(p[0]) else { return s }
+        let d: [String] = p[1].components(separatedBy: " ")
+        guard d.count == 2, d[0].hasSuffix(".") else { return s }
+        return "\(p[0].prefix(2)), \(d[0])\u{00A0}" + (d[1].count > 4 ? d[1].prefix(3) + "." : d[1])
+    }
     static func fact(_ s: String) -> String {
         guard let l = s.last, !".?!:".contains(l) else { return s }
         return s + "."
@@ -1966,9 +1976,12 @@ struct ButtonRow: View {
 // Kleine Glas-Buttons nebeneinander (Liquid Glass ab iOS 26, sonst bordered)
 struct PillButtons: View {
     let items: [UINode]
+    @Environment(\.dynamicTypeSize) private var size
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        HStack(spacing: 10) {
+        // Sehr große Schrift: untereinander, sonst steht „Aufwär…“ (2026-12-26)
+        let lay: AnyLayout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return lay {
             ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                 Button { engine.tap(it.str("act")) } label: {
                     Group {
@@ -3041,7 +3054,17 @@ struct ChipsView: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        FlowLayout(spacing: 8) {
+        Group {
+            if engine.searching {
+                ScrollView(.horizontal) { HStack(spacing: 8) { chips } }.scrollIndicators(.hidden)
+            } else {
+                FlowLayout(spacing: 8) { chips }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var chips: some View {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, c in
                 if node.bool("info") || c.str("act") == nil {
                     Text(c.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
@@ -3051,8 +3074,6 @@ struct ChipsView: View {
                     ChoicePill(title: [c.str("label"), c.str("sub")].compactMap { $0 }.joined(separator: ", "), on: c.bool("on")) { engine.tap(c.str("act")) }
                 }
             }
-        }
-        .padding(.vertical, 2)
     }
 }
 
@@ -3070,9 +3091,15 @@ struct SelectView: View {
 
 struct FieldView: View {
     let node: UINode
+    var last = true                              // letztes Feld: Eingabetaste schickt ab, sonst geht es ins nächste Feld
+    var enter: (() -> Void)? = nil               // Eingabetaste, zum Beispiel beim Anmelden
+    var tick = 0                                 // zählt hoch, wenn dieses Feld den Cursor bekommen soll
+    var typing: (Bool) -> Void = { _ in }
     @EnvironmentObject var engine: GlowrepEngine
     @State private var text = ""
     @FocusState private var focused: Bool
+    // Suchfeld über einer Liste: Solange man tippt, macht das Blatt Platz für die Treffer
+    private var search: Bool { (node.str("ph") ?? "").hasPrefix("Suchen") }
 
     var body: some View {
         let kb = node.str("kb") ?? "text"
@@ -3106,8 +3133,15 @@ struct FieldView: View {
         .onChange(of: node.str("act") ?? "") { _, _ in text = node.str("value") ?? "" }
         .onChange(of: node.str("value") ?? "") { _, v in if !focused && v != text { text = v } }
         .onChange(of: text) { _, v in if v != (node.str("value") ?? "") { engine.set(node.str("act"), v) } }
-        .onChange(of: focused) { _, f in if !f { engine.blur(node.str("act")) } }
-        .onSubmit { engine.blur(node.str("act")) }
+        .onChange(of: focused) { _, f in
+            if !f { engine.blur(node.str("act")) }
+            typing(f)
+            if search { engine.searching = f }
+        }
+        .onChange(of: tick) { _, _ in focused = true }
+        .submitLabel(enter == nil ? (search ? .search : .return) : last ? .go : .next)
+        .onSubmit { engine.blur(node.str("act")); enter?() }
+        .onDisappear { if search { engine.searching = false } }
     }
 
     // Fester Kalender und POSIX-Locale: sonst entstehen bei japanischem/buddhistischem Kalender oder
@@ -3186,7 +3220,7 @@ struct SetRow: View {
             Button { engine.tap(node.str("ok")) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(.title2)
-                    .foregroundStyle(done ? Color.green : Color(uiColor: .tertiaryLabel))
+                    .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
                     .tapArea()
             }
             .buttonStyle(.plain)
@@ -3255,7 +3289,7 @@ struct DotsView: View {
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<max(0, min(total, 10)), id: \.self) { i in
-                Circle().fill(i < done ? Color.green : Color(uiColor: .tertiarySystemFill)).frame(width: 7, height: 7)
+                Circle().fill(i < done ? Glow.ink : Color(uiColor: .tertiarySystemFill)).frame(width: 7, height: 7)
             }
         }
     }
@@ -3890,7 +3924,7 @@ struct PlanEditSheet: View {
             .listStyle(.insetGrouped)
             .readableWidth()
             .navigationTitle(node.str("title") ?? "")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig", action: done).fontWeight(.semibold) }
             }
@@ -4428,7 +4462,7 @@ struct ExerciseLog: View {
                 NavigationStack {
                     NodeList(nodes: sorted.extras[k] ?? [], eyebrow: nil, showModeSwitch: false)
                         .navigationTitle(k == .guide ? "Anleitung" : "Notiz")
-                        .navigationBarTitleDisplayMode(.inline)
+                        .inlineBar()
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { extra = nil } } }
                 }
                 .environmentObject(engine)

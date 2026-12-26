@@ -193,7 +193,7 @@ struct WarmPicker: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .sensoryFeedback(.selection, trigger: sel)
@@ -866,7 +866,7 @@ struct SetsSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .alert(it.unit == "s" ? "Sekunden" : "Wiederholungen", isPresented: $typing) {
@@ -1014,7 +1014,7 @@ struct TrainingSheet: View {
             .scrollContentBackground(.hidden)
             .background(Glow.bg.ignoresSafeArea())
             .environment(\.editMode, $mode)
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 if editing {
                     ToolbarItem(placement: .confirmationAction) { Button("Fertig") { finishEdit() }.fontWeight(.semibold) }
@@ -1050,7 +1050,7 @@ struct TrainingSheet: View {
         .onChange(of: time) { _, t in
             guard loaded, let c = card else { return }
             let hm = CalendarSettings.hm(t)
-            guard hm != c.time else { return }
+            guard hm != (c.time.isEmpty ? "16:30" : c.time) else { return }
             Task { _ = await engine.json("GW_PLAN.baseTime(\(jsString(c.key)),\(jsString(hm)))") }
         }
     }
@@ -1238,7 +1238,7 @@ struct PlanExercisePickSheet: View {
             .background(Glow.bg.ignoresSafeArea())
             .sheet(item: $photo.req) { r in PhotoExerciseSheet(req: r).environmentObject(engine) }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Brust, Maschine, Curl")
-            .navigationTitle("Übung hinzufügen").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Übung hinzufügen").inlineBar()
             .toolbar { SheetClose { dismiss() } }
             .task(id: "\(q)|\(cat)") {
                 if !q.isEmpty { try? await Task.sleep(nanoseconds: 150_000_000) }

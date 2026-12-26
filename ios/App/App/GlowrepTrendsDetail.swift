@@ -142,7 +142,7 @@ extension View {
             .barRoom()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar(.visible, for: .navigationBar)
     }
 }
@@ -204,7 +204,7 @@ struct HealthTrendDetail: View {
                         ValueTile(value: TrendFmt.intText(low?.v), unit: "%", label: low.map { "Tiefster, " + ScoreDetail.weekday($0.day) } ?? "")
                     }
                 }
-                MetricTrends(kind: kind, day: today, latest: true)
+                MetricTrends(kind: kind, day: today)
                 if !pts.isEmpty {
                     HomeSectionTitle(text: "Tage")
                     RowCard(Array(pts.reversed())) { p in

@@ -214,7 +214,7 @@ struct WeightEntrySheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 SheetClose { dismiss() }
                 ToolbarItem(placement: .confirmationAction) {

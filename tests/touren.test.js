@@ -169,6 +169,25 @@ test('Tabelle: Sätze und Gewicht als CSV', async p => {
   assert.strictEqual(r.length, 2); assert.ok(/^2026-12-20;Training;.+;1;82,5;5;;;$/.test(r[0]), r[0]); assert.strictEqual(r[1], '2026-12-19;Gewicht;;;80,4;;;;');
 });
 
+// Vorabend eines Spiels, müde Beine (Jonas 2026-12-26)
+const EVE = `S.profile.acts = [{ id: 'g1', sp: 'fussball', d: addDays(today(), 1), min: 90, int: 3 }]; { const d = addDays(today(), -1), s = sess(sidFor(d, 'A'), 'A', d, true), t = Date.now() - 14 * 36e5; s.started = t; s.finished = t + 36e5; s.ex = { gobletsq: [0, 1, 2, 3].map(i => ({ kg: 60, reps: 8, d: 1, ts: t + i * 6e5 })), rdl: [0, 1, 2, 3].map(i => ({ kg: 60, reps: 8, d: 1, ts: t + i * 6e5 })) }; } hcClear();`;
+test('morgen Fußball, Beine müde: leichter oder Oberkörper', async p => {
+  const r = await p.evaluate(`(() => { GW_ENDUR.set([]); ${EVE} const t = GW_ENDUR.today(), n = dayItems('A').map((_, i) => itemFor('A', i, today()).sets); const ok = GW_ENDUR.ease(); return { lead: t.lead, rest: t.rest, alt: t.alt && t.alt.t, ok, again: GW_ENDUR.today(), less: dayItems('A').some((_, i) => itemFor('A', i, today()).sets < n[i]) }; })()`);
+  assert.deepStrictEqual(r, { lead: 'Deine Beine sind noch müde.', rest: 'Morgen ist Fußball. Heute lieber leichter?', alt: 'Oberkörper statt Beine', ok: true, again: null, less: true });
+});
+test('morgen Fußball: Oberkörper statt Beine gilt nur heute', async p => {
+  const r = await p.evaluate(`(() => { GW_ENDUR.set([]); ${EVE} const ok = GW_ENDUR.other(), its = dayItems(dayKeyFor(today()), today()); return [ok, isFree(dayKeyFor(today())), its.some(i => ['quad', 'ham', 'glute', 'calf'].some(k => musOf(i.ex)[0].includes(k))), GW_ENDUR.today()]; })()`);
+  assert.deepStrictEqual(r, [true, true, false, null]);
+});
+test('kein Hinweis: Beine frisch, kein Sport morgen, Sport nur locker', async p => {
+  const r = await p.evaluate(`(() => { GW_ENDUR.set([]); const o = []; ${EVE} const acts = S.profile.acts; S.profile.acts = []; o.push(GW_ENDUR.today()); S.profile.acts = [Object.assign({}, acts[0], { int: 1 })]; o.push(GW_ENDUR.today()); S.profile.acts = acts; Object.keys(S.sessions).forEach(k => delete S.sessions[k]); hcClear(); o.push(GW_ENDUR.today()); return o; })()`);
+  assert.deepStrictEqual(r, [null, null, null]);
+});
+test('nach dem Sport: Satz, Folge und ein Knopf mit Rückgängig', async p => {
+  const r = await p.evaluate(() => { const y = addDays(today(), -1); GW_ENDUR.set([ride({ sp: 'fussball', min: 90, load: 200, end: Date.now() - 14 * 36e5 })]); const a = GW_FIT(y).after, was = JSON.stringify([S.profile.ovr || {}, S.profile.legAdj || {}]), ok = GW_ENDUR.fix(a.fix), now = JSON.stringify([S.profile.ovr || {}, S.profile.legAdj || {}]); GW_ENDUR.undo(); return { say: a.say, rest: a.rest, note: a.note, btn: a.btn, ok, ch: was !== now, back: was === JSON.stringify([S.profile.ovr || {}, S.profile.legAdj || {}]) }; });
+  assert.strictEqual(r.say, 'Fußball gespielt.'); assert.strictEqual(r.rest, '1½ Stunden, deine Beine haben gearbeitet.'); assert.strictEqual(r.btn, 'Training heute anpassen'); assert.ok(/^Deine Beine brauchen noch bis etwa .+ Erholung\. Heute lieber ohne schwere Beine\.$/.test(r.note), r.note); assert.ok(r.ok && r.ch && r.back);
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [name, fn] of T) {

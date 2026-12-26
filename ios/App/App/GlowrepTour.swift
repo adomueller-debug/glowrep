@@ -11,6 +11,8 @@ struct TourHint: Equatable {
     var ids: [String] = []
     var hand: [HandUnit] = []       // von Hand abgehakt, ohne Eintrag in Apple Health
 
+    var altTitle = "", altSub = ""      // „Oberkörper statt Beine“ am Tag vor dem Spiel
+
     struct HandUnit: Equatable { var name = "", sub = "" }
 
     init?(_ o: [String: Any]?) {
@@ -22,6 +24,7 @@ struct TourHint: Equatable {
         ease = o["ease"] as? String ?? "Leichter"
         until = o["until"] as? String ?? ""
         ids = o["ids"] as? [String] ?? []
+        if let a = o["alt"] as? [String: Any] { altTitle = a["t"] as? String ?? ""; altSub = a["sub"] as? String ?? "" }
         for h in o["hand"] as? [[String: Any]] ?? [] {
             hand.append(HandUnit(name: h["n"] as? String ?? "", sub: h["sub"] as? String ?? ""))
         }
@@ -101,25 +104,48 @@ struct TourActions: View {
                     HStack(spacing: 10) { ease; keep }
                     VStack(spacing: 10) { ease; keep }
                 }
+            } else if hint.ids.isEmpty {
+                Button("Wie geplant trainieren") { run("GW_ENDUR.skip()") }.buttonStyle(SoftButtonStyle())
             } else { keep }
-            Button(action: plan) {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
-                        .frame(width: 34, height: 34).background(HomeTile.button, in: Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Plan anpassen lassen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                        Text("celado ordnet die nächsten 7 Tage").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 8)
+            // Ohne Einheit als Grund gibt es für 7 Tage nichts zu ordnen, dafür ein anderes Training für heute
+            if hint.ids.isEmpty { other } else { week }
         }
+    }
+
+    @ViewBuilder private var other: some View {
+        if !hint.altTitle.isEmpty {
+            Button { run("GW_ENDUR.other()") } label: {
+                HStack(spacing: 13) {
+                    Image("geraet_bank").resizable().scaledToFit().padding(6)
+                        .frame(width: 54, height: 54)
+                        .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .accessibilityHidden(true)
+                    LineRow(title: hint.altTitle, sub: hint.altSub, chevron: true)
+                }
+                .modifier(TileBack())
+            }
+            .buttonStyle(TilePress())
+        }
+    }
+
+    private var week: some View {
+        Button(action: plan) {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(Glow.ink)
+                    .frame(width: 34, height: 34).background(HomeTile.button, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Plan anpassen lassen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
+                    Text("celado ordnet die nächsten 7 Tage").font(.footnote).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
     }
 
     private var ease: some View { side(hint.ease) { run("GW_ENDUR.ease()") } }
@@ -181,7 +207,7 @@ struct TourPlanSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(days == nil ? "Ist das der Grund?" : changed > 0 ? "Plan angepasst" : "Plan bleibt")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: days == nil ? .cancellationAction : .confirmationAction) {
                     Button(days == nil ? "Abbrechen" : "Fertig") { dismiss() }
@@ -396,7 +422,7 @@ struct SportMuscleEffect: View {
 // Oben, was wirklich liefert. Darunter die Anleitungen für alles, was noch fehlt.
 struct ConnectAppsPage: View {
     private struct Guide: Identifiable { let id: String; let steps: [String]; var note: String? = nil }
-    private static let noHRV = "Die Herzfrequenzvariabilität kommt nicht mit. Deine Erholung bleibt deshalb vorläufig."
+    private static let noHRV = "Ein Messwert fehlt dann: die Herzfrequenzvariabilität. Sie zeigt, wie gut du dich nachts erholst. celado rechnet deine Erholung deshalb vorläufig, aus Ruhepuls und Schlaf."
     @State private var sources: [HealthSource] = []
     @State private var loaded = false
     @State private var open: String?      // Anbieter mit offener Anleitung
@@ -404,6 +430,7 @@ struct ConnectAppsPage: View {
         guides.filter { g in !sources.contains { ($0.name + " " + $0.id).lowercased().contains(g.id.lowercased()) } }
     }
     private let guides = [
+        Guide(id: "Apple Watch", steps: ["In der Health-App celado alle Werte erlauben", "In der Uhr den Schlaf-Fokus einrichten und sie nachts tragen", "Sport in der Trainings-App der Uhr starten, celado übernimmt ihn"]),
         Guide(id: "Strava", steps: ["Im Reiter „Du“ oben auf das Zahnrad tippen", "„Apps und Geräte verwalten“, dann „Gesundheit“ öffnen", "Verbinden und „An Health senden“ einschalten"],
               note: "Zeichnest du mit einer Uhr oder einem Radcomputer auf, verbinde auch dessen App. Von dort kommen meist mehr Daten."),
         Guide(id: "Whoop", steps: ["In den App-Einstellungen „Integrationen“ öffnen", "„Apple Health“ wählen und verbinden", "Alle Kategorien erlauben"], note: noHRV),

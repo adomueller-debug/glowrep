@@ -81,10 +81,26 @@ struct AccountSheet: View {
 
     private var ready: Bool { mail.contains("@") && password.count >= (login ? 1 : 6) && !busy }
 
+    // Grauer Knopf nie ohne Grund
+    private var missing: String? {
+        let m: String = mail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !m.isEmpty, !m.contains("@"), focus != .mail { return "In deiner E-Mail fehlt das @." }
+        if !login, !password.isEmpty, password.count < 6 { return "Dein Passwort braucht mindestens 6 Zeichen." }
+        return nil
+    }
+
     var body: some View {
         NavigationStack {
-            SettingsPage {
-                if let choice { merge(choice) } else { form }
+            ScrollViewReader { proxy in
+                SettingsPage {
+                    if let choice { merge(choice) } else { form }
+                }
+                // iPhone SE: beide Felder über die Tastatur holen, nicht nur das angetippte
+                .task(id: focus) {
+                    guard focus != nil else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if !Task.isCancelled { withAnimation(.smooth) { proxy.scrollTo("fields", anchor: .center) } }
+                }
             }
             .toolbar { SheetClose { close() } }
             .modifier(KeyboardDone())
@@ -112,7 +128,11 @@ struct AccountSheet: View {
                 LineRow(title: "Kalender-Link für andere", sub: "Google Kalender oder Familie", symbol: "calendar")
             }
         }
-        fields
+        VStack(alignment: .leading, spacing: 8) {
+            fields
+            if let missing { SmallPrint(missing) }
+        }
+        .id("fields")
         if !login {
             HomeSectionTitle(text: "Was ins Konto geht").padding(.top, 8)
             LineCard {

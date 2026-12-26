@@ -199,7 +199,7 @@ struct HomeScreen: View {
                     // Supplemente stehen als Zeile unter den Kacheln und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
-                    } else if coach.today == nil && !coach.loading && !primerLater {
+                    } else if coach.today == nil && !coach.loading && !primerLater && (train.trained || !train.loaded) {
                         HealthPrimer()
                     }
                 }
@@ -294,7 +294,7 @@ struct HomeScreen: View {
                     DateChevron(text: dateLine, font: .headline, tint: .primary) { calendar = true }.fixedSize()
                     DateChevron(text: dateShort, font: .headline, tint: .primary) { calendar = true }.fixedSize()
                 }
-                if let sub = train.phase?.active == true ? train.phase?.badge : now.weekLine {
+                if let sub = train.phase?.active == true ? train.phase?.badge : train.dayOne ? "Dein erster Tag" : now.weekLine {
                     Text(sub).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -441,6 +441,10 @@ final class HomeTraining: ObservableObject {
     // „Ganzkörper“ statt „Ganzkörper ohne Geräte“ (Jonas 2026-12-25)
     var name: String? { title.map { $0.replacingOccurrences(of: " ohne Geräte", with: "") + (adj == 4 ? ", kurz" : "") } }
     @Published var mini = false         // „Nur 10 Minuten“ geht heute (GlowrepMini.swift)
+    @Published var dayOne = false       // heute beginnt der Plan, noch kein Training gemacht
+    @Published var sportLine = ""       // „Fußball am Mittwoch und Sonntag“ für den ersten Tag
+    @Published var loaded = false
+    @Published var trained = false      // schon einmal trainiert: erst danach fragt Home nach dem Studio
     var part: HomeTodayInfo.Picture { HomeSculpture.pick(muscles).training(gear: gear) }
     func picture(_ sex: String) -> String {
         switch part {
@@ -468,11 +472,11 @@ final class HomeTraining: ObservableObject {
           if(d)dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).forEach(function(i){
             var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;gn++;if((i.type||VT[i.ex]||'w')==='w')gw++;
             [[pm[0],1],[pm[1],.5]].forEach(function(q){(q[0]||[]).forEach(function(g){mus[g]=(mus[g]||0)+q[1]*(+i.sets||1);});});});
-          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),flow:GW_FLOW.today(),closed:GW_FLOW.closed(),tom:GW_FLOW.next(),left:GW_FLOW.edit().off.length>0,back:GW_PHASE.back(),mini:GW_MINI.can(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?mins(dayDur(k,cd).total):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),gym:!!(S.profile.bk&&S.profile.bk.place==='gym'),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),flow:GW_FLOW.today(),closed:GW_FLOW.closed(),tom:GW_FLOW.next(),left:GW_FLOW.edit().off.length>0,back:GW_PHASE.back(),mini:GW_MINI.can(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?min5(mins(dayDur(k,cd).total)):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),gym:!!(S.profile.bk&&S.profile.bk.place==='gym'),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
-            nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
+            trained:trSessions('2000-01-01',cd).length>0,dayOne:planFrom()===cd,sportLine:GW_SPORTS.line(),nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
             acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id),t:calT('a:'+a.id)};})});
         }catch(e){return '';}})()
         """
@@ -504,6 +508,10 @@ final class HomeTraining: ObservableObject {
         }
         adj = (o["adj"] as? NSNumber)?.intValue
         mini = o["mini"] as? Bool ?? false
+        trained = o["trained"] as? Bool ?? false
+        dayOne = !trained && (o["dayOne"] as? Bool ?? false)
+        sportLine = o["sportLine"] as? String ?? ""
+        loaded = true
         minutes = (o["min"] as? NSNumber)?.intValue
         let raw = (o["mus"] as? [String: NSNumber] ?? [:]).mapValues(\.doubleValue)
         var groups: [String: Double] = [:]
@@ -988,7 +996,7 @@ final class HomeWeek: ObservableObject {
 
     func load(_ engine: GlowrepEngine) async {
         let expr = """
-        (function(){var td=today(),wd=parseISO(td).getDay(),wk=monday(td),c=checkFor(wk),rw=wd===0?wk:addDays(wk,-7),hid=false;
+        (function(){var td=today(),wd=parseISO(td).getDay(),wk=monday(td),c=checkFor(wk),dp=weekPlanDays().filter(function(x){return (x.train||x.yoga||x.act)&&!x.pause;}),rw=wd===0||(dp.length&&dp.every(function(x){return x.done;}))?wk:addDays(wk,-7),hid=false;
           try{hid=localStorage.getItem('glowrep.rev')===rw;}catch(e){hid=S.revHidden===rw;}
           var cur=rangeStats(rw,addDays(rw,7)),prev=rangeStats(addDays(rw,-7),rw),top=cur.rec.slice().sort(function(a,b){return b.d-a.d;})[0];
           var a4=rangeStats(addDays(rw,-28),rw),n4=sessionsSorted().some(function(x){return x[1].date<addDays(rw,-21);});

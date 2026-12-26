@@ -18,6 +18,22 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Simulator-Build mit Watch-App** (101): kein `-sdk iphonesimulator`, nur `-destination`.
 - **Funktion, die `AnyLayout` liefert, direkt mit `{ }` aufgerufen** (2026-12-25): Swift liest das als Closure der Funktion. Erst in eine Konstante legen, dann `lay { … }`.
 
+## Aus dem Test als neuer Nutzer (2026-12-26)
+
+- **celado ändert etwas ohne ein Wort**: Der Plan wechselte beim ersten Start mit der Erfahrung. Ändert die App selbst etwas Sichtbares, sagt sie es in einem Satz.
+- **Vorgaben sahen aus wie eine Wahl**: „16:30“ und „Einsteiger“ standen da, obwohl niemand gefragt wurde. Eine Vorgabe nie als Angabe des Nutzers zeigen.
+- **Dieselbe Dauer dreimal verschieden** (40, 41, 47 Minuten): Schätzwerte nur über `min5`.
+- **Restzeit stieg nach dem Überspringen**: Übersprungenes zählte nicht als begonnen, dadurch sprang die Anzeige auf die volle Dauer zurück.
+- **„Weiter trainieren“ unsichtbar**: iOS 26 zeigt Knöpfe mit `role: .cancel` in Rückfragen nicht immer an. Ist der Knopf eine echte Wahl, ohne Rolle anlegen.
+
+- **Wörter mit Trennstrich („Muskel-kater“, „trai-niert“, „Start-wert“):** iOS trennt deutsche Wörter selbst. `WholeWords` (GlowrepPageKit) stellt das ab, nur ganz große Schrift trennt weiter. Ein Blatt übernimmt den Wert nur, wenn er sich dort ändert, deshalb setzt `WholeWords` ihn erst auf `.automatic` zurück: Seiten mit kleinem Titel deshalb immer mit `.inlineBar()` (oder `.calmBar()`) statt `.navigationBarTitleDisplayMode(.inline)`. In der Beschriftung eines `Menu` direkt an den Text (`.modifier(WholeWords())`).
+- **Inhalt läuft unter Zurück und Schließen durch:** Eine Seite ohne Titel in der Leiste bekommt von iOS dort keinen Grund. Neue Seiten mit `PageSay` statt Titel brauchen `.calmBar()`.
+- **Karte verschwindet nach „Beenden“ oder zeigt den alten Stand:** Zwei `PhaseCard` auf einer Seite luden jede für sich. Beide hängen jetzt an einem gemeinsamen Zähler (`phaseRev`). Dasselbe gilt für jede Karte, die zweimal vorkommt.
+- **Satz und Kurve widersprechen sich („Noch 13 Wochen“, Kurve endet im Februar):** Der Satz kam aus dem Plan, die Kurve aus dem Tempo. Der Satz rechnet jetzt aus derselben Kurve (`WeightCurve.arrival`). Ebenso „so viel bewegt wie seit vier Wochen nicht“: nur sagen, wenn die drei Wochen davor Werte haben.
+- **Suchfeld auf dem iPhone SE, Treffer unter der Tastatur:** Beim Tippen fällt der Kopf der Seite weg und die Auswahl wird eine Zeile (`engine.searching`).
+- **Seite blitzt hinter einer zweiten Vollbildseite auf:** Erst schließen, dann öffnen zeigt kurz Home. Die Einführung läuft deshalb in derselben Vollbildseite wie die Einrichtung (`tour` in GlowrepQuickStart). Beide nie übereinander legen: `accessibilityHidden` wirkt auf einen `NavigationStack` nicht, VoiceOver liest dann beide.
+- **Knopf grau ohne Erklärung:** Daneben steht als Satz, was fehlt („In deiner E-Mail fehlt das @.“).
+
 ## Gesten, Scrollen, Navigation
 
 - **Scrollen hängt ab iOS 18** (128): SwiftUI-`DragGesture`/`LongPressGesture` an Zeilen blockiert die `ScrollView`. `HSwipe` und `HoldDrag` (UIKit-Erkenner) nutzen.
@@ -116,9 +132,13 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Fitness zeigte Inhalte von „Plan“** (2026-12-25, nach der Einrichtung mit „Tut dir etwas weh?“): `renderSetup()` lief, während in der Engine Fitness offen war, und überschrieb `#app`. `renderSetup()` zeichnet jetzt nur, wenn wirklich „Plan“ offen ist, sonst den offenen Tab. Test: `node tests/schneller-start.test.js`.
 - **Schwebende Leisten brechen bei sehr großer Schrift mitten in Zeit und Wort um** (2026-12-25): `barLayout` stellt die Knöpfe unter die Zeit, die Schrift ist dort auf die erste Bedienungshilfen-Stufe begrenzt.
 - **Seitenende unter der Live-Leiste** (2026-12-25, „Training öffnen“ auf Fitness): Ein `safeAreaInset` außen am `NavigationStack` kommt bei den Seiten darin nicht an. `BarInset` misst die Leiste und gibt die Höhe weiter, jede neue scrollende Seite in einem Tab braucht `.barRoom()`.
+- **Langes Wort bricht trotz `WholeWords` ohne Trennstrich** (2026-12-26, „Schrägbankdrück/en“): Ohne Silbentrennung bricht iOS mitten im Wort, wenn es allein nicht in die Zeile passt. Übungsname mit Gewicht daneben über `NameValueRow`, dann rutscht das Gewicht darunter.
+- **Einheit unter der Zahl winzig, leere Fläche in Kacheln, Bogen mal klein, mal riesig** (2026-12-26, Live-Training): Die Seite verteilt die Höhe auf alles, was nachgibt. Texte mit `minimumScaleFactor` und den ganzen Stapel mit `fixedSize(horizontal: false, vertical: true)` festhalten und Größen selbst angeben (`RestDial(width:)`), nie auf das Zusammendrücken bauen.
+- **Knöpfe im Live-Blatt im Dunkeln unsichtbar** (2026-12-26): Auf Karten in Blättern `HomeTile.knob` statt `HomeTile.button`.
 
 ## Datenverlust
 
+- **Eigenes Zielgewicht nach „Etwas ändern“ weg** (2026-12-26): `GW_QUICK.save` rechnete es immer neu. Selbst gewählte Werte merken (`GW_QUICK.mine`), nur Vorschläge neu rechnen.
 - **Offline-Sätze nach Neustart weg** (1): unversendete Änderungen vormerken und beim Start hochladen.
 - **Blatt weggewischt, Eingabe weg** (217): beim Schließen speichern; neue Einträge erst beim Speichern in die Liste.
 - **Uhr-Sätze verfallen** (217): Warteschlange auf dem iPhone hält 30 Tage.
@@ -146,3 +166,4 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Kein Tippen im Simulator** (108): AXe auf v2.2.0 festgelegt.
 - **Lokaler Lauf: „claude fehlt“** (2026-12-24): `scripts/local/run.sh` nimmt jetzt selbst `runs/bin` in den PATH, auch aus einer Warteschlange.
 - **Befunde können falsch oder schon behoben sein:** erst Screenshot und aktuellen Code ansehen.
+- **Test nur im Gesamtlauf rot** (2026-12-26, `touren`, `reihenfolge`): Laufen vier Browser gleichzeitig, kann die Seite nach dem Aufbau des Tests noch einmal ihren Plan laden. Erst die rote Datei allein dreimal laufen lassen, dann suchen.

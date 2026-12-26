@@ -59,7 +59,7 @@ struct PhotoExerciseSheet: View {
                 }
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .onAppear { CeladoAI.warm() }
             .toolbar {
                 SheetClose { PhotoExerciseFlow.shared.finish(nil) }

@@ -137,7 +137,7 @@ struct AskPlanTool: Tool {
         guard let snap = GlowrepShared.loadSnapshot(), !snap.days.isEmpty else { return "Kein Plan gespeichert." }
         let kind = ["train": "Training", "yoga": "Yoga", "act": "Sport", "rest": "Ruhetag"]
         let text = "Plan: " + snap.days.map { d in
-            "\(d.d) \(kind[d.kind] ?? d.kind)" + (d.kind == "rest" ? "" : " \(d.title)") + (d.done ? " (erledigt)" : d.kind == "rest" ? "" : d.d < GlowrepShared.day(Date()) ? " (nicht gemacht)" : " (geplant, noch nicht gemacht)")
+            "\(AskDate.long(d.d)) \(kind[d.kind] ?? d.kind)" + (d.kind == "rest" ? "" : " \(d.title)") + (d.done ? " (erledigt)" : d.kind == "rest" ? "" : d.d < GlowrepShared.day(Date()) ? " (nicht gemacht)" : " (geplant, noch nicht gemacht)")
         }.joined(separator: "; ")
         await MainActor.run { AskData.shared.note(text) }
         return text
@@ -222,6 +222,27 @@ enum AIFeedback {
     }
 }
 
+// „2026-12-26“ aus Daten oder vom Modell wird „Samstag, 26. Dezember“ bzw. im Satz „26. Dezember“
+enum AskDate {
+    private static func format(_ day: String, _ f: String) -> String {
+        guard let d = GlowrepShared.date(day, time: "12:00") else { return day }
+        let x = DateFormatter()
+        x.locale = Locale(identifier: "de_DE")
+        x.dateFormat = f
+        return x.string(from: d)
+    }
+    static func long(_ day: String) -> String { format(day, "EEEE, d. MMMM") }
+    static func readable(_ text: String) -> String {
+        var out = text
+        while let r = out.range(of: #"\b\d{4}-\d{2}-\d{2}\b"#, options: .regularExpression) {
+            let day = String(out[r]), nice = format(day, "d. MMMM")
+            if nice == day { break }
+            out.replaceSubrange(r, with: nice)
+        }
+        return out
+    }
+}
+
 struct AskTurn: Identifiable {
     let id = UUID()
     let q: String
@@ -237,6 +258,7 @@ struct AskTurn: Identifiable {
     var todayDone = false
     var stall: AskStall? = nil       // „Wo komme ich gerade nicht voran?“ (Entwurf G9)
     var stallDone = false
+    var page: String? = nil          // passende Seite zur Antwort: apps oder sports (askHelp)
     var phase: String? = nil         // „Alltag anders?“: erkannter Anlass (GlowrepPhase.swift)
 }
 
@@ -327,7 +349,7 @@ struct AskSheet: View {
             .background(Glow.bg.ignoresSafeArea())
             .sheet(item: $phaseKind) { k in PhaseSheet(kind: k.id).environmentObject(engine) }
             .navigationTitle(turns.isEmpty ? "" : "Frag celado")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
                 if !turns.isEmpty && !busy {
@@ -458,6 +480,12 @@ struct AskSheet: View {
             }
             if t.done, let p = t.today { todayCard(t, p) }
             if t.done, let s = t.stall { stallCard(t, s) }
+            if let p = t.page {
+                LineCard {
+                    if p == "sports" { PageRow(title: "Deine Sportarten", sub: "Tage und Uhrzeit wählen", symbol: "figure.run") { SportsPage() } }
+                    else { PageRow(title: "Deine Apps und Uhren", sub: "Schritt für Schritt verbinden", symbol: "link") { ConnectAppsPage() } }
+                }
+            }
             if let k = t.phase {
                 Button("Zeitraum wählen") { phaseKind = PhaseKind.of(k) }.buttonStyle(NowPrimaryStyle())
             }
@@ -685,6 +713,13 @@ struct AskSheet: View {
         if !again { question = "" }
         if direct == nil && !again, let k = PhaseWords.kind(q) { answerPhase(q, k); return }
         if direct == "stall" || (direct == nil && !again && Self.asksStall(q)) { await answerStall(q); return }
+        if direct == nil && !again, let o = await engine.json("askHelp(\(jsString(q)))") as? [String: Any], let say = o["say"] as? String {
+            var t = AskTurn(q: q, a: say, done: true)
+            t.page = o["page"] as? String
+            withAnimation(.smooth) { turns.append(t) }
+            data.note(say)
+            return
+        }
         if direct == nil && !again, let o = await engine.json("askDays(\(jsString(q)))") as? [String: Any], let say = o["say"] as? String {
             withAnimation(.smooth) { turns.append(AskTurn(q: q, a: say, done: true)) }
             data.note(say)
@@ -713,14 +748,14 @@ struct AskSheet: View {
             // Während des Schreibens nur zeigen, was sich mit den Daten deckt (keine erfundenen Zahlen, auch nicht kurz)
             out = await c.stream(prompt) { part in
                 guard i < turns.count, !part.isEmpty, data.trusted(part, question: q) else { return }
-                turns[i].a = part
+                turns[i].a = AskDate.readable(part)
             }
         }
         #endif
         guard i < turns.count else { return }
         if !data.series.isEmpty { turns[i].series = data.series; turns[i].seriesName = data.seriesName; turns[i].unit = data.unit }
         if let o = out, !o.isEmpty, data.trusted(o, question: q) {
-            turns[i].a = o
+            turns[i].a = AskDate.readable(o)
             turns[i].ai = true
         } else if let say = data.says.last {
             // Satz aus den eigenen Zahlen statt Rohdaten (vorher wirkte das wie ein Fehler)

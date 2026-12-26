@@ -40,7 +40,7 @@ struct PainSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { rec.stop(); dismiss() } }
             .safeAreaInset(edge: .bottom) {
                 Button(result != nil ? "Fertig" : busy ? "Einen Moment" : "Übungen prüfen") {

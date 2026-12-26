@@ -37,6 +37,8 @@ struct LoginScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var typing = -1        // Feld mit dem Cursor
+    @State private var ticks: [Int: Int] = [:]
 
     var body: some View {
         let gate: UINode? = engine.gate
@@ -45,15 +47,24 @@ struct LoginScreen: View {
         let fields: [UINode] = gate?.list("fields") ?? []
         // iPhone SE und große Schrift: Bild klein, sonst liegt das Passwortfeld unter der Tastatur (KI-Tester 2026-12-24)
         let small: Bool = UIScreen.main.bounds.height < 700 || typeSize >= .xxxLarge
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
-                Image(HomeSculpture.ganz.image(MuscleFigure.resolve(figure))).resizable().scaledToFit()
-                    .frame(maxWidth: .infinity).frame(height: small ? 96 : 230)
-                    .padding(.top, small ? 8 : 40)
-                    .accessibilityHidden(true)
+                // Beim Tippen auf kleinen Geräten ohne Bild: sonst liegen Passwort und Knopf unter der Tastatur
+                if !(small && typing >= 0) {
+                    Image(HomeSculpture.ganz.image(MuscleFigure.resolve(figure))).resizable().scaledToFit()
+                        .frame(maxWidth: .infinity).frame(height: small ? 96 : 230)
+                        .padding(.top, small ? 8 : 40)
+                        .accessibilityHidden(true)
+                }
                 PageSay(fact: say.0, meaning: say.1)
-                ForEach(Array(fields.enumerated()), id: \.offset) { _, f in
-                    FieldView(node: f.with(["label": ""]))
+                ForEach(Array(fields.enumerated()), id: \.offset) { i, f in
+                    let last: Bool = i == fields.count - 1
+                    FieldView(node: f.with(["label": ""]), last: last, enter: {
+                        if !last { ticks[i + 1, default: 0] += 1 } else if let submit, !submit.bool("disabled") { engine.tap(submit.str("act")) }
+                    }, tick: ticks[i] ?? 0, typing: { on in
+                        if on { typing = i } else if typing == i { typing = -1 }
+                    })
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
@@ -65,6 +76,7 @@ struct LoginScreen: View {
                     Button(submit.str("label") ?? "Weiter") { engine.tap(submit.str("act")) }
                         .buttonStyle(NowPrimaryStyle())
                         .disabled(submit.bool("disabled")).opacity(submit.bool("disabled") ? 0.5 : 1)
+                        .id("submit")
                 }
                 VStack(spacing: 0) {
                     ForEach(Array((gate?.list("links") ?? []).enumerated()), id: \.offset) { _, l in
@@ -82,12 +94,20 @@ struct LoginScreen: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .animation(.smooth, value: typing >= 0)
+        // Erst wenn die Tastatur steht, sonst rechnet die Seite noch mit der vollen Höhe
+        .task(id: typing) {
+            guard typing >= 0 else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { withAnimation(.smooth) { proxy.scrollTo("submit", anchor: .bottom) } }
+        }
         .background(Glow.bg.ignoresSafeArea())
+        }
     }
 
     private static func say(title: String, text: String, button: String) -> (String, String) {
         switch button {
-        case "Loslegen": return ("Schön, dass du da bist.", "Drei Fragen, dann steht dein Plan.")
+        case "Loslegen": return ("Schön, dass du da bist.", "Vier Fragen, dann steht dein Plan.")
         case "Konto anlegen": return ("Schön, dass du da bist.", "Dein Plan ist in drei Minuten fertig.")
         case "Anmelden": return ("Schön, dass du da bist.", text)
         case "Link senden": return ("Passwort vergessen?", text)
@@ -230,12 +250,14 @@ struct TrainTiles: View {
 struct GlowrepTour: View {
     let short: Bool
     let done: () -> Void
+    @EnvironmentObject var engine: GlowrepEngine
     @State private var page = 0
+    @State private var days: [TourDay] = TourDay.sample   // Beispiele aus dem eigenen Plan, sonst Ganzkörper
 
     private struct Slide { let fact: String; let meaning: String; let art: Int }
     private let all: [Slide] = [
         Slide(fact: "Jeden Morgen ein Satz.", meaning: "Er sagt dir, was heute dran ist und warum.", art: 0),
-        Slide(fact: "Ein Tipp je Satz.", meaning: "Gewicht anpassen, „Satz fertig“ tippen, die Pause läuft von selbst.", art: 1),
+        Slide(fact: "Ein Tipp je Satz.", meaning: "Gewicht anpassen, „Satz\u{00A0}fertig“ tippen, die Pause läuft von selbst.", art: 1),
         Slide(fact: "Du siehst, ob du stärker wirst.", meaning: "Trends zeigt jede Übung, dein Gewicht und deinen Schlaf.", art: 2),
         Slide(fact: "Dein Plan bleibt beweglich.", meaning: "Tippe ein Training an und verschiebe, tausche oder ändere es.", art: 3),
     ]
@@ -249,7 +271,7 @@ struct GlowrepTour: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             PageSay(fact: s.fact, meaning: s.meaning)
-                            TourArt(kind: s.art, active: page == i)
+                            TourArt(kind: s.art, active: page == i, days: days)
                                 .padding(HomeTile.gap)
                                 .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.radius + 6, style: .continuous))
                                 .accessibilityElement(children: .ignore)
@@ -283,6 +305,25 @@ struct GlowrepTour: View {
         }
         .background(Glow.bg.ignoresSafeArea())
         .sensoryFeedback(.selection, trigger: page)
+        .task {
+            let own: [TourDay] = TourDay.parse(await engine.json("GW_PLAN.base()"))
+            if !own.isEmpty { days = own }
+        }
+    }
+}
+
+// Trainingstag für die Beispielbilder der Einführung
+struct TourDay: Identifiable {
+    let id: Int          // Wochentag, 0 = Sonntag
+    let title: String
+    static let sample: [TourDay] = [TourDay(id: 1, title: "Ganzkörper"), TourDay(id: 3, title: "Ganzkörper"), TourDay(id: 5, title: "Ganzkörper")]
+    static func parse(_ v: Any?) -> [TourDay] {
+        let list: [[String: Any]] = v as? [[String: Any]] ?? []
+        let out: [TourDay] = list.compactMap { o in
+            guard let t = o["title"] as? String, !t.isEmpty, let wd = (o["wd"] as? NSNumber)?.intValue else { return nil }
+            return TourDay(id: wd, title: t.components(separatedBy: " · ").first ?? t)
+        }
+        return Array(out.prefix(3))
     }
 }
 
@@ -290,6 +331,7 @@ struct GlowrepTour: View {
 struct TourArt: View {
     let kind: Int
     let active: Bool
+    let days: [TourDay]
     @State private var p: Double = 0
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -314,11 +356,13 @@ struct TourArt: View {
         }
     }
 
+    private var today: String { days.first?.title ?? "Ganzkörper" }
+
     private var home: some View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            PageSay(fact: "Heute Push.", meaning: "Du bist gut erholt, trainiere wie geplant.", size: 21)
+            PageSay(fact: "Heute \(today).", meaning: "Du bist gut erholt, trainiere wie geplant.", size: 21)
             HStack(spacing: HomeTile.gap) {
-                PictureTile(title: "Push", sub: "16:30\u{00A0}Uhr", height: 100) { Image("geraet_bank").resizable().scaledToFit().padding(8) }
+                PictureTile(title: today, sub: "Heute dran", height: 100) { Image(TrainingPicture.image(today)).resizable().scaledToFit().padding(8) }
                 VStack(spacing: 12) {
                     Text("Tagesform").font(.subheadline).foregroundStyle(.secondary)
                     HomeFan(p: p, quarter: 3, color: Glow.ink).aspectRatio(1.85, contentMode: .fit)
@@ -365,7 +409,7 @@ struct TourArt: View {
             VStack(alignment: .leading, spacing: 4) {
                 ValueText(value: "+6", unit: "%")
                 Text("stärker als vor vier Wochen").font(.subheadline).foregroundStyle(.secondary)
-                MiniLine(values: [40, 41, 41, 43, 44, 46, 50]).frame(height: 84).padding(.top, 10)
+                MiniLine(values: [40, 41, 41, 43, 44, 46, 50]).frame(height: 60).padding(.top, 10)   // höher ragt die Karte auf dem iPhone SE unten heraus
                     .mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * p + 6) } }
             }
             .modifier(TileBack())
@@ -379,18 +423,17 @@ struct TourArt: View {
 
     private var plan: some View {
         LineCard {
-            row("Beine", "Montag", "geraet_beinpresse")
-            RowLine()
-            row("Pull", "Mittwoch", "geraet_latzug")
-            RowLine()
-            row("Push", "Freitag", "geraet_bank")
+            ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
+                if i > 0 { RowLine() }
+                row(d.title, SportPick.long[d.id], TrainingPicture.image(d.title))
+            }
         }
     }
 
     private func row(_ title: String, _ day: String, _ image: String) -> some View {
         HStack(spacing: 13) {
             RowPicture(name: image, size: 48)
-            LineRow(title: title, sub: day) { Text("17:30").monospacedDigit().foregroundStyle(.secondary) }
+            LineRow(title: title, sub: day) { Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary) }
         }
     }
 }

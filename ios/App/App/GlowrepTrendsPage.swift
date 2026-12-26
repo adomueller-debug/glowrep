@@ -248,7 +248,12 @@ struct TrendsPage: View {
         let text: String = r > 0 ? "+\(r)" : r < 0 ? "−\(-r)" : "±0"
         return Button { openTrend(.progress) } label: {
             ValueTile(value: strength == nil ? "–" : text, unit: strength == nil ? "" : "%", label: "Kraft") {
-                MiniLine(values: thin(data.strength.map(\.1))).frame(height: 40)
+                if strength == nil {
+                    Text("Vergleich ab der zweiten Woche").font(.footnote).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    MiniLine(values: thin(data.strength.map(\.1))).frame(height: 40)
+                }
             }
         }
         .buttonStyle(TilePress())
@@ -341,8 +346,11 @@ struct TrendsPage: View {
             }
             Divider()
             line("Körperwerte", vs.off.isEmpty ? "Gewicht, Umfänge, Ruhepuls und mehr" : "\(vs.off.prefix(2).joined(separator: " und ")) \(vs.off.count == 1 ? "weicht" : "weichen") ab", "person") { openTrend(.vitals) }
-            Divider()
-            line("Messung eintragen", "", "plus") { addWeight = true }
+            // Ohne Gewicht steht der Weg schon oben (Knopf oder Gewichts-Kachel)
+            if data.weightNow != nil, data.sessions >= 2 || !sport.isEmpty {
+                Divider()
+                line("Messung eintragen", "", "plus") { addWeight = true }
+            }
         }
         .padding(.horizontal, 16)
         .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))

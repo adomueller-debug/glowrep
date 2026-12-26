@@ -241,7 +241,7 @@ struct VoiceLogSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar { SheetClose { rec.stop(); dismiss() } }
             .safeAreaInset(edge: .bottom) { footer.padding(.horizontal, 16).padding(.bottom, 8).background(Glow.bg) }
         }

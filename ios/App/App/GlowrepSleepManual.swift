@@ -342,7 +342,7 @@ struct NightAskSheet: View {
                 .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 30)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle(isToday ? "Letzte Nacht" : HealthDay.label(day)).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(isToday ? "Letzte Nacht" : HealthDay.label(day)).inlineBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.large])

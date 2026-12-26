@@ -107,7 +107,7 @@ struct BodyPhotosPage: View {
             .readableWidth()
         }
         .background(Glow.bg.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineBar()
         .fullScreenCover(isPresented: $camera) {
             CameraPicker { img in
                 camera = false

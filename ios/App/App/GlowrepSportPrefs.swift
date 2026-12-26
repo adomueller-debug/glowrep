@@ -11,6 +11,8 @@ struct SportDay: Identifiable, Equatable {
     let wd: Int          // 0 = Sonntag
     var minutes: Int
     var intensity: Int   // 1 locker, 2 intensiv, 3 sehr hart
+    var game = false     // Spiel: davor und danach keine schweren Beine
+    var time: String?    // selbst gewählte Uhrzeit
 }
 
 struct SportPick: Identifiable, Equatable {
@@ -19,6 +21,7 @@ struct SportPick: Identifiable, Equatable {
     var from: Int?       // Saison in Monaten, nil = ganzes Jahr
     var to: Int?
     var plan = true
+    var play = false            // Sportart mit Spielen
     var legs = true
     var muscles: [String] = []  // Muskeln, die celado für die Sportart mitzählt, leer = keine
     var days: [SportDay] = []
@@ -69,10 +72,10 @@ final class SportPrefs: ObservableObject {
             guard let k = x["k"] as? String else { return nil }
             let s = x["s"] as? [Any] ?? []
             return SportPick(id: k, name: x["n"] as? String ?? k, from: s.count == 2 ? int(s[0]) : nil, to: s.count == 2 ? int(s[1]) : nil,
-                             plan: x["plan"] as? Bool ?? true, legs: x["leg"] as? Bool ?? true, muscles: x["musN"] as? [String] ?? [],
+                             plan: x["plan"] as? Bool ?? true, play: x["play"] as? Bool ?? false, legs: x["leg"] as? Bool ?? true, muscles: x["musN"] as? [String] ?? [],
                              days: (x["days"] as? [[String: Any]] ?? []).compactMap { d in
                                  guard let id = d["id"] as? String, let wd = int(d["wd"]), (0...6).contains(wd) else { return nil }
-                                 return SportDay(id: id, wd: wd, minutes: int(d["min"]) ?? 60, intensity: int(d["int"]) ?? 1)
+                                 return SportDay(id: id, wd: wd, minutes: int(d["min"]) ?? 60, intensity: int(d["int"]) ?? 1, game: d["game"] as? Bool ?? false, time: d["t"] as? String)
                              })
         }
         if list != picks { picks = list }
@@ -113,6 +116,10 @@ struct SportsPage: View {
     @ObservedObject private var prefs = SportPrefs.shared
     @ObservedObject private var store = SportStore.shared
     @State private var more = false
+    @State private var order: [String] = []   // Reihenfolge beim Öffnen: eine gewählte Kachel springt nicht weg
+    @State private var before: [SportPick]?   // Stand beim Öffnen: nach einer Änderung passt der Plan vielleicht nicht mehr
+    @State private var around: AroundPlan?
+    @State private var added: String?         // gerade gewählt: Tage gleich festlegen
     private static let top = 8
 
     private func count(_ id: String) -> Int { store.recent.filter { $0.sport == id && $0.minutes >= 20 }.count }
@@ -121,10 +128,17 @@ struct SportsPage: View {
         let on: Set<String> = Set(prefs.picks.map(\.id))
         let mine: [SportName] = prefs.picks.map { SportName(id: $0.id, name: $0.name) }
         let rest: [SportName] = prefs.all.filter { !on.contains($0.id) }.map { SportName(id: $0.id, name: $0.name, count: count($0.id)) }
-        return mine + rest.filter { $0.count > 0 } + rest.filter { $0.count == 0 }
+        let now: [SportName] = mine + rest.filter { $0.count > 0 } + rest.filter { $0.count == 0 }
+        guard !order.isEmpty else { return now }
+        let place: [String: Int] = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        return now.sorted { (place[$0.id] ?? Int.max) < (place[$1.id] ?? Int.max) }
     }
     private var shown: [SportName] {
-        more ? list : Array(list.prefix(max(Self.top, prefs.picks.count + prefs.picks.count % 2)))
+        if more { return list }
+        // Gewählte bleiben immer sichtbar, auch wenn sie weiter unten stehen
+        let on: Set<String> = Set(prefs.picks.map(\.id))
+        let first: [SportName] = Array(list.prefix(Self.top))
+        return first + list.dropFirst(Self.top).filter { on.contains($0.id) }
     }
 
     var body: some View {
@@ -137,11 +151,11 @@ struct SportsPage: View {
                             .buttonStyle(TilePress())
                             .accessibilityAddTraits(.isSelected)
                     } else {
-                        Button { Task { await prefs.run("add(\(jsString(s.id)))", engine) } } label: {
+                        Button { Task { await prefs.run("add(\(jsString(s.id)))", engine); added = s.id } } label: {
                             SportTile(id: s.id, name: s.name, sub: s.count > 0 ? "\(s.count)-mal in 30\u{00A0}Tagen" : "Nicht dabei")
                         }
                         .buttonStyle(TilePress())
-                        .accessibilityHint("Nimmt die Sportart dazu")
+                        .accessibilityHint("Nimmt die Sportart dazu und öffnet die Tage")
                     }
                 }
             }
@@ -159,7 +173,16 @@ struct SportsPage: View {
         }
         .animation(.smooth, value: prefs.picks)
         .sensoryFeedback(.selection, trigger: prefs.picks.count)
-        .task { await prefs.load(engine) }
+        .navigationDestination(isPresented: Binding(get: { added != nil }, set: { if !$0 { added = nil } })) {
+            if let added { SportDetailSettings(id: added) }
+        }
+        .task {
+            await prefs.load(engine)
+            if order.isEmpty { order = list.map(\.id) }
+            if let before, before != prefs.picks { around = AroundPlan(await engine.json("GW_AROUND.look()")) }
+            before = prefs.picks
+        }
+        .sheet(item: $around) { AroundSheet(plan: $0).environmentObject(engine) }
     }
 }
 
@@ -223,7 +246,8 @@ struct SportDetailSettings: View {
         season(p)
         HomeSectionTitle(text: "Feste Tage")
         DayPills(on: Set(p.days.map(\.wd))) { run("day(\(key),\($0))") }
-        ForEach(p.days) { d in day(d) }
+        AroundHint()
+        ForEach(p.days) { d in day(d, play: p.play && p.legs) }
         LineCard {
             SwitchRow(title: "In der Woche einplanen", sub: "Feste Tage stehen auf Home und im Plan", on: Binding(get: { p.plan }, set: { run("flag(\(key),'plan',\($0))") }))
             if !p.muscles.isEmpty {
@@ -240,7 +264,7 @@ struct SportDetailSettings: View {
         l.count > 1 ? l.dropLast().joined(separator: ", ") + " und " + l[l.count - 1] : l.first ?? ""
     }
 
-    private func day(_ d: SportDay) -> some View {
+    private func day(_ d: SportDay, play: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Stepper(value: Binding(get: { d.minutes }, set: { run("tune(\(jsString(d.id)),\($0),\(d.intensity))") }), in: 15...600, step: 15) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -254,6 +278,19 @@ struct SportDetailSettings: View {
                 Text("Sehr hart").tag(3)
             }
             .pickerStyle(.segmented)
+            if play {
+                SwitchRow(title: "Ist ein Spiel", sub: "Am Tag davor keine schweren Beine", on: Binding(get: { d.game }, set: { run("game(\(jsString(d.id)),\($0))") }))
+            }
+            if let t = d.time {
+                HStack(spacing: 8) {
+                    DatePicker("Uhrzeit", selection: Binding(get: { CalendarSettings.date(t) }, set: { run("time(\(jsString(d.id)),\(jsString(CalendarSettings.hm($0))))") }), displayedComponents: .hourAndMinute)
+                        .frame(minHeight: 44)
+                    Button { run("time(\(jsString(d.id)),'')") } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 44, height: 44) }
+                        .buttonStyle(.plain).accessibilityLabel("Uhrzeit entfernen")
+                }
+            } else {
+                Button("Uhrzeit festlegen") { run("time(\(jsString(d.id)),'18:00')") }.buttonStyle(PlainLinkStyle())
+            }
         }
         .modifier(TileBack())
     }

@@ -670,7 +670,7 @@ struct NowHome: View {
         }
         .task(id: "\(engine.ready)|\(train.finished != nil)|\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { if engine.ready { await muscles.load(engine) } }
         // Beim Öffnen einmal schauen, ob du im Studio bist (GlowrepPlaces.swift: Regeln, Zuhause, Datenschutz)
-        .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
+        .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)|\(train.trained)") { checkPlace() }
         .onChange(of: phase) { _, p in if p == .active { checkPlace() } }
         .sheet(isPresented: $review) {
             WeekReviewSheet(week: week).environmentObject(engine)
@@ -753,6 +753,13 @@ struct NowHome: View {
         let today = ahead ?? (m.step == .mini ? plain.short(train.name) : plain)
         // Tag geschafft: nichts steht mehr groß, alle Punkte stehen abgehakt darunter
         let big: FlowItem? = train.closed != nil ? nil : train.flow?.main(said: m.kind == .flow, running: train.started != nil && train.finished == nil)
+        // Vor dem ersten Training: nur das Training und was celado noch fehlt, keine leeren Werte (Entwurf A, Jonas 2026-12-26)
+        if train.loaded, !train.trained, train.started == nil, !m.night {
+            HomeFirstDays(info: today, train: train, scored: CoachKind.allCases.contains { CompactHead.score(t, $0) != nil }, open: { open(today) }) {
+                if !answersFirst(m), m.action != nil || m.secondary != nil || train.left { actions(m).padding(.vertical, 2) }
+                flowRows(big)
+            } scores: { scoreRow(t, day) }
+        } else {
         VStack(spacing: 10) {
             HomeTileRow {
                 HomeTodayTile(info: today) { open(today) }
@@ -763,11 +770,7 @@ struct NowHome: View {
             if act { flowRows(big) }
             if !answersFirst(m), m.action != nil || m.secondary != nil || (train.left && !m.night) { actions(m).padding(.vertical, 2) }
             if !act { flowRows(big) }
-            HomeTileRow(stackAt: .xxLarge) {
-                ForEach(CoachKind.allCases, id: \.self) { k in
-                    ScoreTile(kind: k, score: CompactHead.score(t, k), day: day, tone: theme.day)
-                }
-            }
+            scoreRow(t, day)
             HomeTileRow {
                 HomeWeekTile(week: week, phase: train.phase) { engine.show("setup") }
                 if let s = state.session, s.minutes > 0, train.finished != nil {
@@ -780,6 +783,15 @@ struct NowHome: View {
             HomeRows(rows: NowEngine.rows(m, today: today, now: Date(), train: train, supps: supps.items, sports: sessions.recent)) { r in
                 if r.id.hasPrefix("w"), let s = sessions.recent.first(where: { "w" + $0.id.uuidString == r.id }) { openSport(s) }
                 else if r.id.hasPrefix("s") { suppTime = String(r.id.dropFirst()) } else { showToday() }
+            }
+        }
+        }
+    }
+
+    private func scoreRow(_ t: CoachToday?, _ day: String) -> some View {
+        HomeTileRow(stackAt: .xxLarge) {
+            ForEach(CoachKind.allCases, id: \.self) { k in
+                ScoreTile(kind: k, score: CompactHead.score(t, k), day: day, tone: theme.day)
             }
         }
     }
@@ -986,7 +998,7 @@ struct NowHome: View {
 
     private func checkPlace() {
         studio.check(planned: train.dayKey != nil && train.started == nil && train.finished == nil,
-                     running: train.started != nil && train.finished == nil)
+                     running: train.started != nil && train.finished == nil, trained: train.trained)
     }
 
     private func act(_ m: NowMoment) {
