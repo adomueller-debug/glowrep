@@ -112,6 +112,7 @@ struct TrendsPage: View {
     @State private var sport: [SportSession] = []       // Sport aus Apple Health im Zeitraum
     @State private var addWeight = false
     @State private var review = false
+    @State private var fitAge: Int? = FitAgeModel.current
     @Environment(\.openTrend) private var openTrend
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -141,6 +142,11 @@ struct TrendsPage: View {
             await muscles.load(engine)
             await balance.load(engine, period: "30")
             await week.load(engine)
+        }
+        .task(id: "\(engine.ready)-\(engine.dataRev)-\(coach.today?.updated.timeIntervalSince1970 ?? 0)") {
+            guard engine.ready else { return }
+            await FitAgeModel.refresh(engine)
+            fitAge = FitAgeModel.current
         }
     }
 
@@ -285,7 +291,7 @@ struct TrendsPage: View {
 
     private var ageTile: some View {
         Button { openTrend(.fitAge) } label: {
-            ValueTile(value: FitAgeModel.current.map { "\($0)" } ?? "Offen", unit: FitAgeModel.current == nil ? "" : "Jahre", label: "Fitnessalter")
+            ValueTile(value: fitAge.map { "\($0)" } ?? "Offen", unit: fitAge == nil ? "" : "Jahre", label: "Fitnessalter")
         }
         .buttonStyle(TilePress())
     }

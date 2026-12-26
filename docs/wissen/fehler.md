@@ -139,6 +139,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Knöpfe im Live-Blatt im Dunkeln unsichtbar** (2026-12-26): Auf Karten in Blättern `HomeTile.knob` statt `HomeTile.button`.
 - **Beim ersten Start „celado lädt nicht“** (2026-12-26): Die Schrift von Google war als normales Stylesheet eingebunden. Antwortet der Server nicht, warten alle Skripte darauf und der Rechenkern startet nicht. Fremde Dateien im Kopf von `index.html` nie blockierend laden (`media="print"` mit `onload`). Test: `node tests/einrichtung-sport.test.js`.
 - **Haken im Tage-Band schon nach dem ersten Satz** (2026-12-26): `GW_DAYS` und `weekDayData()` zählten das laufende Training mit. Beide immer gleich ändern, `weekDayData()` löst das Neuladen des Bands aus. Wer „erledigt“ zählt, lässt `liveSid()` aus, wie `weekPlanDays()`.
+- **Fitnessalter 40 mit 29** (2026-12-26): Eine einzelne, ungenaue VO₂max der Uhr wurde direkt in Jahre übersetzt (1 Punkt = 3 Jahre), die Normwerte stimmten nicht mit der genannten Studie überein. Regel: Messfehler gegen die Umrechnung halten, mehrere Werte mitteln, Zahlen mit Quelle belegen und nachrechnen.
 
 ## Datenverlust
 
