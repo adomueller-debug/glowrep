@@ -286,7 +286,7 @@ private struct SportMap: View {
         }
         .animation(.easeOut(duration: 0.3), value: ready)
         .frame(height: 220)
-        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         .modifier(TileBack(inset: 6))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ready ? "Karte mit deiner Strecke" : "Karte wird geladen")
@@ -303,16 +303,16 @@ private struct SkiProfile: View {
         let lo = profile.map(\.alt).min() ?? 0, hi = max(lo + 1, profile.map(\.alt).max() ?? 1)
         VStack(alignment: .leading, spacing: 4) {
             ValueText(value: SportMath.num(hi), unit: "m")
-            Text("höchster Punkt").font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 10)
+            Text("höchster Punkt").font(.subheadline).foregroundStyle(Glow.sub).padding(.bottom, 10)
             chart(lo, hi)
             HStack {
                 Text(profile.first.map { CoachMath.clock($0.t) } ?? "")
                 Spacer()
                 Text(profile.last.map { CoachMath.clock($0.t) } ?? "")
             }
-            .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            .font(.footnote).monospacedDigit().foregroundStyle(Glow.sub)
             Text(lines.count > 1 ? "Jede Linie ist eine Abfahrt. Die längste ist dicker." : "Die Linie ist deine Abfahrt.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
         }
         .modifier(TileBack())
@@ -359,7 +359,7 @@ private struct SportSplits: View {
             HomeSectionTitle(text: ski ? "Abfahrten" : "Kilometer")
             RowCard(data: shown, id: \.index) { row($0) }
             if splits.count > shown.count || all && splits.count > 6 {
-                Button(all ? "Weniger zeigen" : "Alle \(CountWord.of(splits.count)) zeigen") { withAnimation(.snappy) { all.toggle() } }
+                Button(all ? "Weniger zeigen" : "Alle \(CountWord.of(splits.count)) zeigen") { withAnimation(GlowMotion.swap) { all.toggle() } }
                     .buttonStyle(PlainLinkStyle())
             }
         }
@@ -383,7 +383,7 @@ private struct SportSplits: View {
     private func row(_ s: SportSplit) -> some View {
         let top: Bool = splits.count > 1 && weight(s) == best
         return HStack(spacing: 12) {
-            Text("\(s.index)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+            Text("\(s.index)").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit().fixedSize()
                 .frame(minWidth: 22, alignment: .leading)
             if Glow.largeText {
                 Spacer(minLength: 0)
@@ -413,7 +413,7 @@ private struct SportPulse: View {
         let zones = split()
         VStack(alignment: .leading, spacing: 4) {
             Text("Puls").font(.body.weight(.semibold))
-            Text("Im Schnitt \(Int(avg.rounded())), höchstens \(Int(top.rounded()))").font(.subheadline).foregroundStyle(.secondary)
+            Text("Im Schnitt \(Int(avg.rounded())), höchstens \(Int(top.rounded()))").font(.subheadline).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
             if let z = zones {
                 GeometryReader { g in
@@ -456,7 +456,7 @@ struct SportRow: View {
         HStack(spacing: 13) {
             RowPicture(name: HomeTodayInfo.image(session.sport))
             LineRow(title: session.title, sub: (date ? SportDetailPage.day(session.day) + ", " : "") + "\(CoachMath.clock(session.start))\u{00A0}Uhr", chevron: !date) {
-                Text(session.line).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().multilineTextAlignment(.trailing)
+                Text(session.line).font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit().multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

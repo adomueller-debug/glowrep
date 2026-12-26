@@ -169,9 +169,9 @@ struct PlanBoard: View {
             HStack(alignment: .firstTextBaseline) {
                 ValueText(value: d.bw.map(ProfileEditor.fmt) ?? "–", unit: "kg")
                 Spacer(minLength: 8)
-                if let g = d.goalW { Text("Ziel \(kg(g))").font(.subheadline).foregroundStyle(.secondary).fixedSize() }
+                if let g = d.goalW { Text("Ziel \(kg(g))").font(.subheadline).foregroundStyle(Glow.sub).fixedSize() }
             }
-            if let p = pace { Text(p).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let p = pace { Text(p).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true) }
             WeightCurve(all: d.trend, goal: d.goalW, from: from, height: 96).padding(.top, 12)
         }
         .multilineTextAlignment(.leading)
@@ -290,7 +290,7 @@ private struct PlanPain: View {
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 1) {
                     ValueText(value: "\(last)", unit: "von 10")
-                    Text("Schmerz, \(d.lastPainDate)").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Schmerz, \(d.lastPainDate)").font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 // Verlauf erst ab zwei Werten
@@ -301,10 +301,10 @@ private struct PlanPain: View {
             }
             .accessibilityElement(children: .combine)
             Text(last <= 2 ? "Alles gut, du kannst steigern." : last <= 4 ? "Vorsichtig bleiben, das Gewicht halten." : "Nimm beim nächsten Mal weniger Gewicht.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
         } else {
             Text("Nach jedem Training und am Sonntag fragt celado, ob etwas wehtut. Hier siehst du dann den Verlauf.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -317,7 +317,7 @@ private struct PlanPain: View {
         }, hint: open == nil ? "" : "Öffnet die Stufen", edit: { if let o = open { engine.tap(o) } })
         .padding(.horizontal, -10)
         Text("Steigern erst nach 3 Sätzen mit höchstens 2 von 10 Schmerz, auch am nächsten Morgen.")
-            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -579,6 +579,7 @@ struct MoveSheet: View {
     let save: (_ to: PlanDay?, _ every: Bool, _ time: String?) -> Void
     let skip: (() -> Void)?
     let showTraining: (() -> Void)?
+    var pushed = false                       // Seite in einem offenen Blatt, `save` schließt es
     @Environment(\.dismiss) private var dismiss
     @State private var to: PlanDay?
     @State private var every = false
@@ -630,7 +631,7 @@ struct MoveSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PageStack(pushed: pushed) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Wohin mit \(title.components(separatedBy: " · ").first ?? title)?", meaning: meaning)
@@ -644,7 +645,7 @@ struct MoveSheet: View {
                         .pickerStyle(.segmented)
                         .padding(.vertical, 4)
                     }
-                    Button(buttonText) { save(to, allEvery, hm); dismiss() }
+                    Button(buttonText) { save(to, allEvery, hm); if !pushed { dismiss() } }
                         .buttonStyle(NowPrimaryStyle()).disabled(!changed).opacity(changed ? 1 : 0.4)
                     if let skip, !allEvery {
                         Button("Diese Woche ausfallen lassen") { skip(); dismiss() }.buttonStyle(PlainLinkStyle())
@@ -659,7 +660,7 @@ struct MoveSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
-            .toolbar { SheetClose { dismiss() } }
+            .toolbar { if !pushed { SheetClose { dismiss() } } }
         }
         .onAppear { if time.isEmpty { time = day.time ?? "16:30" } }
         .onChange(of: every) { _, v in if !v, let t = to, t.locked { to = nil } }
@@ -677,9 +678,9 @@ struct MoveSheet: View {
         let sub: String = w.key != nil ? "Tage tauschen" : w.id == best?.id ? "Passt gut" : w.acts.isEmpty ? "Kein Training" : "Dann beides an einem Tag"
         return Button { to = sel ? nil : w } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Text(name(w)).font(.footnote).foregroundStyle(.secondary)
+                Text(name(w)).font(.footnote).foregroundStyle(Glow.sub)
                 Text(w.key != nil ? label(w) : w.acts.isEmpty ? "Frei" : w.acts.joined(separator: ", ")).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(sub).font(.footnote).foregroundStyle(.secondary)
+                Text(sub).font(.footnote).foregroundStyle(Glow.sub)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -736,6 +737,7 @@ struct TemplateSheet: View {
                 .padding(.horizontal, 16).padding(.bottom, 20)
                 .readableWidth()
             }
+            .glowStep(step)
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
             .toolbar {
@@ -743,12 +745,12 @@ struct TemplateSheet: View {
                     SheetClose { dismiss() }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { withAnimation(.snappy) { step = 0 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { withAnimation(GlowMotion.swap) { step = 0 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
                 }
             }
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
         .task {
             list = await engine.json("GW_TPL.list()") as? [[String: Any]] ?? []
             pick = (list.first { $0["on"] as? Bool == true }?["id"] as? String) ?? ""
@@ -772,7 +774,7 @@ struct TemplateSheet: View {
                 .buttonStyle(TilePress())
             }
         }
-        Button("Weiter") { withAnimation(.snappy) { step = 1 } }
+        Button("Weiter") { withAnimation(GlowMotion.swap) { step = 1 } }
             .buttonStyle(NowPrimaryStyle()).disabled(pick.isEmpty).opacity(pick.isEmpty ? 0.4 : 1).padding(.vertical, 4)
         LineCard {
             OpenRow(title: "Mit Fragen zum Plan", sub: "Ziel, Erfahrung, Zeit, Ort und Geräte", symbol: "list.bullet.clipboard") {
@@ -805,7 +807,7 @@ struct TemplateSheet: View {
                 HStack(spacing: 13) {
                     RowPicture(name: TrainingPicture.image(p.title), size: 48)
                     LineRow(title: p.title, sub: CalendarSettings.dayName(p.wd)) {
-                        Text(p.n == 0 ? "leer" : p.n == 1 ? "1\u{00A0}Übung" : "\(p.n)\u{00A0}Übungen").font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                        Text(p.n == 0 ? "leer" : p.n == 1 ? "1\u{00A0}Übung" : "\(p.n)\u{00A0}Übungen").font(.subheadline).foregroundStyle(Glow.sub).fixedSize()
                     }
                 }
             }
@@ -899,7 +901,7 @@ struct GoalSheet: View {
         } message: {
             Text("Zwischen 30 und 250 kg, zum Beispiel 72,5.")
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
     }
 
     private func tile(_ g: (String, String, String, HomeSculpture?, String)) -> some View {
@@ -920,7 +922,7 @@ struct GoalSheet: View {
         let day: String = TrendFmt.date(GlowrepShared.day(end), "d. MMMM")
         return VStack(alignment: .leading, spacing: 2) {
             Text(day).font(.title3.weight(.semibold))
-            Text(paceText).font(.subheadline).foregroundStyle(.secondary)
+            Text(paceText).font(.subheadline).foregroundStyle(Glow.sub)
         }
         .fixedSize(horizontal: false, vertical: true)
         .modifier(TileBack())

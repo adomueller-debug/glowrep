@@ -115,7 +115,7 @@ struct PainSheet: View {
         let s = say(r)
         PageSay(fact: s.0, meaning: s.1)
         if r.areas.isEmpty {
-            Button("Stelle wählen") { withAnimation(.smooth) { result = nil } }.buttonStyle(SoftButtonStyle())
+            Button("Stelle wählen") { withAnimation(GlowMotion.swap) { result = nil } }.buttonStyle(SoftButtonStyle())
         }
         if !r.load.isEmpty && !r.red {
             RowCard(r.load) { l in
@@ -140,7 +140,7 @@ struct PainSheet: View {
         ForEach(r.areas) { a in
             HomeSectionTitle(text: "Gut für \(a.title)")
             if !a.reha.isEmpty {
-                RowCard(a.reha) { x in LineRow(title: x.name) { Text(x.dose).foregroundStyle(.secondary).font(.subheadline).multilineTextAlignment(.trailing) } }
+                RowCard(a.reha) { x in LineRow(title: x.name) { Text(x.dose).foregroundStyle(Glow.sub).font(.subheadline).multilineTextAlignment(.trailing) } }
             }
             if a.on { SmallPrint("Diese Übungen sind schon in deiner Reha.") }
             else if !r.red { Button("Zur Reha hinzufügen") { add(a.id) }.buttonStyle(SoftButtonStyle()) }
@@ -177,19 +177,19 @@ struct PainSheet: View {
             PainResult.Load(id: (l["i"] as? NSNumber)?.intValue ?? 0, ex: l["ex"] as? String ?? "", name: l["n"] as? String ?? "",
                             alt: l["alt"] as? String, altName: l["altN"] as? String, slot: l["slot"] as? Bool ?? false)
         }
-        withAnimation(.smooth) { result = r }
+        withAnimation(GlowMotion.swap) { result = r }
     }
 
     private func add(_ k: String) {
         engine.js("painAddArea(\(jsString(k)))")
-        if let i = result?.areas.firstIndex(where: { $0.id == k }) { withAnimation(.smooth) { result?.areas[i].on = true } }
+        if let i = result?.areas.firstIndex(where: { $0.id == k }) { withAnimation(GlowMotion.swap) { result?.areas[i].on = true } }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         engine.dataRev += 1
     }
 
     private func swap(_ i: Int, _ id: String) {
         engine.js("painSwap(\(i),\(jsString(id)))")
-        withAnimation(.smooth) { _ = swapped.insert(i) }
+        withAnimation(GlowMotion.swap) { _ = swapped.insert(i) }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         engine.dataRev += 1
     }
@@ -220,8 +220,8 @@ struct PainBody: View {
                 .overlay { GeometryReader { g in marks(g.size) } }
                 .frame(maxWidth: .infinity).frame(height: 330)
                 .padding(.vertical, 10)
-                .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
-            Text("Tippe auf die Stelle").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 12)
+                .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+            Text("Tippe auf die Stelle").font(.subheadline).foregroundStyle(Glow.sub).padding(.horizontal, 10).padding(.vertical, 12)
         }
         .modifier(TileBack(inset: 6))
         .accessibilityElement(children: .ignore)

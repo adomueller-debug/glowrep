@@ -62,7 +62,7 @@ struct StudioGearPage: View {
         guard let o = await engine.json("GW_STUDIO.list()") as? [String: Any] else { return }
         eq = (o["eq"] as? [[String: Any]] ?? []).map(GearRow.init)
         mach = (o["mach"] as? [[String: Any]] ?? []).map(GearRow.init)
-        withAnimation(.snappy) { miss = o["miss"] as? [String] ?? []; loaded = true }
+        withAnimation(GlowMotion.swap) { miss = o["miss"] as? [String] ?? []; loaded = true }
     }
 }
 
@@ -97,7 +97,7 @@ struct PlacesMap: View {
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .id(points.map { "\($0.latitude),\($0.longitude)" }.joined(separator: "|"))
         .frame(height: 170)
-        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         .modifier(TileBack(inset: 6))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Karte mit \(studios.map(\.name).joined(separator: ", "))\(home == nil ? "" : studios.isEmpty ? "deinem Zuhause" : " und deinem Zuhause")")

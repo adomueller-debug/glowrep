@@ -5002,11 +5002,11 @@ function skipEx(i, on) { const key = curDayKey(), d = curDate(), sid = sidFor(d,
 /* ---------- delete a single set (swipe left on a set in the exercise sheet) ---------- */
 function delSet(i) {
   const key = SH.day, idx = SH.idx, d = curDate(), sid = sidFor(d, key), it = itemFor(key, idx, d), s = sess(sid, key, d, true);
-  const arr = (s.ex && s.ex[it.ex]) || [], n = setN(it, arr);
-  if (n <= 1) { toast('Mindestens ein Satz bleibt'); renderSheet(); return; }
+  const arr = (s.ex && s.ex[it.ex]) || [], left = setN(it, arr) - arr.filter(x => x && x.w).length - (arr[i] && arr[i].w ? 0 : 1);   // nset zählt nur Arbeitssätze
+  if (left < 1) { toast('Mindestens ein Satz bleibt'); renderSheet(); return; }
   const prev = { arr: dclone(arr), nset: s.nset ? Object.assign({}, s.nset) : undefined, draft: Object.assign({}, SH.draft) };
   s.ex = Object.assign({}, s.ex); const na = arr.slice(); if (i < na.length) na.splice(i, 1); s.ex[it.ex] = na;
-  s.nset = Object.assign({}, s.nset, { [slotKey(key, idx)]: n - 1 });
+  s.nset = Object.assign({}, s.nset, { [slotKey(key, idx)]: left });
   const nd = {}; for (const k in SH.draft) { const [e, j] = k.split(':'); if (e !== it.ex) nd[k] = SH.draft[k]; else if (+j < i) nd[k] = SH.draft[k]; else if (+j > i) nd[e + ':' + (j - 1)] = SH.draft[k]; }
   SH.draft = nd; try { localStorage.setItem('glowrep.sdelHint', '1'); } catch (_) { }
   persist('session', sid); hcClear(); renderSheet();
@@ -5810,10 +5810,21 @@ const GW = window.GW = {
   add(i) { const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return; const n = Math.max(it.sets, ((s.ex && s.ex[it.ex]) || []).filter(x => !(x && x.w)).length) + 1; s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n }); GW.touch(L); },
   del(i, j) {
     const L = GW.live() || GW.sel(); if (!L) return; const { s, key, d } = L, it = itemFor(key, i, d); if (!it) return;
-    const arr = (s.ex && s.ex[it.ex]) || [], n = setN(it, arr);
-    if (n <= 1) { toast('Mindestens ein Satz bleibt'); return; }
+    const arr = (s.ex && s.ex[it.ex]) || [], gone = arr[j], one = gone && gone.w ? 0 : 1, sk = slotKey(key, i), had = s.nset ? s.nset[sk] : undefined;
+    // nset zählt nur Arbeitssätze, leichte Sätze zum Aufwärmen kommen in setN() dazu
+    const left = setN(it, arr) - arr.filter(x => x && x.w).length - one;
+    if (left < 1) { toast('Mindestens ein Satz bleibt'); return; }
     s.ex = Object.assign({}, s.ex); const na = arr.slice(); if (j < na.length) na.splice(j, 1); s.ex[it.ex] = na;
-    s.nset = Object.assign({}, s.nset, { [slotKey(key, i)]: n - 1 }); SH.draft = {}; GW.touch(L);
+    s.nset = Object.assign({}, s.nset, { [sk]: left }); SH.draft = {}; GW.touch(L);
+    // Nur diesen Satz wieder einsetzen: Was seitdem eingetragen wurde, bleibt
+    toast(`Satz ${j + 1} gelöscht`, 'Rückgängig', () => {
+      const s2 = S.sessions[L.sid], it2 = s2 && itemFor(key, i, d); if (!it2) return;
+      const cur = ((s2.ex && s2.ex[it.ex]) || []).slice(), sets = it2.sets + one; if (gone) cur.splice(j, 0, gone);
+      s2.ex = Object.assign({}, s2.ex, { [it.ex]: cur }); s2.nset = Object.assign({}, s2.nset, { [sk]: sets });
+      if (had == null && sets === left + one) delete s2.nset[sk];
+      if (!Object.keys(s2.nset).length) delete s2.nset;
+      SH.draft = {}; GW.touch(Object.assign({}, L, { s: s2 }));
+    });
   },
   // Einen Satz weniger (Jonas 2026-12-20): den letzten offenen Satz streichen, erledigte bleiben
   fewer(i) {

@@ -64,7 +64,7 @@ struct SummaryHead: View {
     }
 
     private var when: some View {
-        Text(node.str("whenL") ?? node.str("when") ?? "").font(.subheadline).foregroundStyle(.secondary)
+        Text(node.str("whenL") ?? node.str("when") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 6)
     }
@@ -218,9 +218,9 @@ struct SummaryFan: View {
             return (done: n, total: n)
         }
         let view = VStack(alignment: .leading, spacing: 0) {
-            Text(min).font(.system(size: 14)).foregroundStyle(.secondary)
+            Text(min).font(.system(size: 14)).foregroundStyle(Glow.sub)
             Text(value).font(.system(size: 36, weight: .semibold)).tracking(-1).lineLimit(1).minimumScaleFactor(0.7)
-            Text(sub).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(sub).font(.system(size: 14)).foregroundStyle(Glow.sub).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 6)
             if compare { FanCompare(now: vol, before: before) } else { SetTicks(groups: ticks, height: 14) }
         }
@@ -311,14 +311,14 @@ struct SummaryHero: View {
                 HomeTray(picture: FitHead.picture(node))
                     .frame(maxWidth: .infinity).frame(height: 250)
                     .background(HomeTile.tray)
-                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             }
             lay {
                 ForEach(Array(values.enumerated()), id: \.offset) { i, v in
                     if i > 0, !big { Spacer(minLength: 0) }
                     VStack(alignment: .leading, spacing: 0) {
                         ValueText(value: v.value, unit: v.unit, size: 30)
-                        Text(v.label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(big ? 0.7 : 1)
+                        Text(v.label).font(.subheadline).foregroundStyle(Glow.sub).lineLimit(1).minimumScaleFactor(big ? 0.7 : 1)
                     }
                     .fixedSize(horizontal: !big, vertical: true)
                     .accessibilityElement(children: .combine)
@@ -425,10 +425,10 @@ struct SummaryExercise: View {
                 .frame(maxWidth: wide ? 150 : 420)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(node.str("n") ?? "").font(.body.weight(.semibold))
-                Text(sub).font(.footnote).foregroundStyle(.secondary)
+                Text(sub).font(.footnote).foregroundStyle(Glow.sub)
                 if let l = gain {
                     Label(l, systemImage: node.bool("rec") ? "trophy.fill" : "arrow.up").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
                 }
@@ -437,7 +437,7 @@ struct SummaryExercise: View {
                         Text(r).font(.subheadline.weight(.semibold)).monospacedDigit()
                             .foregroundStyle(i == top ? Color(uiColor: .systemBackground) : Glow.ink)
                             .padding(.horizontal, 8).frame(minWidth: 32, minHeight: 28)
-                            .background(i == top ? Glow.ink : scheme == .dark ? HomeTile.track : HomeTile.button, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .background(i == top ? Glow.ink : scheme == .dark ? HomeTile.track : HomeTile.button, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                     }
                 }
                 .padding(.top, 7)
@@ -611,7 +611,7 @@ struct SetBars: View {
                         .frame(maxWidth: .infinity).frame(height: 3 + (height - 3) * CGFloat(v / peak))
                 }
             }
-            Text("je Satz").font(.caption).foregroundStyle(.secondary)
+            Text("je Satz").font(.caption).foregroundStyle(Glow.sub)
         }
         .accessibilityHidden(true)
     }
@@ -640,7 +640,7 @@ struct HourBars: View {
                 Spacer(minLength: 4)
                 Text("\(first + list.count)\u{00A0}Uhr")
             }
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(.caption).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityHidden(true)
     }
@@ -654,12 +654,12 @@ struct StrainTile: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Belastung heute").font(.subheadline).foregroundStyle(.secondary)
+            Text("Belastung heute").font(.subheadline).foregroundStyle(Glow.sub)
             StrainArc(share: Double(value) / 100 * p, zone: target.map { Double($0.lowerBound) / 100...Double($0.upperBound) / 100 })
                 .aspectRatio(1.85, contentMode: .fit).frame(maxWidth: 146)
                 .overlay(alignment: .bottom) { ValueText(value: "\(value)", unit: "%") }
                 .padding(.top, 10)
-            if !state.isEmpty { Text(state).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12) }
+            if !state.isEmpty { Text(state).font(.subheadline).foregroundStyle(Glow.sub).padding(.top, 12) }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -764,10 +764,10 @@ struct SummaryMuscles: View {
             MuscleBodyMap(groups: groups, sex: MuscleFigure.resolve(figure))
                 .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity)
                 .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(n.main.isEmpty ? "Muskeln" : n.main.prefix(3).joined(separator: ", ")).font(.headline)
-                if !sub(n.help).isEmpty { Text(sub(n.help)).font(.subheadline).foregroundStyle(.secondary) }
+                if !sub(n.help).isEmpty { Text(sub(n.help)).font(.subheadline).foregroundStyle(Glow.sub) }
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
@@ -823,14 +823,14 @@ struct TrainingNote: View {
         let extra: String = wr > 1 ? ", \(wr)\u{00A0}Bestwerte" : !days.isEmpty && st > 1 ? ", \(st)\u{00A0}Wochen am Stück" : ""
         return VStack(alignment: .leading, spacing: 4) {
             Text(days.isEmpty ? "Die Woche" : "Deine Woche").font(.body.weight(.semibold))
-            Text(count + extra + ".").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(count + extra + ".").font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             if !days.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(days) { d in
                         VStack(spacing: 5) {
                             HomeWeekDot(day: d)
                             Text(String(d.label.prefix(1))).font(.caption2.weight(d.today ? .bold : .regular))
-                                .foregroundStyle(d.today ? Color.primary : Color.secondary)
+                                .foregroundStyle(d.today ? Color.primary : Glow.sub)
                         }
                         .fixedSize()
                         .frame(maxWidth: .infinity)
@@ -849,8 +849,8 @@ struct TrainingNote: View {
             if !facts.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Fürs nächste Mal").font(.body.weight(.semibold))
-                    Text(text ?? facts).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity)
-                    if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(.tertiary).padding(.top, 2) }
+                    Text(text ?? facts).font(.subheadline).foregroundStyle(Glow.sub).contentTransition(.opacity)
+                    if byAI { Text("Von deinem iPhone formuliert").font(.caption).foregroundStyle(Glow.sub).padding(.top, 2) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .modifier(TileBack())
@@ -865,7 +865,7 @@ struct TrainingNote: View {
             if let c = Self.cache[key] { text = c; byAI = true; return }
             if let r = await CeladoAI.rephrase(facts) {
                 Self.cache[key] = r
-                withAnimation(.smooth) { text = r; byAI = true }
+                withAnimation(GlowMotion.swap) { text = r; byAI = true }
             }
         }
     }

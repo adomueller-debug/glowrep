@@ -31,7 +31,7 @@ struct RangeCalendar: View {
             }
             HStack(spacing: 0) {
                 ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], id: \.self) { d in
-                    Text(d).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    Text(d).font(.caption).foregroundStyle(Glow.sub).frame(maxWidth: .infinity)
                 }
             }
             .accessibilityHidden(true)
@@ -41,7 +41,7 @@ struct RangeCalendar: View {
                 }
             }
             Text(half ? "Tippe jetzt auf den letzten Tag." : "Tippe auf den ersten und dann auf den letzten Tag.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -64,7 +64,7 @@ struct RangeCalendar: View {
     private static let long: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EEEE, d. MMMM"; return f }()
 
     private func arrow(_ s: String, _ label: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
-        Button { withAnimation(.snappy) { go() } } label: {
+        Button { withAnimation(GlowMotion.swap) { go() } } label: {
             Image(systemName: s).font(.body.weight(.semibold)).foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel)).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!on).accessibilityLabel(label)

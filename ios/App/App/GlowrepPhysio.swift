@@ -96,7 +96,7 @@ struct PainCurve: View {
                 VStack(alignment: .leading) {
                     Text("10"); Spacer(minLength: 0); Text("5"); Spacer(minLength: 0); Text("0")
                 }
-                .font(font).foregroundStyle(.secondary).fixedSize(horizontal: true, vertical: false)
+                .font(font).foregroundStyle(Glow.sub).fixedSize(horizontal: true, vertical: false)
                 ZStack {
                     VStack(spacing: 0) {
                         grid.frame(height: 1); Spacer(minLength: 0); grid.frame(height: 1); Spacer(minLength: 0); grid.frame(height: 1)
@@ -115,7 +115,7 @@ struct PainCurve: View {
                 Spacer(minLength: 8)
                 Text(data.pains.last.map { PhysioData.day($0.day, year: false) } ?? "").fixedSize()
             }
-            .font(font).foregroundStyle(.secondary)
+            .font(font).foregroundStyle(Glow.sub)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Schmerzverlauf, \(data.pains.count) Einträge. \(data.lead)")
@@ -289,7 +289,7 @@ struct PhysioPreview: View {
             PhysioPaper(data: data, pick: pick)
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: width, height: PhysioPaper.size.height * scale, alignment: .topLeading)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .shadow(color: .black.opacity(0.1), radius: 14, y: 4)
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
@@ -350,7 +350,7 @@ struct PhysioPaper: View {
                 Spacer(minLength: 16)
                 Text(data.range).fixedSize()
             }
-            .font(.system(size: 10)).foregroundStyle(.secondary)
+            .font(.system(size: 10)).foregroundStyle(Glow.sub)
             headline
             if pick.pain, data.pains.count >= 2 {
                 section("Schmerz, 0 bis 10") {
@@ -363,7 +363,7 @@ struct PhysioPaper: View {
             if !question.isEmpty { ask }
             Spacer(minLength: 0)
             Text("Alle Werte selbst eingetragen, keine Diagnose. Erstellt mit celado am \(PhysioData.day(data.to)).")
-                .font(.system(size: 9)).foregroundStyle(.secondary)
+                .font(.system(size: 9)).foregroundStyle(Glow.sub)
         }
         .padding(.horizontal, 44).padding(.vertical, 38)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
@@ -430,7 +430,7 @@ struct PhysioPaper: View {
         HStack(spacing: 10) {
             Self.ink.frame(width: 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Frage").font(.system(size: 10)).foregroundStyle(.secondary)
+                Text("Frage").font(.system(size: 10)).foregroundStyle(Glow.sub)
                 Text(question).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.black)
                     .fixedSize(horizontal: false, vertical: true)
             }

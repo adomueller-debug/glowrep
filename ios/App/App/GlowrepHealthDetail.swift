@@ -343,7 +343,7 @@ struct MetricStats {
         case .normal: return .green
         case .high: return m.better > 0 ? .green : .orange
         case .low: return m.better < 0 ? .green : .orange
-        default: return .secondary
+        default: return Glow.sub
         }
     }
 
@@ -403,7 +403,7 @@ struct MetricTile: View {
         ValueTile(value: f.0, unit: f.1, label: metric.title) {
             VStack(alignment: .leading, spacing: 8) {
                 Sparkline(metric: metric, points: points, day: day, band: st.band).frame(height: 36)
-                Text(asked == nil || asked == day ? st.text(metric) : "Zuletzt \(TrendFmt.weekdayShort(day))").font(.footnote).foregroundStyle(.secondary)
+                Text(asked == nil || asked == day ? st.text(metric) : "Zuletzt \(TrendFmt.weekdayShort(day))").font(.footnote).foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -454,7 +454,7 @@ struct Sparkline: View {
         .opacity(pts.count >= 2 ? 1 : 0)
         .overlay(alignment: .bottomLeading) {
             if pts.count < 2 {
-                Text("Kurve ab 2 Werten").font(.caption2).foregroundStyle(.secondary)
+                Text("Kurve ab 2 Werten").font(.caption2).foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -489,7 +489,7 @@ struct MetricDetail: View {
                     .pickerStyle(.segmented)
                     HomeCard {
                         if pts.count < 2 {
-                            Text("Noch zu wenige Werte in diesem Zeitraum.").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Noch zu wenige Werte in diesem Zeitraum.").font(.subheadline).foregroundStyle(Glow.sub)
                                 .frame(maxWidth: .infinity, minHeight: 120)
                         } else {
                             chart(pts, from: from, band: st.band, color: color)
@@ -512,11 +512,11 @@ struct MetricDetail: View {
                     HomeCard {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Was ist das?").font(.body.weight(.semibold))
-                            Text(metric.about).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(metric.about).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Text("Aus deinen Apple-Health-Daten, direkt auf dem iPhone. Kein Ersatz für ärztlichen Rat.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
+                        .font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 6)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
@@ -710,12 +710,12 @@ struct HealthCalendar: View {
         return HomeCard {
             VStack(spacing: 14) {
                 Button {
-                    withAnimation(.snappy) { if isOpen { open.remove(mo.id) } else { open.insert(mo.id) } }
+                    withAnimation(GlowMotion.swap) { if isOpen { open.remove(mo.id) } else { open.insert(mo.id) } }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(mo.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
                         Spacer(minLength: 8)
-                        if let avg { Text("Schnitt \(avg)\u{00A0}%").font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                        if let avg { Text("Schnitt \(avg)\u{00A0}%").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit() }
                         Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             .rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
                     }
@@ -725,7 +725,7 @@ struct HealthCalendar: View {
                 .accessibilityValue(isOpen ? "aufgeklappt" : "zugeklappt")
                 if isOpen {
                     HStack(spacing: 4) {
-                        ForEach(Self.weekdays, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
+                        ForEach(Self.weekdays, id: \.self) { Text($0).font(.footnote).foregroundStyle(Glow.sub).frame(maxWidth: .infinity) }
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 8) {
                         ForEach(Array(mo.cells.enumerated()), id: \.offset) { _, d in
@@ -755,7 +755,7 @@ struct HealthCalendar: View {
                     .background { if isSel { Circle().fill(Glow.ink) } }
                 MeterBar(share: Double(value ?? 0) / 100, color: barColor(value ?? 0), height: 5).frame(width: 30)
                 Text(value.map { "\($0)" } ?? " ").font(.caption2).monospacedDigit().lineLimit(1).fixedSize()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Glow.sub)
             }
             .frame(maxWidth: .infinity, minHeight: 54)
             .contentShape(Rectangle())
@@ -772,7 +772,7 @@ struct HealthCalendar: View {
 struct DateChevron: View {
     let text: String
     var font: Font = .footnote.weight(.semibold)
-    var tint: Color = .secondary
+    var tint: Color = Glow.sub
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -877,7 +877,7 @@ struct SleepPlanCard: View {
                         column("Aufstehen", CoachMath.clock(t.wake), tall ? .leading : .trailing)
                     }
                     NightBar(wind: t.wind, bed: t.bed, wake: t.wake).padding(.top, 18)
-                    Text(note(need, t.wind)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(note(need, t.wind)).font(.subheadline).foregroundStyle(Glow.sub)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 12)
                 }
@@ -902,7 +902,7 @@ struct SleepPlanCard: View {
     private func column(_ label: String, _ value: String, _ side: HorizontalAlignment) -> some View {
         VStack(alignment: side, spacing: 1) {
             ValueText(value: value)
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(Glow.sub)
         }
         .fixedSize()
         .accessibilityElement(children: .combine)
@@ -958,6 +958,7 @@ struct SleepPlanSheet: View {
     @AppStorage(SleepPlan.remindKey) private var remind = false
     @State private var base: Double = 480
     @State private var typing = false
+    @State private var changed = false       // „Fertig“ erst, wenn es etwas zu bestätigen gibt
 
     private var wakeDate: Binding<Date> {
         Binding(get: { Calendar.current.date(bySettingHour: wake / 60, minute: wake % 60, second: 0, of: Date()) ?? Date() },
@@ -975,10 +976,10 @@ struct SleepPlanSheet: View {
                         VStack(spacing: 8) {
                             HStack(spacing: 8) {
                                 StepButton(symbol: "minus", label: "15 Minuten früher") { shift(-15) }
-                                Button { withAnimation(.snappy) { typing.toggle() } } label: {
+                                Button { withAnimation(GlowMotion.swap) { typing.toggle() } } label: {
                                     VStack(spacing: 0) {
                                         ValueText(value: String(format: "%d:%02d", wake / 60, wake % 60), size: 38)
-                                        Text("Aufstehen").font(.footnote).foregroundStyle(.secondary)
+                                        Text("Aufstehen").font(.footnote).foregroundStyle(Glow.sub)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
                                 }
@@ -1015,7 +1016,7 @@ struct SleepPlanSheet: View {
                     .padding(.horizontal, 16)
                     .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                     Text("Den Wecker stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
+                        .font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 6)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 16)
@@ -1023,17 +1024,19 @@ struct SleepPlanSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Schlafzeiten").inlineBar()
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } }
+            .toolbar {
+                if changed { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } } else { SheetClose { dismiss() } }
+            }
         }
         .sensoryFeedback(.selection, trigger: wake)
         .onAppear { base = coach.sleepNeed }
-        .onChange(of: base) { _, v in if v != coach.sleepNeed { coach.sleepNeed = v; reschedule() } }
-        .onChange(of: wake) { _, _ in reschedule() }
-        .onChange(of: wind) { _, _ in reschedule() }
-        .onChange(of: remind) { _, _ in reschedule() }
+        .onChange(of: base) { _, v in if v != coach.sleepNeed { changed = true; coach.sleepNeed = v; reschedule() } }
+        .onChange(of: wake) { _, _ in changed = true; reschedule() }
+        .onChange(of: wind) { _, _ in changed = true; reschedule() }
+        .onChange(of: remind) { _, _ in changed = true; reschedule() }
     }
 
-    private func shift(_ m: Int) { withAnimation(.snappy) { wake = (wake + m + 1440) % 1440 } }
+    private func shift(_ m: Int) { withAnimation(GlowMotion.swap) { wake = (wake + m + 1440) % 1440 } }
 
     private func part(_ name: String, _ v: Double, first: Bool = false) -> some View {
         LineRow(title: name) {

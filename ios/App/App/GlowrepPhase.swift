@@ -114,6 +114,7 @@ struct PhaseState: Equatable {
 
 struct PhaseSheet: View {
     var kind: String? = nil                 // vorgewählter Anlass (Frag celado, Befinden „Krank“)
+    var close: (() -> Void)? = nil          // gesetzt: Seite in einem offenen Blatt, schließt am Ende das ganze Blatt
     var done: () async -> Void = {}
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
@@ -150,7 +151,7 @@ struct PhaseSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PageStack(pushed: close != nil) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     if step == 0 { reasons } else if step == 2 { ordering } else {
@@ -164,17 +165,19 @@ struct PhaseSheet: View {
                 .padding(.horizontal, 16).padding(.bottom, 20)
                 .readableWidth()
             }
+            .glowStep(step)
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
             .toolbar {
                 if step == 0 {
-                    SheetClose { dismiss() }
+                    if close == nil { SheetClose { dismiss() } }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { if step == 2, order != "'any'" { order = FlowItem.js(flow) }; withAnimation(.snappy) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { if step == 2, order != "'any'" { order = FlowItem.js(flow) }; withAnimation(GlowMotion.swap) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
                 }
             }
+            .navigationBarBackButtonHidden(step > 0)
             .safeAreaInset(edge: .bottom) {
                 if step == 2 {
                     VStack(spacing: 0) {
@@ -194,7 +197,7 @@ struct PhaseSheet: View {
                 }
             }
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
         .task { await setup() }
         .task(id: input) { if ready { await preview() } }
         .sensoryFeedback(.selection, trigger: picked)
@@ -229,7 +232,7 @@ struct PhaseSheet: View {
             let list = FlowItem.parse(await engine.json("GW_FLOW.plan(\(Self.js(input, flow: order, hard: hard)))"))
             if list.count > 1 {
                 flow = list
-                withAnimation(.snappy) { step = 2 }
+                withAnimation(GlowMotion.swap) { step = 2 }
                 return
             }
         }
@@ -268,7 +271,7 @@ struct PhaseSheet: View {
 
     private func go(_ k: String) {
         choose(k)
-        withAnimation(.snappy) { step = 1 }
+        withAnimation(GlowMotion.swap) { step = 1 }
     }
 
     // Bis wann? Höchstens 28 Tage
@@ -282,7 +285,7 @@ struct PhaseSheet: View {
                 Toggle(isOn: Binding(get: { trainOn }, set: { trainOn = $0; edits = [:] })) { label("figure.core.training", "Ohne Geräte", "Liegestütze, Beine, Bauch") }
                     .tint(Glow.toggle)
                 if trainOn {
-                    Text("Trainings pro Woche").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text("Trainings pro Woche").font(.subheadline).foregroundStyle(Glow.sub).accessibilityHidden(true)
                     Picker("Trainings pro Woche", selection: Binding(get: { perWeek }, set: { perWeek = $0; edits = [:] })) {
                         ForEach(1...4, id: \.self) { n in Text("\(n)×").tag(n).accessibilityLabel("\(n)-mal pro Woche") }
                     }
@@ -317,7 +320,7 @@ struct PhaseSheet: View {
             .padding(16)
             .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         }
-        .animation(.snappy(duration: 0.25), value: trainOn)
+        .animation(GlowMotion.swap, value: trainOn)
     }
 
     private var sportName: String { sports.first { $0.id == sport }?.name ?? "" }
@@ -327,7 +330,7 @@ struct PhaseSheet: View {
             LineSymbol(name: symbol)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(sub).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(sub).font(.footnote).foregroundStyle(Glow.sub).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -357,16 +360,16 @@ struct PhaseSheet: View {
                 }
             }
         } else if !why.isEmpty {
-            Text(why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(why).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func dayRow(_ d: PhaseDay) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(Self.short(d.id)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+            Text(Self.short(d.id)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Glow.sub)
                 .fixedSize().frame(minWidth: 58, alignment: .leading)
             Image(systemName: d.what == "rest" ? "circle" : "circle.fill").font(.system(size: 8))
-                .foregroundStyle(d.what == "rest" ? Color.secondary : Glow.ink).accessibilityHidden(true)
+                .foregroundStyle(d.what == "rest" ? Glow.sub : Glow.ink).accessibilityHidden(true)
             Text(d.text).font(.body.weight(d.what == "train" ? .semibold : .regular)).foregroundStyle(.primary)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -467,7 +470,7 @@ struct PhaseSheet: View {
     private func preview() async {
         let r = await fetch(input)
         guard !Task.isCancelled else { return }
-        withAnimation(.snappy(duration: 0.2)) { days = r.days; next = r.next; why = r.why; keep = r.keep; lost = r.lost }
+        withAnimation(GlowMotion.swap) { days = r.days; next = r.next; why = r.why; keep = r.keep; lost = r.lost }
     }
 
     private func apply(_ flow: String) async {
@@ -485,7 +488,7 @@ struct PhaseSheet: View {
         }
         await NowNotes.schedule(engine, force: true)
         await done()
-        dismiss()
+        if let close { close() } else { dismiss() }
     }
 }
 
@@ -528,7 +531,7 @@ struct PhaseCard: View {
                 Button { open = true } label: {
                     VStack(spacing: 1) {
                         Text("Alltag anders?")
-                        Text("Urlaub, krank oder unterwegs").font(.footnote).foregroundStyle(.secondary)
+                        Text("Urlaub, krank oder unterwegs").font(.footnote).foregroundStyle(Glow.sub)
                     }
                 }
                 .buttonStyle(SoftButtonStyle())
@@ -538,7 +541,7 @@ struct PhaseCard: View {
         }
         .task(id: "\(engine.dataRev)|\(rev)") { state = await PhaseState.load(engine); loaded = true }
         .sheet(isPresented: $open) {
-            PhaseSheet { await reload() }.environmentObject(engine)
+            PhaseSheet(done: { await reload() }).environmentObject(engine)
         }
         .modifier(PhaseEndDialog(open: $ending) { _ = await engine.json("GW_PHASE.end()"); await reload() })
     }
@@ -556,9 +559,9 @@ struct PhaseCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.active ? s.until : "\(s.label) geplant").font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(s.active ? s.program : "\(PhaseSheet.short(s.from)) bis \(PhaseSheet.short(s.to))\n\(s.program)")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     if !s.later.isEmpty {
-                        Text("Danach \(s.later)").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("Danach \(s.later)").font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)

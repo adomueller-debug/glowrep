@@ -216,10 +216,11 @@ struct PlanInboxSheet: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
             }
+            .glowStep(week ? 1 : 0)
             .toolbar {
                 if week {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { withAnimation(.smooth) { week = false } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { withAnimation(GlowMotion.swap) { week = false } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
                 } else {
                     SheetClose { dismiss() }
@@ -242,7 +243,7 @@ struct PlanInboxSheet: View {
     }
 
     private func reload() async {
-        if let p = SharedPlan(await engine.json("GW_SHARE.view()")) { withAnimation(.smooth) { plan = p } }
+        if let p = SharedPlan(await engine.json("GW_SHARE.view()")) { withAnimation(GlowMotion.swap) { plan = p } }
     }
 
     // E2: was kommt da an?
@@ -268,7 +269,7 @@ struct PlanInboxSheet: View {
                 }
             }
         }
-        Button("Weiter") { withAnimation(.smooth) { week = true } }.buttonStyle(NowPrimaryStyle()).padding(.top, 8)
+        Button("Weiter") { withAnimation(GlowMotion.swap) { week = true } }.buttonStyle(NowPrimaryStyle()).padding(.top, 8)
         Button("Verwerfen") { dismiss() }.buttonStyle(PlainLinkStyle())
     }
 
@@ -304,7 +305,7 @@ struct PlanInboxSheet: View {
             Text(String(name.prefix(2))).font(.subheadline.weight(.semibold)).fixedSize()
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(on ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(TilePress()).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])

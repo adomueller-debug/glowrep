@@ -21,7 +21,7 @@ struct AccountOffer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Willst du deine Trainings zusätzlich sichern?").font(.headline)
-            Text("Mit einem Konto sind sie auch da, wenn das iPhone weg ist.").font(.subheadline).foregroundStyle(.secondary)
+            Text("Mit einem Konto sind sie auch da, wenn das iPhone weg ist.").font(.subheadline).foregroundStyle(Glow.sub)
             Button("Konto anlegen", action: open).buttonStyle(SoftButtonStyle()).padding(.top, 10)
             Button("Nein danke", action: later).buttonStyle(PlainLinkStyle())
         }
@@ -41,7 +41,7 @@ struct AccountOfferHost: View {
         VStack(spacing: 0) {
             if show, !quiet {
                 AccountOffer(open: { sheet = true }, later: {
-                    withAnimation(.smooth) { show = false }
+                    withAnimation(GlowMotion.swap) { show = false }
                     engine.saveProfile("S.profile.askAcc=1")
                 })
                 .transition(.opacity)
@@ -99,13 +99,13 @@ struct AccountSheet: View {
                 .task(id: focus) {
                     guard focus != nil else { return }
                     try? await Task.sleep(for: .milliseconds(350))
-                    if !Task.isCancelled { withAnimation(.smooth) { proxy.scrollTo("fields", anchor: .center) } }
+                    if !Task.isCancelled { withAnimation(GlowMotion.swap) { proxy.scrollTo("fields", anchor: .center) } }
                 }
             }
             .toolbar { SheetClose { close() } }
             .modifier(KeyboardDone())
         }
-        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 24) }
+        .overlay(alignment: .bottom) { ToastView(edge: .bottom).padding(.bottom, 24) }
         .interactiveDismissDisabled(busy)
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: done)
@@ -155,7 +155,7 @@ struct AccountSheet: View {
         .buttonStyle(NowPrimaryStyle()).disabled(!ready).opacity(ready ? 1 : 0.5).padding(.top, 4)
         VStack(spacing: 0) {
             Button(login ? "Neu hier? Konto anlegen" : "Ich habe schon ein Konto") {
-                withAnimation(.smooth) { login.toggle(); note = nil }
+                withAnimation(GlowMotion.swap) { login.toggle(); note = nil }
             }
             .buttonStyle(PlainLinkStyle())
             if login { Button("Passwort vergessen") { Task { await forgot() } }.buttonStyle(PlainLinkStyle()) }
@@ -197,7 +197,7 @@ struct AccountSheet: View {
         if let a = r?["ask"] as? [String: Any] {
             let c = Choice(here: (a["here"] as? NSNumber)?.intValue ?? 0, there: (a["there"] as? NSNumber)?.intValue ?? 0,
                            planHere: a["planHere"] as? String ?? "", planThere: a["planThere"] as? String ?? "")
-            withAnimation(.smooth) { choice = c }
+            withAnimation(GlowMotion.swap) { choice = c }
         } else {
             finish(r)
         }

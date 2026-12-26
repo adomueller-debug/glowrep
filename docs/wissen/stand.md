@@ -15,6 +15,11 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Übungsfigur in der iPhone-App: Schieferblau auf hellem Grund, im dunklen Modus kühles Grau, aktive Muskeln orange (`LOOKS` in index.html, gilt für Vorschaubilder, `GW.poster` und die Live-Figur). Die Web-Seite behält ihre Farben.
 - Dunkle Ansicht: Grund schwarz, Karten dunkelgrau, nur der Hauptknopf ist hell. Zweitknöpfe und runde Schließen-Knöpfe nehmen `HomeTile.button` mit Schrift in `Glow.ink` (das alte, im Dunkeln fast weiße `Glow.soft` gibt es nicht mehr).
 - „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
+- **Bewegung** (Jonas 2026-12-27): vier gemeinsame Bewegungen in `GlowMotion` (GlowrepTheme.swift): `press`, `swap`, `card`, `party`, „Bewegung reduzieren“ ist eingerechnet. Knöpfe geben überall gleich nach (`GlowPress`). Abläufe mit Schritten nehmen `.glowStep(step)`: Weiter von rechts, Zurück von links. Eigene Zeiten haben nur Diagramme, die sich aufbauen, Home beim Öffnen und der schwebende Fächer.
+- **Schriftfarben** (Jonas 2026-12-27): Erklärtexte `Glow.sub` (Blaugrau `#5E6672` im Hellen, im Dunkeln Apples Grau), nie `.secondary`. Tagesfarbe als Schrift, Symbol und gewählter Tab: `dayText`, Flächen und Ringe: `day`. Auf Bernstein steht dunkle Schrift (`onColor`).
+- **Rundungen** (Jonas 2026-12-27): `HomeTile.radius` 26, `inner` 20, `small` 12, `mini` 8. Knöpfe sind Kapseln. Keine Schrift in der App unter 11 pt.
+- **Blätter** (Jonas 2026-12-27): X oben links schließt (`SheetClose`), „Fertig“ steht dort nur, wo es etwas bestätigt. Von „Passt heute nicht?“ und der Tagesform geht es im selben Blatt weiter (`PageStack(pushed:)`, `navigationDestination`), kein zweites Blatt darüber.
+- Hinweise (`ToastView`) kommen und gehen am Rand, an dem sie stehen, und lassen sich dorthin wegwischen. VoiceOver liest sie vor, dann bleiben sie 9 Sekunden.
 
 ## Navigation
 
@@ -60,7 +65,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - **Seite nach dem Training** (Jonas 2026-12-26, schwebender Fächer, `SummaryPage` in `GlowrepSummary.swift`, Daten aus `woPage()` in index.html): Satz, dann `SummaryFan`: bewegtes Gewicht und Vergleich auf Glas, darum bis zu fünf Übungen, Bestleistung und Puls (bei wenigen Übungen dazu Kalorien und Gewicht je Satz). Darunter „Wie schwer war es?“, Dauer/Sätze/Puls, Bestleistungen, Übungen als Bildkarten zum Wischen mit den Wiederholungen je Satz, Muskelfigur neben Belastung, Gewicht oder Kalorien, „Fürs nächste Mal“ und die Woche als Punkte. Ab `.xxxLarge` statt des Fächers das große Trainingsbild. Eine Kachel ohne Wert fehlt ganz. Kalorien je Stunde kommen direkt aus Apple Health (`energyByHour`) und werden nirgends gespeichert. Ältere Trainings zeigen dieselbe Seite ohne Belastung, Erholung und Wochenpunkte. Test: `node tests/trainingsabschluss.test.js`.
 - Eine einzige Trainingssicht, Schritt für Schritt (181, 201). Die Pause ist eine eigene große Ansicht mit Bogen (`restView`, `RestDial`) und nennt den nächsten Satz, die schwebende Leiste gibt es nicht mehr. „Satz fertig“ steht im Fluss und schwebt erst ab großer Schrift (`.xxLarge`).
 - Blätter aus index.html bekommen ihren Satz über `SheetSay`: Titel schwarz, kurzer Text direkt danach grau. Anstrengung nach dem Training sind vier Worte (3, 6, 8, 10), Schmerz wählt man am Körper (`PainBody`), Muskeln in Blautönen (`MuscleBodyMap`). Erledigt heißt Haken in `Glow.ink`, kein Grün.
-- Übungen als Stapel, die fertige Karte fliegt weg; in der Pause tritt die Figur zurück; eigener Ziffernblock für den aktuellen Satz (235, 250). Im Live-Training zeigt die Figur sonst nichts, Muskelbilder, Hinweise und Zeitlupe stehen im Vollbild.
+- Übungen als Stapel: Ist eine Übung vorbei, fliegt ihre Karte weg, zwischen zwei Sätzen blendet sie nur um (Jonas 2026-12-27). Plus, Minus und „Satz fertig“ zeigen das Ergebnis ohne Wartezeit; in der Pause tritt die Figur zurück; eigener Ziffernblock für den aktuellen Satz (235, 250). Im Live-Training zeigt die Figur sonst nichts, Muskelbilder, Hinweise und Zeitlupe stehen im Vollbild.
+- Satz löschen bietet „Rückgängig“ und setzt genau diesen Satz wieder ein, später Eingetragenes bleibt (`GW.del`). Test: `node tests/live-ansicht.test.js`.
 - Übungsseite vor dem Start: Satz antippen öffnet die Eingabe, noch einmal antippen oder der Pfeil in der Karte klappt sie ein (`ExerciseLog.close`).
 - Sätze mit − / +, löschen per Wischen, Supersatz per Menü (207, 208). Nur der erste Satz kann Aufwärmsatz sein (126).
 - Freies Training startet leer (182, 183). Übungen vor dem Start tauschen und entfernen (195).
@@ -105,6 +111,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Plan
 
+- Training in der Woche ziehen: nach 0,45 s Halten hebt es sich ab und landet direkt auf dem neuen Tag. Nur ohne Ziel oder bei „Abbrechen“ geht es zurück (`PlanWeekBoard`).
 - Plan-Baukasten mit 7 Fragen oder im Gespräch (203). Bis 4 Tage Ganzkörper, Fachbegriffe nur aufklappbar (212).
 - Trainingsdauer 20, 30, 45, 60 oder 75+ Minuten, auch bei „Heute was anderes“. 20 Minuten baut `bkShort()`: 3 bis 4 Übungen, kurze Pausen, 4 Minuten Aufwärmen ohne Mobilisation.
 - Aufbau (`GlowrepPlan.swift`, Jonas 2026-12-25): Satz mit Ziel und Woche, Ziel-Kachel mit Kurve, Woche, „Alltag anders?“, Trainings als Bildkacheln, Zeilen für alles Weitere. Verschieben, Vorlage, Ziel und Training bearbeiten sind Blätter im selben Stil. „Diese Woche ausfallen lassen“ (`GW_PLAN.skip(dt)`) betrifft nur den einen Tag und hat „Rückgängig“.

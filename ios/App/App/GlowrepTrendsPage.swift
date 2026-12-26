@@ -236,7 +236,7 @@ struct TrendsPage: View {
                     if let g = data.weightGoal, data.weightNow != nil {
                         let end: Date? = WeightCurve.arrival(data.weights, goal: g)
                         Text("Ziel \(ProfileEditor.fmt(g))\u{00A0}kg" + (end.map { "\nim \(WeightCurve.month($0))" } ?? ""))
-                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing).fixedSize()
+                            .font(.subheadline).foregroundStyle(Glow.sub).multilineTextAlignment(.trailing).fixedSize()
                     }
                 }
                 WeightCurve(all: data.weights, goal: data.weightGoal,
@@ -256,7 +256,7 @@ struct TrendsPage: View {
         return Button { openTrend(.progress) } label: {
             ValueTile(value: strength == nil ? "–" : text, unit: strength == nil ? "" : "%", label: "Kraft") {
                 if strength == nil {
-                    Text("Vergleich ab der zweiten Woche").font(.footnote).foregroundStyle(.secondary)
+                    Text("Vergleich ab der zweiten Woche").font(.footnote).foregroundStyle(Glow.sub)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 } else {
                     MiniLine(values: thin(data.strength.map(\.1))).frame(height: 40)
@@ -383,7 +383,7 @@ struct TrendsPage: View {
         HomeTileRow {
             Button { if data.weightNow == nil { addWeight = true } else { openTrend(.goal) } } label: {
                 ValueTile(value: data.weightNow.map(ProfileEditor.fmt) ?? "Offen", unit: data.weightNow == nil ? "" : "kg", label: "Dein Start") {
-                    Text("Ab der zweiten Messung mit Kurve").font(.footnote).foregroundStyle(.secondary)
+                    Text("Ab der zweiten Messung mit Kurve").font(.footnote).foregroundStyle(Glow.sub)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
             }

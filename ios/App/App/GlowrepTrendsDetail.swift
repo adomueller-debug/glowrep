@@ -120,7 +120,7 @@ private struct TrendBarTitle: ViewModifier {
         if #available(iOS 18, *) {
             content
                 .onScrollGeometryChange(for: Bool.self) { g in g.contentOffset.y + g.contentInsets.top > 44 } action: { _, v in
-                    withAnimation(.easeOut(duration: 0.2)) { shown = v }
+                    withAnimation(GlowMotion.swap) { shown = v }
                 }
                 .toolbar {
                     ToolbarItem(placement: .principal) {
@@ -187,11 +187,11 @@ struct HealthTrendDetail: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
                         ValueText(value: Self.headline(selP?.v, avg), unit: "%", size: 40)
-                        Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? "im Schnitt").font(.subheadline).foregroundStyle(.secondary)
+                        Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? "im Schnitt").font(.subheadline).foregroundStyle(Glow.sub)
                     }
                     if pts.isEmpty {
                         Text(kind == .strain ? "Noch keine Pulsdaten der Apple Watch." : "Noch keine Daten in diesem Zeitraum.")
-                            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     } else {
                         chart(pts, avg: avg, sel: selP, from: from)
                     }
@@ -238,7 +238,7 @@ struct HealthTrendDetail: View {
             }
             if let a = avg {
                 RuleMark(y: .value("Schnitt", a))
-                    .foregroundStyle(Color.secondary.opacity(0.6))
+                    .foregroundStyle(Glow.sub.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
             }
         }
@@ -379,7 +379,7 @@ struct RowPicture: View {
     var body: some View {
         Image(name).resizable().scaledToFit().padding(6)
             .frame(width: size, height: size)
-            .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -448,18 +448,18 @@ struct TrainingTrendDetail: View {
         let lead: Int = GlowrepShared.date(m.first, time: "12:00").map { (Calendar.current.component(.weekday, from: $0) + 5) % 7 } ?? 0
         return VStack(spacing: 10) {
             HStack {
-                Button { withAnimation(.snappy) { back += 1 } } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                Button { withAnimation(GlowMotion.swap) { back += 1 } } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .disabled(index <= 0).accessibilityLabel("Monat davor")
                 Spacer()
                 Text(TrendFmt.date(m.first, "MMMM yyyy")).font(.headline)
                 Spacer()
-                Button { withAnimation(.snappy) { back -= 1 } } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                Button { withAnimation(GlowMotion.swap) { back -= 1 } } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .disabled(back == 0).accessibilityLabel("Monat danach")
             }
             .font(.body.weight(.semibold)).foregroundStyle(Glow.ink).buttonStyle(.plain)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 10) {
                 ForEach(Array(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].enumerated()), id: \.offset) { _, w in
-                    Text(w).font(.caption).foregroundStyle(.secondary).fixedSize()
+                    Text(w).font(.caption).foregroundStyle(Glow.sub).fixedSize()
                 }
                 ForEach(0..<lead, id: \.self) { i in Color.clear.frame(height: 1).id("leer\(i)") }
                 ForEach(1...count, id: \.self) { d in dot(m.id + String(format: "-%02d", d), d) }
@@ -477,7 +477,7 @@ struct TrainingTrendDetail: View {
                 if state == "k" { Circle().fill(Glow.ink) } else if state == "t" { Circle().strokeBorder(Glow.ink, lineWidth: 2) } else { Circle().fill(HomeTile.track) }
             }
             .frame(width: 15, height: 15)
-            Text("\(d)").font(.caption.weight(today ? .bold : .regular)).foregroundStyle(today ? Color.primary : Color.secondary).monospacedDigit().fixedSize()
+            Text("\(d)").font(.caption.weight(today ? .bold : .regular)).foregroundStyle(today ? Color.primary : Glow.sub).monospacedDigit().fixedSize()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(TrendFmt.date(day, "d. MMMM") + (state == "k" ? ", trainiert" : state == "t" ? ", geplant" : ""))
@@ -568,7 +568,7 @@ struct ExerciseThumb: View {
             if let img = image {
                 Image(uiImage: img).resizable().scaledToFill().frame(width: size, height: size).clipShape(shape)
             } else {
-                Image(systemName: "figure.strengthtraining.traditional").font(.system(size: size * 0.42)).foregroundStyle(.secondary)
+                Image(systemName: "figure.strengthtraining.traditional").font(.system(size: size * 0.42)).foregroundStyle(Glow.sub)
             }
         }
         .frame(width: size, height: size)
@@ -780,10 +780,10 @@ struct ExerciseProgressDetail: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
                         ValueText(value: Self.numText((selP ?? best)?.v), unit: unit, size: 40)
-                        Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? modeName).font(.subheadline).foregroundStyle(.secondary)
+                        Text(selP.map { TrendFmt.weekdayShort($0.day) } ?? modeName).font(.subheadline).foregroundStyle(Glow.sub)
                     }
                     if pts.count >= 2 { chart(pts, best: best, sel: selP) } else if data.loaded {
-                        Text("Nach der zweiten Einheit siehst du hier deine Kurve.").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Nach der zweiten Einheit siehst du hier deine Kurve.").font(.subheadline).foregroundStyle(Glow.sub)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -867,7 +867,7 @@ struct ExerciseProgressDetail: View {
             Image(uiImage: img).resizable().scaledToFit()
                 .frame(maxWidth: .infinity).frame(height: 208)
                 .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 .modifier(TileBack(inset: 6))
                 .accessibilityHidden(true)
         }
@@ -883,10 +883,10 @@ struct ExerciseProgressDetail: View {
         let vals: [Double] = data.sessions.suffix(12).compactMap { s in
             m == "e1" ? s.sets.compactMap { e1Of($0) }.max() : s.sets.reduce(0) { $0 + ($1.kg ?? 0) * ($1.reps ?? 0) }
         }
-        return Button { withAnimation(.snappy) { mode = mode == m ? "kg" : m } } label: {
+        return Button { withAnimation(GlowMotion.swap) { mode = mode == m ? "kg" : m } } label: {
             VStack(alignment: .leading, spacing: 1) {
                 ValueText(value: value, unit: u)
-                Text(label).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(label).font(.subheadline).foregroundStyle(Glow.sub).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 14)
                 MiniLine(values: vals).frame(height: 36)
             }
@@ -912,9 +912,9 @@ struct ExerciseProgressDetail: View {
             }
             if mode == "kg" || !weighted, let g = data.goal {
                 RuleMark(y: .value("Ziel", g))
-                    .foregroundStyle(Color.secondary.opacity(0.55))
+                    .foregroundStyle(Glow.sub.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                    .annotation(position: .top, alignment: .leading) { Text("Ziel").font(.caption).foregroundStyle(.secondary) }
+                    .annotation(position: .top, alignment: .leading) { Text("Ziel").font(.caption).foregroundStyle(Glow.sub) }
             }
         }
         .chartXSelection(value: $sel)
@@ -1159,7 +1159,7 @@ struct GoalWeightDetail: View {
                         ValueText(value: now.map(ProfileEditor.fmt) ?? "–", unit: "kg", size: 40)
                         Spacer(minLength: 8)
                         if let d = WeightPace.perWeek(data.weights) {
-                            Text(TrendFmt.signed(d, TrendFmt.num(abs(d)) + "\u{00A0}kg") + "\npro Woche").font(.subheadline).foregroundStyle(.secondary)
+                            Text(TrendFmt.signed(d, TrendFmt.num(abs(d)) + "\u{00A0}kg") + "\npro Woche").font(.subheadline).foregroundStyle(Glow.sub)
                                 .multilineTextAlignment(.trailing).fixedSize()
                         }
                     }
@@ -1210,7 +1210,7 @@ struct GoalWeightDetail: View {
                 ValueTile(value: done > 0 ? TrendFmt.num(abs(n - s)) : "0", unit: "kg", label: "geschafft seit \(ProfileEditor.fmt(s))\u{00A0}kg") { MeterBar(share: done) }
                 if let e = end {
                     ValueTile(value: TrendFmt.date(GlowrepShared.day(e), "d."), unit: WeightCurve.month(e), label: "Ziel erreicht") {
-                        Text("Bei gleichem Tempo").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("Bei gleichem Tempo").font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     ValueTile(value: ProfileEditor.fmt(g), unit: "kg", label: "dein Ziel")
@@ -1228,7 +1228,7 @@ struct GoalWeightDetail: View {
                     Text("\(ProfileEditor.fmt(m.1))\u{00A0}kg").font(.body).monospacedDigit().fixedSize()
                 }
             }
-            if rows.count > 3 { Button(all ? "Weniger zeigen" : "Mehr zeigen") { withAnimation(.snappy) { all.toggle() } }.buttonStyle(PlainLinkStyle()) }
+            if rows.count > 3 { Button(all ? "Weniger zeigen" : "Mehr zeigen") { withAnimation(GlowMotion.swap) { all.toggle() } }.buttonStyle(PlainLinkStyle()) }
         }
     }
 
@@ -1242,7 +1242,7 @@ struct GoalWeightDetail: View {
                             Text(g.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 8)
                             if g.frac >= 1 { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Glow.ink).accessibilityLabel("Erreicht") }
-                            Text("\(TrendFmt.num(g.cur)) von \(TrendFmt.num(g.goal))\u{00A0}\(g.unit)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                            Text("\(TrendFmt.num(g.cur)) von \(TrendFmt.num(g.goal))\u{00A0}\(g.unit)").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit().fixedSize()
                         }
                         MeterBar(share: g.frac)
                     }

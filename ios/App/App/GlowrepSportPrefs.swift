@@ -160,7 +160,7 @@ struct SportsPage: View {
                 }
             }
             if !more, list.count > shown.count {
-                Button("Alle \(list.count) zeigen") { withAnimation(.smooth) { more = true } }.buttonStyle(PlainLinkStyle())
+                Button("Alle \(list.count) zeigen") { withAnimation(GlowMotion.swap) { more = true } }.buttonStyle(PlainLinkStyle())
             }
             if !prefs.configured {
                 Button("Nur Fitnessstudio") {
@@ -171,7 +171,7 @@ struct SportsPage: View {
             LineCard { PageRow(title: "Deine Apps und Uhren", sub: "Woher Touren und Puls kommen", symbol: "link") { ConnectAppsPage() } }.padding(.top, 6)
             SmallPrint("Aufgezeichnete Einheiten bleiben gespeichert, auch wenn du eine Sportart entfernst.")
         }
-        .animation(.smooth, value: prefs.picks)
+        .animation(GlowMotion.swap, value: prefs.picks)
         .sensoryFeedback(.selection, trigger: prefs.picks.count)
         .navigationDestination(isPresented: Binding(get: { added != nil }, set: { if !$0 { added = nil } })) {
             if let added { SportDetailSettings(id: added) }
@@ -240,7 +240,7 @@ struct SportDetailSettings: View {
         Image(HomeTodayInfo.image(id)).resizable().scaledToFit().padding(14)
             .frame(maxWidth: .infinity).frame(height: 180)
             .background(HomeTile.tray)
-            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             .modifier(TileBack(inset: 6))
             .accessibilityHidden(true)
         season(p)
@@ -269,7 +269,7 @@ struct SportDetailSettings: View {
             Stepper(value: Binding(get: { d.minutes }, set: { run("tune(\(jsString(d.id)),\($0),\(d.intensity))") }), in: 15...600, step: 15) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(SportPick.long[d.wd]).font(.body.weight(.semibold))
-                    Text(d.minutes < 60 ? "\(d.minutes)\u{00A0}min" : CoachMath.hm(Double(d.minutes))).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                    Text(d.minutes < 60 ? "\(d.minutes)\u{00A0}min" : CoachMath.hm(Double(d.minutes))).font(.footnote).foregroundStyle(Glow.sub).monospacedDigit()
                 }
             }
             Picker("Härte am \(SportPick.long[d.wd])", selection: Binding(get: { d.intensity }, set: { run("tune(\(jsString(d.id)),\(d.minutes),\($0))") })) {

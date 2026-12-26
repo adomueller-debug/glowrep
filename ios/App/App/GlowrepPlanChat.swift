@@ -160,7 +160,7 @@ struct PlanChatSheet: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(msgs) { m in bubble(m).id(m.id) }
                         if busy {
-                            HStack(spacing: 10) { ProgressView(); Text("celado stellt deinen Plan zusammen").foregroundStyle(.secondary) }
+                            HStack(spacing: 10) { ProgressView(); Text("celado stellt deinen Plan zusammen").foregroundStyle(Glow.sub) }
                         }
                         answers.id("answers")
                     }
@@ -170,16 +170,16 @@ struct PlanChatSheet: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: msgs.count) { _, _ in
-                    withAnimation(.smooth) { proxy.scrollTo("answers", anchor: .bottom) }
+                    withAnimation(GlowMotion.swap) { proxy.scrollTo("answers", anchor: .bottom) }
                 }
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Plan mit celado")
             .inlineBar()
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                SheetClose { dismiss() }
                 if stage < 2 && !msgs.isEmpty {
-                    ToolbarItem(placement: .cancellationAction) { Button("Neu") { start(again: true) }.accessibilityLabel("Gespräch neu beginnen") }
+                    ToolbarItem(placement: .primaryAction) { Button("Neu") { start(again: true) }.accessibilityLabel("Gespräch neu beginnen") }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -228,7 +228,7 @@ struct PlanChatSheet: View {
                     .foregroundStyle(Glow.onInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             }
         case .plan:
             if let p = m.plan { planCard(p) }
@@ -240,13 +240,13 @@ struct PlanChatSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.title).font(.title3.weight(.semibold))
                 Text([p.goal, p.style].filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Glow.sub)
             }
             .fixedSize(horizontal: false, vertical: true)
             Text("\(p.reps) Wiederholungen, \(p.restText)\(p.perWeek > 0 ? ", \(p.perWeek) Sätze pro Muskel und Woche" : "").")
                 .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             if !p.why.isEmpty {
-                Text(p.why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(p.why).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {
                 ForEach(Array(p.days.enumerated()), id: \.element.id) { i, d in
@@ -255,9 +255,9 @@ struct PlanChatSheet: View {
                         RowPicture(name: TrainingPicture.image(d.title), size: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.title).font(.body.weight(.semibold))
-                            Text("\(d.day), \(HomeDuration.short(d.min))").font(.footnote).foregroundStyle(.secondary)
+                            Text("\(d.day), \(HomeDuration.short(d.min))").font(.footnote).foregroundStyle(Glow.sub)
                             Text(d.ex.isEmpty ? "Noch keine Übungen" : d.ex.joined(separator: ", "))
-                                .font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
+                                .font(.footnote).foregroundStyle(Glow.sub).padding(.top, 2)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -348,8 +348,8 @@ struct PlanChatSheet: View {
         hasPlan = o["has"] as? Bool ?? false
     }
 
-    private func say(_ s: String) { withAnimation(.smooth) { msgs.append(PlanChatMsg(kind: .celado, text: s)) } }
-    private func me(_ s: String) { withAnimation(.smooth) { msgs.append(PlanChatMsg(kind: .me, text: s)) } }
+    private func say(_ s: String) { withAnimation(GlowMotion.swap) { msgs.append(PlanChatMsg(kind: .celado, text: s)) } }
+    private func me(_ s: String) { withAnimation(GlowMotion.swap) { msgs.append(PlanChatMsg(kind: .me, text: s)) } }
 
     private func start(again: Bool) {
         msgs = []; done = []; stage = 0; only = false; text = ""; moved = nil
@@ -419,7 +419,7 @@ struct PlanChatSheet: View {
             return
         }
         say("So würde ich dein Training aufbauen:")
-        withAnimation(.smooth) { msgs.append(PlanChatMsg(kind: .plan, plan: p)) }
+        withAnimation(GlowMotion.swap) { msgs.append(PlanChatMsg(kind: .plan, plan: p)) }
         stage = 1
     }
 
@@ -613,7 +613,7 @@ struct PlanBuildRun: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 PageSay(fact: done ? "Dein Plan steht." : "celado baut deinen Plan.", meaning: done ? "" : "Aus deinen Antworten.")
-                    .animation(.smooth, value: done)
+                    .animation(GlowMotion.swap, value: done)
                 FlowLayout(spacing: 7) {
                     ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
                         Text(c).font(done || shown > 0 ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
@@ -622,7 +622,7 @@ struct PlanBuildRun: View {
                             .background(shown > 0 ? AnyShapeStyle(HomeTile.button) : AnyShapeStyle(HomeTile.card), in: Capsule())
                     }
                 }
-                .animation(reduceMotion ? nil : .spring(duration: 0.45), value: shown > 0)
+                .animation(GlowMotion.card, value: shown > 0)
                 VStack(spacing: 0) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, st in
                         if i > 0 { Divider().padding(.leading, 36) }
@@ -643,7 +643,7 @@ struct PlanBuildRun: View {
             for i in 1...max(1, steps.count) {
                 try? await Task.sleep(nanoseconds: UInt64(per * 1_000_000_000))
                 guard !finished else { return }
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.4)) { shown = i }
+                withAnimation(GlowMotion.card) { shown = i }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -667,9 +667,9 @@ struct PlanBuildRun: View {
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(ok || run ? Color.primary : Color.secondary)
+                Text(title).font(.headline).foregroundStyle(ok || run ? Color.primary : Glow.sub)
                 Text(ok ? value : run ? "wird berechnet …" : " ")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -701,10 +701,10 @@ struct PlanInfoFold: View {
                 Text("Die Trainingsarten").font(.headline).padding(.top, 6)
                 ForEach(p.types) { x in
                     (Text(x.t + (x.on ? " (deine)" : "") + ". ").bold() + Text(x.d))
-                        .font(.subheadline).foregroundStyle(x.on ? Color.primary : Color.secondary)
+                        .font(.subheadline).foregroundStyle(x.on ? Color.primary : Glow.sub)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !p.src.isEmpty { Text(p.src).font(.footnote).foregroundStyle(.secondary).padding(.top, 4).fixedSize(horizontal: false, vertical: true) }
+                if !p.src.isEmpty { Text(p.src).font(.footnote).foregroundStyle(Glow.sub).padding(.top, 4).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 8)
@@ -712,6 +712,6 @@ struct PlanInfoFold: View {
             Text("Mehr zu deinem Plan").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
         }
         .padding(16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
     }
 }

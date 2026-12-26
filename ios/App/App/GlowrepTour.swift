@@ -118,7 +118,7 @@ struct TourActions: View {
                 HStack(spacing: 13) {
                     Image("geraet_bank").resizable().scaledToFit().padding(6)
                         .frame(width: 54, height: 54)
-                        .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                         .accessibilityHidden(true)
                     LineRow(title: hint.altTitle, sub: hint.altSub, chevron: true)
                 }
@@ -136,7 +136,7 @@ struct TourActions: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Plan anpassen lassen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
-                    Text("celado ordnet die nächsten 7 Tage").font(.footnote).foregroundStyle(.secondary)
+                    Text("celado ordnet die nächsten 7 Tage").font(.footnote).foregroundStyle(Glow.sub)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -214,7 +214,7 @@ struct TourPlanSheet: View {
                 }
             }
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -233,7 +233,7 @@ struct TourPlanSheet: View {
             ForEach(hint.hand.indices, id: \.self) { i in handRow(hint.hand[i]) }
         }
         Text(units.count > 1 ? hint.until + " Was locker war, kannst du abwählen." : hint.until)
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(Glow.sub)
             .fixedSize(horizontal: false, vertical: true)
         Button("Stimmt, Plan anpassen") { adjust() }
             .buttonStyle(NowPrimaryStyle())
@@ -248,38 +248,38 @@ struct TourPlanSheet: View {
     private func handRow(_ h: TourHint.HandUnit) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.ink)
-                .frame(width: 42, height: 42).background(HomeTile.button, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .frame(width: 42, height: 42).background(HomeTile.button, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(h.name).font(.body.weight(.semibold))
-                Text(h.sub).font(.footnote).foregroundStyle(.secondary)
+                Text(h.sub).font(.footnote).foregroundStyle(Glow.sub)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
     private func unit(_ s: SportSession, on: Bool?) -> some View {
         HStack(spacing: 12) {
             Image(systemName: s.symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.ink)
-                .frame(width: 42, height: 42).background(HomeTile.button, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .frame(width: 42, height: 42).background(HomeTile.button, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.name), \(Self.when(s.start))").font(.body.weight(.semibold))
-                Text(Self.facts(s)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                Text(Self.facts(s)).font(.footnote).foregroundStyle(Glow.sub).monospacedDigit()
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let on {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
-                    .foregroundStyle(on ? Glow.ink : Color.secondary).accessibilityHidden(true)
+                    .foregroundStyle(on ? Glow.ink : Glow.sub).accessibilityHidden(true)
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -287,16 +287,16 @@ struct TourPlanSheet: View {
     @ViewBuilder private func result(_ days: [Day]) -> some View {
         Text(changed > 0 ? "Deine müden Muskeln bekommen mehr Ruhe. Das gilt nur für diese Tage, dein fester Plan bleibt."
                          : "Es gibt gerade nichts zu ändern. Kein anderer Tag passt besser, oder deine Muskeln sind bis dahin erholt.")
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(Glow.sub)
             .fixedSize(horizontal: false, vertical: true)
         VStack(spacing: 0) {
             ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
                 HStack(spacing: 12) {
-                    Text(d.wd).font(.subheadline.weight(.bold)).foregroundStyle(.secondary).fixedSize().frame(minWidth: 28, alignment: .leading)
+                    Text(d.wd).font(.subheadline.weight(.bold)).foregroundStyle(Glow.sub).fixedSize().frame(minWidth: 28, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.title).font(.body.weight(.semibold))
                         Text(d.kind == "swap" ? "statt \(d.from)" : d.kind == "ease" ? "müde Muskeln mit weniger Gewicht" : "wie geplant")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(Glow.sub)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
@@ -310,7 +310,7 @@ struct TourPlanSheet: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         if canUndo {
             Button("Rückgängig") {
                 Task {
@@ -334,7 +334,7 @@ struct TourPlanSheet: View {
             canUndo = await engine.json("GW_ENDUR.canUndo()") as? Bool ?? false
             await reload()
             busy = false
-            withAnimation(.smooth) {
+            withAnimation(GlowMotion.swap) {
                 days = (o?["days"] as? [[String: Any]] ?? []).map {
                     Day(id: $0["d"] as? String ?? UUID().uuidString, wd: $0["wd"] as? String ?? "", title: $0["title"] as? String ?? "",
                         kind: $0["kind"] as? String ?? "", from: $0["from"] as? String ?? "")
@@ -392,7 +392,7 @@ struct SportMuscleEffect: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if !Glow.largeText { TickBar(share: 1 - r.load, count: 14, height: 16).frame(width: 84) }
                         Text(r.hours == 0 ? "bereit" : "noch " + MuscleGroupRecovery.duration(r.hours, dative: false))
-                            .font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                            .font(.subheadline).foregroundStyle(Glow.sub).fixedSize()
                     }
                     .frame(minHeight: 52)
                     .accessibilityElement(children: .combine)
@@ -467,7 +467,7 @@ struct ConnectAppsPage: View {
     private func guide(_ g: Guide) -> some View {
         let on: Bool = open == g.id
         return VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.smooth) { open = on ? nil : g.id } } label: {
+            Button { withAnimation(GlowMotion.swap) { open = on ? nil : g.id } } label: {
                 LineRow(title: g.id, symbol: "link") {
                     Text(on ? "Schließen" : "Anleitung").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
                 }
@@ -478,11 +478,11 @@ struct ConnectAppsPage: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(g.steps.enumerated()), id: \.offset) { i, s in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit()
+                            Text("\(i + 1).").foregroundStyle(Glow.sub).monospacedDigit()
                             Text(s).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if let n = g.note { Text(n).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if let n = g.note { Text(n).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true) }
                 }
                 .font(.subheadline)
                 .padding(.leading, 37).padding(.bottom, 16)

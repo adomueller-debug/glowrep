@@ -176,7 +176,7 @@ struct NightAskFlow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             MeterBar(share: Double(step + 1) / 3, height: 4)
-                .animation(.snappy, value: step)
+                .animation(GlowMotion.swap, value: step)
                 .accessibilityHidden(false)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Frage \(step + 1) von 3")
@@ -188,14 +188,14 @@ struct NightAskFlow: View {
                 default: feelStep
                 }
             }
-            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+            .glowStep(step)
             if step > 0 {
-                Button("Zurück") { withAnimation(.snappy) { step -= 1 } }
+                Button("Zurück") { withAnimation(GlowMotion.swap) { step -= 1 } }
                     .buttonStyle(PlainLinkStyle())
                     .padding(.top, 4)
             }
         }
-        .animation(.snappy, value: step)
+        .animation(GlowMotion.swap, value: step)
         .sensoryFeedback(.selection, trigger: quality)
         .sensoryFeedback(.selection, trigger: wakes)
         .onAppear(perform: prefill)
@@ -228,11 +228,11 @@ struct NightAskFlow: View {
                     .modifier(TileBack())
             }
             if !touched {
-                Text(source + ".").font(.footnote).foregroundStyle(.secondary)
+                Text(source + ".").font(.footnote).foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 6)
             }
-            Button(touched ? "Weiter" : "Stimmt so") { withAnimation(.snappy) { step = 1 } }
+            Button(touched ? "Weiter" : "Stimmt so") { withAnimation(GlowMotion.swap) { step = 1 } }
                 .buttonStyle(NowPrimaryStyle())
                 .disabled(!valid)
                 .opacity(valid ? 1 : 0.4)
@@ -242,7 +242,7 @@ struct NightAskFlow: View {
 
     private func timeCard(_ title: String, _ value: Binding<Date>) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+            Text(title).font(.subheadline).foregroundStyle(Glow.sub).fixedSize()
             DatePicker(title, selection: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0; touched = true }),
                        displayedComponents: .hourAndMinute)
                 .labelsHidden()
@@ -270,7 +270,7 @@ struct NightAskFlow: View {
                 }
             }
             .padding(.top, 12)
-            Button("Weiter") { withAnimation(.snappy) { step = 2 } }
+            Button("Weiter") { withAnimation(GlowMotion.swap) { step = 2 } }
                 .buttonStyle(NowPrimaryStyle())
                 .padding(.top, 22)
         }
@@ -302,7 +302,7 @@ struct NightAskFlow: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
                 .background(on ? Glow.ink : Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -312,7 +312,7 @@ struct NightAskFlow: View {
         let t = times
         CoachManual.set(day, CoachManualNight(bed: t.0, wake: t.1, quality: quality, wakes: wakes))
         if let f = feel { CoachFeel.set(day, f) }
-        withAnimation(.smooth) { coach.recompute() }
+        withAnimation(GlowMotion.swap) { coach.recompute() }
         onDone()
     }
 }
@@ -331,7 +331,7 @@ struct NightAskSheet: View {
                     if CoachManual.get(day) == nil {
                         Button {
                             CoachManual.skip(day)
-                            withAnimation(.smooth) { GlowrepCoach.shared.recompute() }
+                            withAnimation(GlowMotion.swap) { GlowrepCoach.shared.recompute() }
                             dismiss()
                         } label: {
                             Text(isToday ? "Heute ohne Werte" : "Ohne Werte lassen")
@@ -376,12 +376,12 @@ private struct NightRow: View {
     var body: some View {
         HomeCard {
             HStack(spacing: 12) {
-                Image(systemName: "moon").font(.system(size: 18)).foregroundStyle(.secondary)
+                Image(systemName: "moon").font(.system(size: 18)).foregroundStyle(Glow.sub)
                     .frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(text).font(.footnote).foregroundStyle(.secondary)
+                    Text(text).font(.footnote).foregroundStyle(Glow.sub)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)

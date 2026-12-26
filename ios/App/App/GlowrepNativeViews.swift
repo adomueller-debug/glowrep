@@ -23,8 +23,9 @@ struct NativeRootView: View {
                 MainTabs()
             }
         }
-        .overlay(alignment: .bottom) { ToastView().padding(.bottom, engine.gated ? 24 : 96) }
-        .overlay { CeleView() }
+        .overlay(alignment: .bottom) { ToastView(edge: .bottom).padding(.bottom, engine.gated ? 24 : 96) }
+        // Im Training zeigt LiveWorkout die Karte selbst: Hier läge sie hinter dem Blatt
+        .overlay { if !engine.liveOpen { CeleView() } }
         // „Satz erkannt“ von der Uhr (im Trainings-Dialog zeigt LiveWorkout dieselbe Meldung)
         .overlay(alignment: .top) { if !engine.liveOpen { WatchDetectBanner() } }
         // Sehr große Schrift (Bedienungshilfen) auf AX3 begrenzen: darüber brachen Titel, Kacheln und Knöpfe
@@ -104,7 +105,7 @@ struct MainTabs: View {
                     }
                 }
             }
-            .tint(theme.day)
+            .tint(theme.dayText)
             .animation(.smooth(duration: 0.6), value: theme.tone)
             .background { AskTabGuard(title: Self.askTitle) { askOpen = true } }
         } else {
@@ -125,7 +126,7 @@ struct MainTabs: View {
                     .tag(tab.id)
             }
         }
-        .tint(theme.day)
+        .tint(theme.dayText)
         .animation(.smooth(duration: 0.6), value: theme.tone)
     }
 
@@ -218,7 +219,7 @@ struct MainTabs: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        .animation(.smooth, value: askShown)
+        .animation(GlowMotion.swap, value: askShown)
         .background {
             // eigenes Blatt (mehrere .sheet an einer Ansicht stören sich): erst halbhoch, hochziehbar
             Color.clear.sheet(isPresented: $askOpen, onDismiss: { askPreset = nil }) {
@@ -233,7 +234,7 @@ struct MainTabs: View {
             Color.clear.sheet(item: $exOpen) { x in
                 NavigationStack {
                     ExerciseProgressDetail(ex: x.id, name: x.name, thumb: nil)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { exOpen = nil } } }
+                        .toolbar { SheetClose { exOpen = nil } }
                 }
                 .environmentObject(engine)
             }
@@ -733,7 +734,7 @@ struct SheetScreen: View {
 
     // Hinweise (z. B. „Bitte dein Gewicht in kg eintragen“) lagen hinter dem Blatt und waren unsichtbar (KI-Tester 2026-12-23)
     var body: some View {
-        sheetContent.overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        sheetContent.overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
     }
 
     @ViewBuilder private var sheetContent: some View {
@@ -1131,7 +1132,7 @@ struct NodeList: View {
                     if let h = block.header {
                         if folds {
                             let flip = {
-                                withAnimation(.snappy) { if toggled.contains(key) { toggled.remove(key) } else { toggled.insert(key) } }
+                                withAnimation(GlowMotion.swap) { if toggled.contains(key) { toggled.remove(key) } else { toggled.insert(key) } }
                             }
                             if h.t == "peHeader" {
                                 PlanDayHeader(node: h, open: open, toggle: flip)
@@ -1172,7 +1173,7 @@ struct FoldHeader: View {
                     .multilineTextAlignment(.leading)
                 Spacer()
                 Image(systemName: "chevron.down").symbolA11y("chevron.down")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub)
                     .rotationEffect(.degrees(open ? 0 : -90))
             }
             .contentShape(Rectangle())
@@ -1331,7 +1332,7 @@ struct ExerciseDragRow: ViewModifier {
                 .opacity(lifted ? 0.35 : 1)
                 .background {
                     if hovering && drag.zone == .onto {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous)
                             .fill(theme.day.opacity(0.14))
                             .padding(-5)
                     }
@@ -1355,8 +1356,8 @@ struct ExerciseDragRow: ViewModifier {
                             .allowsHitTesting(false)
                     }
                 }
-                .animation(.snappy(duration: 0.18), value: hovering ? drag.zone : nil)
-                .animation(.snappy(duration: 0.18), value: lifted)
+                .animation(GlowMotion.press, value: hovering ? drag.zone : nil)
+                .animation(GlowMotion.press, value: lifted)
                 .modifier(HoldDrag(began: { _ in pickUp(mv) }, changed: { p in moveTo(mv, p) }, ended: { ok in drop(mv, ok) }))
                 .accessibilityAction(named: "Supersatz mit nächster Übung") {
                     if let nx = Reorder.next(after: mv, keys: keys), let act = Reorder.linkAction(nx, onto: mv) {
@@ -1389,7 +1390,7 @@ struct ExerciseDragRow: ViewModifier {
     }
 }
 
-/// Halten (0,6 s) und dann ziehen. Ab iOS 18 als UIKit-Erkenner, damit Scrollen auf der Zeile frei bleibt (siehe HSwipe).
+/// Halten (0,45 s) und dann ziehen. Ab iOS 18 als UIKit-Erkenner, damit Scrollen auf der Zeile frei bleibt (siehe HSwipe).
 struct HoldDrag: ViewModifier {
     let began: (CGPoint) -> Void
     let changed: (CGPoint) -> Void
@@ -1403,7 +1404,7 @@ struct HoldDrag: ViewModifier {
         } else {
             content
                 .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.6, maximumDistance: 6)
+                    LongPressGesture(minimumDuration: 0.45, maximumDistance: 6)
                         .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
                         .updating($pressing) { value, state, _ in
                             if case .second(true, _) = value { state = true }
@@ -1561,7 +1562,7 @@ struct WideSplit<Left: View, Right: View>: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .animation(.smooth(duration: 0.3), value: wide)
+        .animation(GlowMotion.card, value: wide)
     }
 }
 
@@ -1659,7 +1660,7 @@ struct NodeRow: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(node.str("title") ?? "").font(.headline)
-                    if let s = node.str("sub") { Text(s).font(.subheadline).foregroundStyle(.secondary) }
+                    if let s = node.str("sub") { Text(s).font(.subheadline).foregroundStyle(Glow.sub) }
                 }
                 Spacer()
                 ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, b in GlowButton(node: b, full: false) }
@@ -1699,12 +1700,12 @@ struct NodeRow: View {
                     if let img = node.node("img") {
                         ImageNode(node: img, maxSide: 44)
                             .frame(width: 44, height: 44)
-                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(node.str("label") ?? "")
-                        if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
+                        if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(Glow.sub) }
                     }
                 }
             }
@@ -1719,7 +1720,7 @@ struct NodeRow: View {
         case "stage":
             ExerciseStage(exercise: node.str("ex") ?? "", level: 1)
                 .frame(height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         case "img": ImageNode(node: node)
         case "foldHead": FoldHead(node: node)
         case "cardTitle": Text(node.str("text") ?? "").font(.headline)
@@ -1746,9 +1747,9 @@ struct SupersetHead: View {
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "link").symbolA11y("link").font(.caption.weight(.bold)).foregroundStyle(GlowTheme.shared.day)
+            Image(systemName: "link").symbolA11y("link").font(.caption.weight(.bold)).foregroundStyle(GlowTheme.shared.dayText)
             Text(node.str("text") ?? "Supersatz").font(.subheadline.weight(.semibold))
-            if let s = node.str("sub") { Text("· \(s)").font(.subheadline).foregroundStyle(.secondary) }
+            if let s = node.str("sub") { Text("· \(s)").font(.subheadline).foregroundStyle(Glow.sub) }
             Spacer(minLength: 8)
             if let split = node.str("split") {
                 Button { engine.tap(split) } label: {
@@ -1891,12 +1892,12 @@ struct RowView: View {
             ImageNode(node: img, maxSide: 19)
                 .frame(width: 19, height: 19)
                 .frame(width: 29, height: 29)
-                .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(Color(css: node.str("icBg")) ?? Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous))
         } else if let img = node.node("img") {
             ImageNode(node: img, maxSide: 54)
                 .frame(width: 54, height: 54)
-                .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
         } else if let ic = node.str("ic") {
             LineSymbol(name: ic)
         } else if let em = node.str("emoji") {
@@ -1916,7 +1917,7 @@ struct RowView: View {
                 .foregroundStyle(node.str("sf") != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             ForEach(Array(node.strings("sub").enumerated()), id: \.offset) { i, s in
                 Text(s).font(i == 0 && !node.has("img") ? .subheadline : .footnote)
-                    .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(node.str("tint") == "warn" && i == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(Glow.sub))
             }
         }
     }
@@ -1935,7 +1936,7 @@ struct RowView: View {
         if let w = node.str("load") { Text(w.replacingOccurrences(of: " ", with: "\u{00A0}")).monospacedDigit().foregroundStyle(.primary).fixedSize() }
         if let v = node.str("value") {
             Text(v).font(v.hasPrefix("✓") ? .subheadline.weight(.semibold) : .body).monospacedDigit()
-                .foregroundStyle(v.hasPrefix("✓") ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.secondary))
+                .foregroundStyle(v.hasPrefix("✓") ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Glow.sub))
         }
         if let b = node.str("badge") {
             Text(b).font(.subheadline.weight(.semibold)).monospacedDigit()
@@ -2020,7 +2021,7 @@ struct FoldHead: View {
             HStack {
                 Text(node.str("title") ?? "").font(.headline)
                 Spacer()
-                if let v = node.str("value") { Text(v).foregroundStyle(.secondary) }
+                if let v = node.str("value") { Text(v).foregroundStyle(Glow.sub) }
                 Image(systemName: "chevron.right").symbolA11y("chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
@@ -2100,13 +2101,13 @@ struct TextNode: View {
     var body: some View {
         let text = node.str("text") ?? ""
         switch node.str("style") ?? "body" {
-        case "cap": Text(text).font(.footnote).foregroundStyle(.secondary)
+        case "cap": Text(text).font(.footnote).foregroundStyle(Glow.sub)
         case "head": Text(text).font(.headline)
         case "good": Label(text, systemImage: "checkmark").foregroundStyle(Glow.ink).font(.subheadline)
         case "bad": Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline)
         case "warn": Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red).font(.subheadline)
         case "info", "note":
-            Label { Text(text).foregroundStyle(.secondary) } icon: { Image(systemName: "info.circle.fill").symbolA11y("info.circle.fill").foregroundStyle(.secondary) }
+            Label { Text(text).foregroundStyle(Glow.sub) } icon: { Image(systemName: "info.circle.fill").symbolA11y("info.circle.fill").foregroundStyle(Glow.sub) }
                 .font(.subheadline)
         default: Text(text)
         }
@@ -2118,14 +2119,14 @@ struct GreetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(node.str("title") ?? "").font(.title2.bold())
-            if let t = node.str("text") { Text(t).foregroundStyle(.secondary) }
+            if let t = node.str("text") { Text(t).foregroundStyle(Glow.sub) }
             if let tag = node.str("tag") {
                 HStack(spacing: 8) {
                     Text(tag).font(.caption.weight(.bold))
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         .foregroundStyle(Glow.ink)
-                    if let m = node.str("meta") { Text(m).font(.caption).foregroundStyle(.secondary) }
+                    if let m = node.str("meta") { Text(m).font(.caption).foregroundStyle(Glow.sub) }
                 }
             }
         }
@@ -2142,7 +2143,7 @@ struct RecoveryView: View {
         case "good": return AnyShapeStyle(Color.green)
         case "warn": return AnyShapeStyle(Color.orange)
         case "bad": return AnyShapeStyle(Color.red)
-        default: return AnyShapeStyle(.secondary)
+        default: return AnyShapeStyle(Glow.sub)
         }
     }
     var body: some View {
@@ -2155,10 +2156,10 @@ struct RecoveryView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
-                    .background(c, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(c, in: RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.str("level") ?? "").font(.title2.bold()).foregroundStyle(c)
-                    Text(node.str("src") ?? "").font(.caption).foregroundStyle(.secondary)
+                    Text(node.str("src") ?? "").font(.caption).foregroundStyle(Glow.sub)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
@@ -2174,7 +2175,7 @@ struct RecoveryView: View {
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(m.enumerated()), id: \.offset) { _, x in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(x.str("label") ?? "").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(x.str("label") ?? "").font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
                             Text(x.str("value") ?? "").font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                             Text(x.str("note") ?? "").font(.caption2).foregroundStyle(Self.tone(x.str("tone"))).lineLimit(2)
                         }
@@ -2427,7 +2428,7 @@ struct WeekView: View {
         .onChange(of: selDay) { _, s in
             // anderer Tag von außen gewählt (Tippen, Heute, Training verschoben): dorthin gleiten
             guard let s, s != center else { return }
-            if band.contains(where: { $0.id == s }) { withAnimation(.snappy(duration: 0.35)) { center = s } }
+            if band.contains(where: { $0.id == s }) { withAnimation(GlowMotion.card) { center = s } }
         }
     }
 
@@ -2436,7 +2437,7 @@ struct WeekView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.str("title") ?? "").font(.headline)
                     .contentTransition(.numericText())
-                if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(.secondary) }
+                if let s = node.str("sub") { Text(s).font(.footnote).foregroundStyle(Glow.sub) }
             }
             Spacer()
         }
@@ -2513,8 +2514,8 @@ struct WeekView: View {
     private func goToday() {
         touched = true
         let t = todayDay
-        if band.contains(where: { $0.id == t }) { withAnimation(.snappy(duration: 0.45)) { center = t } }
-        else { Task { await load(); withAnimation(.snappy(duration: 0.45)) { center = t } } }
+        if band.contains(where: { $0.id == t }) { withAnimation(GlowMotion.card) { center = t } }
+        else { Task { await load(); withAnimation(GlowMotion.card) { center = t } } }
     }
 
     private func load() async {
@@ -2545,7 +2546,7 @@ struct WeekView: View {
 
     private func select(_ id: String) {
         touched = true
-        withAnimation(.snappy(duration: 0.35)) { center = id }
+        withAnimation(GlowMotion.card) { center = id }
     }
 
     private func pill(_ b: BandDay) -> some View {
@@ -2561,7 +2562,7 @@ struct WeekView: View {
             VStack(spacing: mix(5, 1)) {
                 // feste Pillenbreite: bei größter Schrift brach „26“ in „2“ und „6“ um (KI-Tester 2026-12-23)
                 Text(String((d.str("wd") ?? "").prefix(2)))
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.caption2.weight(.semibold)).foregroundStyle(Glow.sub)
                     .lineLimit(1).minimumScaleFactor(0.5)
                 // Der Kreis ist gleich so groß, dass er die ganze Zahl abdeckt, und die Zahl wechselt in einem Schritt von
                 // dunkel auf hell. Langsames Überblenden machte 23 und 24 zu grauen Flecken (Jonas 2026-12-25, Video).
@@ -2663,10 +2664,10 @@ struct LiveCard: View {
                         .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } } }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Training läuft").font(.headline)
-                        Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(Glow.sub).lineLimit(2)
                     }
                     Spacer(minLength: 6)
-                    Text(start, style: .timer).font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(theme.day)
+                    Text(start, style: .timer).font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(theme.dayText)
                 }
                 .contentShape(Rectangle())
             }
@@ -2702,10 +2703,10 @@ struct DurView: View {
         let total = max(1, parts.reduce(0) { $0 + ($1.num("frac") ?? 0) })
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(node.str("label") ?? "").foregroundStyle(.secondary)
+                Text(node.str("label") ?? "").foregroundStyle(Glow.sub)
                 Text(node.str("big") ?? "").font(.title3.bold())
                 Spacer()
-                if let of = node.str("of") { Text(of).font(.footnote).foregroundStyle(.secondary) }
+                if let of = node.str("of") { Text(of).font(.footnote).foregroundStyle(Glow.sub) }
             }
             GeometryReader { geo in
                 HStack(spacing: 2) {
@@ -2720,7 +2721,7 @@ struct DurView: View {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
                     HStack(spacing: 4) {
                         Circle().fill(Color(css: p.str("color")) ?? .gray).frame(width: 7, height: 7)
-                        Text(p.str("label") ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(p.str("label") ?? "").font(.caption2).foregroundStyle(Glow.sub).lineLimit(1)
                     }
                 }
             }
@@ -2754,9 +2755,9 @@ struct StatTile: View {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(parts.first ?? "").scaledFont(size: 26, weight: .semibold).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
-                if parts.count > 1 { Text("/ " + parts[1]).font(.subheadline).foregroundStyle(.secondary) }
+                if parts.count > 1 { Text("/ " + parts[1]).font(.subheadline).foregroundStyle(Glow.sub) }
             }
-            Text(item.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            Text(item.str("label") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .modifier(TileBack())
@@ -2776,9 +2777,9 @@ struct TrendCard: View {
         let ticks = (0...4).map { top * Double($0) / 4 }
         let shown: [String] = labels.indices.filter { !labels[$0].isEmpty }.map { String($0) }
         VStack(alignment: .leading, spacing: 4) {
-            Text(node.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            Text(node.str("label") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
             Text(node.str("big") ?? "").font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
-            Text(node.str("range") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            Text(node.str("range") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
             Chart {
                 // Kategorie-Achse: mit Zahlen auf x wird .ratio 0 px breit, das Diagramm blieb leer
                 ForEach(Array(vals.enumerated()), id: \.offset) { e in
@@ -2789,9 +2790,9 @@ struct TrendCard: View {
                 if avg > 0 {
                     RuleMark(y: .value("Durchschnitt", avg))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Glow.sub)
                         .annotation(position: .top, alignment: .trailing) {
-                            Text("Ø").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text("Ø").font(.caption2.weight(.semibold)).foregroundStyle(Glow.sub)
                         }
                 }
             }
@@ -2801,7 +2802,7 @@ struct TrendCard: View {
             .opacity(vals.contains { $0 > 0 } ? 1 : 0.25)
             .overlay {
                 if !vals.contains(where: { $0 > 0 }) {
-                    Text("Noch keine Werte in diesem Zeitraum").font(.footnote).foregroundStyle(.secondary)
+                    Text("Noch keine Werte in diesem Zeitraum").font(.footnote).foregroundStyle(Glow.sub)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -2823,7 +2824,7 @@ struct TrendCard: View {
             .frame(height: 180)
             .padding(.top, 8)
             if let note = node.str("note"), !note.isEmpty {
-                Text(note).font(.caption).foregroundStyle(.secondary)
+                Text(note).font(.caption).foregroundStyle(Glow.sub)
             }
             if !node.list("metrics").isEmpty {
                 SegView(node: UINode(["t": "seg", "items": node.raw["metrics"] ?? [Any]()]))
@@ -2897,7 +2898,7 @@ struct BarsView: View {
                 VStack(spacing: 4) {
                     HStack {
                         Text(b.str("label") ?? "").font(.subheadline)
-                        if let s = b.str("sub") { Text(s).font(.caption).foregroundStyle(.secondary) }
+                        if let s = b.str("sub") { Text(s).font(.caption).foregroundStyle(Glow.sub) }
                         Spacer()
                         Text(b.str("value") ?? "").font(.subheadline.weight(.semibold)).monospacedDigit()
                     }
@@ -2931,20 +2932,20 @@ struct TilesView: View {
                 Button { engine.tap(t.str("act")) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
+                            RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
                             if let img = t.node("img") { ImageNode(node: img, maxSide: 20) }
                         }
                         .frame(width: 30, height: 30)
                         Text(t.str("title") ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(t.str("big") ?? "").font(.title.bold()).foregroundStyle(.primary)
-                            if let u = t.str("unit") { Text(u).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                            if let u = t.str("unit") { Text(u).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub) }
                         }
-                        if let s = t.str("sub") { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                        if let s = t.str("sub") { Text(s).font(.caption).foregroundStyle(Glow.sub).lineLimit(2) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(t.str("act") == nil)
@@ -3011,7 +3012,7 @@ struct PainLevelCard: View {
                     let on = i == sel
                     Button {
                         guard i != current else { return }
-                        withAnimation(.snappy) { picked = i }
+                        withAnimation(GlowMotion.swap) { picked = i }
                         engine.tap(it.str("act"))
                     } label: {
                         VStack(spacing: 6) {
@@ -3026,8 +3027,8 @@ struct PainLevelCard: View {
                         .padding(.vertical, 12)
                         .foregroundStyle(on ? Glow.onInk : Color.primary)
                         .background(on ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -3036,7 +3037,7 @@ struct PainLevelCard: View {
             if let hint = node.str("hint"), !hint.isEmpty, picked == nil {
                 Text(hint)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
@@ -3068,7 +3069,7 @@ struct ChipsView: View {
     private var chips: some View {
             ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, c in
                 if node.bool("info") || c.str("act") == nil {
-                    Text(c.str("label") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                    Text(c.str("label") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
                         .padding(.horizontal, 12).padding(.vertical, 7)
                         .background(HomeTile.track, in: Capsule())
                 } else {
@@ -3106,7 +3107,7 @@ struct FieldView: View {
         let kb = node.str("kb") ?? "text"
         let ph = node.str("ph") ?? node.str("label") ?? ""
         VStack(alignment: .leading, spacing: 4) {
-            if let label = node.str("label"), node.str("ph") != nil { Text(label).font(.footnote).foregroundStyle(.secondary) }
+            if let label = node.str("label"), node.str("ph") != nil { Text(label).font(.footnote).foregroundStyle(Glow.sub) }
             if kb == "time" || kb == "date" {
                 DatePicker(node.str("label") ?? "", selection: Binding(get: { Self.date(text, kb) }, set: { d in
                     text = Self.string(d, kb); engine.set(node.str("act"), text)
@@ -3124,7 +3125,7 @@ struct FieldView: View {
                         .autocorrectionDisabled(kb != "text")
                         .focused($focused)
                     // Einheit hinter dem Feld (z. B. „kg“ beim Gewicht)
-                    if let u = node.str("unit"), !u.isEmpty { Text(u).foregroundStyle(.secondary).accessibilityHidden(true) }
+                    if let u = node.str("unit"), !u.isEmpty { Text(u).foregroundStyle(Glow.sub).accessibilityHidden(true) }
                 }
             }
         }
@@ -3197,7 +3198,7 @@ struct SetsHead: View {
             Color.clear.frame(width: 34)
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Glow.sub)
     }
 }
 
@@ -3209,7 +3210,7 @@ struct SetRow: View {
         HStack(spacing: 10) {
             Button { engine.tap(node.str("wact")) } label: {
                 Text(node.str("i") ?? "").font(.headline).monospacedDigit().frame(width: 36, height: 36, alignment: .leading)
-                    .foregroundStyle(done ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(done ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Glow.sub))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -3248,7 +3249,7 @@ struct SetField: View {
             .multilineTextAlignment(.center)
             .font(.body.weight(.semibold).monospacedDigit())
             .padding(.vertical, 8)
-            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
             .focused($focused)
             .frame(maxWidth: .infinity)
             .onAppear { text = node.str("v") ?? "" }
@@ -3334,7 +3335,7 @@ struct TimerBar: View {
                             .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
                             .contentTransition(.numericText(countsDown: true))
                             .lineLimit(1).fixedSize()   // nie „1:3/5“
-                        if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
                     }
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -3360,50 +3361,99 @@ struct TimerBar: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .glassCard(cornerRadius: 22)
+            .glassCard(cornerRadius: HomeTile.radius)
             // Pause vorbei: kräftiger Tipp am Handgelenk bzw. in der Hand
             .sensoryFeedback(trigger: (left ?? 1) <= 0) { _, over in over ? .impact(weight: .heavy, intensity: 1) : nil }
         }
     }
 }
 
+// Kurzer Hinweis. Kommt und geht an dem Rand, an dem er steht, und lässt sich dorthin wegwischen.
 struct ToastView: View {
+    var edge: VerticalEdge = .top
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.accessibilityReduceMotion) private var still
+
     var body: some View {
         if let t = engine.toast {
-            HStack(spacing: 12) {
-                Text(t.text).font(.subheadline.weight(.medium)).lineLimit(2)
-                if let a = t.action {
-                    Button(a) { engine.toastAction() }.font(.subheadline.weight(.semibold))
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .glassCard(cornerRadius: 24)
-            .padding(.horizontal, 16)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .id(t.id)
+            let slide: AnyTransition = .move(edge: edge == .top ? .top : .bottom).combined(with: .opacity)
+            ToastCard(toast: t, edge: edge)
+                .transition(still ? AnyTransition.opacity : slide)
+                .id(t.id)
         }
     }
 }
 
+private struct ToastCard: View {
+    let toast: GlowrepEngine.Toast
+    let edge: VerticalEdge
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(toast.text).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            if let a = toast.action {
+                Button(a) { engine.toastAction() }.font(.subheadline.weight(.semibold)).fixedSize()
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .glassCard(cornerRadius: HomeTile.radius)
+        .contentShape(Rectangle())
+        .offset(y: drag)
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { v in drag = follow(v.translation.height) }
+                .onEnded { v in letGo(v.predictedEndTranslation.height) }
+        )
+        .padding(.horizontal, 16)
+        .accessibilityAction(.escape) { engine.dropToast() }
+    }
+
+    private var out: CGFloat { edge == .top ? -1 : 1 }
+
+    // Zum Rand folgt er dem Finger, weg vom Rand gibt er nur nach
+    private func follow(_ y: CGFloat) -> CGFloat {
+        let toEdge: CGFloat = y * out
+        return toEdge > 0 ? y : -out * GlowMotion.rubber(-toEdge, limit: 24)
+    }
+
+    private func letGo(_ predicted: CGFloat) {
+        if predicted * out > 40 { engine.dropToast() } else { withAnimation(GlowMotion.swap) { drag = 0 } }
+    }
+}
+
+// Glückwunsch bei Bestwert oder Ziel. Liegt in der Wurzel und noch einmal im Trainingsblatt.
 struct CeleView: View {
     @EnvironmentObject var engine: GlowrepEngine
+    @Environment(\.accessibilityReduceMotion) private var still
+
     var body: some View {
-        if let c = engine.cele {
-            VStack(spacing: 6) {
-                Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(Glow.ink)
-                Text(c.title).font(.headline)
-                Text(c.value).font(.largeTitle.bold())
-                if !c.text.isEmpty { Text(c.text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+        let pop: AnyTransition = .scale(scale: 0.92).combined(with: .opacity)
+        ZStack {
+            if let c = engine.cele {
+                Button { engine.dropCele() } label: { card(c) }
+                    .buttonStyle(GlowPressStyle())
+                    .padding(40)
+                    .transition(still ? AnyTransition.opacity : pop)
+                    .accessibilityHint("Schließt die Karte")
             }
-            .padding(28)
-            .glassCard(cornerRadius: 30)
-            .padding(40)
-            .transition(.scale.combined(with: .opacity))
-            .onTapGesture { engine.cele = nil }
-            .accessibilityAddTraits(.isButton)
         }
+    }
+
+    private func card(_ c: GlowrepEngine.Cele) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: "trophy.fill").symbolA11y("trophy.fill").font(.system(size: 40)).foregroundStyle(Glow.ink)
+            Text(c.title).font(.headline)
+            Text(c.value).font(.largeTitle.bold())
+            if !c.text.isEmpty { Text(c.text).font(.subheadline).foregroundStyle(Glow.sub).multilineTextAlignment(.center) }
+        }
+        .foregroundStyle(.primary)
+        .padding(28)
+        .glassCard(cornerRadius: HomeTile.radius)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -3507,7 +3557,7 @@ struct MuscleChip: View {
     var body: some View {
         Text(name)
             .font(.subheadline.weight(primary ? .semibold : .regular))
-            .foregroundStyle(primary ? Glow.ink : Color.secondary)
+            .foregroundStyle(primary ? Glow.ink : Glow.sub)
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(primary ? HomeTile.button : HomeTile.track, in: Capsule())
             .accessibilityLabel(label + ": " + name)
@@ -3526,8 +3576,8 @@ struct SportGrid: View {
                     VStack(spacing: 5) {
                         SportIcon(name: it.str("label") ?? "", emoji: it.str("icon") ?? "•", size: 28)
                             .frame(maxWidth: .infinity, minHeight: 62)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Glow.ink, lineWidth: on ? 2.5 : 0))
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous).stroke(Glow.ink, lineWidth: on ? 2.5 : 0))
                         Text(it.str("label") ?? "").font(.caption.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                             .lineLimit(1).minimumScaleFactor(0.8)
@@ -3615,7 +3665,7 @@ struct PagerView: View {
             Spacer()
             VStack(spacing: 1) {
                 Text(node.str("title") ?? "").font(.headline)
-                if let s = node.str("sub") { Text(s).font(.caption).foregroundStyle(.secondary) }
+                if let s = node.str("sub") { Text(s).font(.caption).foregroundStyle(Glow.sub) }
             }
             Spacer()
             Button { engine.tap(node.str("next")) } label: { Image(systemName: "chevron.right").symbolA11y("chevron.right").frame(width: 28, height: 28) }
@@ -3671,12 +3721,12 @@ struct CompactField: View {
     var body: some View {
         let kb = node.str("kb") ?? "text"
         VStack(alignment: .leading, spacing: 4) {
-            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
             TextField(node.str("ph") ?? "", text: $text)
                 .keyboardType(kb == "decimal" ? .decimalPad : kb == "number" ? .numberPad : .default)
                 .font(.body.weight(.semibold).monospacedDigit())
                 .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .focused($focused)
         }
         .frame(maxWidth: .infinity)
@@ -3698,11 +3748,11 @@ struct SetupRow: View {
             HStack(spacing: 12) {
                 if let img = node.node("img") {
                     ImageNode(node: img, maxSide: 40).frame(width: 40, height: 40)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.str("title") ?? "").font(.body.weight(.semibold))
-                    if let s = node.str("sub") { Text(s).font(.subheadline).foregroundStyle(.secondary) }
+                    if let s = node.str("sub") { Text(s).font(.subheadline).foregroundStyle(Glow.sub) }
                 }
             }
             FieldsRow(items: node.list("fields"))
@@ -3717,7 +3767,7 @@ struct TimesRow: View {
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(.secondary) }
+            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub) }
             FlowLayout(spacing: 8) {
                 ForEach(Array(node.list("items").enumerated()), id: \.offset) { _, t in
                     HStack(spacing: 2) {
@@ -3726,7 +3776,7 @@ struct TimesRow: View {
                                    displayedComponents: .hourAndMinute)
                             .labelsHidden()
                         if let del = t.str("del") {
-                            Button { engine.tap(del) } label: { Image(systemName: "xmark.circle.fill").symbolA11y("xmark.circle.fill").foregroundStyle(.secondary) }
+                            Button { engine.tap(del) } label: { Image(systemName: "xmark.circle.fill").symbolA11y("xmark.circle.fill").foregroundStyle(Glow.sub) }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Uhrzeit entfernen")
                         }
@@ -3766,12 +3816,12 @@ struct PlanDayHeader: View {
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             if toggle != nil {
                                 Image(systemName: "chevron.down").symbolA11y("chevron.down")
-                                    .font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+                                    .font(.footnote.weight(.bold)).foregroundStyle(Glow.sub)
                                     .rotationEffect(.degrees(open ? 0 : -90))
                             }
                         }
                         Text(n == 0 ? "Noch keine Übungen" : "\(n) \(n == 1 ? "Übung" : "Übungen")")
-                            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.footnote).foregroundStyle(Glow.sub).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                 }
@@ -3826,16 +3876,16 @@ struct PlanRow: View {
                 }
                 if let img = node.node("img") {
                     ImageNode(node: img, maxSide: 40).frame(width: 40, height: 40)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.str("title") ?? "").foregroundStyle(.primary)
                     if !sub.isEmpty {
-                        Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                        Text(sub).font(.subheadline).foregroundStyle(Glow.sub)
                     }
                 }
                 Spacer(minLength: 6)
-                Text("\(sets) × \(reps)").foregroundStyle(.secondary).monospacedDigit()
+                Text("\(sets) × \(reps)").foregroundStyle(Glow.sub).monospacedDigit()
                 Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
             }
             if let sg = node.node("sg") { StartGoalCaps(sg: sg).padding(.leading, node.node("img") == nil ? 0 : 52) }
@@ -3966,17 +4016,17 @@ struct WoHead: View {
     let node: UINode
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        Button { withAnimation(.snappy) { engine.tap(node.str("act")) } } label: {
+        Button { withAnimation(GlowMotion.swap) { engine.tap(node.str("act")) } } label: {
             HStack(spacing: 12) {
                 if let img = node.node("img") {
                     ImageNode(node: img, maxSide: 52)
                         .frame(width: 52, height: 52)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(node.str("title") ?? "").font(.headline).foregroundStyle(.primary)
-                    Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                    Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
                 }
                 Spacer(minLength: 6)
                 if node.bool("pr") { Image(systemName: "trophy.fill").symbolA11y("trophy.fill").foregroundStyle(Glow.ink) }
@@ -4001,7 +4051,7 @@ struct WoTableHead: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Glow.sub)
     }
 }
 
@@ -4015,7 +4065,7 @@ struct WoTableRow: View {
             Button { engine.tap(node.str("act")) } label: {
                 Text(node.str("label") ?? "")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(warm ? Color.secondary : Color.primary)
+                    .foregroundStyle(warm ? Glow.sub : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 34)
                     .contentShape(Rectangle())
             }
@@ -4029,7 +4079,7 @@ struct WoTableRow: View {
                 }
                 .padding(.horizontal, isPR ? 8 : 0)
                 .padding(.vertical, isPR ? 4 : 0)
-                .background(isPR ? Color(uiColor: .tertiarySystemFill) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(isPR ? Color(uiColor: .tertiarySystemFill) : Color.clear, in: RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous))
                 .foregroundStyle(isPR ? Glow.ink : Color.primary)
                 .fontWeight(isPR ? .semibold : nil)
                 .frame(maxWidth: .infinity)
@@ -4047,7 +4097,7 @@ struct LiveElapsed: View {
         let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
         Text(start, style: .timer)
             .monospacedDigit()
-            .foregroundStyle(GlowTheme.shared.day)
+            .foregroundStyle(GlowTheme.shared.dayText)
     }
 }
 
@@ -4118,7 +4168,7 @@ struct RestRing: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.25), value: pct)
                 if !plain {
-                    Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(c)
+                    Image(systemName: over ? "exclamationmark" : "timer").symbolA11y(over ? "exclamationmark" : "timer").font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(over ? Glow.ink : theme.dayText)
                 }
             }
             .padding(side * 0.06)
@@ -4224,12 +4274,12 @@ struct LiveBar: View {
                     VStack(alignment: .leading, spacing: 1) {
                         if let t = timer {
                             RestLeft(node: t).font(.title3.weight(.bold)).lineLimit(1).fixedSize()
-                            RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(Glow.sub).lineLimit(2)
                         } else {
                             // große Schrift: Name in zwei Zeilen, darunter die Zeit statt des nächsten Satzes
                             Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(big ? 2 : 1)
                             if big { LiveElapsed(node: node).font(.title3.weight(.bold)).lineLimit(1) }
-                            else { Text(node.str("sub") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            else { Text(node.str("sub") ?? "").font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
                         }
                     }
                     Spacer(minLength: 6)
@@ -4247,7 +4297,7 @@ struct LiveBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
     }
 }
@@ -4297,10 +4347,10 @@ struct GoalCard: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Glow.onInk)
                     .frame(width: 44, height: 44)
-                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(active ? "DEIN ZIEL" : "ZIEL-ASSISTENT").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text(active ? "DEIN ZIEL" : "ZIEL-ASSISTENT").font(.caption.weight(.bold)).foregroundStyle(Glow.sub)
                         if active {
                             Text("Aktiv").font(.caption2.weight(.bold))
                                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -4320,7 +4370,7 @@ struct GoalCard: View {
                 }
             }
             if let note = note, !note.isEmpty {
-                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(note).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             }
             if let b = button {
                 HStack {
@@ -4339,7 +4389,7 @@ struct GoalCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
@@ -4401,7 +4451,7 @@ struct ExerciseLog: View {
     private func close() {
         // Tastatur zuerst weg, damit der getippte Wert übernommen wird
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(.snappy) { picked = nil }
+        withAnimation(GlowMotion.swap) { picked = nil }
     }
 
     // Unterer Bereich aufgeräumt (Jonas 2026-12-16, Bild 5): Anleitung (So geht's, Warum im Plan, Hinweise),
@@ -4464,7 +4514,7 @@ struct ExerciseLog: View {
                     NodeList(nodes: sorted.extras[k] ?? [], eyebrow: nil, showModeSwitch: false)
                         .navigationTitle(k == .guide ? "Anleitung" : "Notiz")
                         .inlineBar()
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { extra = nil } } }
+                        .toolbar { SheetClose { extra = nil } }
                 }
                 .environmentObject(engine)
                 .presentationDetents([.medium, .large])
@@ -4512,11 +4562,11 @@ struct ExerciseLog: View {
                     ExerciseStage(exercise: st.str("ex") ?? "", level: 1)
                         .frame(height: pre || guide ? 280 : 190)
                         .background(HomeTile.tray)
-                        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                     if !main.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(main.joined(separator: ", ")).font(.headline)
-                            if !side.isEmpty { Text("Dazu " + side.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary) }
+                            if !side.isEmpty { Text("Dazu " + side.joined(separator: ", ")).font(.subheadline).foregroundStyle(Glow.sub) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
@@ -4549,7 +4599,7 @@ struct ExerciseLog: View {
     @ViewBuilder private var targetInfo: some View {
         if let t = target {
             HStack(spacing: 8) {
-                Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+                Text(InfoLine.short(t)).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).fixedSize()
                 Button { showInfo = true } label: { Image(systemName: "info.circle").symbolA11y("info.circle").font(.subheadline) }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Mehr zur Übung: Dauer, Reserve, Pause")
@@ -4567,7 +4617,7 @@ struct ExerciseLog: View {
         let cur = opts.first { $0.str("v") == v.str("value") }?.str("label") ?? "Variante"
         return Button { showVariants = true } label: {
             HStack(spacing: 6) {
-                Text(v.str("label") ?? "Variante").foregroundStyle(.secondary)
+                Text(v.str("label") ?? "Variante").foregroundStyle(Glow.sub)
                 Text(cur).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption2.weight(.bold))
             }
@@ -4631,7 +4681,7 @@ struct ExerciseLog: View {
                 }
             }
             .modifier(TileBack())
-            .animation(.snappy, value: i)
+            .animation(GlowMotion.swap, value: i)
         } else if !rows.isEmpty && !pre {
             NoteTile(title: "Alle Sätze geschafft", text: "Weiter mit der nächsten Übung, oder tippe einen Satz an, um ihn zu ändern.")
         }
@@ -4648,7 +4698,7 @@ struct ExerciseLog: View {
             }
         } label: {
             HStack(spacing: 3) {
-                Text("kg").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("kg").font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
                 Text("± \(InfoLine.kg(inc))").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.tertiary)
             }
             .fixedSize()
@@ -4696,7 +4746,7 @@ struct ExerciseLog: View {
                         SetKindTile(label: r.str("i") ?? "", done: done, side: 30)
                     }
                     Text(summary(r)).font(.body.weight(sel ? .semibold : .regular)).monospacedDigit()
-                        .foregroundStyle(done ? Color.primary : Color.secondary)
+                        .foregroundStyle(done ? Color.primary : Glow.sub)
                     Spacer()
                     Button {
                         engine.tap(r.str("ok"))
@@ -4714,7 +4764,7 @@ struct ExerciseLog: View {
                 .background(sel ? Color.primary.opacity(0.05) : Color.clear)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .contentShape(Rectangle())
-                .onTapGesture { if picked == i { close() } else { withAnimation(.snappy) { picked = i } } }
+                .onTapGesture { if picked == i { close() } else { withAnimation(GlowMotion.swap) { picked = i } } }
                 .accessibilityAddTraits(.isButton)
                 // Statt des großen Menüs beim Gedrückthalten: nach links wischen (Jonas 2026-12-08)
                 .swipeReveal(setSwipes(r, i), cornerRadius: 0)
@@ -4789,12 +4839,12 @@ struct BigValue: View {
                 if !focused {
                     Text(shown)
                         .scaledFont(size: 38, weight: .semibold).monospacedDigit()
-                        .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(dragging ? theme.day : .primary))
+                        .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(dragging ? theme.dayText : .primary))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .contentTransition(.numericText())
                         .scaleEffect(dragging ? 1.06 : 1)
-                        .animation(.snappy(duration: 0.18), value: text)
-                        .animation(.snappy, value: dragging)
+                        .animation(GlowMotion.press, value: text)
+                        .animation(GlowMotion.swap, value: dragging)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .contentShape(Rectangle())
                         .onTapGesture { focused = true }
@@ -4818,7 +4868,7 @@ struct BigValue: View {
             if let m = unitMenu {
                 m
             } else {
-                Text(unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(unit).font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
                     .fixedSize()
             }
             }
@@ -4878,7 +4928,7 @@ struct SetDots: View {
                     }
                 }
                 .frame(width: 14, height: 14)
-                .animation(.snappy, value: r.bool("done"))
+                .animation(GlowMotion.swap, value: r.bool("done"))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -4970,7 +5020,7 @@ struct PlanGenRun: View {
                                 .opacity(!on ? 0.0 : done ? 0.42 : hot ? 1 : 0.9)
                                 .blur(radius: on || reduceMotion ? 0 : 6)
                                 .scaleEffect(hot && !reduceMotion ? 1.06 : 1)
-                                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.5), value: s)
+                                .animation(GlowMotion.card, value: s)
                                 .position(x: w * pt.x / 100, y: h * pt.y / 100)
                         }
                         orb(progress: p, label: s < stages.count ? stages[s].1 : "", date: tl.date)
@@ -4980,10 +5030,10 @@ struct PlanGenRun: View {
                 .aspectRatio(0.92, contentMode: .fit)
                 .frame(maxWidth: 380)
                 Text(s < subs.count ? subs[s] : "")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Glow.sub)
                     .multilineTextAlignment(.center)
                     .frame(minHeight: 40, alignment: .top)
-                    .animation(.easeInOut(duration: 0.25), value: s)
+                    .animation(GlowMotion.swap, value: s)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 20)
@@ -5014,7 +5064,7 @@ struct PlanGenRun: View {
                 .padding(9)
             VStack(spacing: 2) {
                 Text(label)
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .contentTransition(.opacity)
                 (Text("\(Int((p * 100).rounded()))").font(.system(size: 40, weight: .bold))
@@ -5071,13 +5121,13 @@ struct PlanGraph: View {
             HStack {
                 Text(node.str("title") ?? "").font(.headline)
                 Spacer()
-                Text(node.str("span") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                Text(node.str("span") ?? "").font(.subheadline).foregroundStyle(Glow.sub)
             }
             HStack(spacing: 14) {
                 Label { Text("Mit deinem Plan") } icon: { Capsule().fill(Glow.ink).frame(width: 14, height: 4) }
                 Label { Text("Ohne Plan") } icon: { Capsule().stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 14, height: 4) }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(Glow.sub)
             Chart {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     AreaMark(x: .value("Woche", p.0), yStart: .value("Basis", down ? -0.08 : -0.08), yEnd: .value("Wert", p.1))
@@ -5092,7 +5142,7 @@ struct PlanGraph: View {
                 }
                 ForEach(Array(noPlan.enumerated()), id: \.offset) { _, p in
                     LineMark(x: .value("Woche", p.0), y: .value("Wert", p.1), series: .value("Linie", "Ohne"))
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Glow.sub)
                         .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
                 }
                 ForEach(Array(milestones.enumerated()), id: \.offset) { _, m in
@@ -5101,7 +5151,7 @@ struct PlanGraph: View {
                         .foregroundStyle(Glow.ink)
                         // links vom Punkt, weg von der Kurve: lag sonst auf der Linie bzw. unter „+23 % Kraft“ (KI-Tester 2026-12-23)
                         .annotation(position: down ? .bottomLeading : .topLeading, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                            Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(m.1).font(.caption2.weight(.semibold)).foregroundStyle(Glow.sub)
                         }
                 }
                 PointMark(x: .value("Woche", Double(weeks)), y: .value("Wert", down ? 0.0 : 1.0))
@@ -5144,7 +5194,7 @@ struct PlanGraph: View {
             }
             .onAppear { withAnimation(.easeOut(duration: 1.6).delay(0.2)) { reveal = 1 } }
             Text("Schätzung aus deinen Angaben. Die App passt deine Ziele nach jedem Training an.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Glow.sub)
         }
         .padding(.vertical, 6)
     }
@@ -5171,7 +5221,7 @@ struct HrExerciseCard: View {
                 if !today.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(today.reduce(0, +) / today.count)").scaledFont(size: 26, weight: .semibold).monospacedDigit()
-                        Text("im Schnitt").font(.footnote).foregroundStyle(.secondary).fixedSize()
+                        Text("im Schnitt").font(.footnote).foregroundStyle(Glow.sub).fixedSize()
                     }
                 }
             }
@@ -5184,9 +5234,9 @@ struct HrExerciseCard: View {
                                 .fill(Glow.ink)
                                 .frame(width: 26, height: shown ? max(14, 84 * (Double(hr) - lo) / max(1, hi - lo)) : 6)
                                 .animation(reduce ? nil : .spring(duration: 0.7, bounce: 0.25).delay(Double(i) * 0.08), value: shown)
-                            Text("Satz \(i + 1)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                            Text("Satz \(i + 1)").font(.caption2).foregroundStyle(Glow.sub).fixedSize()
                             if i < rec.count, let r = rec[i] {
-                                Text("−\(r)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                                Text("−\(r)").font(.caption2.weight(.semibold)).foregroundStyle(Glow.sub).monospacedDigit()
                             }
                         }
                         .accessibilityElement(children: .ignore)
@@ -5198,7 +5248,7 @@ struct HrExerciseCard: View {
             }
             if hist.count >= 2 {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Letzte Male").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Letzte Male").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub)
                     HrLine(values: hist.compactMap { $0.num("hr") }, lo: lo, hi: hi, shown: shown)
                         .frame(height: 54)
                     HStack {
@@ -5206,24 +5256,24 @@ struct HrExerciseCard: View {
                         Spacer()
                         Text(hist.last?.str("d") ?? "").fixedSize()
                     }
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(Glow.sub)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Puls der letzten Male: " + hist.compactMap { n in n.num("hr").map { "\(n.str("d") ?? "") \(Int($0))" } }.joined(separator: ", "))
             } else if let h = hist.first, let hr = h.num("hr") {
                 HStack {
                     Text(h.str("d") ?? "").font(.subheadline.weight(.semibold))
-                    if let l = h.str("load"), !l.isEmpty { Text(l).font(.subheadline).foregroundStyle(.secondary) }
+                    if let l = h.str("load"), !l.isEmpty { Text(l).font(.subheadline).foregroundStyle(Glow.sub) }
                     Spacer()
                     Text("\(Int(hr))").font(.subheadline.weight(.semibold)).monospacedDigit()
                 }
             }
             if let ins = node.str("ins"), !ins.isEmpty {
-                Text(ins).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(ins).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .onAppear { shown = true }
     }
 }

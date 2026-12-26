@@ -47,7 +47,7 @@ struct FlowOrderList: View {
         VStack(spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, x in
                 row(i, x)
-                    .background(drag == x.id ? HomeTile.card : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(drag == x.id ? HomeTile.card : Color.clear, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                     .shadow(color: .black.opacity(drag == x.id ? 0.16 : 0), radius: 10, y: 4)
                     .overlay(alignment: .top) { if i > 0, drag == nil { Divider() } }
                     .overlay(alignment: below(goal) ? .bottom : .top) {
@@ -67,7 +67,7 @@ struct FlowOrderList: View {
             guard !now else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(80))
-                if !held, drag != nil { withAnimation(.snappy) { drag = nil; shift = 0 } }
+                if !held, drag != nil { withAnimation(GlowMotion.swap) { drag = nil; shift = 0 } }
             }
         }
     }
@@ -82,7 +82,7 @@ struct FlowOrderList: View {
     @ViewBuilder private func row(_ i: Int, _ x: FlowItem) -> some View {
         let large: Bool = typeSize >= .xxxLarge
         HStack(spacing: 10) {
-            Text("\(i + 1)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            Text("\(i + 1)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(Glow.sub).fixedSize()
                 .accessibilityHidden(true)
             RowPicture(name: bare && x.kind == .train ? TrainingPicture.full(gear: false) : x.picture(MuscleFigure.resolve(figure)), size: 44)
             // Tageszeit daneben, wenn der Name ganz hineinpasst, sonst darunter: nie mitten im Wort umbrechen (iPhone SE)
@@ -101,7 +101,7 @@ struct FlowOrderList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "line.3.horizontal").font(.body.weight(.medium)).foregroundStyle(.secondary)
+            Image(systemName: "line.3.horizontal").font(.body.weight(.medium)).foregroundStyle(Glow.sub)
                 .frame(width: 36, height: 60).contentShape(Rectangle())
                 .highPriorityGesture(pull(x))
                 .accessibilityLabel("\(x.name) verschieben, Platz \(i + 1) von \(shown.count)")
@@ -116,7 +116,7 @@ struct FlowOrderList: View {
         let s: String = sub(x)
         return VStack(alignment: .leading, spacing: 1) {
             Text(x.name).font(.body.weight(.semibold))
-            if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(.secondary) }
+            if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(Glow.sub) }
         }
         .multilineTextAlignment(.leading)
     }
@@ -130,7 +130,7 @@ struct FlowOrderList: View {
             }
             .onEnded { _ in
                 let to: String? = target
-                withAnimation(.snappy) { drag = nil; shift = 0 }
+                withAnimation(GlowMotion.swap) { drag = nil; shift = 0 }
                 if let to, to != x.id { move(x.id, to) }
             }
     }
@@ -168,7 +168,7 @@ struct FlowOrderList: View {
                 list.append(x)
             }
             guard list.count == items.count else { return }
-            withAnimation(.snappy) { items = list }
+            withAnimation(GlowMotion.swap) { items = list }
         }
     }
 }
@@ -178,6 +178,7 @@ struct FlowOrderList: View {
 struct FlowDaySheet: View {
     var more: (() -> Void)?                 // „Etwas anderes passt nicht“
     let done: () async -> Void
+    var close: (() -> Void)? = nil          // gesetzt: Seite in einem offenen Blatt, schließt am Ende das ganze Blatt
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @State private var items: [FlowItem] = []
@@ -188,7 +189,7 @@ struct FlowDaySheet: View {
     @State private var busy = false
 
     var body: some View {
-        NavigationStack {
+        PageStack(pushed: close != nil) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Was machst du heute zuerst?", meaning: "Morgen gilt wieder deine Reihenfolge.")
@@ -219,7 +220,7 @@ struct FlowDaySheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
-            .toolbar { SheetClose { dismiss() } }
+            .toolbar { if close == nil { SheetClose { dismiss() } } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     Button("Nur heute so") { save(false) }.buttonStyle(NowPrimaryStyle())
@@ -231,7 +232,7 @@ struct FlowDaySheet: View {
                 .background(Glow.bg)
             }
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
         .sensoryFeedback(.selection, trigger: off)
         .task { await load() }
     }
@@ -246,7 +247,7 @@ struct FlowDaySheet: View {
     }
 
     private func toggle(_ id: String) {
-        withAnimation(.snappy) { if off.contains(id) { off.remove(id) } else { off.insert(id) } }
+        withAnimation(GlowMotion.swap) { if off.contains(id) { off.remove(id) } else { off.insert(id) } }
     }
 
     private func save(_ always: Bool) {
@@ -259,7 +260,7 @@ struct FlowDaySheet: View {
         Task {
             _ = await engine.json(js)
             await done()
-            dismiss()
+            if let close { close() } else { dismiss() }
         }
     }
 }
@@ -375,7 +376,7 @@ struct DayAxis: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-        .animation(.smooth, value: stops)
+        .animation(GlowMotion.swap, value: stops)
     }
 
     @ViewBuilder private func row(_ x: DayStop) -> some View {
@@ -400,15 +401,15 @@ struct DayAxis: View {
         HStack(alignment: .top, spacing: 10) {
             if !large {
                 Text(x.minute.map(DayOrder.clock) ?? "").font(.subheadline.weight(x.what == .now ? .semibold : .regular)).monospacedDigit()
-                    .foregroundStyle(x.what == .now ? Glow.ink : Color.secondary).fixedSize()
+                    .foregroundStyle(x.what == .now ? Glow.ink : Glow.sub).fixedSize()
                     .frame(width: column, height: head, alignment: .trailing)
             }
             mark(x).frame(width: sign, height: head)
             VStack(alignment: .leading, spacing: 1) {
-                if large, let m = x.minute { Text(DayOrder.clock(m)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary) }
+                if large, let m = x.minute { Text(DayOrder.clock(m)).font(.subheadline).monospacedDigit().foregroundStyle(Glow.sub) }
                 Text(x.title).font(.body.weight(.semibold)).foregroundStyle(x.what == .now ? Glow.ink : Color.primary).frame(minHeight: head)
                 if let l = x.late { Text(l).font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink) }
-                if !x.sub.isEmpty { Text(x.sub).font(.footnote).foregroundStyle(.secondary) }
+                if !x.sub.isEmpty { Text(x.sub).font(.footnote).foregroundStyle(Glow.sub) }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -461,7 +462,7 @@ struct DayAxis: View {
 
     private func circle(_ name: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: "circle").font(.title2).foregroundStyle(.secondary)
+            Image(systemName: "circle").font(.title2).foregroundStyle(Glow.sub)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

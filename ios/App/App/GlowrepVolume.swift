@@ -94,7 +94,7 @@ struct VolumePage: View {
         }
         return VStack(alignment: .leading, spacing: 1) {
             ValueText(value: v.0, unit: v.1, size: 40)
-            Text(label).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(label).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             DayBars(bars: bars, on: parts.last?.id, height: 120).padding(.top, 18)
         }
         .modifier(TileBack())

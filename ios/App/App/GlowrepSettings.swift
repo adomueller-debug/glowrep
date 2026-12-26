@@ -119,7 +119,7 @@ struct WarmRow: View {
                 LineSymbol(name: "flame")
                 Text("Aufwärmen").foregroundStyle(.primary)
                 Spacer(minLength: 8)
-                Text(node.str("value") ?? "").foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                Text(node.str("value") ?? "").foregroundStyle(Glow.sub).multilineTextAlignment(.trailing)
                 Image(systemName: "chevron.right").symbolA11y("chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
@@ -141,7 +141,7 @@ struct RotateRow: View {
                 LineSymbol(name: "shuffle")
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Abwechslung").foregroundStyle(.primary)
-                    Text("Übungen wöchentlich variieren").font(.footnote).foregroundStyle(.secondary)
+                    Text("Übungen wöchentlich variieren").font(.footnote).foregroundStyle(Glow.sub)
                 }
             }
         }
@@ -416,6 +416,8 @@ struct PlanWeekBoard: View {
     @State private var dragOff: CGSize = .zero
     @State private var frames: [String: CGRect] = [:]
     @State private var dragStart: CGPoint = .zero
+    @State private var landing = false            // Training liegt schon auf dem neuen Tag, die nächste Woche aus load() löst es ab
+    @State private var moving = false
     @State private var phaseOpen = false         // Tag einer Ausnahme: öffnet „Alltag anders?“
     @State private var moveFor: PlanDay?          // Antippen: Blatt mit Uhrzeit, Tag-Kacheln, Nur diese/Jede Woche (Jonas 2026-12-16, Entwurf A)
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -442,7 +444,7 @@ struct PlanWeekBoard: View {
             }
             .padding(.horizontal, 16)
             .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-            .animation(.snappy(duration: 0.28), value: days)
+            .animation(GlowMotion.swap, value: days)
             if compact { SmallPrint("Halte ein Training gedrückt und zieh es auf einen anderen Tag.") } else { footer }
         }
         .task(id: "\(mode)|\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await load() }
@@ -452,6 +454,7 @@ struct PlanWeekBoard: View {
             mode = w
             planFocus.openWeek = nil
         }
+        .onChange(of: asking) { _, open in if !open { askClosed() } }
         .confirmationDialog(askTitle, isPresented: $asking, titleVisibility: .visible) {
             if let a = ask {
                 Button("Tauschen") { run(a.from, a.to, "swap") }
@@ -461,7 +464,7 @@ struct PlanWeekBoard: View {
         } message: {
             if let a = ask { Text(base ? "\(label(a.from)) und \(label(a.to)) tauschen jede Woche die Tage." : "Tauschen: \(label(a.to)) rückt auf \(dayName(a.from)). Ersetzen: \(label(a.to)) fällt in dieser Woche aus.") }
         }
-        .background { Color.clear.sheet(isPresented: $phaseOpen) { PhaseSheet { await load() }.environmentObject(engine) } }
+        .background { Color.clear.sheet(isPresented: $phaseOpen) { PhaseSheet(done: { await load() }).environmentObject(engine) } }
         .sheet(item: Binding(get: { timeFor }, set: { timeFor = $0 })) { d in
             TimeSheet(day: d, base: base) { hm in setTime(d, hm) }
                 .presentationDetents([.large])
@@ -494,8 +497,8 @@ struct PlanWeekBoard: View {
         HStack(alignment: .firstTextBaseline) {
             Text(mode == 0 ? "Diese Woche" : "Nächste Woche").font(.title3.weight(.semibold))
             Spacer()
-            Text(range).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-            Button { withAnimation(.snappy) { mode = mode == 0 ? 1 : 0 } } label: {
+            Text(range).font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit()
+            Button { withAnimation(GlowMotion.swap) { mode = mode == 0 ? 1 : 0 } } label: {
                 Image(systemName: mode == 0 ? "chevron.right" : "chevron.left").symbolA11y(mode == 0 ? "chevron.right" : "chevron.left")
                     .font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -521,10 +524,10 @@ struct PlanWeekBoard: View {
     @ViewBuilder private func row(_ day: PlanDay) -> some View {
         HStack(spacing: 12) {
             VStack(spacing: 1) {
-                Text(String(CalendarSettings.dayName(day.wd).prefix(2))).font(.footnote).foregroundStyle(.secondary)
+                Text(String(CalendarSettings.dayName(day.wd).prefix(2))).font(.footnote).foregroundStyle(Glow.sub)
                 if let d = day.d {
                     Text("\(d)").font(.body.weight(day.today ? .bold : .regular).monospacedDigit())
-                        .foregroundStyle(day.today ? Color.primary : Color.secondary)
+                        .foregroundStyle(day.today ? Color.primary : Glow.sub)
                 }
             }
             .fixedSize()
@@ -538,7 +541,7 @@ struct PlanWeekBoard: View {
 
     @ViewBuilder private func slot(_ day: PlanDay) -> some View {
         let hit: Bool = target == day.id
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous)
         Group {
             if let k = day.key {
                 training(day, k)
@@ -590,11 +593,11 @@ struct PlanWeekBoard: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Überschneidet sich, zeigt freie Zeiten")
                 } else {
-                    Text(meta(day)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(meta(day)).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 }
                 // Sport am selben Tag gehört dazu, auch neben dem Training (Nachttest 2026-12-26)
                 if !day.acts.isEmpty {
-                    Text("Dazu \(day.acts.joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Dazu \(day.acts.joined(separator: ", "))").font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 }
                 // große Schrift: Uhrzeit unter dem Namen statt daneben, damit der Name Platz hat
                 if large { timeButton(day) }
@@ -626,13 +629,13 @@ struct PlanWeekBoard: View {
             if let sp = day.sport { RowPicture(name: HomeTodayInfo.image(sp), size: 48) }
             Text(text)
                 .font(.body.weight(hit || day.sport != nil ? .semibold : .regular))
-                .foregroundStyle(hit ? Glow.ink : day.sport != nil ? Color.primary : Color.secondary)
+                .foregroundStyle(hit ? Glow.ink : day.sport != nil ? Color.primary : Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: dragID != nil ? 60 : 48)
-        .animation(.snappy(duration: 0.2), value: dragID)
+        .animation(GlowMotion.press, value: dragID)
         .opacity(day.past ? 0.55 : 1)
     }
 
@@ -640,7 +643,7 @@ struct PlanWeekBoard: View {
     private func pickUp(_ day: PlanDay, _ p: CGPoint) {
         guard !day.locked, dragID == nil else { return }
         dragStart = p
-        withAnimation(.snappy(duration: 0.2)) { dragID = day.id }
+        withAnimation(GlowMotion.press) { dragID = day.id }
     }
 
     private func dragTo(_ day: PlanDay, _ p: CGPoint) {
@@ -654,9 +657,24 @@ struct PlanWeekBoard: View {
 
     private func release(_ day: PlanDay, _ ok: Bool) {
         guard dragID == day.id else { return }
-        let t = target
-        withAnimation(.snappy) { dragID = nil; dragOff = .zero; target = nil }
-        if ok, let t, let to = days.first(where: { $0.id == t }) { drop(day, on: to) }
+        guard ok, let t = target, let to = days.first(where: { $0.id == t }), day.key != nil, !day.locked else { putBack(); return }
+        // Gleich auf dem neuen Tag landen. dragID bleibt, bis die neue Woche da ist, sonst spränge das Training erst zurück.
+        let down: CGFloat = (frames[t]?.minY ?? 0) - (frames[day.id]?.minY ?? 0)
+        withAnimation(GlowMotion.swap) { dragOff = CGSize(width: 0, height: down); target = nil }
+        drop(day, on: to)
+    }
+
+    // Rückfrage ohne Auswahl geschlossen: Das Training geht zurück auf seinen Tag
+    private func askClosed() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            if !moving, dragID != nil { putBack() }
+        }
+    }
+
+    private func putBack() {
+        landing = false
+        withAnimation(GlowMotion.swap) { dragID = nil; dragOff = .zero; target = nil }
     }
 
     private func slotTitle(_ day: PlanDay, _ k: String) -> String {
@@ -690,7 +708,7 @@ struct PlanWeekBoard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(base ? "Halte ein Training gedrückt und zieh es auf einen anderen Tag. Das gilt ab jetzt jede Woche."
                       : "Halte ein Training gedrückt und zieh es auf einen anderen Tag. Das gilt nur für diese Woche.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Glow.sub)
             if !base {
                 Toggle(isOn: Binding(get: { cal.on && cal.allowed }, set: { v in
                     if v { Task { _ = await cal.enable(); await load() } } else { cal.on = false; Task { await load() } }
@@ -698,7 +716,7 @@ struct PlanWeekBoard: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Kalender beachten").font(.subheadline.weight(.semibold))
                         Text("Zeigt, wenn ein Termin mit einem Training kollidiert, und schlägt freie Zeiten vor. Nichts verlässt dein iPhone.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Glow.sub)
                     }
                 }
                 .tint(Glow.toggle)
@@ -714,18 +732,28 @@ struct PlanWeekBoard: View {
         let list = a.map { PlanDay($0, base: base) }
         await planFocus.load(engine)
         guard asked == mode else { return }   // inzwischen andere Woche gewählt: die alte Antwort würde sie überschreiben
-        days = list
+        if landing {
+            landing = false
+            withAnimation(GlowMotion.swap) { days = list; dragID = nil; dragOff = .zero }
+        } else {
+            days = list
+        }
     }
 
     private func drop(_ from: PlanDay, on to: PlanDay) {
-        target = nil
-        guard from.key != nil, !from.locked else { return }
         if to.key != nil { ask = (from, to); asking = true } else { run(from, to, "swap") }
     }
 
     private func run(_ from: PlanDay, _ to: PlanDay, _ how: String) {
         let code = base ? "GW_PLAN.moveBase(\(from.wd),\(to.wd))" : "GW_PLAN.move(\(jsString(from.id)),\(jsString(to.id)),\(jsString(how)))"
-        Task { _ = await engine.json(code); await load() }
+        moving = true
+        Task {
+            _ = await engine.json(code)
+            landing = dragID == from.id
+            await load()
+            moving = false
+            if landing { putBack() }      // nichts geladen (andere Woche gewählt)
+        }
     }
 
     // aus dem Verschieben-Blatt: Tag (diese Woche oder jede Woche) und/oder Uhrzeit
@@ -844,7 +872,7 @@ struct SetsSheet: View {
                         Image(uiImage: img).resizable().scaledToFit()
                             .frame(maxWidth: .infinity).frame(height: 190)
                             .background(HomeTile.tray)
-                            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                             .modifier(TileBack(inset: 6))
                             .accessibilityHidden(true)
                     }
@@ -949,7 +977,6 @@ struct TrainingSheet: View {
         _wd = State(initialValue: wd)
         _mode = State(initialValue: editing ? .active : .inactive)
     }
-    private static let ease = Animation.smooth(duration: 0.3)
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @State private var card: TrainCard?
@@ -979,7 +1006,7 @@ struct TrainingSheet: View {
                     Section {
                         if items.isEmpty {
                             Text(editing ? "Noch keine Übungen." : "Noch keine Übungen. Tippe auf „Bearbeiten“, um welche hinzuzufügen.")
-                                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                         }
                         ForEach(items) { it in
                             exRow(it)
@@ -998,7 +1025,7 @@ struct TrainingSheet: View {
                     } footer: {
                         if !editing, items.contains(where: { $0.goal != nil }) {
                             Button { info = true } label: {
-                                Label("Rechts stehen Start und Ziel", systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
+                                Label("Rechts stehen Start und Ziel", systemImage: "info.circle").font(.footnote).foregroundStyle(Glow.sub)
                                     .frame(minHeight: 44).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -1015,7 +1042,7 @@ struct TrainingSheet: View {
                         }
                     }
                 } else if loaded {
-                    Text("Dieses Training gibt es nicht mehr.").foregroundStyle(.secondary)
+                    Text("Dieses Training gibt es nicht mehr.").foregroundStyle(Glow.sub)
                 }
             }
             .listStyle(.insetGrouped)
@@ -1029,7 +1056,7 @@ struct TrainingSheet: View {
                 } else {
                     SheetClose { dismiss() }
                     if card != nil {
-                        ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { withAnimation(Self.ease) { mode = .active } } }
+                        ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { withAnimation(GlowMotion.swap) { mode = .active } } }
                     }
                 }
             }
@@ -1097,13 +1124,13 @@ struct TrainingSheet: View {
             ExercisePicture(ex: v.ex)
             VStack(alignment: .leading, spacing: 1) {
                 Text(v.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                Text(v.plan).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(v.plan).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if !editing, let st = v.start {
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(st).font(.body)
-                    if let g = v.goal { Text("Ziel \(g)").font(.footnote).foregroundStyle(.secondary) }
+                    if let g = v.goal { Text("Ziel \(g)").font(.footnote).foregroundStyle(Glow.sub) }
                 }
                 .monospacedDigit().multilineTextAlignment(.trailing).fixedSize()
             }
@@ -1150,7 +1177,7 @@ struct TrainingSheet: View {
     }
 
     private func finishEdit() {
-        withAnimation(Self.ease) { mode = .inactive }
+        withAnimation(GlowMotion.swap) { mode = .inactive }
         Task { try? await Task.sleep(nanoseconds: 300_000_000); await load() }
     }
 
@@ -1173,7 +1200,7 @@ struct TrainingSheet: View {
         }
         // nur ändern, was sich wirklich geändert hat: sonst baut die Liste nach „Fertig“ alles neu und springt
         if fresh != items {
-            if items.isEmpty { items = fresh } else { withAnimation(Self.ease) { items = fresh } }
+            if items.isEmpty { items = fresh } else { withAnimation(GlowMotion.swap) { items = fresh } }
         }
         loaded = false
         time = CalendarSettings.date(c.time.isEmpty ? "16:30" : c.time)
@@ -1232,12 +1259,12 @@ struct PlanExercisePickSheet: View {
                     Section {
                         ForEach(g.rows) { h in row(h) }
                     } header: {
-                        Text(g.id).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+                        Text(g.id).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).textCase(nil)
                     }
                 }
                 if groups.isEmpty && !q.isEmpty {
                     Text("Keine Übung gefunden. Versuch es mit einem Muskel oder Gerät, z. B. „Rücken“ oder „Kabel“.")
-                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                         .listRowBackground(Color.clear)
                 }
             }
@@ -1266,8 +1293,8 @@ struct PlanExercisePickSheet: View {
     private var catBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ChoicePill(title: "Alle", on: cat.isEmpty) { withAnimation(.snappy) { cat = "" } }
-                ForEach(Self.cats, id: \.self) { c in ChoicePill(title: c, on: cat == c) { withAnimation(.snappy) { cat = c } } }
+                ChoicePill(title: "Alle", on: cat.isEmpty) { withAnimation(GlowMotion.swap) { cat = "" } }
+                ForEach(Self.cats, id: \.self) { c in ChoicePill(title: c, on: cat == c) { withAnimation(GlowMotion.swap) { cat = c } } }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
@@ -1284,7 +1311,7 @@ struct PlanExercisePickSheet: View {
                 ExerciseThumb(image: thumbs.img[h.id], size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(h.name).font(.body).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                    Text(inside ? "Schon im Training" : h.cap).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(inside ? "Schon im Training" : h.cap).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: inside ? "checkmark.circle.fill" : "plus.circle.fill")
@@ -1377,10 +1404,10 @@ struct ClashBanner: View {
             if let d = hit {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Training und Termin überschneiden sich").font(.headline).fixedSize(horizontal: false, vertical: true)
-                    Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(text).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Button("Andere Zeit") { fix = d }.buttonStyle(SoftButtonStyle())
-                        Button("Passt so") { withAnimation(.snappy) { okKey = "\(d.id)|\(d.time ?? "")" } }.buttonStyle(PlainLinkStyle())
+                        Button("Passt so") { withAnimation(GlowMotion.swap) { okKey = "\(d.id)|\(d.time ?? "")" } }.buttonStyle(PlainLinkStyle())
                     }
                     .padding(.top, 10)
                 }
@@ -1411,10 +1438,10 @@ struct ClashBanner: View {
             text = "\(when) \(name) um \(t), „\(e.title ?? "Termin")“ \(CalendarSettings.hm(e.startDate)) bis \(CalendarSettings.hm(e.endDate))."
             let i = all.firstIndex { $0.id == d.id } ?? 0
             week = i < 7 ? Array(all.prefix(7)) : Array(all.dropFirst(7))
-            withAnimation(.snappy) { hit = d }
+            withAnimation(GlowMotion.swap) { hit = d }
             return
         }
-        withAnimation(.snappy) { hit = nil }
+        withAnimation(GlowMotion.swap) { hit = nil }
     }
 
     private func resolve(_ d: PlanDay, _ c: ClashSheet.Choice) {

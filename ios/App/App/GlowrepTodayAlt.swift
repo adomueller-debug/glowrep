@@ -96,7 +96,7 @@ struct TodayPreviewList: View {
             }
             if let l = limit, p.ex.count > l {
                 Text(p.ex.count - l == 1 ? "und 1 weitere" : "und \(p.ex.count - l) weitere")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6)
+                    .font(.footnote).foregroundStyle(Glow.sub).padding(.vertical, 6)
             }
         }
     }
@@ -104,6 +104,7 @@ struct TodayPreviewList: View {
 
 // Zwei Schritte: worauf, dann wie lange. Der Vorschlag steht sofort da und ändert sich mit der Zeit.
 struct TodayAltSheet: View {
+    var close: (() -> Void)? = nil         // gesetzt: Seite in einem offenen Blatt, schließt am Ende das ganze Blatt
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
     @AppStorage(MuscleFigure.key) private var figure = "auto"
@@ -121,7 +122,7 @@ struct TodayAltSheet: View {
     private var order: [String] { TodayAlt.groups.map(\.id).filter { picked.contains($0) } }
 
     var body: some View {
-        NavigationStack {
+        PageStack(pushed: close != nil) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     if second { result } else { choose }
@@ -129,20 +130,22 @@ struct TodayAltSheet: View {
                 .padding(16)
                 .readableWidth()
             }
+            .glowStep(second ? 1 : 0)
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
             .toolbar {
                 if second {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { withAnimation(.smooth) { second = false } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { withAnimation(GlowMotion.swap) { second = false } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
-                } else {
+                } else if close == nil {
                     SheetClose { dismiss() }
                 }
             }
+            .navigationBarBackButtonHidden(second)
             .safeAreaInset(edge: .bottom) {
                 Button(second ? "Training starten" : "Weiter") {
-                    if second { Task { await apply(start: true) } } else { skip = []; preview = nil; withAnimation(.smooth) { second = true } }
+                    if second { Task { await apply(start: true) } } else { skip = []; preview = nil; withAnimation(GlowMotion.swap) { second = true } }
                 }
                 .buttonStyle(NowPrimaryStyle())
                 .disabled(busy || picked.isEmpty || second && preview == nil)
@@ -240,7 +243,7 @@ struct TodayAltSheet: View {
         defer { busy = false }
         guard let p = await TodayAlt.preview(engine, order, min, skip: skip), !Task.isCancelled else { if !Task.isCancelled { failed = true }; return }
         failed = false
-        withAnimation(.smooth) { preview = p }
+        withAnimation(GlowMotion.swap) { preview = p }
         let t = await TodayAlt.thumbs(engine, p.ex.map(\.id))
         thumbs.merge(t) { _, new in new }
     }
@@ -251,12 +254,14 @@ struct TodayAltSheet: View {
         defer { busy = false }
         guard await TodayAlt.apply(engine, p.groups, p.min, skip: skip) else { failed = true; return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if start { leave(.train) } else { dismiss() }
+        if start { leave(.train) } else { end() }
     }
+
+    private func end() { if let close { close() } else { dismiss() } }
 
     // Erst dieses Blatt schließen, dann das nächste öffnen, sonst zeigt iOS keines von beiden
     private func leave(_ to: CeladoRoute.Target) {
-        dismiss()
+        end()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 600_000_000)
             CeladoRoute.shared.go(to)

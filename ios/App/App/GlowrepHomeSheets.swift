@@ -13,6 +13,7 @@ struct NowWhySheet: View {
     @StateObject private var muscles = MuscleRecoveryData()
     @Environment(\.dismiss) private var dismiss
     @State private var feel = false
+    @State private var height: PresentationDetent = .medium
 
     private struct Row: Identifiable { let id: String; let symbol: String; let title: String; let text: String; let value: String }
 
@@ -106,8 +107,10 @@ struct NowWhySheet: View {
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
             .toolbar { SheetClose { dismiss() } }
-            .sheet(isPresented: $feel) { FeelSheet().environmentObject(engine) }
+            .navigationDestination(isPresented: $feel) { FeelSheet(pushed: true).environmentObject(engine) }
         }
+        .presentationDetents([.medium, .large], selection: $height)
+        .onChange(of: feel) { _, on in if on { height = .large } }
         .task { await muscles.load(engine) }
     }
 
@@ -132,7 +135,7 @@ struct NowWhySheet: View {
                 .frame(maxWidth: 270)
                 .overlay(alignment: .bottom) {
                     Text(stufe?.word ?? "Offen").scaledFont(size: 28, weight: .semibold)
-                        .foregroundStyle(stufe == nil ? Color.secondary : Color.primary)
+                        .foregroundStyle(stufe == nil ? Glow.sub : Color.primary)
                         .minimumScaleFactor(0.7).frame(maxWidth: 170)
                 }
             // Bei großer Schrift steht nur das Wort im Bogen
@@ -140,7 +143,7 @@ struct NowWhySheet: View {
                 HStack(spacing: 0) {
                     ForEach(TagesStufe.allCases, id: \.rawValue) { s in
                         Text(s.word).font(.footnote.weight(s == stufe ? .bold : .regular))
-                            .foregroundStyle(s == stufe ? Color.primary : Color.secondary).fixedSize()
+                            .foregroundStyle(s == stufe ? Color.primary : Glow.sub).fixedSize()
                         if s != .vollekraft { Spacer(minLength: 6) }
                     }
                 }
@@ -196,13 +199,11 @@ struct NowAdjustSheet: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(MuscleFigure.key) private var figure = "auto"
-    @State private var phaseOpen = false
-    @State private var altOpen = false
-    @State private var orderOpen = false
+    private enum Page: Hashable { case muscles, order, mini, move, phase }
+    @State private var page: Page?         // geht im selben Blatt weiter, nie als zweites Blatt darüber
+    @State private var height: PresentationDetent = .medium
     @State private var shorter = false     // Auswahl 10, 20 oder 30 Minuten
     @State private var time = 20
-    @State private var mini = false
-    @State private var move: PlanDay?
     @State private var days: [PlanDay] = []
 
     // Nur eine laufende Ausnahme sperrt den Tag, ein geplanter Urlaub nicht (Rundgang 2026-12-26)
@@ -218,9 +219,9 @@ struct NowAdjustSheet: View {
                     HomeTileRow {
                         tile("Weniger Zeit", train.mini ? "Ab 10\u{00A0}min" : "20 oder 30\u{00A0}min", .object("geraet_kurzhanteln"), on: shorter || train.adj == 3 || train.adj == 4) {
                             time = train.mini ? 10 : 20
-                            withAnimation(.snappy) { shorter.toggle() }
+                            withAnimation(GlowMotion.swap) { shorter.toggle() }
                         }
-                        tile("Andere Muskeln", "Du wählst selbst", .object(HomeSculpture.ruecken.image(MuscleFigure.resolve(figure)))) { altOpen = true }
+                        tile("Andere Muskeln", "Du wählst selbst", .object(HomeSculpture.ruecken.image(MuscleFigure.resolve(figure)))) { page = .muscles }
                     }
                     if shorter {
                         timePick.id("zeit").transition(.opacity)
@@ -233,20 +234,20 @@ struct NowAdjustSheet: View {
                     }
                     LineCard {
                         if train.flow != nil {
-                            OpenRow(title: "Andere Reihenfolge", sub: "Was du heute zuerst machst", symbol: "arrow.up.arrow.down") { orderOpen = true }
+                            OpenRow(title: "Andere Reihenfolge", sub: "Was du heute zuerst machst", symbol: "arrow.up.arrow.down") { page = .order }
                             RowLine()
                         }
                         OpenRow(title: "Ich bin platt", sub: train.adj == 0 ? "Ist für heute eingestellt" : "Ein Satz weniger, etwa 10 % leichter", symbol: "battery.25percent", action: tired)
-                        if free, let t = today {
+                        if free, today != nil {
                             RowLine()
-                            OpenRow(title: "Auf einen anderen Tag", sub: "Du wählst Tag und Uhrzeit", symbol: "arrow.left.arrow.right") { move = t }
+                            OpenRow(title: "Auf einen anderen Tag", sub: "Du wählst Tag und Uhrzeit", symbol: "arrow.left.arrow.right") { page = .move }
                             RowLine()
                             OpenRow(title: "Heute ausruhen", sub: "Das Training fällt nur heute aus", symbol: "moon") {
                                 apply { engine.js("GW_PLAN.skip(today())") }
                             }
                         }
                         RowLine()
-                        OpenRow(title: free ? "Länger weg oder krank" : "Programm ändern", sub: "Urlaub, unterwegs, krank, verletzt", symbol: "sun.max") { phaseOpen = true }
+                        OpenRow(title: free ? "Länger weg oder krank" : "Programm ändern", sub: "Urlaub, unterwegs, krank, verletzt", symbol: "sun.max") { page = .phase }
                     }
                     if train.adj != nil || train.eased {
                         Button("Doch wie geplant trainieren") { apply { engine.js(train.adj != nil ? "setDayAdj(null)" : "GW_ENDUR.unease()") } }
@@ -259,32 +260,41 @@ struct NowAdjustSheet: View {
             // Die Minuten klappen auf dem iPhone SE unter dem Rand auf: hinrollen
             .onChange(of: shorter) { _, on in
                 guard on else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { withAnimation(.smooth) { roll.scrollTo("zeit", anchor: .bottom) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { withAnimation(GlowMotion.swap) { roll.scrollTo("zeit", anchor: .bottom) } }
             }
             }
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
             .toolbar { SheetClose { dismiss() } }
-            .sheet(isPresented: $phaseOpen) { PhaseSheet { await reload(); dismiss() }.environmentObject(engine) }
+            .navigationDestination(item: $page) { p in next(p).environmentObject(engine) }
         }
+        .presentationDetents([.medium, .large], selection: $height)
+        .onChange(of: page) { _, p in if p != nil { height = .large } }
         .task {
             await PlanFocus.shared.load(engine)
             if let a = await engine.json("GW_PLAN.week(0)") as? [[String: Any]] { days = a.map { PlanDay($0, base: false) } }
         }
-        .background {
-            Color.clear.sheet(isPresented: $mini) {
-                // Erst beide Blätter schließen, dann öffnet das Training sein Vollbild
-                MiniSheet(train: train, week: week, ease: (coach.today?.level ?? 1) <= 0) { later(start) }.environmentObject(engine)
-                    .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder private func next(_ p: Page) -> some View {
+        switch p {
+        case .muscles: TodayAltSheet(close: finish)
+        case .order: FlowDaySheet(done: { await reload() }, close: finish)
+        case .phase: PhaseSheet(close: finish)
+        // Schließt das Blatt, danach öffnet das Training sein Vollbild
+        case .mini: MiniSheet(train: train, week: week, ease: (coach.today?.level ?? 1) <= 0, start: { later(start) }, pushed: true)
+        case .move:
+            if let d = today {
+                MoveSheet(day: d, week: days, base: false, title: PlanFocus.shared.title(d.key ?? ""),
+                          save: { to, every, hm in save(d, to, every, hm) }, skip: nil, showTraining: nil, pushed: true)
             }
         }
-        .background { Color.clear.sheet(isPresented: $altOpen, onDismiss: { Task { await reload() } }) { TodayAltSheet().environmentObject(engine).presentationDetents([.large]) } }
-        .background { Color.clear.sheet(isPresented: $orderOpen) { FlowDaySheet(done: { await reload() }).environmentObject(engine).presentationDetents([.large]) } }
-        .background { Color.clear.sheet(item: $move) { d in
-            MoveSheet(day: d, week: days, base: false, title: PlanFocus.shared.title(d.key ?? ""),
-                      save: { to, every, hm in save(d, to, every, hm) }, skip: nil, showTraining: nil)
-                .presentationDetents([.large])
-        } }
+    }
+
+    // Auf der nächsten Seite fertig: das ganze Blatt schließen
+    private func finish() {
+        dismiss()
+        Task { await reload() }
     }
 
     // Wie viel Zeit? 10 Minuten zeigen erst die zwei Übungen (GlowrepMini.swift), 20 und 30 kürzen gleich
@@ -298,10 +308,10 @@ struct NowAdjustSheet: View {
                 Spacer(minLength: 0)
             }
             Text(time == 10 ? "Zwei Übungen im Wechsel, der erste Satz ist zum Aufwärmen. Zählt voll für deine Woche."
-                 : "Die wichtigsten Übungen bleiben, dazu kurze Pausen. Aufwärmen kommt noch dazu.").font(.footnote).foregroundStyle(.secondary)
+                 : "Die wichtigsten Übungen bleiben, dazu kurze Pausen. Aufwärmen kommt noch dazu.").font(.footnote).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
             Button(time == 10 ? "10\u{00A0}Minuten starten" : "Auf \(time)\u{00A0}Minuten kürzen") {
-                if time == 10 { mini = true } else { let m = time; apply { engine.js("setDayAdj(3,\(m))") } }
+                if time == 10 { page = .mini } else { let m = time; apply { engine.js("setDayAdj(3,\(m))") } }
             }
             .buttonStyle(NowPrimaryStyle())
         }
@@ -391,7 +401,7 @@ struct NowSuppSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    PageSay(fact: fact, meaning: meaning).animation(.smooth, value: open.count)
+                    PageSay(fact: fact, meaning: meaning).animation(GlowMotion.swap, value: open.count)
                     RowCard(data: all, id: \.key) { x in
                         Button { Task { await supps.toggle(x, engine) } } label: {
                             LineRow(title: x.name, sub: [x.dose, "\(x.time)\u{00A0}Uhr"].filter { !$0.isEmpty }.joined(separator: ", ")) { PickMark(on: x.taken) }
@@ -427,7 +437,7 @@ struct NowSuppSheet: View {
         let list = now.map { (id: $0.id, n: $0.name, dose: $0.dose) }
         Task {
             let ok = await GlowrepReminders.shared.remindLater(items: list, time: time, minutes: 30)
-            withAnimation(.smooth) { note = ok ? "Erinnerung ist gestellt" : "Mitteilungen sind in den iPhone-Einstellungen aus" }
+            withAnimation(GlowMotion.swap) { note = ok ? "Erinnerung ist gestellt" : "Mitteilungen sind in den iPhone-Einstellungen aus" }
         }
     }
 }
@@ -501,6 +511,7 @@ struct FeelTiles: View {
 struct FeelSheet: View {
     static let skipKey = "glowrep.feel.skip"
     var done: () async -> Void = {}
+    var pushed = false
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
     @Environment(\.dismiss) private var dismiss
@@ -513,7 +524,7 @@ struct FeelSheet: View {
     private var day: String { GlowrepShared.day(Date()) }
 
     var body: some View {
-        NavigationStack {
+        PageStack(pushed: pushed) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Wie fühlst du dich?", meaning: "Dein Gefühl zählt mit in die Tagesform.")
@@ -543,28 +554,27 @@ struct FeelSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .calmBar()
-            .toolbar { SheetClose { dismiss() } }
+            .toolbar { if !pushed { SheetClose { dismiss() } } }
+            .navigationDestination(isPresented: $sick) {
+                PhaseSheet(kind: "krank", close: { dismiss() }, done: {
+                    CoachFeel.set(day, .sick)
+                    coach.recompute()
+                    await done()
+                })
+                .environmentObject(engine)
+            }
         }
-        .presentationDetents([.large])
+        .presentationDetents(pushed ? [.medium, .large] : [.large])
         .onAppear {
             feel = coach.today?.feel ?? CoachFeel.get(day)
             if let s = SoreStore.get(day) { sore = s; none = s.isEmpty }
-        }
-        .sheet(isPresented: $sick) {
-            PhaseSheet(kind: "krank") {
-                CoachFeel.set(day, .sick)
-                coach.recompute()
-                await done()
-                dismiss()
-            }
-            .environmentObject(engine)
         }
     }
 
     private func save() {
         if let f = feel { CoachFeel.set(day, f) }
         if none || !sore.isEmpty { SoreStore.set(day, sore) }
-        withAnimation(.smooth) { coach.recompute() }
+        withAnimation(GlowMotion.swap) { coach.recompute() }
         Task {
             await TourBridge.push(engine)
             await done()
@@ -604,7 +614,7 @@ struct FeelRow: View {
                 }
             }
             .buttonStyle(TilePress())
-            .sheet(isPresented: $open) { FeelSheet { await week.load(engine) }.environmentObject(engine) }
+            .sheet(isPresented: $open) { FeelSheet(done: { await week.load(engine) }).environmentObject(engine) }
         }
     }
 }
@@ -622,7 +632,7 @@ struct WeekReviewRow: View {
     // Einmal gelesen reicht für Home, in Trends bleibt der Rückblick
     private func hide() {
         engine.js("(function(){try{localStorage.setItem('glowrep.rev',\(jsString(week.reviewWeek)));}catch(e){S.revHidden=\(jsString(week.reviewWeek));}})()")
-        withAnimation(.smooth) { week.reviewHidden = true }
+        withAnimation(GlowMotion.swap) { week.reviewHidden = true }
     }
 }
 
@@ -689,7 +699,7 @@ struct WeekReviewSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     if typeSize >= .xxxLarge {
-                        if !span.isEmpty { Text(span).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        if !span.isEmpty { Text(span).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true) }
                         PageSay(fact: fact, meaning: meaning)
                     } else {
                         FanSay(fact: fact, meaning: fanMeaning)
@@ -745,7 +755,7 @@ struct WeekReviewSheet: View {
         }
         return VStack(alignment: .leading, spacing: 1) {
             ValueText(value: tons(week.cur.v), unit: "t bewegt", size: 42)
-            Text(sub).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(sub).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             if bars.count == 4, week.vols.dropLast().contains(where: { $0 > 0 }) {
                 DayBars(bars: bars, on: "3", height: 72).padding(.top, 16)
             }
@@ -760,7 +770,7 @@ struct WeekReviewSheet: View {
                 ForEach(Array(week.dots.enumerated()), id: \.offset) { i, on in
                     VStack(spacing: 5) {
                         Circle().fill(on ? Glow.ink : HomeTile.track).frame(width: 11, height: 11)
-                        Text(["M", "D", "M", "D", "F", "S", "S"][min(i, 6)]).font(.caption2).foregroundStyle(.secondary).fixedSize()
+                        Text(["M", "D", "M", "D", "F", "S", "S"][min(i, 6)]).font(.caption2).foregroundStyle(Glow.sub).fixedSize()
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -941,7 +951,7 @@ private struct WeekFan: View {
     private var glass: FanItem {
         let m: [WeekFanDays.Day] = marks
         let view = VStack(alignment: .leading, spacing: 0) {
-            Text(span).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(span).font(.system(size: 14)).foregroundStyle(Glow.sub).lineLimit(1).minimumScaleFactor(0.8)
             Text(title).font(.system(size: 22, weight: .semibold)).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 6)
             WeekFanDays(days: m)

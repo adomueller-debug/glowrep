@@ -119,7 +119,7 @@ struct PlanImportSheet: View {
                 if busy {
                     VStack(spacing: 14) {
                         ProgressView().controlSize(.large)
-                        Text("Plan wird gelesen").foregroundStyle(.secondary)
+                        Text("Plan wird gelesen").foregroundStyle(Glow.sub)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if days.isEmpty {
@@ -258,8 +258,8 @@ struct PlanImportSheet: View {
             HStack(spacing: 12) {
                 if let ex = it.ex { ExercisePicture(ex: ex, size: 48) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(it.name ?? "„\(it.raw)“").font(.body.weight(.semibold)).foregroundStyle(it.ex == nil ? Color.secondary : Color.primary)
-                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)").font(.footnote).foregroundStyle(.secondary)
+                    Text(it.name ?? "„\(it.raw)“").font(.body.weight(.semibold)).foregroundStyle(it.ex == nil ? Glow.sub : Color.primary)
+                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)").font(.footnote).foregroundStyle(Glow.sub)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -301,7 +301,7 @@ struct PlanImportSheet: View {
                    })
         }
         failed = list.isEmpty
-        withAnimation(.snappy) { days = list }
+        withAnimation(GlowMotion.swap) { days = list }
     }
 
     private func apply(_ mode: String) {
@@ -333,7 +333,7 @@ struct ExercisePickSheet: View {
                 Button { pick(h.id, h.n); dismiss() } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(h.n).foregroundStyle(.primary)
-                        Text(h.g).font(.caption).foregroundStyle(.secondary)
+                        Text(h.g).font(.caption).foregroundStyle(Glow.sub)
                     }
                 }
             }

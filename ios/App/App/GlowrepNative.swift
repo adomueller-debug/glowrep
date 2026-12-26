@@ -1,3 +1,4 @@
+import Accessibility
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import SwiftUI
@@ -177,11 +178,12 @@ final class GlowrepEngine: ObservableObject {
             say(body["text"] as? String ?? "", action: body["act"] as? String)
         case "cele":
             let c = Cele(title: body["k"] as? String ?? "", value: "\(body["v"] ?? "")", text: body["t"] as? String ?? "")
-            withAnimation(.spring) { cele = c }
+            withAnimation(GlowMotion.party) { cele = c }
+            Self.announce([c.title, c.value, c.text].filter { !$0.isEmpty }.joined(separator: ". "))
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 2_400_000_000)
-                if self?.cele == c { withAnimation { self?.cele = nil } }
+                try? await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 8_000_000_000 : 2_800_000_000)
+                if self?.cele == c { self?.dropCele() }
             }
         case "uiError":
             print("celado native UI:", body["msg"] ?? "")
@@ -243,17 +245,27 @@ final class GlowrepEngine: ObservableObject {
             web.evaluateJavaScript(code) { result, _ in cont.resume(returning: result as? String) }
         }
     }
-    // Kurzer Hinweis unten auf der Seite (ToastView)
+    // VoiceOver liest vor, was kurz aufblitzt. Hohe Priorität: sonst verschluckt es der Name des angetippten Knopfs.
+    private static func announce(_ text: String) {
+        guard UIAccessibility.isVoiceOverRunning, !text.isEmpty else { return }
+        var say = AttributedString(text)
+        say.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(say).post()
+    }
+    func dropToast() { withAnimation(GlowMotion.swap) { toast = nil } }
+    func dropCele() { withAnimation(GlowMotion.swap) { cele = nil } }
+    // Kurzer Hinweis am Rand der Seite (ToastView)
     func say(_ text: String, action: String? = nil) {
         let t = Toast(text: text, action: action)
-        withAnimation(.spring) { toast = t }
+        withAnimation(GlowMotion.card) { toast = t }
+        Self.announce(action.map { "\(text). \($0) möglich" } ?? text)
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: t.action == nil ? 2_600_000_000 : 4_500_000_000)
-            if self?.toast == t { withAnimation { self?.toast = nil } }
+            try? await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 9_000_000_000 : t.action == nil ? 2_600_000_000 : 4_500_000_000)
+            if self?.toast == t { self?.dropToast() }
         }
     }
     func toastAction() {
-        toast = nil
+        dropToast()
         run("window.glowrepNative && glowrepNative.ui && glowrepNative.ui.toastAct()")
     }
     func reload() { bridge?.webView?.reload() }
@@ -498,7 +510,7 @@ struct ExerciseStage: View {
                 if !stage.loaded {
                     VStack(spacing: 8) {
                         ProgressView()
-                        Text("Figur wird geladen …").font(.footnote).foregroundStyle(.secondary)
+                        Text("Figur wird geladen …").font(.footnote).foregroundStyle(Glow.sub)
                     }
                 }
             }

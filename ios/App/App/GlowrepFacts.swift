@@ -98,11 +98,11 @@ struct FactLine: View {
         HStack(spacing: 14) {
             Image(systemName: "lightbulb")
                 .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Glow.sub)
                 .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.subheadline).foregroundStyle(.secondary)
+                Text(label).font(.subheadline).foregroundStyle(Glow.sub)
                 Text(FactRules.glue(title)).font(.body.weight(.medium)).foregroundStyle(.primary)
             }
             .multilineTextAlignment(.leading)
@@ -195,7 +195,7 @@ struct FactSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(FactRules.glue(fact.title)).font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
-                        Text(FactRules.glue(fact.text)).font(.body).foregroundStyle(.secondary)
+                        Text(FactRules.glue(fact.text)).font(.body).foregroundStyle(Glow.sub)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     card {
@@ -211,7 +211,7 @@ struct FactSheet: View {
                             card {
                                 HStack(spacing: 12) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Quelle").font(.subheadline).foregroundStyle(.secondary)
+                                        Text("Quelle").font(.subheadline).foregroundStyle(Glow.sub)
                                         Text(FactRules.glue(fact.source)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                                     }
                                     .multilineTextAlignment(.leading)
@@ -244,7 +244,7 @@ struct FactSheet: View {
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Gut zu wissen")
             .calmBar()
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .toolbar { SheetClose { dismiss() } }
         }
         .task {
             guard let own, let t = await CeladoAI.rephrase(own) else { return }
@@ -256,7 +256,7 @@ struct FactSheet: View {
         content()
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
     // Der geprüfte Text geht mit in die Frage: die KI erklärt ihn, statt selbst Studien zu nennen
@@ -277,7 +277,7 @@ struct RestFact: View {
     let text: String
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "lightbulb").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "lightbulb").font(.subheadline).foregroundStyle(Glow.sub).accessibilityHidden(true)
             Text(FactRules.glue(text)).font(.subheadline).foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

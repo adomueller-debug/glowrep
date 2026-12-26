@@ -39,7 +39,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 - Jedes antippbare Element öffnet genau sein Ziel. Satz und Zahl dürfen sich nicht widersprechen.
 - Nichts unter der Tab-, Pausen- oder Live-Leiste verstecken; Hintergrund reicht bis unter Status- und Tab-Leiste.
 - Immer die `TabView`-Leiste des Systems, keine eigene Glas-Leiste.
-- Bedeutung nie nur über Farbe zeigen. Keine fremden Marken oder App-Namen.
+- Bedeutung nie nur über Farbe zeigen. Keine fremden Marken oder App-Namen. Gemeinsame Werte statt eigener: Bewegung `GlowMotion`, Erklärtext `Glow.sub` (nie `.secondary`), Rundung `HomeTile.radius/inner/small/mini`.
 - Beim Umbau die alte Komponente ganz entfernen.
 
 ## Regeln für Swift
@@ -76,7 +76,7 @@ Die KI-Tester (`.github/workflows/agent-testers.yml`) bauen auf GitHub mit Xcode
 
 ## UI-Fallen
 
-- Hinweise (`toast()` in index.html) zeigt `ToastView`. Blätter (Sheets) liegen darüber: `SheetScreen` und `LiveWorkout` haben deshalb ein eigenes `ToastView`-Overlay. Neue Blätter mit Eingaben brauchen das auch, sonst sind Fehlerhinweise unsichtbar.
+- Hinweise (`toast()` in index.html) zeigt `ToastView`. Blätter (Sheets) liegen darüber: `SheetScreen` und `LiveWorkout` haben deshalb ein eigenes `ToastView`-Overlay (`CeleView` im Training ebenso). Neue Blätter mit Eingaben brauchen das auch, sonst sind Fehlerhinweise unsichtbar.
 - Im Live-Training gibt es nur eine Karte für „jetzt dran“: `stage()` in `LiveWorkout`, für Übungen, Aufwärmen und Reha. Keine zweite Ansicht daneben bauen.
 - `nowCard()` stapelt `stage()`: Karten über `ForEach` und `LWModel.card` (zIndex), nicht über `.id`, sonst liegt die wegfliegende Karte unter der neuen. Zahlen im aktuellen Satz gibt man im eigenen Ziffernblock ein (`SetPad`, schreibt erst beim Schließen per `GW.val`), nur die Satz-Tabelle nutzt die Tastatur. Der Block braucht eine deckende Fläche. Alles bis „Wiederholungen“ muss auf dem iPhone SE über „Satz fertig“ passen (`stageHeight`).
 - Die 3D-Figur ist eine einzige, geteilte Webansicht (`GlowrepStage`). Flächen holen und geben sie nur über `StageContainer.sync()` (`claim`/`release`, oberste Ebene `level` gewinnt), sonst bleibt sie nach einem Blatt leer. Die abgebende Fläche behält ein Standbild (`freeze`/`thaw`). Kleine Flächen bis 260 pt (`g3small` in index.html) zeigen nur Figur und Vollbild-Knopf, Muskelbilder, Hinweise und Zeitlupe gibt es im Vollbild. Das Blatt-Feld `now` (`GW.guideNow()`) blendet sie in der Anleitung der laufenden Übung aus.
