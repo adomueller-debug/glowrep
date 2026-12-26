@@ -456,8 +456,8 @@ final class GlowrepCoach: ObservableObject {
         r.energy = (try? await perDay(HKQuantityType(.activeEnergyBurned), .cumulativeSum, .kilocalorie(), from: start, to: now)) ?? [:]
 
         r.rhr = try await perDay(HKQuantityType(.restingHeartRate), .discreteAverage, bpm, from: start, to: now)
-        // Ausdauer (VO2max) fürs Fitnessalter: die Watch schätzt sie nur ab und zu, deshalb ein Jahr zurück
-        let vStart = cal.date(byAdding: .day, value: -365, to: now) ?? start
+        // Ausdauer (VO2max) fürs Fitnessalter, gerechnet wird mit den letzten 90 Tagen (FitAgeModel)
+        let vStart = cal.date(byAdding: .day, value: -91, to: now) ?? start
         r.vo2 = (try? await perDay(HKQuantityType(.vo2Max), .discreteAverage, HKUnit(from: "ml/kg*min"), from: vStart, to: now)) ?? [:]
         r.steps = try await perDay(HKQuantityType(.stepCount), .cumulativeSum, .count(), from: start, to: now)
 
