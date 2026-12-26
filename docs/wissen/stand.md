@@ -80,6 +80,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Frag celado beantwortet Fragen zu Uhren, anderen Apps und zum Einplanen von Sport fest (`askHelp`) und verlinkt die Seite.
 
 - „Deine Sportarten“ in den Einstellungen und bei der ersten Einrichtung („Was machst du außer Fitnessstudio?“): übliche Tage, Dauer, Saison, einplanen, für müde Muskeln zählen. Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan, aufgezeichnete Einheiten bleiben sichtbar.
+- Seite einer Einheit (`SportDetailPage`): Mit Route steht oben die Karte, bei Ski und Snowboard das Höhenprofil ohne Ski-Bild (Jonas 2026-12-26). Das Bild der Sportart erscheint nur bei anderen Einheiten ohne Route.
 - Muskel-Erholung und Trainingsvorschläge zählen Einheiten aus Apple Health und von Hand abgehakten Sport der letzten 4 Tage (`endHand()`, Dauer und Intensität aus dem Eintrag). Steht dieselbe Sportart am selben Tag in Apple Health, zählt nur die Aufzeichnung. Alle Sportarten außer Yoga, Tischtennis und „Andere“ haben Muskeln (`END_MUS`). `actDone` merkt den Zeitpunkt des Hakens (alte Haken: 1). Der Erholungswert in Prozent kommt weiter nur aus Schlaf und Puls.
 - Fitness zeigt jede Sportart eines Tages nur einmal: Aufgezeichnet steht sie unter „Gemacht“, der abgehakte Plan-Eintrag dazu fällt unter „Weitere Sportarten“ weg (`SportStore.recorded`). Offene und von Hand abgehakte Einträge bleiben dort als eine Zeile mit Kreis links.
 - Taucht eine neue Sportart in Apple Health auf, fragt Home einmal. Nachtragen geht immer unter „Deine Sportarten“.
