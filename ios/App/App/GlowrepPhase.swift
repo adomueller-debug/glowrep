@@ -186,7 +186,7 @@ struct PhaseSheet: View {
                     .background(Glow.bg)
                 }
                 if step == 1 {
-                    Button(asksOrder ? "Weiter" : ["urlaub", "auszeit"].contains(picked) ? "\(PhaseKind.of(picked).title) starten" : "Übernehmen") { Task { await advance() } }
+                    Button(asksOrder ? "Weiter" : ["urlaub", "auszeit"].contains(picked) ? "\(PhaseKind.of(picked).title) \(later ? "eintragen" : "starten")" : "Übernehmen") { Task { await advance() } }
                         .buttonStyle(NowPrimaryStyle())
                         .disabled(busy || days.isEmpty).opacity(days.isEmpty ? 0.4 : 1)
                         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -220,6 +220,9 @@ struct PhaseSheet: View {
 
     // Neben der Sportart gibt es noch Training oder Reha
     private var asksOrder: Bool { !sport.isEmpty && days.contains { $0.what != "rest" } }
+
+    // Beginnt erst an einem anderen Tag
+    private var later: Bool { GlowrepShared.day(from) > GlowrepShared.day(Date()) }
 
     private func advance() async {
         if asksOrder {
@@ -279,6 +282,7 @@ struct PhaseSheet: View {
                 Toggle(isOn: Binding(get: { trainOn }, set: { trainOn = $0; edits = [:] })) { label("figure.core.training", "Ohne Geräte", "Liegestütze, Beine, Bauch") }
                     .tint(Glow.toggle)
                 if trainOn {
+                    Text("Trainings pro Woche").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
                     Picker("Trainings pro Woche", selection: Binding(get: { perWeek }, set: { perWeek = $0; edits = [:] })) {
                         ForEach(1...4, id: \.self) { n in Text("\(n)×").tag(n).accessibilityLabel("\(n)-mal pro Woche") }
                     }
@@ -507,6 +511,7 @@ struct PhaseCard: View {
     // Plan-Seite: läuft eine Ausnahme, steht sie oben, sonst unter der Woche der Weg dorthin
     enum Place { case running, entry }
     var place: Place
+    var rev = 0
     var changed: () async -> Void = {}
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -520,13 +525,18 @@ struct PhaseCard: View {
             if let s = state {
                 if place == .running { running(s) }
             } else if place == .entry, loaded {
-                Button("Alltag anders?") { open = true }.buttonStyle(SoftButtonStyle())
-                    .accessibilityHint("Urlaub, krank oder unterwegs")
+                Button { open = true } label: {
+                    VStack(spacing: 1) {
+                        Text("Alltag anders?")
+                        Text("Urlaub, krank oder unterwegs").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(SoftButtonStyle())
             } else {
                 Color.clear.frame(height: 0)
             }
         }
-        .task(id: engine.dataRev) { state = await PhaseState.load(engine); loaded = true }
+        .task(id: "\(engine.dataRev)|\(rev)") { state = await PhaseState.load(engine); loaded = true }
         .sheet(isPresented: $open) {
             PhaseSheet { await reload() }.environmentObject(engine)
         }

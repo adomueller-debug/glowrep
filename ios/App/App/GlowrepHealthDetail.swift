@@ -362,7 +362,6 @@ struct MetricStats {
 struct MetricTrends: View {
     let kind: CoachKind
     let day: String
-    var latest = false      // Trends: letzter vorhandener Wert statt „Keine Daten“, wenn heute (z. B. nachts) noch nichts gemessen ist
     var skipScore = false   // Detailseite: der Wert selbst steht schon oben
     @ObservedObject private var coach = GlowrepCoach.shared
     @State private var open: HealthMetric?
@@ -377,7 +376,7 @@ struct MetricTrends: View {
                 HomeSectionTitle(text: "Verlauf")
                 TileGrid {
                     ForEach(list) { row in
-                        Button { open = row.metric } label: { MetricTile(metric: row.metric, points: row.points, day: latest ? MetricTile.lastDay(row.points, day) : day) }
+                        Button { open = row.metric } label: { MetricTile(metric: row.metric, points: row.points, day: MetricTile.lastDay(row.points, day), asked: day) }
                             .buttonStyle(TilePress())
                     }
                 }
@@ -391,6 +390,7 @@ struct MetricTile: View {
     let metric: HealthMetric
     let points: [CoachValuePoint]
     let day: String
+    var asked: String? = nil      // gewünschter Tag: Fehlt dort der Wert, steht der letzte da, mit „Zuletzt …“
 
     // letzter Tag bis einschließlich `day`, an dem es einen Wert gibt
     static func lastDay(_ pts: [CoachValuePoint], _ day: String) -> String {
@@ -403,7 +403,7 @@ struct MetricTile: View {
         ValueTile(value: f.0, unit: f.1, label: metric.title) {
             VStack(alignment: .leading, spacing: 8) {
                 Sparkline(metric: metric, points: points, day: day, band: st.band).frame(height: 36)
-                Text(st.text(metric)).font(.footnote).foregroundStyle(.secondary)
+                Text(asked == nil || asked == day ? st.text(metric) : "Zuletzt \(TrendFmt.weekdayShort(day))").font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

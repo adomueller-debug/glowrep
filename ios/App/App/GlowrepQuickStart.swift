@@ -86,6 +86,7 @@ struct QuickStart: View {
     @State private var failed = false
     @State private var picking = false
     @State private var backup: String?
+    @State private var tour = false
 
     private var daysOK: Bool { days.count >= 2 && days.count <= 6 }
 
@@ -117,6 +118,9 @@ struct QuickStart: View {
                 }
             }
         }
+        .overlay {
+            if tour { GlowrepTour(short: true) { engine.tourDone(); close() }.transition(.opacity) }
+        }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 24) }
         .interactiveDismissDisabled()
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { r in
@@ -130,7 +134,7 @@ struct QuickStart: View {
 
     @ViewBuilder private var mainButton: some View {
         if plan != nil {
-            Button("Los geht es") { close() }.buttonStyle(NowPrimaryStyle())
+            Button("Los geht es") { Task { await finish() } }.buttonStyle(NowPrimaryStyle())
         } else if step == 0 {
             Button("Weiter") { withAnimation(.smooth) { step = 1 } }.buttonStyle(NowPrimaryStyle())
         } else if step == 1 {
@@ -271,6 +275,12 @@ struct QuickStart: View {
         .buttonStyle(PlainLinkStyle())
     }
 
+    // Die Einführung läuft gleich hier weiter. Als eigene Ansicht danach blitzte dazwischen kurz Home auf.
+    private func finish() async {
+        let open: Bool = await engine.json("!S.profile.tour&&!localStorage.getItem('glowrep.tour.'+DB.uid)") as? Bool ?? false
+        if open { withAnimation(.smooth) { tour = true } } else { close() }
+    }
+
     private func close() {
         engine.js("GW_QUICK.close()")
         engine.quickOpen = false
@@ -320,17 +330,25 @@ struct BigStepper: View {
     let label: String
     let less: (() -> Void)?
     let more: (() -> Void)?
+    var typed: Binding<String>? = nil     // Zahl auch zum Eintippen
+    var field = ""                        // Name des Felds für VoiceOver
 
     var body: some View {
         HStack(spacing: 8) {
             knob("minus", "Weniger", less)
             VStack(spacing: 0) {
-                Text(value).scaledFont(size: 40, weight: .semibold).monospacedDigit().contentTransition(.numericText())
+                if let typed {
+                    TextField("–", text: typed).scaledFont(size: 40, weight: .semibold).monospacedDigit()
+                        .multilineTextAlignment(.center).keyboardType(.decimalPad).selectsAllOnFocus()
+                        .accessibilityLabel(field)
+                } else {
+                    Text(value).scaledFont(size: 40, weight: .semibold).monospacedDigit().contentTransition(.numericText())
+                }
                 Text(label).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: typed == nil ? .combine : .contain)
             knob("plus", "Mehr", more)
         }
         .animation(.snappy, value: value)
@@ -358,8 +376,13 @@ struct FirstStartSheet: View {
     @State private var level = 1
     @State private var kg: Double = 75
     @State private var fromHealth = false
+    @State private var text = "75"
 
-    private var text: String { kg.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "de_DE"))) }
+    // Eingetippt: nur ein Wert zwischen 30 und 250 zählt
+    private var typed: Double? {
+        guard let n = ProfileEditor.num(text), n >= 30, n <= 250 else { return nil }
+        return (n * 10).rounded() / 10
+    }
 
     var body: some View {
         NavigationStack {
@@ -368,7 +391,9 @@ struct FirstStartSheet: View {
                 // Das Gewicht zuerst: Auf dem iPhone SE lag die Frage unter dem Knopf, und die 75 kg galten ungesehen
                 HomeSectionTitle(text: "Was wiegst du?")
                 BigStepper(value: text, label: fromHealth ? "kg, aus Apple Health" : "kg",
-                           less: kg <= 30 ? nil : { step(-1) }, more: kg >= 250 ? nil : { step(1) })
+                           less: kg <= 30 ? nil : { step(-1) }, more: kg >= 250 ? nil : { step(1) },
+                           typed: Binding(get: { text }, set: { type($0) }), field: "Gewicht in Kilogramm")
+                if typed == nil { SmallPrint("Bitte ein Gewicht zwischen 30 und 250\u{00A0}kg eingeben, zum Beispiel 72,5.") }
                 HomeSectionTitle(text: "Hast du schon mit Gewichten trainiert?").padding(.top, 8)
                 LineCard {
                     ForEach(Self.levels, id: \.0) { l in
@@ -382,9 +407,11 @@ struct FirstStartSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button("Training starten") { start("GW_QUICK.first(\(level),\(kg),\(fromHealth))") }.buttonStyle(NowPrimaryStyle())
+                    .disabled(typed == nil).opacity(typed == nil ? 0.5 : 1)
                     .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }
             }
             .toolbar { SheetClose { dismiss() } }
+            .modifier(KeyboardDone())
         }
         .presentationDragIndicator(.visible)
         .task { await load() }
@@ -392,12 +419,20 @@ struct FirstStartSheet: View {
 
     private func step(_ by: Double) {
         kg = min(250, max(30, kg.rounded() + by))
+        text = ProfileEditor.fmt(kg)
         fromHealth = false
+    }
+
+    private func type(_ s: String) {
+        guard s != text else { return }
+        text = s
+        if let n = typed { kg = n; fromHealth = false }
     }
 
     private func load() async {
         if let w = (await engine.json("num(bwNow())") as? NSNumber)?.doubleValue, w >= 30, w <= 250 { kg = w }
         else if let h = await coach.bodyMass(), h.1 >= 30, h.1 <= 250 { kg = (h.1 * 10).rounded() / 10; fromHealth = true }
+        text = ProfileEditor.fmt(kg)
     }
 
     // Erst das Blatt schließen, dann starten: das Training öffnet sein eigenes Vollbild

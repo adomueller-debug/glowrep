@@ -110,6 +110,7 @@ final class GlowrepEngine: ObservableObject {
     @Published var tourShort: Bool? = nil   // App-Einführung offen (nativ, GlowrepTour); true = kurze Fassung nach dem Einrichten
     @Published var quickOpen = false        // Schneller Start: drei Fragen nach dem ersten Öffnen (GlowrepQuickStart.swift)
     @Published var firstStart = false       // Frage vor dem allerersten Training: Erfahrung und Gewicht
+    @Published var searching = false        // Suchfeld in einem Blatt hat den Cursor: Kopf und Filter machen Platz für Treffer
     @Published var toast: Toast?
     @Published var cele: Cele?
     @Published var images: [String: UIImage] = [:]
@@ -173,12 +174,7 @@ final class GlowrepEngine: ObservableObject {
         case "tour":
             tourShort = body["short"] as? Bool ?? false
         case "toast":
-            let t = Toast(text: body["text"] as? String ?? "", action: body["act"] as? String)
-            withAnimation(.spring) { toast = t }
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: t.action == nil ? 2_600_000_000 : 4_500_000_000)
-                if self?.toast == t { withAnimation { self?.toast = nil } }
-            }
+            say(body["text"] as? String ?? "", action: body["act"] as? String)
         case "cele":
             let c = Cele(title: body["k"] as? String ?? "", value: "\(body["v"] ?? "")", text: body["t"] as? String ?? "")
             withAnimation(.spring) { cele = c }
@@ -245,6 +241,15 @@ final class GlowrepEngine: ObservableObject {
         guard let web = bridge?.webView else { return nil }
         return await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
             web.evaluateJavaScript(code) { result, _ in cont.resume(returning: result as? String) }
+        }
+    }
+    // Kurzer Hinweis unten auf der Seite (ToastView)
+    func say(_ text: String, action: String? = nil) {
+        let t = Toast(text: text, action: action)
+        withAnimation(.spring) { toast = t }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: t.action == nil ? 2_600_000_000 : 4_500_000_000)
+            if self?.toast == t { withAnimation { self?.toast = nil } }
         }
     }
     func toastAction() {

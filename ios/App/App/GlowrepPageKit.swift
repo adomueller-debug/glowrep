@@ -487,6 +487,11 @@ struct NoteTile: View {
     }
 }
 
+// Deutsche Silbentrennung aus: „Start-wert“ und „auf-bauen“ statt einer neuen Zeile
+extension View {
+    func wholeWords() -> some View { typesettingLanguage(.explicit(Locale.Language(identifier: "tr"))) }
+}
+
 // Leiser Fließtext unter Kacheln
 struct SmallPrint: View {
     let text: String
@@ -557,7 +562,7 @@ struct WeightCurve: View {
                 .chartYScale(domain: (lo - pad)...(hi + pad))
                 .chartXScale(domain: first.0...(end ?? last.0.addingTimeInterval(86400)))
                 .frame(height: height)
-                AxisLabels(list: [Self.month(first.0), "Heute"] + (end.map { [Self.month($0)] } ?? []))
+                marks(first.0, last.0, end)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Gewicht von \(ProfileEditor.fmt(first.1)) auf \(ProfileEditor.fmt(last.1)) Kilogramm")
@@ -567,7 +572,51 @@ struct WeightCurve: View {
         }
     }
 
+    // Beschriftung genau unter dem Punkt der letzten Messung. Liegt er nah am Rand, fällt der Monat daneben weg.
+    @ViewBuilder private func marks(_ first: Date, _ last: Date, _ end: Date?) -> some View {
+        let now: String = Calendar.current.isDateInToday(last) ? "Heute" : TrendFmt.date(GlowrepShared.day(last), "d. MMM")
+        if let e = end {
+            let at: Double = last.timeIntervalSince(first) / max(1, e.timeIntervalSince(first))
+            SpotRow(at: at) {
+                if at >= 0.32 { Text(Self.month(first)) }
+                Text(now).layoutValue(key: SpotRow.Spot.self, value: true)
+                if at <= 0.68 { Text(Self.month(e)) }
+            }
+            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.top, 6)
+            .accessibilityHidden(true)
+        } else {
+            AxisLabels(Self.month(first), now)
+        }
+    }
+
     static func month(_ d: Date) -> String { TrendFmt.date(GlowrepShared.day(d), "MMMM") }
+}
+
+// Eine Zeile Beschriftung: erster Text links, letzter rechts, der markierte mittig unter `at` (0 bis 1)
+struct SpotRow: Layout {
+    struct Spot: LayoutValueKey { static let defaultValue = false }
+    let at: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes: [CGSize] = subviews.map { $0.sizeThatFits(.unspecified) }
+        let need: CGFloat = sizes.map(\.width).reduce(0, +)
+        return CGSize(width: proposal.width ?? need, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let spot = subviews.firstIndex(where: { $0[Spot.self] }) else { return }
+        let widths: [CGFloat] = subviews.map { $0.sizeThatFits(.unspecified).width }
+        var lo: CGFloat = 0, hi: CGFloat = bounds.width
+        for i in subviews.indices where i != spot {
+            let x: CGFloat = i < spot ? 0 : bounds.width - widths[i]
+            if i < spot { lo = widths[i] + 8 } else { hi = x - 8 }
+            subviews[i].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY), proposal: .unspecified)
+        }
+        let want: CGFloat = bounds.width * CGFloat(at) - widths[spot] / 2
+        let x: CGFloat = max(lo, min(hi - widths[spot], want))
+        subviews[spot].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY), proposal: .unspecified)
+    }
 }
 
 // Zweiter Knopf in voller Breite, wenn es keinen dringenden Hauptweg gibt

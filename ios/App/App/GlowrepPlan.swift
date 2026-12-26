@@ -48,6 +48,7 @@ struct PlanBoard: View {
     @AppStorage("glowrep.plan.painScale") private var scale = "pain"
     @State private var hkAsk = false         // Gewicht aus Apple Health ist noch nicht freigegeben
     @State private var addWeight = false
+    @State private var phaseRev = 0          // beide PhaseCards laden neu, wenn eine etwas geändert hat
     @State private var rehaOn = false
     @State private var showGoal = false
     @State private var showTpl = false
@@ -64,10 +65,10 @@ struct PlanBoard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
             if d.loaded { PageSay(fact: fact, meaning: meaning) }
-            PhaseCard(place: .running) { await reload() }
+            PhaseCard(place: .running, rev: phaseRev) { phaseRev += 1; await reload() }
             goal
             PlanWeekBoard(compact: true) { day in if let k = day.key { openTrain = TrainCard(["key": k, "wd": day.wd]) } }
-            PhaseCard(place: .entry) { await reload() }
+            PhaseCard(place: .entry, rev: phaseRev) { phaseRev += 1; await reload() }
             plan
             more
             FormCheckCard()
@@ -111,6 +112,11 @@ struct PlanBoard: View {
     private var fact: String {
         guard !d.goal.isEmpty else { return "Noch kein Ziel." }
         if let g = d.goalW, let b = d.bw, abs(g - b) < 0.2 { return "\(kg(g)) sind erreicht." }
+        // Steht darunter eine Kurve bis zum Ziel, kommt die Zahl aus ihr, sonst widersprechen sich Satz und Bild
+        if let g = d.goalW, let end = WeightCurve.arrival(d.trend, goal: g) {
+            let n: Int = Int((end.timeIntervalSinceNow / (7 * 86400)).rounded(.up))
+            return n <= 1 ? "Noch etwa eine Woche bis \(kg(g))." : "Noch etwa \(CountWord.of(n)) Wochen bis \(kg(g))."
+        }
         guard let w = weekNow else { return "\(d.goal)." }
         let left: Int = d.weeks - w + 1
         let until: String = d.goalW.map { " bis \(kg($0))" } ?? ""
@@ -441,7 +447,7 @@ struct DayPills: View {
     var note: (Int) -> String = { _ in "" }
     let tap: (Int) -> Void
     var body: some View {
-        FlowLayout(spacing: 6) {
+        FlowLayout(spacing: 5) {   // sieben Tage passen so auch auf dem iPhone SE in eine Zeile
             ForEach(order, id: \.self) { w in
                 let sel: Bool = on.contains(w)
                 Button { tap(w) } label: {
