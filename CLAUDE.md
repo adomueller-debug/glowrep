@@ -28,6 +28,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 - `npm run ios:sync`: nur nötig nach neuen Capacitor-Plugins
 - Tests Tauschen, Startgewicht, Studio, Stillstand: `node tests/entwurf-details.test.js`
 - Tests Seite nach dem Training: `node tests/trainingsabschluss.test.js`
+- Tests erste Woche, krank vor Urlaub, „Lieber Sport“, Frag celado zu Tagen: `node tests/neuer-nutzer.test.js`
 - KI-Tester: siehe `TESTER.md`
 
 ## Regeln für die Oberfläche

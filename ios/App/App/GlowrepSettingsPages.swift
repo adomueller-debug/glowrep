@@ -385,6 +385,12 @@ struct ReminderSettings: View {
                 set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); m.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0) })
     }
 
+    private func allow() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        status = await GlowrepReminders.shared.status()
+        await NowNotes.schedule(engine, force: true)
+    }
+
     private var count: Int { [train, bed, week, supps.notify && !supps.items.isEmpty].filter { $0 }.count }
     private var times: String {
         let t = Set(supps.items.flatMap(\.times)).sorted()
@@ -400,13 +406,23 @@ struct ReminderSettings: View {
                 }
                 .buttonStyle(NowPrimaryStyle()).padding(.bottom, 6)
             } else {
+                if status == "ask" {
+                    PageSay(fact: "Mitteilungen sind noch nicht erlaubt.", meaning: "Erst danach kann celado dich erinnern.")
+                    Button("Erinnerungen erlauben") { Task { await allow() } }.buttonStyle(NowPrimaryStyle()).padding(.bottom, 6)
+                } else {
                 PageSay(fact: count == 0 ? "Keine Erinnerungen." : count == 1 ? "Eine Erinnerung ist an." : "\(CountWord.of(count, start: true)) Erinnerungen sind an.",
                         meaning: "Sie kommen nur, wenn noch etwas offen ist.")
+                }
             }
             LineCard {
                 SwitchRow(title: "Training", sub: trainTime.isEmpty ? "Wenn dein Training beginnt" : "Wenn es beginnt, meist um \(trainTime)\u{00A0}Uhr", symbol: "dumbbell", on: $train)
                 RowLine()
-                SwitchRow(title: "Supplemente", sub: times, symbol: "pills", on: Binding(get: { supps.notify }, set: { supps.setNotify($0, engine) }))
+                // Ohne Supplemente gibt es nichts zu erinnern: kein Schalter, der an aussieht
+                if supps.items.isEmpty {
+                    LineRow(title: "Supplemente", sub: times, symbol: "pills") { EmptyView() }
+                } else {
+                    SwitchRow(title: "Supplemente", sub: times, symbol: "pills", on: Binding(get: { supps.notify }, set: { supps.setNotify($0, engine) }))
+                }
                 RowLine()
                 SwitchRow(title: "Schlafenszeit", sub: wind > 0 ? "\(wind) min vorher" : "Zur Schlafenszeit", symbol: "moon", on: $bed)
                 RowLine()
@@ -437,11 +453,7 @@ struct ReminderSettings: View {
         }
         .onChange(of: "\(train)\(bed)\(week)") { _, _ in
             Task {
-                if status == "ask", train || bed || week {
-                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-                    status = await GlowrepReminders.shared.status()
-                }
-                await NowNotes.schedule(engine, force: true)
+                if status == "ask", train || bed || week { await allow() } else { await NowNotes.schedule(engine, force: true) }
             }
         }
     }
@@ -555,7 +567,7 @@ struct DataSettings: View {
     private func later() { Task { try? await Task.sleep(for: .milliseconds(700)); await load() } }
 
     private func load() async {
-        let expr = "{s:S.sync,g:!!GB.guest,m:GB.mail(),hk:!PRV.cutH(S.profile),p:!PRV.cutC(S.profile),n:Object.keys(S.sessions).length,w:(S.profile.bw||[]).length}"
+        let expr = "{s:S.sync,g:!!GB.guest,m:GB.mail(),hk:!PRV.cutH(S.profile),p:!PRV.cutC(S.profile),n:trSessions('2000-01-01',today()).length,w:(S.profile.bw||[]).length}"
         guard let o = await engine.json(expr) as? [String: Any] else { return }
         state = o["s"] as? String ?? ""
         guest = o["g"] as? Bool ?? false
@@ -863,7 +875,7 @@ struct ProfileEditor: View {
     private func load() async {
         let expr = """
         (function(){var P=S.profile.plan||{},q=function(k){var x=GA_Q.find(function(g){return g.k===k;});return x?x.o:[];},td=today(),
-          acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'',ss=sessionsSorted(),f=ss.map(function(x){return x[1].date;}).sort()[0];
+          acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'',ss=trSessions('2000-01-01',td),f=ss.length?ss[0][1].date:'';
           return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
             email:acc,n:ss.length,wks:f?Math.floor((parseISO(td)-parseISO(f))/6048e5):0,st:streak(),
             per:[7,6,5,4,3,2,1,0].map(function(i){return weekCount(addDays(monday(td),-7*i));}),

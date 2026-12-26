@@ -24,8 +24,11 @@ final class TrendsPageData: ObservableObject {
     @Published var volumeBefore = 0.0                 // Vorwoche bis zum selben Wochentag
     @Published var loaded = false
 
+    @Published var since = 0                          // Tage seit dem ersten Training
+
+    // Erst nach einer Woche gibt es etwas zu vergleichen, vorher stand am ersten Tag „So stark wie vor einem Monat“
     var strengthPct: Double? {
-        guard strength.count >= 2, let last = strength.last?.1 else { return nil }
+        guard since >= 7, strength.count >= 2, let last = strength.last?.1 else { return nil }
         return last - 100
     }
 
@@ -45,22 +48,23 @@ final class TrendsPageData: ObservableObject {
               if(g>0&&(!gn||g/Math.max(1,rk)>gn.r))gn={n:EX[ex].n,d:g,r:g/Math.max(1,rk),pts:[rk].concat(inR.map(function(x){return x.best.kg||0;}))};}});
           var kr=days.map(function(d){var s=0,n=0;exs.forEach(function(e){var ref=e.ref,best=ref;e.pts.forEach(function(q){if(q[0]<=d){if(ref==null){ref=q[1];best=q[1];}if(q[1]>best)best=q[1];}});if(ref&&ref>0){s+=best/ref;n++;}});return [d,n?s/n*100:100];});
           var w0=addDays(monday(td),-77),cp=[];for(var i=0;i<84;i++){var dt=addDays(w0,i),act=actAny(dt),pl=dayTrains(dt);
-            cp.push(dt>td?'f':gym[dt]?'k':act?'y':dayPauses(dt)?'p':(pl&&dt<td)?'x':'');}
+            cp.push(dt>td?'f':gym[dt]?'k':act?'y':dayPauses(dt)?'p':(pl&&dt<td&&dt>=planFrom())?'x':'');}
           var dn=0,nd=0,wk=monday(from);for(;wk<=td;wk=addDays(wk,7)){var c=weekCount(wk),need=weekNeed(wk);
             if(wk===monday(td)){var so=0;for(var j=0;j<7;j++){var q=addDays(wk,j);if(q<=td&&dayTrains(q))so++;}need=Math.min(need,Math.max(so,c));}
-            dn+=Math.min(c,need);nd+=need;}
+            dn+=c;nd+=Math.max(need,c);}
           var ws=[];for(var k=3;k>=0;k--){var a=addDays(monday(td),-7*k);ws.push([weekCount(a),weekNeed(a)]);}
           var vol=function(a,b){return trSessions(a,b).reduce(function(x,y){return x+trSess(y[1]).vol;},0);},vw=[];
           for(var q3=3;q3>=0;q3--){var vm=addDays(monday(td),-7*q3);vw.push([vm,vol(vm,addDays(vm,6))]);}
           var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}),b0=null,b1=null;
           bw.forEach(function(x){if(x.d<=from)b0=+x.kg;b1=+x.kg;});if(b0==null){var f=bw.find(function(x){return x.d>=from;});b0=f?+f.kg:null;}
-          return JSON.stringify({n:all.length,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,vw:vw,vb:vol(addDays(monday(td),-7),addDays(td,-7)),b0:b0,b1:b1,goal:bwGoalVal(),bw:bw.map(function(x){return [x.d,+x.kg];}),gn:gn});
+          return JSON.stringify({n:all.length,f0:all.length?Math.round((parseISO(td)-parseISO(all[0][1].date))/864e5):0,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,vw:vw,vb:vol(addDays(monday(td),-7),addDays(td,-7)),b0:b0,b1:b1,goal:bwGoalVal(),bw:bw.map(function(x){return [x.d,+x.kg];}),gn:gn});
         }catch(e){return '';}})(\(jsString(String(days))))
         """
         guard let s = await engine.evaluate(js), let d = s.data(using: .utf8),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { loaded = true; return }
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         sessions = Int(n(o["n"]) ?? 0)
+        since = Int(n(o["f0"]) ?? 0)
         strength = (o["kr"] as? [[Any]] ?? []).compactMap { a in
             guard let day = a.first as? String, let date = GlowrepShared.date(day, time: "12:00"), let v = n(a.count > 1 ? a[1] : nil) else { return nil }
             return (date, v)
@@ -151,17 +155,21 @@ struct TrendsPage: View {
     }
 
     private var say: (String, String) {
-        let ago: String = TrendsSpan.ago(days)
+        // Kürzer dabei als der Zeitraum: Der Vergleich beginnt beim ersten Training bzw. bei der ersten Messung
+        let ago: String = data.since < days ? "am Anfang" : "vor \(TrendsSpan.ago(days))"
         let up: Int = strength ?? 0
         if let w = weightStep, w.good {
-            let kg = "\(TrendFmt.num(abs(w.kg)))\u{00A0}kg \(w.kg < 0 ? "weniger" : "mehr") als vor \(ago)"
+            let first: Date? = data.weights.map(\.0).min()
+            let full: Bool = first.map { $0 <= (Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? $0) } ?? false
+            let since: String = full ? "vor \(TrendsSpan.ago(days))" : "am Anfang"
+            let kg = "\(TrendFmt.num(abs(w.kg)))\u{00A0}kg \(w.kg < 0 ? "weniger" : "mehr") als \(since)"
             if up >= 1 { return ("Du wirst stärker und \(w.kg < 0 ? "leichter" : "schwerer").", "\(kg), Kraft plus \(up)\u{00A0}%.") }
-            return ("Du kommst deinem Ziel näher.", kg + (up <= -1 ? ", Kraft minus \(-up)\u{00A0}%." : ", deine Kraft bleibt."))
+            return ("Du kommst deinem Ziel näher.", kg + (up <= -1 ? ", Kraft minus \(-up)\u{00A0}%." : strength == nil ? "." : ", deine Kraft bleibt."))
         }
-        if up >= 1 { return ("Du wirst stärker.", "\(up)\u{00A0}% mehr Kraft als vor \(ago).") }
+        if up >= 1 { return ("Du wirst stärker.", "\(up)\u{00A0}% mehr Kraft als \(ago).") }
         if data.streak >= 2 { return ("\(CountWord.of(data.streak, start: true)) Wochen in Folge im Plan.", "Regelmäßigkeit bringt am meisten.") }
         if data.strengthPct != nil {
-            return up <= -1 ? ("Deine Kraft macht gerade Pause.", "\(-up)\u{00A0}% weniger als vor \(ago).") : ("Du hältst deine Kraft.", "So stark wie vor \(ago).")
+            return up <= -1 ? ("Deine Kraft macht gerade Pause.", "\(-up)\u{00A0}% weniger als \(ago).") : ("Du hältst deine Kraft.", "So stark wie \(ago).")
         }
         return ("Dein Verlauf entsteht gerade.", "Mit jedem Training wird er genauer.")
     }

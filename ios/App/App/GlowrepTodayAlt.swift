@@ -179,7 +179,7 @@ struct TodayAltSheet: View {
                 dismiss()
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 600_000_000)
-                    engine.js("(function(){try{S.selDate=today();openAct(null,'day');}catch(e){}})()")
+                    engine.js("(function(){try{S.selDate=today();openAct(null,'day',true);}catch(e){}})()")
                 }
             }
             RowLine()

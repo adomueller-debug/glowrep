@@ -268,7 +268,7 @@ final class GlowrepCoach: ObservableObject {
     nonisolated static let shared = GlowrepCoach()
     nonisolated init() {}
     static let needKey = "glowrep.sleepNeed"   // Schlafbedarf in Minuten (Standard 8 h)
-    static let askedKey = "glowrep.coach.asked.v2"   // v2: Sauerstoffsättigung dazu, fragt einmal neu
+    static var askedKey: String { GlowrepHealth.askedKey }
 
     @Published var today: CoachToday?
     @Published var loading = false
@@ -283,33 +283,10 @@ final class GlowrepCoach: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.needKey); recompute() }
     }
 
-    private var readTypes: Set<HKObjectType> {
-        var s: Set<HKObjectType> = [
-            HKCategoryType(.sleepAnalysis),
-            HKQuantityType(.heartRateVariabilitySDNN),
-            HKQuantityType(.restingHeartRate),
-            HKQuantityType(.heartRate),
-            HKQuantityType(.respiratoryRate),
-            HKQuantityType(.oxygenSaturation),
-            HKQuantityType(.stepCount),
-            HKQuantityType(.activeEnergyBurned),
-            HKQuantityType(.appleSleepingWristTemperature),
-            HKQuantityType(.bodyMass),
-            HKQuantityType(.height),
-            HKQuantityType(.vo2Max),
-            HKObjectType.workoutType()
-        ]
-        s.formUnion(SportStore.readTypes)
-        if let dob = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) { s.insert(dob) }
-        if let sex = HKObjectType.characteristicType(forIdentifier: .biologicalSex) { s.insert(sex) }
-        return s
-    }
-
     // Fragt nur einmal nach (iOS zeigt nur Daten, die noch nicht beantwortet sind)
     func requestAccess() async {
         guard available else { return }
-        try? await store.requestAuthorization(toShare: [], read: readTypes)
-        UserDefaults.standard.set(true, forKey: Self.askedKey)
+        try? await GlowrepHealth.shared.requestAll()
         await load(force: true)
     }
 
@@ -438,16 +415,11 @@ final class GlowrepCoach: ObservableObject {
     }
 
     // Fragt neue Datenarten an (iOS zeigt das Fenster nur, wenn noch etwas unbeantwortet ist)
-    // Gibt es noch Datenarten, die du nicht beantwortet hast? Sonst zeigt Apple kein Fenster mehr.
-    func hasOpenRequests() async -> Bool {
-        guard available else { return false }
-        return (try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)) == .shouldRequest
-    }
+    func hasOpenRequests() async -> Bool { await GlowrepHealth.shared.hasOpenRequests() }
 
     func askAgain() async {
         guard available else { return }
-        try? await store.requestAuthorization(toShare: [], read: readTypes)
-        UserDefaults.standard.set(true, forKey: Self.askedKey)
+        try? await GlowrepHealth.shared.requestAll()
         startObserving()
         await load(force: true)
     }

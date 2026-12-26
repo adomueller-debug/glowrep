@@ -26,7 +26,7 @@ struct FitHead: View {
             if let f = fit, !f.bool("setup") {
                 let s = say(f)
                 PageSay(fact: s.0, meaning: s.1)
-                if f.has("key") { training(f) } else { free(f) }
+                if f.bool("before"), !f.has("vol") { EmptyView() } else if f.has("key") { training(f) } else { free(f) }
                 buttons(f)
             }
         }
@@ -39,6 +39,15 @@ struct FitHead: View {
         .sheet(isPresented: $showAlt) { TodayAltSheet().presentationDetents([.large]) }
     }
 
+    // Gemachter Sport an diesem Tag, aufgezeichnet oder von Hand abgehakt
+    private func did(_ f: UINode) -> String? {
+        var names: [String] = []
+        for s in sport.day(day) where s.minutes >= 10 && !names.contains(s.name) { names.append(s.name) }
+        for n in f.strings("did") where !names.contains(n) { names.append(n) }
+        guard let last = names.last else { return nil }
+        return names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " und " + last
+    }
+
     // MARK: Satz
 
     private func say(_ f: UINode) -> (String, String) {
@@ -49,8 +58,9 @@ struct FitHead: View {
             if f.bool("live") { return ("\(title) läuft.", acts.left.isEmpty ? "Weiter geht es im Training." : acts.left.prefix(1).uppercased() + String(acts.left.dropFirst()) + ".") }
             if f.has("vol"), f.bool("fin") || past { return ("\(title) ist geschafft.", result(f)) }
             if !acts.note.isEmpty { return (when(f, title), Self.sentence(acts.note)) }
+            if f.bool("before") { return before(f) }
             if n == 0 { return (when(f, title), f.bool("free") ? "Nimm dazu, worauf du Lust hast." : "") }
-            if past { return ("\(title) stand am \(weekday(day)) im Plan.", "Trainiert hast du nicht.") }
+            if past { return ("\(title) stand am \(weekday(day)) im Plan.", did(f).map { "Dafür hast du \($0) gemacht." } ?? "Trainiert hast du nicht.") }
             let what: String = "\(n == 1 ? "Eine Übung" : CountWord.of(n, start: true) + " Übungen"), \(sets == 1 ? "ein Satz" : "\(sets) Sätze")"
             if today, let t = f.str("time"), let end = Self.end(t, Int(f.num("min") ?? 0)), !Self.over(t) { return ("Heute \(title).", "\(what), gegen \(end)\u{00A0}Uhr bist du fertig.") }
             return (when(f, title), "\(what), etwa \(HomeDuration.text(Int(f.num("min") ?? 0))).")
@@ -70,12 +80,19 @@ struct FitHead: View {
             if done { return ("\(name) ist geschafft.", "Das zählt für deine Woche.") }
             return (past ? "\(name) stand am \(weekday(day)) im Plan." : when(f, name), past ? "" : text)
         }
+        if today || past, let s = did(f) { return ("\(s) \(s.contains(" und ") ? "sind" : "ist") geschafft.", "Das zählt für deine Woche.") }
+        if f.bool("before") { return before(f) }
         let fact: String = today ? "Heute ist Ruhetag." : past ? "\(weekday(day)) war Ruhetag." : "\(weekday(day)) ist Ruhetag."
         if !acts.note.isEmpty { return (fact, Self.sentence(acts.note)) }
         if let p = f.node("prev"), let t = p.str("title"), let d = p.str("date") {
             return (fact, "Dein Körper erholt sich \(past ? "" : "noch ")von \(t) am \(weekday(d)).")
         }
         return (fact, "Spaziergang, Rad oder Schwimmen, ganz nach Lust.")
+    }
+
+    // Tage vor dem Planstart sind nicht verpasst
+    private func before(_ f: UINode) -> (String, String) {
+        ("Am \(weekday(day)) gab es deinen Plan noch nicht.", did(f).map { "\($0) hast du trotzdem gemacht." } ?? "")
     }
 
     private func result(_ f: UINode) -> String {

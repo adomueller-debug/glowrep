@@ -80,6 +80,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Trends
 
+- Kraft wird erst ab 7 Tagen seit dem ersten Training verglichen. Wer kürzer dabei ist als der Zeitraum, liest „als am Anfang“. Tage vor dem Planstart (`planFrom()`) sind nirgends „verpasst“, auch nicht auf Fitness (`GW_FIT.before`).
 - „Ziel & Gewicht“: Start ist überall `S.profile.bwStart` (Plan, Home, Trends). „pro Woche“ erst ab 3 Messungen über 10 Tage. Knopf „Gewicht eintragen“ direkt auf der Seite. Kraftziele zeigen die Werte aus `goalVals()`, genau wie `goalFrac()` rechnet.
 - Aufbau: ein Satz, Kachel Gewicht, dann je zwei Kacheln (Kraft, Trainings, Muskeln, bewegtes Gewicht, Fitnessalter, Sport, Schlaf), „Aufgefallen“, darunter Zeilen zu den Unterseiten. Der Zeitraum gilt für die ganze Seite. Wischkarten, Scheibenstapel und Bestwerte-Liste gibt es nicht mehr.
 - Muskel-Erholung: Skulpturen je Bereich, müde Muskeln schieferblau, bereite hell (`MuscleArea`, `MuscleTint`; Jonas 2026-12-25). Kein Grün, Gelb, Rot.
@@ -98,6 +99,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Bild je Training aus dem Namen (`TrainingPicture`, Jonas 2026-12-25): „Ganzkörper“ ist eine Skulptur mit Langhantel über dem Kopf (`HomeBody/ganzkoerper_<m|w>`), „ohne Geräte“ ein Liegestütz (`ohnegeraete_<m|w>`), alles andere die Station. Keine Beinpresse und kein Rack für Ganzkörper im Plan. Die Heute-Kachel zeigt an Ganzkörper-Tagen mit Gewichten weiter das bewegte Rack.
 - Urlaub hat ein Bild je Jahreszeit (`PhaseKind.image`): November bis März oder mit Ski eine Schneelandschaft (`urlaub_winter`), sonst Palme und Meer (`urlaub_sommer`).
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
+- Verschieben empfiehlt nur Tage ohne Training und ohne Sport und meidet den Tag vor einem Sporttag. Sport neben einem Training steht in der Woche als „Dazu …“.
 - Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
 - Bewegungscheck (`GlowrepTech.swift`): Vision liest Gelenkpunkte aus der Frontkamera, kein Video wird gespeichert. Rechnen in `GlowrepTechMath.swift` (nur Foundation, Test: `bash tests/swift/technik.sh`). Kniebeuge von vorn, die anderen zwei von der Seite. Einen runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts da.
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
@@ -115,7 +117,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Alltag anders? (Urlaub, unterwegs, krank, verletzt, Auszeit)
 
-- Blatt mit zwei Schritten: erst der Anlass als Bildkachel, dann Zeitraum und Programm mit jedem Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Einstieg: Plan (unter der Woche), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
+- „Lieber Sport“ (Home, Fitness) ersetzt das Training dieses Tages (`openAct(null,'day',true)`), der Plan bleibt, „Rückgängig“ stellt beides wieder her. In einer Ausnahme kommt der Sport nur dazu.
+- Sport für einen vergangenen Tag ist beim Eintragen gleich abgehakt.
+- Blatt mit zwei Schritten: erst der Anlass als Bildkachel, dann Zeitraum und Programm mit jedem Tag zum Antippen. Höchstens 28 Tage, eine Ausnahme zur Zeit. Eine spätere wartet in `S.profile.phaseNext` und läuft danach von selbst an: Krank oder verletzt schiebt sich vor einen Urlaub und kürzt ihn höchstens vorn. Was wirklich wegfällt, sagt die Vorschau (`lost`), was bleibt, `keep`. Einstieg: Plan (unter der Woche), Home „Passt heute nicht?“, Befinden „Krank“, Frag celado.
 - Zeitraum im Kalender (`RangeCalendar`): erster Tipp Anfang, zweiter Tipp Ende. „Erinnern, wenn es weitergeht“ kommt am Morgen danach um 9 Uhr (`NowNotes.backKey`).
 - Programm ohne Geräte (20, 30 oder 45 Minuten), Reha und eine Sportart je Tag. Der Plan bleibt gespeichert und läuft danach weiter, die Serie reißt nicht, auch wenn Trainings der Ausnahme ausfallen. Übliche Sportkurse ruhen in dieser Zeit.
 - Das Belastungsziel ruht nur bei krank sowie bei verletzt und Auszeit ohne Training.
@@ -135,6 +139,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - **Plan teilen** (Jonas 2026-12-25, `GlowrepPlanShare.swift`, rechnet `GW_SHARE` in index.html): Datei `.celado` (JSON) plus Klartext, ohne Gewichte, Notizen und Beschwerden. Öffnen läuft über `SceneDelegate` in `PlanInbox`, das Blatt zeigt `PlanInboxHost` erst, wenn die App bereit ist und kein Training läuft. Fremde Dateien prüft `cleanPlan`, gespeichert wird erst mit `GW_SHARE.take()`. Fehlt ein Gerät, steht schon eine ähnliche Übung da. Jeder Ersatz des ganzen Plans ruft vorher `planKeep()`: `S.profile.planOld` hält genau den letzten Plan, Plan > „Vorigen Plan zurückholen“ tauscht beide. Tests: `node tests/plan-teilen.test.js`.
 - **Schneller Start** (Jonas 2026-12-25): drei Fragen (Ziel, Tage und Minuten, Ort), dann steht der Plan (`GlowrepQuickStart.swift`, rechnet `GW_QUICK` in index.html). Beschwerden und anderer Sport sind Zeilen unter dem fertigen Plan. Erfahrung und Gewicht fragt `FirstStartSheet` einmal vor dem ersten Training, `liveStart()` hält dafür an (`GW_QUICK.ask`). Ein unveränderter Plan passt sich der Erfahrung an, ein geänderter bleibt. Der lange Assistent (`openWizard`) bleibt für „Noch etwas ändern“ und „Plan neu erstellen“. Tests: `node tests/schneller-start.test.js`.
 - Laden, Anmelden, Einrichtung, Einführung und Health-Frage stehen in `GlowrepStart.swift`. Die Einrichtung kommt als Knoten `picks` (Schlüssel wie „wzg:muscle“ wählen das Bild) und `trainTiles` aus index.html. Tests: `node tests/einrichtung.test.js`.
+- Apple Health fragt an einer einzigen Stelle: `GlowrepHealth.requestAll()` mit allen Datenarten. Neue Datenart dort in `readTypes` eintragen und `askedKey` hochzählen.
+- Fragen zu Tagen („Was steht morgen an?“, „Was habe ich am Mittwoch gemacht?“) beantwortet `askDays()` in index.html fest aus Plan und Tagebuch, ohne Modell.
 - Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur, wenn danach ein Großbuchstabe oder ein Anführungszeichen kommt, sonst bricht es bei „ca. 5“.
 
 ## Apple-KI, Siri, Kamera

@@ -586,6 +586,10 @@ struct PlanWeekBoard: View {
                 } else {
                     Text(meta(day)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                // Sport am selben Tag gehört dazu, auch neben dem Training (Nachttest 2026-12-26)
+                if !day.acts.isEmpty {
+                    Text("Dazu \(day.acts.joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 // große Schrift: Uhrzeit unter dem Namen statt daneben, damit der Name Platz hat
                 if large { timeButton(day) }
             }

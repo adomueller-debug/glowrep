@@ -258,10 +258,9 @@ final class GlowrepHeart {
     private var steps: HKQuantityType { HKQuantityType(.stepCount) }
     private var sleep: HKCategoryType { HKCategoryType(.sleepAnalysis) }
 
-    // Fragt nur nach den neuen Daten (Puls, Kalorien, Ruhepuls, HRV, Schritte, Schlaf). Bereits erlaubte fragt iOS nicht noch einmal.
     func request() async throws -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
-        try await store.requestAuthorization(toShare: [], read: [heart, energy, resting, hrv, steps, sleep, HKObjectType.workoutType()])
+        try await GlowrepHealth.shared.requestAll()
         return true
     }
 

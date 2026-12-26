@@ -223,8 +223,6 @@ struct MainTabs: View {
             Color.clear.sheet(isPresented: $askOpen, onDismiss: { askPreset = nil }) {
                 AskSheet(tab: engine.shown, preset: askPreset)
                     .environmentObject(engine)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
             }
         }
         .background {
@@ -4191,7 +4189,7 @@ struct LiveBar: View {
                     VStack(alignment: .leading, spacing: 1) {
                         if let t = timer {
                             RestLeft(node: t).font(.title3.weight(.bold)).lineLimit(1).fixedSize()
-                            RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         } else {
                             // große Schrift: Name in zwei Zeilen, darunter die Zeit statt des nächsten Satzes
                             Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(big ? 2 : 1)

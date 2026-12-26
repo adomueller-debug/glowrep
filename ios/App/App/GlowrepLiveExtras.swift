@@ -276,7 +276,8 @@ struct RestDial: View {
             VStack(spacing: 0) {
                 Ticks(share: left / total)
                     .aspectRatio(1.9, contentMode: .fit)
-                    .frame(maxWidth: 300)
+                    // Mindesthöhe: sonst drückt die Seite den Bogen zusammen und die Zahl liegt auf den Strichen
+                    .frame(maxWidth: 300, minHeight: 96)
                     .overlay {
                         // Auf dem iPhone SE ist der Bogen flacher: Die Zahl wächst mit ihm, sonst ragt sie über die Striche
                         GeometryReader { g in

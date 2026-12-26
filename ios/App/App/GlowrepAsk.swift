@@ -137,7 +137,7 @@ struct AskPlanTool: Tool {
         guard let snap = GlowrepShared.loadSnapshot(), !snap.days.isEmpty else { return "Kein Plan gespeichert." }
         let kind = ["train": "Training", "yoga": "Yoga", "act": "Sport", "rest": "Ruhetag"]
         let text = "Plan: " + snap.days.map { d in
-            "\(d.d) \(kind[d.kind] ?? d.kind)" + (d.kind == "rest" ? "" : " \(d.title)") + (d.done ? " (erledigt)" : "")
+            "\(d.d) \(kind[d.kind] ?? d.kind)" + (d.kind == "rest" ? "" : " \(d.title)") + (d.done ? " (erledigt)" : d.kind == "rest" ? "" : d.d < GlowrepShared.day(Date()) ? " (nicht gemacht)" : " (geplant, noch nicht gemacht)")
         }.joined(separator: "; ")
         await MainActor.run { AskData.shared.note(text) }
         return text
@@ -284,6 +284,7 @@ struct AskSheet: View {
     @State private var box = AskChatBox()
     @State private var todayThumbs: [String: UIImage] = [:]
     @State private var phaseKind: PhaseKind?
+    @State private var size: PresentationDetent = .medium   // mit der ersten Antwort ganz offen, halbhoch lag sie unter dem Eingabefeld
     @FocusState private var focus: Bool
 
     // Vorschläge aus den eigenen Daten (askIdeas): eine Übung, die du wirklich trainierst, Gewicht nur mit Messungen
@@ -356,6 +357,9 @@ struct AskSheet: View {
                 .background(.bar)
             }
         }
+        .presentationDetents([.medium, .large], selection: $size)
+        .presentationDragIndicator(.visible)
+        .onChange(of: turns.count) { _, n in if n > 0 { size = .large } }
         .onAppear {
             AskData.shared.engine = engine
             #if canImport(FoundationModels)
@@ -681,6 +685,11 @@ struct AskSheet: View {
         if !again { question = "" }
         if direct == nil && !again, let k = PhaseWords.kind(q) { answerPhase(q, k); return }
         if direct == "stall" || (direct == nil && !again && Self.asksStall(q)) { await answerStall(q); return }
+        if direct == nil && !again, let o = await engine.json("askDays(\(jsString(q)))") as? [String: Any], let say = o["say"] as? String {
+            withAnimation(.smooth) { turns.append(AskTurn(q: q, a: say, done: true)) }
+            data.note(say)
+            return
+        }
         if direct == nil && !again, let r = await todayRequest(q) { await answerToday(q, r); return }
         data.newTurn()
         var t = AskTurn(q: q, direct: direct ?? prev?.direct)

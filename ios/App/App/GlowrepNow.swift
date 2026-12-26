@@ -491,6 +491,7 @@ enum NowEngine {
             let easy = (open.map(\.intensity).max() ?? 1) == 1
             let l = t?.level ?? 1
             let rest = easy ? "Locker, das zählt als aktive Erholung."
+                : t?.level == nil ? "Hör auf dein Gefühl, wie viel heute geht."
                 : l >= 2 ? "Du bist gut erholt, gib ruhig Gas."
                 : l == 1 ? "Deine Erholung passt, geh es wie gewohnt an."
                 : "Dein Körper ist noch nicht ganz erholt. Mach es heute lockerer."
@@ -739,7 +740,8 @@ struct NowHome: View {
 
     // Fragen und Angebote werden direkt unter dem Satz beantwortet, alles andere startet unter „Heute“
     private func answersFirst(_ m: NowMoment) -> Bool {
-        m.asks || [.sport, .week, .tour, .back].contains(m.kind)
+        // Im Training auch: unter den Kacheln läge „Weiter trainieren“ auf dem iPhone SE hinter der Pausenleiste
+        m.asks || [.sport, .week, .tour, .back, .live].contains(m.kind)
     }
 
     @ViewBuilder private func tiles(_ m: NowMoment) -> some View {
