@@ -6974,7 +6974,22 @@ function bkSplit(a) {
   if (n <= 4) return 'full'; // bis 4 Tage Ganzkörper (Jonas 2026-12-20), Ober/Unter bleibt im Feinjustieren
   return 'mix';
 }
-function bkTemplates(a, n) {
+// Training um den Sport herum (Jonas 2026-12-26, Entwurf 2a): am Tag vor, nach und am Tag eines Spiels keine Beine.
+// Liefert je Trainingstag upper, lower oder full. null = kein Spiel im Weg oder Aufteilung selbst gewählt, dann gilt bkSplit.
+const sportRole = (L, wd) => (L[(wd + 1) % 7] || {}).game ? 'pre' : (L[wd] || {}).game ? 'same' : (L[(wd + 6) % 7] || {}).game ? 'post' : '';
+function bkAround(a, ds) {
+  const L = a.sport || {}, n = ds.length; if (n < 2 || a.split && a.split !== 'auto') return null;
+  const role = ds.map(w => sportRole(L, w)), free = ds.map((w, i) => i).filter(i => !role[i]); if (free.length === n) return null;
+  const T = ds.map(() => 'upper');
+  if (!free.length) { T[Math.max(role.indexOf('post'), 0)] = 'full'; return T; }   // jede Woche mindestens einmal Beine
+  if (n - free.length === 1 && free.length <= 2) { free.forEach(i => { T[i] = 'full'; }); return T; }
+  const legs = w => (L[(w + 7) % 7] || {}).legs ? 1 : 0, cost = i => legs(ds[i] + 1) * 1.5 + legs(ds[i]) + legs(ds[i] - 1) * .7 + (T[i - 1] === 'lower' || T[i + 1] === 'lower' ? 2 : 0);
+  for (let k = Math.min(free.length, Math.floor(n / 2)); k > 0; k--) T[free.filter(i => T[i] === 'upper').sort((x, y) => cost(x) - cost(y))[0]] = 'lower';
+  return T;
+}
+function bkTemplates(a, n, ds) {
+  const T = bkAround(a, ds), c = { upper: 0, lower: 0, full: 0 };
+  if (T) return T.map(t => t === 'full' ? BK_DAYS.full[c.full++ % 4] : BK_DAYS.ul[(c[t]++ % 2) * 2 + (t === 'lower' ? 1 : 0)]);
   const sp = bkSplit(a);
   if (sp === 'mix') return n === 5 ? [BK_DAYS.ppl[0], BK_DAYS.ppl[1], BK_DAYS.ppl[2], BK_DAYS.ul[0], BK_DAYS.ul[1]] : BK_DAYS.ppl.concat(BK_DAYS.ppl);
   const L = BK_DAYS[sp] || BK_DAYS.full; return Array.from({ length: n }, (_, i) => L[i % L.length]);
@@ -7000,9 +7015,9 @@ function bkItem(id, main, st, extra) {
   return o;
 }
 function bkBuild(a) {
-  a = Object.assign({ goal: 'muscle', exp: 2, days: [1, 3, 5], min: 60, place: 'gym', eq: [], focus: 'bal', split: 'auto', load: 'std', ss: true }, a || {});
+  a = Object.assign({ goal: 'muscle', exp: 2, days: [1, 3, 5], min: 60, place: 'gym', eq: [], focus: 'bal', split: 'auto', load: 'std', ss: true, sport: sportLoad() }, a || {});
   const st = bkStyle(a); st.key = a.goal;
-  const ds = WD_ORDER.filter(w => a.days.includes(w)), tpl = bkTemplates(a, ds.length), used = {};
+  const ds = WD_ORDER.filter(w => a.days.includes(w)), tpl = bkTemplates(a, ds.length, ds), used = {};
   const fx = BK_FOCUS[a.focus] || [], fset = BK_FOCUS_SLOTS[a.focus] || [];
   const out = ds.map((wd, i) => {
     const [title, base] = tpl[i];
@@ -7018,7 +7033,7 @@ function bkBuild(a) {
     return { wd, title, items };
   });
   out.forEach(d => { d.items = bkFit(d.items, a, st); });
-  const sp = bkSplit(a), split = { full: 'Ganzkörper', ul: 'Ober- und Unterkörper', ppl: 'Push, Pull, Beine', mix: 'Push, Pull, Beine + Ober/Unter' }[sp];
+  const sp = bkAround(a, ds) ? 'sport' : bkSplit(a), split = { sport: 'Beine mit Abstand zum Spiel', full: 'Ganzkörper', ul: 'Ober- und Unterkörper', ppl: 'Push, Pull, Beine', mix: 'Push, Pull, Beine + Ober/Unter' }[sp];
   return { days: out, style: { key: a.goal, name: st.name, term: st.term || st.name, reps: st.main[0], rest: st.main[1], rir: st.rir, perWeek: bkPerWeek(out) }, split: sp, splitName: split, a };
 }
 // Sätze pro Muskelgruppe und Woche (Hauptmuskel voll, Hilfsmuskel halb wie in MUS), Mittelwert der großen Gruppen
@@ -7128,6 +7143,7 @@ function bkWhy(B) {
   else if (a.goal === 'health') out.push('Alle großen Muskeln mit 10–15 Wiederholungen, ohne bis an die Grenze zu gehen.');
   else out.push(`${st.reps} Wiederholungen mit 1–2 Wiederholungen Reserve bringen den meisten Muskelzuwachs.`);
   if (+B.a.min === 20) out.push('20 Minuten: wenige große Übungen mit kurzen Pausen. Die großen Muskeln kommen zuerst, kleine nicht jede Woche.');
+  else if (B.split === 'sport') out.push('Vor und nach deinem Spiel trainierst du den Oberkörper. Die Beine kommen dran, wenn sie Zeit zum Erholen haben.');
   else out.push(B.split === 'full' ? `Ganzkörper: jeder Muskel kommt ${n}-mal pro Woche dran.` : 'Jeder Muskel kommt 2-mal pro Woche dran, jedes Training bleibt kürzer.');
   if (a.goal !== 'fit' && B.days.some(d => d.items.some(it => it.ss))) out.push(`Damit alles in ${a.min} Minuten passt, laufen einige Übungen als Supersatz.`);
   return out.join(' ');
@@ -7235,13 +7251,98 @@ function saveWizard() {
   if (WZ.focus === 'empty') S.profile.focus = 'empty';
   else { const sp = bkSplit(wzAnswers()); S.profile.focus = sp === 'mix' ? 'ppl' : sp; S.profile.bk = wzAnswers(); }
   WZ.exp = { 1: '1', 2: '1', 3: '2', 4: '3' }[WZ.xp] || '2'; S.profile.exp = WZ.exp;
-  if (S.profile.plan && BK2GA[WZ.goal] && S.profile.plan.goal !== BK2GA[WZ.goal] && WZ.focus !== 'empty') { S.profile.plan = Object.assign({}, S.profile.plan, { goal: BK2GA[WZ.goal], exp: WZ.exp }); if (S.profile.bwStart != null || bwNow() != null) S.profile.bwGoal = bwGoalFrom({ bw: bwNow() || S.profile.bwStart, goal: S.profile.plan.goal, rate: S.profile.plan.rate || '0.5', span: S.profile.plan.span || '13' }); }
+  if (S.profile.plan && BK2GA[WZ.goal] && S.profile.plan.goal !== BK2GA[WZ.goal] && !({ muscle: ['recomp'], fat: ['fat'] }[WZ.goal] || []).includes(S.profile.plan.goal) && WZ.focus !== 'empty') { S.profile.plan = Object.assign({}, S.profile.plan, { goal: BK2GA[WZ.goal], exp: WZ.exp }); if (S.profile.bwStart != null || bwNow() != null) S.profile.bwGoal = bwGoalFrom({ bw: bwNow() || S.profile.bwStart, goal: S.profile.plan.goal, rate: S.profile.plan.rate || '0.5', span: S.profile.plan.span || '13' }); }
   S.profile.warm = WZ.warm; S.profile.mob = WZ.mob;
   if (!keepLegacy) { S.profile.rehaAreas = WZ.reha ? WZ.areas.slice() : []; S.profile.rehaLvl = WZ.lvl; if (WZ.reha && WZ.areas.includes('groin')) S.profile.copen = WZ.lvl >= 3 ? 2 : 1; }
   applyPlan(); persist('profile'); hideSheet(); dataChanged();
   if (WZ.sw) { rerender(); toast('Neuer Plan übernommen'); return; }
   toast('Dein Plan ist eingerichtet'); if (!S.profile.plan) setTimeout(openGoalAssistant, 450);
 }
+function bwSet(kg, health) {
+  const P = S.profile, w = num(kg);
+  if (w != null && w >= 30 && w <= 250 && w !== bwNow()) P.bw = (P.bw || []).filter(x => x.d !== today()).concat([Object.assign({ d: today(), kg: w, t: Date.now() }, health ? { src: 'health' } : {})]);   // src: Wert aus Health bleibt auf dem iPhone (PRV)
+  if (bwNow() != null) { if (P.bwStart == null) P.bwStart = num(bwNow()); if (P.plan && P.bwGoal == null) P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
+}
+/* ---------- Training um den Sport herum (Jonas 2026-12-26, Entwürfe 2a und 2b) ---------- */
+const AND = L => L.length > 1 ? L.slice(0, -1).join(', ') + ' und ' + L[L.length - 1] : L[0] || '';
+const NUMW = n => ['null', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs'][n] || String(n);
+const gameIn = (L, wd) => { for (let i = 1; i <= 7; i++) if ((L[(wd + i) % 7] || {}).game) return i; return 0; };
+// Wie gut passen diese Tage? Klein ist gut. Beine brauchen Abstand zum Sport, zwei Trainings hintereinander nur im Notfall
+function aroundCost(ds, L) {
+  const T = bkAround({ sport: L }, ds) || ds.map(() => 'full'); let c = 0;
+  ds.forEach((w, i) => {
+    const x = L[w], a = L[(w + 1) % 7] || {}, b = L[(w + 6) % 7] || {}, legs = T[i] !== 'upper'; if (x) c += x.game ? 12 : x.legs ? 10 : 6;
+    c += legs ? (a.game ? 8 : a.legs ? 1.5 : 0) + (b.game ? 6 : b.legs ? 1 : 0) : (a.game || b.game ? .5 : 0);
+    const j = ds.indexOf((w + 1) % 7); if (j >= 0) c += legs && T[j] !== 'upper' ? 3 : 1.5;
+  });
+  return c;
+}
+function aroundDays(n) {
+  const std = { 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 5, 6], 6: [1, 2, 3, 4, 5, 6] }[n] || [1, 3, 5], L = sportLoad(); if (!Object.keys(L).length) return std;
+  let best = std, bc = Infinity;
+  for (let m = 1; m < 128; m++) { const ds = WD_ORDER.filter((w, i) => m >> i & 1); if (ds.length !== std.length) continue; const c = aroundCost(ds, L) - ds.filter(w => std.includes(w)).length * .1; if (c < bc) { bc = c; best = ds; } }
+  return best;
+}
+function aroundNote(L, wd, title) {
+  const r = sportRole(L, wd); if (/Unterkörper|Ganzkörper/.test(title || '')) return '';
+  return r === 'pre' ? 'morgen ist Spiel' : r === 'post' ? 'Beine erholen sich vom Spiel' : r === 'same' ? 'heute ist Spiel' : '';
+}
+function aroundSay(ds) {
+  const L = sportLoad(), W = WD_ORDER.filter(w => L[w]), hit = W.filter(w => ds.includes(w)), names = [...new Set(W.flatMap(w => L[w].n))], marks = {};
+  W.forEach(w => { marks[w] = L[w].game ? 'Spiel' : L[w].n[0]; });
+  let head = '', why = '';
+  if (W.length && !hit.length) head = `${AND(W.map(w => WD[w]))} ${W.length > 1 ? 'bleiben' : 'bleibt'} für ${AND(names)} frei.`;
+  const T = bkAround({ sport: L }, ds), i = T ? T.findIndex(t => t !== 'upper') : -1;
+  if (hit.length) { const w = hit[0]; why = `Am ${WD[w]} ${L[w].game ? 'ist schon Spiel' : 'ist schon ' + L[w].n[0]}. Beides an einem Tag geht, ein anderer Tag ist besser.`; }
+  else if (T && i >= 0) { const g = gameIn(L, ds[i]); why = sportRole(L, ds[i]) ? 'Alle Tage liegen direkt am Spiel. Mit einem Tag dazwischen erholen sich deine Beine besser.' : `Am ${WD[ds[i]]} sind es noch ${NUMW(g)} Tage bis zum Spiel. Dort kommen ${T[i] === 'full' ? 'auch ' : ''}die Beine dran.`; }
+  return { head, why, marks };
+}
+const AROUND_NO = 'glowrep.around.no';   // „So lassen“ für genau diesen Stand
+// Passt ein später eingetragener Sport nicht zum Plan, schlägt celado Änderungen vor. Nichts ändert sich ohne Zustimmung
+window.GW_AROUND = {
+  find(all) {
+    const P = S.profile, L = sportLoad(), M = P.myPlan; if (!M || !M.days || !Object.keys(L).length || needsSetup()) return null;
+    const s0 = S.sessions[sidFor(today(), dayKeyFor(today()))]; if (s0 && s0.started && !s0.finished) return null;   // mitten im Training nichts verschieben
+    const D = Object.entries(M.days).filter(([, d]) => d.wd != null && (d.items || []).length).map(([k, d]) => ({ k, wd: d.wd, title: d.title || 'Training', items: d.items })); if (D.length < 2) return null;
+    const sig = JSON.stringify([WD_ORDER.map(w => L[w] ? [w, L[w].sp, L[w].game] : 0), D.map(d => [d.k, d.wd, d.title])]); if (!all && localStorage.getItem(AROUND_NO) === sig) return null;
+    const rows = [], wds = () => WD_ORDER.filter(w => D.some(d => d.wd === w)), busy = new Set(Object.keys(M.extra || {}).map(Number));
+    // 1. Training und anstrengender Sport am selben Tag: auf einen freien Tag
+    WD_ORDER.forEach(w => {
+      const d = D.find(x => x.wd === w); if (!d || !L[w] || !L[w].tire) return;
+      const other = wds().filter(x => x !== w), C = WD_ORDER.filter(x => !L[x] && !other.includes(x) && !busy.has(x)); if (!C.length) return;
+      const cost = x => aroundCost(WD_ORDER.filter(y => other.includes(y) || y === x), L), to = C.reduce((a, b) => cost(b) < cost(a) ? b : a); if (cost(to) >= cost(w)) return;
+      d.wd = to; rows.push({ t: `${WD[w]} wird ${WD[to]}`, s: `${WD[w]} ist schon ${L[w].game ? 'Spiel' : L[w].n[0]}` });
+    });
+    // 2. Beine mit Abstand zum Spiel
+    const share = d => { let n = 0, hit = 0; d.items.forEach(it => { if (it.type === 'cardio' || it.ex === 'copen') return; const m = musOf(it.ex), s = +it.sets || 0; n += s; if (m && m[0].some(k => END_LEGS.includes(k))) hit += s; }); return n ? hit / n : 0; };
+    const ds = wds(), T = bkAround({ sport: L }, ds);
+    if (T) {
+      const type = d => T[ds.indexOf(d.wd)], till = w => { const g = gameIn(L, w), n = NUMW(g); return `${n[0].toUpperCase() + n.slice(1)} Tage bis zum Spiel am ${WD[(w + g) % 7]}`; }, by = d => { const r = sportRole(L, d.wd); return r === 'pre' ? `${WD[(d.wd + 1) % 7]} ist Spiel` : r === 'post' ? 'Beine erholen sich vom Spiel' : 'Am selben Tag ist Spiel'; };
+      const bad = () => D.filter(d => type(d) === 'upper' && sportRole(L, d.wd) && share(d) >= .3), free = d => !sportRole(L, d.wd);
+      bad().filter(d => share(d) >= .6).forEach(d => {   // ganzer Beintag: mit einem Tag ohne Beine tauschen, die Übungen bleiben
+        const o = D.filter(x => free(x) && share(x) < .2).sort((a, b) => gameIn(L, b.wd) - gameIn(L, a.wd))[0]; if (!o) return; const w = d.wd; d.wd = o.wd; o.wd = w;
+        rows.push({ t: `${d.title} am ${WD[d.wd]}`, s: till(d.wd) }, { t: `${o.title} am ${WD[o.wd]}`, s: by(o) });
+      });
+      const B = bkBuild(Object.assign({}, P.bk || GW_BK.get(), { days: ds, split: 'auto', sport: L })), put = d => { const n = B.days.find(x => x.wd === d.wd); d.title = n.title; d.items = n.items.filter(it => EX[it.ex]).map(it => Object.assign({}, it)).concat(d.items.filter(it => it.ex === 'copen')); };
+      const ups = bad(); ups.forEach(put);
+      if (ups.length) D.filter(d => type(d) === 'lower' && share(d) < .6).forEach(d => { put(d); rows.push({ t: 'Beine am ' + WD[d.wd], s: till(d.wd) }); });
+      if (ups.length && !D.some(d => share(d) >= .3)) { const d = D.find(x => type(x) === 'full'); if (d) { put(d); rows.push({ t: 'Ganzkörper am ' + WD[d.wd], s: free(d) ? till(d.wd) : 'Einmal pro Woche sind die Beine dran' }); } }
+      ups.forEach(d => rows.push({ t: `${WD[d.wd]} Oberkörper`, s: by(d) }));
+    }
+    if (!rows.length) return null;
+    const W = WD_ORDER.filter(w => L[w]), first = W.find(w => L[w].game) ?? W.find(w => L[w].tire), n = rows.length;
+    return { sig, rows, say: `${L[first].n[0]} passt noch nicht zum Plan.`, sub: n === 1 ? 'celado würde eine Sache ändern.' : `celado würde ${NUMW(n)} Dinge ändern.`, days: D };
+  },
+  look(all) { try { const r = this.find(all); return r && { say: r.say, sub: r.sub, rows: r.rows }; } catch (e) { return null; } },
+  apply() {
+    const r = this.find(true); if (!r) return false; const P = S.profile, was = dclone(P.myPlan), q = P.quick && P.quick.d === JSON.stringify(was.days);
+    peEdit(M => { r.days.forEach(d => { M.days[d.k] = Object.assign({}, M.days[d.k], { wd: d.wd, title: d.title, items: d.items }); }); });
+    if (q) P.quick = Object.assign({}, P.quick, { d: JSON.stringify(P.myPlan.days) }); persist('profile'); hcClear(); dataChanged();
+    toast('Plan geändert', 'Rückgängig', () => { S.profile.myPlan = was; if (q) S.profile.quick = Object.assign({}, S.profile.quick, { d: JSON.stringify(was.days) }); const s = GW_AROUND.find(true); if (s) localStorage.setItem(AROUND_NO, s.sig); applyPlan(); persist('profile'); hcClear(); rerender(); dataChanged(); });
+    return true;
+  },
+  skip() { const r = this.find(true); if (r) localStorage.setItem(AROUND_NO, r.sig); return true; }
+};
 // Schneller Start (Jonas 2026-12-25, Paket B): drei Fragen, dann steht der Plan. Oberfläche: GlowrepQuickStart.swift.
 // Erfahrung und Gewicht fragt celado erst vor dem ersten Training, alles andere bleibt freiwillig.
 window.GW_QUICK = {
@@ -7252,30 +7353,62 @@ window.GW_QUICK = {
     wzSet(Object.assign({}, a, { exp: exp || 1 })); if (wzNoEq()) WZ.eq = ['bw'];
   },
   days: P => WD_ORDER.map(w => Object.entries(P.days).find(([, d]) => d.wd === w)).filter(Boolean).map(([k, d]) => ({ k, wd: d.wd, title: d.title, ex: d.items[0] ? d.items[0].ex : '', names: d.items.filter(it => EX[it.ex]).slice(0, 3).map(it => EX[it.ex].n.replace(/ \(.*\)$/, '')) })),
+  // Antwort auf „Machst du noch anderen Sport?“: [{ k: 'fussball', days: [{ wd: 0, game: true }] }], ersetzt alle festen Tage
+  sports(list) {
+    const old = sportStart(), sp = {}, acts = sportStop(actList(), a => a.sp !== 'andere'); let i = 0;
+    (list || []).forEach(x => {
+      if (!x || !SPORT_PICK.includes(x.k)) return; sp[x.k] = old[x.k] || SPORT_NEW(x.k);
+      (x.days || []).forEach(d => { if (d.wd >= 0 && d.wd <= 6) acts.push(Object.assign({ id: 'a' + Date.now().toString(36) + (i++).toString(36).padStart(3, '0'), sp: x.k, min: SPORT[x.k][3], int: d.game ? 3 : SPORT[x.k][4], wd: d.wd, from: today() }, d.game ? { game: 1 } : {})); });
+    });
+    sportSave(sp, acts); return true;
+  },
+  // Tage vorschlagen, die zum Sport passen, und erklären
+  suggest(n) { return GW_QUICK.explain(aroundDays(n)); },
+  explain(ds) { return Object.assign({ days: ds }, aroundSay(ds)); },
+  // Gewicht und Zielgewicht direkt nach der Einrichtung
+  weight(kg, to, health) { bwSet(kg, health); const g = num(to); if (g != null && g >= 30 && g <= 250) S.profile.bwGoal = g; persist('profile'); dataChanged(); return GW_QUICK.goal(); },
+  goal() {
+    const P = S.profile, p = P.plan || {}, kg = num(bwNow()), to = bwGoalVal(), lose = p.goal === 'fat' || p.goal === 'recomp'; if (!lose) return null;
+    const w = kg != null && to != null && to < kg ? Math.max(1, Math.round((kg - to) / (kg * (+p.rate || .5) / 100))) : null; return { kg, to, weeks: w, rate: +p.rate || .5 };
+  },
   save(a) {
     if (!a || !Array.isArray(a.days) || a.days.length < 2 || a.days.length > 6) return null;
-    const P = S.profile; GW_QUICK.use(a);
-    P.myPlan = wizPlan(); P.setup = 1; P.bk = wzAnswers(); const sp = bkSplit(P.bk); P.focus = sp === 'mix' ? 'ppl' : sp; P.exp = '1'; P.warm = WZ.warm; P.mob = WZ.mob;
-    P.plan = { goal: BK2GA[WZ.goal], span: '13', exp: '1', rate: '0.5', date: today() }; P.quick = { d: JSON.stringify(P.myPlan.days) };
+    const both = a.goal === 'both', P = S.profile, xp = +a.exp >= 1 && +a.exp <= 4 ? +a.exp : 0, e = GW_QUICK.xp(xp || 1); GW_QUICK.use(both ? Object.assign({}, a, { goal: 'muscle' }) : a, xp);
+    P.myPlan = wizPlan(); P.setup = 1; P.bk = wzAnswers(); const sp = bkSplit(P.bk); P.focus = sp === 'mix' ? 'ppl' : sp; P.exp = e; P.warm = WZ.warm; P.mob = WZ.mob;
+    P.plan = { goal: both ? 'recomp' : a.goal === 'fat' ? 'fat' : BK2GA[WZ.goal], span: '13', exp: e, rate: both ? '0.25' : '0.5', date: today() }; P.quick = Object.assign({ d: JSON.stringify(P.myPlan.days) }, xp ? { xp } : {});
+    if (bwNow() != null) { P.bwStart = num(bwNow()); P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
     applyPlan(); persist('profile'); rerender(); dataChanged();
     // Echte Dauer wie auf Home und im Plan, nicht die Wunschzeit: am Anfang sind es weniger Sätze
     const td = today(), dow = parseISO(td).getDay(), L = Object.entries(P.myPlan.days).map(([k, d]) => dayDur(k, addDays(td, (d.wd - dow + 7) % 7)).total / 60), real = L.length ? Math.max(5, Math.round(L.reduce((x, y) => x + y, 0) / L.length / 5) * 5) : WZ.min;
-    return { split: sp, min: real, want: WZ.min, days: GW_QUICK.days(P.myPlan) };
+    return { split: sp, min: real, want: WZ.min, days: GW_QUICK.days(P.myPlan), week: GW_QUICK.week(), say: GW_QUICK.say() };
   },
-  ask(key) { return !!(window.GLOWREP_SWIFTUI && S.profile.quick && key !== FREE && !Object.values(S.sessions).some(s => s && Object.values(s.ex || {}).some(x => (x || []).some(q => q && q.d)))); },
+  xp: v => ({ 1: '1', 2: '1', 3: '2', 4: '3' }[v] || '1'),
+  // Die Woche mit Training und Sport, so wie sie auf „Dein Plan steht“ zu sehen ist
+  week() {
+    const L = sportLoad(), td = today(), dow = parseISO(td).getDay(), D = GW_QUICK.days(S.profile.myPlan), out = [];
+    WD_ORDER.forEach(wd => {
+      D.filter(d => d.wd === wd).forEach(d => { const n = aroundNote(L, wd, d.title); out.push(Object.assign({}, d, { note: n, min: Math.round(dayDur(d.k, addDays(td, (wd - dow + 7) % 7)).total / 300) * 5 })); });
+      actList().filter(a => actWeekly(a) && a.wd === wd && !a.to && sportPlanned(a.sp, td)).forEach(a => out.push({ k: '', wd, sp: a.sp, title: a.game ? actName(a) + 'spiel' : actName(a), min: +a.min || 60 }));
+    });
+    return out;
+  },
+  say() {
+    const L = GW_QUICK.week(), O = n => ({ 1: 'einmal', 2: 'zweimal', 3: 'dreimal', 4: 'viermal', 5: 'fünfmal', 6: 'sechsmal', 7: 'siebenmal' }[n] || n + '-mal'), c = {};
+    L.filter(x => x.sp).forEach(x => { c[x.sp] = (c[x.sp] || 0) + 1; }); const K = Object.keys(c); if (!K.length) return '';
+    const s = [O(L.filter(x => x.k).length) + (WZ.place === 'gym' ? ' Studio' : ' Training')].concat(K.length > 2 ? [O(K.reduce((n, k) => n + c[k], 0)) + ' anderer Sport'] : K.map(k => O(c[k]) + ' ' + SPORT[k][1])).join(', '); return s[0].toUpperCase() + s.slice(1) + '.';
+  },
+  ask(key) { return !!(window.GLOWREP_SWIFTUI && S.profile.quick && !(S.profile.quick.xp && bwNow() != null) && key !== FREE && !Object.values(S.sessions).some(s => s && Object.values(s.ex || {}).some(x => (x || []).some(q => q && q.d)))); },
   // Antworten vor dem ersten Training. xp 1–4 wie in den Fragen, kg nur wenn angegeben. Ohne Angaben startet es ohne Vorschlag.
   first(xp, kg, health) {
     const P = S.profile, was = P.quick || {}, td0 = today(), s0 = S.sessions[sidFor(td0, dayKeyFor(td0))], mini = s0 && s0.mini ? { turn: s0.mini.turn, ease: !!(P.dayAdj || {}).ease } : null; let fit = false; delete P.quick;
     if (mini) GW_MINI.off();   // „Nur 10 Minuten“ danach neu setzen: Plan und Gewichte können sich hier ändern
     if (xp) {
-      const e = { 1: '1', 2: '1', 3: '2', 4: '3' }[xp] || '1'; P.exp = e; if (P.plan) P.plan = Object.assign({}, P.plan, { exp: e });
+      const e = GW_QUICK.xp(xp); P.exp = e; if (P.plan) P.plan = Object.assign({}, P.plan, { exp: e });
       // Nur ein noch unveränderter Plan passt sich der Erfahrung an, sonst bleiben eigene Änderungen
       if (P.bk && +xp !== +P.bk.exp && P.myPlan && was.d === JSON.stringify(P.myPlan.days)) { const start = P.myPlan.start; GW_QUICK.use(P.bk, xp); P.myPlan = Object.assign(wizPlan(), { start }); fit = JSON.stringify(P.myPlan.days) !== was.d; }
       if (P.bk) P.bk = Object.assign({}, P.bk, { exp: +xp });
     }
-    const w = num(kg);
-    if (w != null && w >= 30 && w <= 250 && w !== bwNow()) P.bw = (P.bw || []).filter(x => x.d !== today()).concat([Object.assign({ d: today(), kg: w, t: Date.now() }, health ? { src: 'health' } : {})]);   // src: Wert aus Health bleibt auf dem iPhone (PRV)
-    if (bwNow() != null) { if (P.bwStart == null) P.bwStart = num(bwNow()); if (P.plan && P.bwGoal == null) P.bwGoal = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); }
+    bwSet(kg, health);
     applyPlan(); persist('profile'); if (mini) GW_MINI.on(mini.ease, mini.turn); S.selDate = today(); liveStart(); dataChanged();
     if (fit) toast('Plan an deine Erfahrung angepasst');   // sonst stehen ohne Erklärung andere Übungen da (Test neuer Nutzer 2026-12-26)
     return true;
@@ -7761,13 +7894,22 @@ function sportSave(sp, acts) {
 }
 // Erste Änderung ohne Auswahl: Sportarten mit festen Tagen gelten als gewählt
 const sportStart = () => dclone(S.profile.sports || Object.fromEntries(SPORT_PICK.filter(k => sportDays(k).length).map(k => [k, {}])));
+// Übliche Sporttage der Woche: { Wochentag: { n: Namen, sp: Sportarten, legs: fordert die Beine, game: Spiel, tire: macht müde } }
+function sportLoad() {
+  const L = {}; actList().forEach(a => {
+    if (!actWeekly(a) || a.to && a.to < today() || !sportOn(a.sp) || !sportPlanned(a.sp, today())) return;
+    const x = L[a.wd] = L[a.wd] || { n: [], sp: [], legs: 0, game: 0, tire: 0 }, on = sportCounts(a.sp), M = END_MUS[a.sp] || {}, legs = on && END_LEGS.some(k => M[k] >= .7) && +a.min >= 45 && +a.int >= 2;
+    x.n.push(actName(a)); x.sp.push(a.sp); if (legs) x.legs = 1; if (legs && a.game) x.game = 1; if (on && Object.keys(M).length && +a.min >= 30) x.tire = 1;
+  });
+  return L;
+}
 window.GW_SPORTS = {
   on: sportOn,
   list() { return SPORT_PICK.filter(k => k in sportStart()); },
   get() {
     const P = sportStart();
     return { conf: !!S.profile.sports, all: SPORT_PICK.map(k => ({ k, n: SPORT[k][1] })), sel: this.list().map(k => ({ k, n: SPORT[k][1], s: P[k].s || null, plan: P[k].plan !== 0, leg: P[k].leg !== 0, mus: !!END_MUS[k], musN: Object.keys(END_MUS[k] || {}).map(m => END_NAME[m]),
-      days: sportDays(k).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd)).map(a => ({ id: a.id, wd: a.wd, min: +a.min || 60, int: +a.int || 1, t: calT('a:' + a.id) })) })) };
+      days: sportDays(k).sort((a, b) => WD_ORDER.indexOf(a.wd) - WD_ORDER.indexOf(b.wd)).map(a => ({ id: a.id, wd: a.wd, min: +a.min || 60, int: +a.int || 1, game: !!a.game, t: calT('a:' + a.id) })), play: END_PLAY.includes(k) })) };
   },
   choose(keys) {
     const old = sportStart(), sp = {}; (keys || []).forEach(k => { if (SPORT_PICK.includes(k)) sp[k] = old[k] || SPORT_NEW(k); });
@@ -7787,6 +7929,8 @@ window.GW_SPORTS = {
     sportSave(sp, L); return true;
   },
   tune(id, min, int) { sportSave(sportStart(), actList().map(a => a.id === id ? Object.assign({}, a, { min: clamp(Math.round(min), 5, 600), int: clamp(Math.round(int), 1, 3) }) : a)); return true; },
+  // „Sonntag ist ein Spiel“: am Tag davor und danach keine schweren Beine
+  game(id, on) { sportSave(sportStart(), actList().map(a => { if (a.id !== id) return a; const x = Object.assign({}, a, { int: on ? 3 : SPORT[a.sp][4] }); if (on) x.game = 1; else delete x.game; return x; })); return true; },
   season(k, a, b) { const sp = sportStart(); if (!sp[k]) return false; if (a >= 1 && a <= 12 && b >= 1 && b <= 12) sp[k].s = [a, b]; else delete sp[k].s; sportSave(sp); return true; },
   // Uhrzeit eines festen Tages, leer = keine. Sie steht dann auch auf Home, im Plan und im Kalender
   time(id, hm) { const c = S.profile.cal = Object.assign({}, S.profile.cal), t = c.t = Object.assign({}, c.t); if (/^\d\d:\d\d$/.test(hm || '')) t['a:' + id] = hm; else delete t['a:' + id]; persist('profile'); hcClear(); rerender(); return true; },
