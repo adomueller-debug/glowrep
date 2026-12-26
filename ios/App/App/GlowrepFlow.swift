@@ -350,6 +350,7 @@ struct DayAxis: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var column: CGFloat = 44
     @ScaledMetric(relativeTo: .body) private var head: CGFloat = 26
+    @ScaledMetric(relativeTo: .body) private var sign: CGFloat = 26   // Spalte der Zeichen wächst mit der Schrift
 
     private var large: Bool { typeSize >= .xxxLarge }   // Uhrzeit über dem Titel, sonst wird es zu eng
     private var inset: CGFloat { large ? 0 : column + 10 }
@@ -366,7 +367,7 @@ struct DayAxis: View {
                         // Strich bis zur Mitte des nächsten Zeichens, das deckend darüber liegt
                         if !last {
                             Rectangle().fill(i < now ? Glow.ink : HomeTile.track).frame(width: 2)
-                                .padding(.top, head / 2).padding(.bottom, -head / 2).padding(.leading, inset + 12)
+                                .padding(.top, head / 2).padding(.bottom, -head / 2).padding(.leading, inset + sign / 2 - 1)
                         }
                     }
             }
@@ -391,7 +392,7 @@ struct DayAxis: View {
                     .accessibilityHint(hint(x))
                     .accessibilityAddTraits(.isButton)
             }
-            trailing(x).padding(.leading, large ? 36 : 0)
+            trailing(x).padding(.leading, large ? sign + 10 : 0)
         }
     }
 
@@ -402,7 +403,7 @@ struct DayAxis: View {
                     .foregroundStyle(x.what == .now ? Glow.ink : Color.secondary).fixedSize()
                     .frame(width: column, height: head, alignment: .trailing)
             }
-            mark(x).frame(width: 26, height: head)
+            mark(x).frame(width: sign, height: head)
             VStack(alignment: .leading, spacing: 1) {
                 if large, let m = x.minute { Text(DayOrder.clock(m)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary) }
                 Text(x.title).font(.body.weight(.semibold)).foregroundStyle(x.what == .now ? Glow.ink : Color.primary).frame(minHeight: head)
@@ -424,11 +425,11 @@ struct DayAxis: View {
                 .background { Circle().fill(HomeTile.button).frame(width: 24, height: 24) }
         case .bed:
             Image(systemName: "moon").font(.body).foregroundStyle(Glow.ink)
-                .background { Circle().fill(HomeTile.card).frame(width: 26, height: 26) }
+                .background { Circle().fill(HomeTile.card).frame(width: sign * 0.85, height: sign * 0.85) }
         default:
             if x.done {
                 Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink)
-                    .background { Circle().fill(HomeTile.card).frame(width: 22, height: 22) }
+                    .background { Circle().fill(HomeTile.card).frame(width: sign * 0.85, height: sign * 0.85) }
             } else {
                 Circle().strokeBorder(Glow.ink, lineWidth: 2.5).frame(width: 13, height: 13)
                     .background { Circle().fill(HomeTile.card) }
