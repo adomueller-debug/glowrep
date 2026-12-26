@@ -1245,7 +1245,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
     GB.booting = false;
     const g = $('#gate'); g.hidden = false; document.body.classList.add('gated');
     if (mode === 'start') { // iPhone-App ohne Anmeldung (Jonas 2026-12-25: Konto freiwillig)
-      g.innerHTML = `<div class="gate-in"><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">Ohne Anmeldung. Alles bleibt auf dem iPhone.</p><button class="btn pri" id="gbGuest" type="button">Loslegen</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" data-gm="login">Ich habe schon ein Konto</button><button type="button" id="gbPrivacy">Datenschutz</button></div></div>`;
+      g.innerHTML = `<div class="gate-in"><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">Ohne Anmeldung. Alles bleibt auf dem iPhone.</p><button class="btn pri" id="gbGuest" type="button">Loslegen</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" data-gm="login">Konto anlegen oder anmelden</button><button type="button" id="gbPrivacy">Datenschutz</button></div></div>`;
       return;
     }
     if (mode === 'code') {
@@ -1263,7 +1263,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
       <button class="btn pri" type="submit">${forgot ? 'Link senden' : reg ? 'Konto anlegen' : 'Anmelden'}</button>
       <div class="gate-msg" id="gMsg">${note || ''}</div>
-      <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' + (reg ? '<button type="button" id="gbPrivacy">Datenschutzerklärung</button>' : '') : (native() ? '<button type="button" data-gm="start">Ohne Konto starten</button>' : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button>') + '<button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
+      <div class="gate-links">${reg || forgot ? '<button type="button" data-gm="login">Ich habe schon ein Konto</button>' + (reg ? '<button type="button" id="gbPrivacy">Datenschutzerklärung</button>' : '') : '<button type="button" data-gm="register">Neu hier? Konto anlegen</button>' + (native() ? '<button type="button" data-gm="start">Ohne Konto starten</button>' : '') + '<button type="button" data-gm="forgot">Passwort vergessen</button>'}</div></form>`;
   }
   const LOGO = '<img src="icon-192.png" alt="" width="72" height="72">';
   function closeGate() { GB.booting = false; const g = $('#gate'); g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated'); }
