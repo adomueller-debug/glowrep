@@ -223,8 +223,6 @@ struct MainTabs: View {
             Color.clear.sheet(isPresented: $askOpen, onDismiss: { askPreset = nil }) {
                 AskSheet(tab: engine.shown, preset: askPreset)
                     .environmentObject(engine)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
             }
         }
         .background {

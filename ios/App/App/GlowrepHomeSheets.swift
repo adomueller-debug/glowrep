@@ -225,8 +225,8 @@ struct NowAdjustSheet: View {
                         timePick.id("zeit").transition(.opacity)
                     }
                     HomeTileRow {
-                        tile("Lieber Sport", "Zählt für heute mit", .object("sport_joggen")) {
-                            later { engine.js("(function(){try{S.selDate=today();openAct(null,'day');}catch(e){}})()") }
+                        tile("Lieber Sport", "Statt Training", .object("sport_joggen")) {
+                            later { engine.js("(function(){try{S.selDate=today();openAct(null,'day',true);}catch(e){}})()") }
                         }
                         tile("Es tut etwas weh", "Übungen tauschen", .object("sport_yoga")) { later { CeladoRoute.shared.go(.pain) } }
                     }

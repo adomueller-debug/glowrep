@@ -24,9 +24,46 @@ final class GlowrepHealth {
     // Zeigt Apples Health-Freigabe-Fenster (nur beim ersten Mal, danach in der Health-App änderbar)
     func requestAccess() async throws -> [String: Any] {
         guard available else { return status() }
-        try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), bodyMass],
-                                             read: [bodyMass, HKObjectType.workoutType()])
+        try await requestAll()
         return status()
+    }
+
+    // Eine Abfrage für alles. Vorher fragten Trainings, Puls und Tagesform getrennt, das Apple-Fenster kam dreimal (Nachttest 2026-12-26).
+    // Jede Stelle, die Health braucht, ruft das hier auf; schon Beantwortetes zeigt iOS nicht noch einmal.
+    func requestAll() async throws {
+        guard available else { return }
+        try await store.requestAuthorization(toShare: Self.shareTypes, read: Self.readTypes)
+        UserDefaults.standard.set(true, forKey: Self.askedKey)
+    }
+
+    // Gibt es noch etwas, das nicht beantwortet ist? Sonst zeigt Apple kein Fenster mehr.
+    func hasOpenRequests() async -> Bool {
+        guard available else { return false }
+        return (try? await store.statusForAuthorizationRequest(toShare: Self.shareTypes, read: Self.readTypes)) == .shouldRequest
+    }
+
+    static let askedKey = "glowrep.coach.asked.v2"   // v2: Sauerstoffsättigung dazu, fragt einmal neu
+    static var shareTypes: Set<HKSampleType> { [HKObjectType.workoutType(), HKQuantityType(.bodyMass)] }
+    static var readTypes: Set<HKObjectType> {
+        var s: Set<HKObjectType> = [
+            HKCategoryType(.sleepAnalysis),
+            HKQuantityType(.heartRateVariabilitySDNN),
+            HKQuantityType(.restingHeartRate),
+            HKQuantityType(.heartRate),
+            HKQuantityType(.respiratoryRate),
+            HKQuantityType(.oxygenSaturation),
+            HKQuantityType(.stepCount),
+            HKQuantityType(.activeEnergyBurned),
+            HKQuantityType(.appleSleepingWristTemperature),
+            HKQuantityType(.bodyMass),
+            HKQuantityType(.height),
+            HKQuantityType(.vo2Max),
+            HKObjectType.workoutType()
+        ]
+        s.formUnion(SportStore.readTypes)
+        if let dob = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) { s.insert(dob) }
+        if let sex = HKObjectType.characteristicType(forIdentifier: .biologicalSex) { s.insert(sex) }
+        return s
     }
 
     // Krafttraining als Workout speichern. id verhindert doppelte Einträge.

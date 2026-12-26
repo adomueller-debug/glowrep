@@ -57,6 +57,10 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 ## Inhalt und Zahlen
 
+- **Aussagen ohne Grundlage in der ersten Woche** (2026-12-26): „0 Trainings“ trotz Training (gezählt wurde höchstens das Wochensoll, in der Startwoche 0), „So stark wie vor einem Monat“ am ersten Tag, Tage vor dem Plan als verpasst. Neue Sätze und Zahlen immer mit einem Konto prüfen, das einen Tag alt ist.
+- **„Sonntag ist frei“ am Spieltag** (2026-12-26): Verschieben sah nur Trainings. Ob ein Tag frei ist, entscheidet `key` und `acts` zusammen.
+- **Geplantes als erledigt genannt** (2026-12-26): Das Modell von Apple las einen Eintrag ohne „erledigt“ als gemacht. Tatsachen fest beantworten (`askDays`), dem Modell den Zustand immer ausdrücklich nennen.
+- **Health fragte dreimal** (2026-12-26): drei Stellen mit eigenen Listen. Eine Erlaubnis hat eine Stelle.
 - **Fremde Daten im neuen Konto** (1, 110, 118): fester Name, Startplan und Supplements als Rückfall. Nie persönliche Standardwerte, auch nicht vor dem ersten Sync.
 - **Ansicht zeigt alten Stand** (110, 124): nach Änderungen `dataChanged` melden und bei `engine.dataRev` neu laden.
 - **Beendetes Training auf Home erst nach Neustart abgehakt** (Jonas 2026-12-25): `persist('session')` meldete nichts, Home lud nur beim Schließen eines Blatts (`engine.sheet == nil`). Ein Tab, den man nicht sieht, wird nicht neu berechnet: Geht das Blatt dort auf und wieder zu, ist der Wert am Ende gleich und `onChange` feuert nie. Regel: auf Zähler hören, die nur steigen (`dataRev`), nie auf Zustände, die zurückspringen. `persist` meldet jetzt Start, ersten Satz, Ende und Löschen selbst (`dayMoved`), und Home lädt bei jedem Besuch frisch.
@@ -118,6 +122,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Erst schreiben, dann löschen** (217): gilt für Werte in Apple Health.
 - **Workout nach Absturz** (217): auf der Uhr wiederherstellen, nicht verwerfen.
 
+- **Krank löschte den geplanten Urlaub** (2026-12-26): Es gab Platz für genau eine Ausnahme, `start()` räumte die alte ohne Hinweis weg. Bevor etwas ersetzt wird: behalten oder vorher sagen, was wegfällt.
 - **Lesefehler nie als „leer“ behandeln** (2026-12-25): Solange das iPhone nach dem Neustart gesperrt ist, sind Dateien nicht lesbar. `GlowrepStore.load` wirft dann, index.html wartet und fragt noch einmal. Wer stattdessen leer startet, überschreibt alle Trainings.
 
 ## Start und Voreinstellungen

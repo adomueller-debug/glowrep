@@ -71,6 +71,7 @@ struct PhaseState: Equatable {
     var days: [PhaseDay] = []
     var order = "null"       // Reihenfolge des Tages als JS: null (nichts gewählt), 'any' (egal) oder Liste
     var hard = true           // nach einem harten Tag kürzer vorschlagen
+    var later = ""            // „Urlaub ab Samstag, 2. Januar“: wartet, bis diese Ausnahme vorbei ist
 
     init?(_ v: Any?) {
         guard let o = v as? [String: Any], let k = o["kind"] as? String else { return nil }
@@ -78,7 +79,7 @@ struct PhaseState: Equatable {
         func s(_ x: String) -> String { o[x] as? String ?? "" }
         kind = k
         active = o["active"] as? Bool ?? false
-        label = s("label"); until = s("until"); next = s("next"); from = s("from"); to = s("to")
+        label = s("label"); until = s("until"); next = s("next"); from = s("from"); to = s("to"); later = s("later")
         left = n("left"); train = n("train"); min = n("min")
         reha = o["reha"] as? Bool ?? false
         rest = o["rest"] as? Bool ?? false
@@ -136,7 +137,8 @@ struct PhaseSheet: View {
     @State private var days: [PhaseDay] = []
     @State private var next = ""
     @State private var why = ""
-    @State private var replaces: String?   // andere Ausnahme, die beim Übernehmen wegfällt
+    @State private var lost = ""           // andere Ausnahme, die beim Übernehmen wegfällt
+    @State private var keep = ""           // andere Ausnahme, die bleibt: „Urlaub ab Samstag, 2. Januar“
     @State private var ready = false
     @AppStorage(NowNotes.backKey) private var remind = true
     @State private var busy = false
@@ -344,8 +346,9 @@ struct PhaseSheet: View {
                 .padding(.vertical, 6)
                 .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 SmallPrint("Dein Plan läuft ab \(next) weiter. Deine Serie bleibt.")
-                if let r = replaces {
-                    Label("Es geht nur eine Ausnahme zur Zeit. „\(r)“ fällt damit weg.", systemImage: "exclamationmark.triangle")
+                if !keep.isEmpty { SmallPrint("„\(keep)“ bleibt eingetragen.") }
+                if !lost.isEmpty {
+                    Label("Das überschneidet sich. „\(lost)“ fällt damit weg.", systemImage: "exclamationmark.triangle")
                         .font(.subheadline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -387,6 +390,12 @@ struct PhaseSheet: View {
     private func choose(_ k: String) {
         guard k != picked else { return }
         picked = k
+        // Krank ist man jetzt: Zeitraum und Sportart eines geplanten Urlaubs passen dann nicht mehr
+        if ["krank", "verletzt"].contains(k) {
+            from = Calendar.current.startOfDay(for: Date())
+            datesTouched = false
+        }
+        if ["krank", "verletzt", "auszeit"].contains(k) { sport = "" }
         Task { await defaults(k) }
     }
 
@@ -432,7 +441,6 @@ struct PhaseSheet: View {
                 if let p = plain.first(where: { $0.id == d.id }), p.what != d.what { edits[d.id] = d.what }
             }
         } else {
-            replaces = old?.label
             picked = kind ?? "urlaub"
             if kind != nil { step = 1 }
             await defaults(picked)
@@ -447,15 +455,15 @@ struct PhaseSheet: View {
         return "{kind:\(jsString(i.kind)),from:\(jsString(i.from)),to:\(jsString(i.to)),train:\(i.train),min:\(i.min),reha:\(i.reha),sp:\(sp),flow:\(flow),hard:\(hard),days:{\(e)}}"
     }
 
-    private func fetch(_ i: Input) async -> (days: [PhaseDay], next: String, why: String) {
-        guard let o = await engine.json("GW_PHASE.preview(\(Self.js(i)))") as? [String: Any] else { return ([], "", "") }
-        return ((o["days"] as? [[String: Any]] ?? []).compactMap { PhaseDay($0) }, o["next"] as? String ?? "", o["why"] as? String ?? "")
+    private func fetch(_ i: Input) async -> (days: [PhaseDay], next: String, why: String, keep: String, lost: String) {
+        guard let o = await engine.json("GW_PHASE.preview(\(Self.js(i)))") as? [String: Any] else { return ([], "", "", "", "") }
+        return ((o["days"] as? [[String: Any]] ?? []).compactMap { PhaseDay($0) }, o["next"] as? String ?? "", o["why"] as? String ?? "", o["keep"] as? String ?? "", o["lost"] as? String ?? "")
     }
 
     private func preview() async {
         let r = await fetch(input)
         guard !Task.isCancelled else { return }
-        withAnimation(.snappy(duration: 0.2)) { days = r.days; next = r.next; why = r.why }
+        withAnimation(.snappy(duration: 0.2)) { days = r.days; next = r.next; why = r.why; keep = r.keep; lost = r.lost }
     }
 
     private func apply(_ flow: String) async {
@@ -539,6 +547,9 @@ struct PhaseCard: View {
                     Text(s.active ? s.until : "\(s.label) geplant").font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(s.active ? s.program : "\(PhaseSheet.short(s.from)) bis \(PhaseSheet.short(s.to))\n\(s.program)")
                         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if !s.later.isEmpty {
+                        Text("Danach \(s.later)").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }

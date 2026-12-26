@@ -1248,15 +1248,15 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       return;
     }
     if (mode === 'code') {
-      g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Einladungscode</h1><p class="cap">celado ist gerade nur auf Einladung offen. Gib den Code ein, den du bekommen hast.</p><input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required><button class="btn pri" type="submit">Freischalten</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" id="gbLogout">Abmelden</button></div></form>`;
+      g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>Einladungscode</h1><p class="cap">celado ist gerade nur auf Einladung offen. Gib den Code ein, den du bekommen hast.</p><input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required><button class="btn pri" type="submit">Freischalten</button><div class="gate-msg" id="gMsg">${note || ''}</div><div class="gate-links"><button type="button" id="gbLogout">Abmelden</button></div></form>`;
       return;
     }
     if (mode === 'newpw') {
-      g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>Neues Passwort</h1><input class="inp" id="gPw" type="password" autocomplete="new-password" placeholder="Neues Passwort (mind. 6 Zeichen)" required minlength="6"><button class="btn pri" type="submit">Speichern</button><div class="gate-msg" id="gMsg">${note || ''}</div></form>`;
+      g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>Neues Passwort</h1><input class="inp" id="gPw" type="password" autocomplete="new-password" placeholder="Neues Passwort (mind. 6 Zeichen)" required minlength="6"><button class="btn pri" type="submit">Speichern</button><div class="gate-msg" id="gMsg">${note || ''}</div></form>`;
       return;
     }
     const reg = mode === 'register', forgot = mode === 'forgot';
-    g.innerHTML = `<form class="gate-in" id="gateForm"><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training festzuhalten.'}</p>
+    g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training festzuhalten.'}</p>
       <input class="inp" id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="E-Mail" required value="${(window.__gbMail || '').replace(/"/g, '')}">
       ${forgot ? '' : `<input class="inp" id="gPw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Passwort${reg ? ' (mind. 6 Zeichen)' : ''}" required minlength="6">`}
       ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
@@ -1288,6 +1288,8 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
     if (e.target.id !== 'gateForm') return; e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]'), msg = $('#gMsg');
     const mail = ($('#gMail') || {}).value, pw = ($('#gPw') || {}).value, code = (($('#gCode') || {}).value || '').trim();
+    const miss = mail != null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.trim()) ? (mail.trim() ? 'Diese E-Mail sieht nicht richtig aus. Prüf bitte, ob alles stimmt.' : 'Bitte gib deine E-Mail ein.') : pw != null && !pw ? 'Bitte gib dein Passwort ein.' : pw != null && pw.length < 6 ? 'Das Passwort hat mindestens 6 Zeichen.' : $('#gCode') && !code ? 'Bitte gib den Code ein.' : '';
+    if (miss) { msg.textContent = miss; return; }
     btn.disabled = true; msg.textContent = '';
     try {
       if (mode === 'code') { const ok = await rpc('glowrep_redeem', { c: code }, await token()); if (ok === false) throw Object.assign(new Error('invite'), { code: 'invite' }); location.reload(); return; }
@@ -2732,6 +2734,37 @@ function askLog(from, to, cat, name) {
   const say = 'Zuletzt' + what + ' am ' + askD(last.d) + ' (' + last.n + '). ' + span.charAt(0).toUpperCase() + span.slice(1) + ' ' + (rows.length === 1 ? 'ein Training.' : rows.length + ' Trainings.');
   return { say, text: rows.length + ' Trainings' + what + ' ' + span + ' (' + f + ' bis ' + t + '). ' + rows.slice(-10).map(r => r.d + ' ' + r.n + ': ' + r.ex.join(', ')).join('; ') };
 }
+// Fragen nach einem Tag („Was steht morgen an?“, „Habe ich am Mittwoch trainiert?“) beantwortet celado selbst aus Plan und
+// Tagebuch: Apples Modell machte aus einem geplanten Training ein erledigtes (Nachttest 2026-12-26). null = keine solche Frage
+function askDays(q) {
+  const s = ' ' + normQ(q).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ') + ' ', td = today(), has = r => r.test(s);
+  if (has(/ (wie viel|wieviel|wie viele|wie lange|wie oft|wie schwer|warum|wieso|soll|sollte|kann|darf|gewicht|kg|puls|schlaf|geschlafen|erholung|belastung|rekord|bestwert|woche|monat|jahr|seit) /)) return null;
+  const and = L => L.length > 1 ? L.slice(0, -1).join(', ') + ' und ' + L[L.length - 1] : L[0], cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  const rel = d => { const n = Math.round((parseISO(d) - parseISO(td)) / 864e5); return { '-2': 'vorgestern', '-1': 'gestern', 0: 'heute', 1: 'morgen', 2: 'übermorgen' }[n] || 'am ' + longDate(d); };
+  const lv = liveSid(), ran = d => Object.entries(S.sessions).filter(([id, x]) => id !== lv && x && x.date === d && (x.yoga || Object.keys(x.ex || {}).some(e => doneSets(x, e).length))).map(([, x]) => x.yoga ? 'Yoga' : isTrainKey(x.day) ? dayName(x.day, d) : 'Training');
+  const did = d => ran(d).concat(actsFor(d).filter(a => actDone(d, a.id)).map(actName));
+  const plan = d => { const k = dayKeyFor(d); return (isTrainKey(k) && (k === 'Y' || !phaseOn(d) || dayTrains(d)) ? [dayName(k, d)] : []).concat(actsFor(d).map(actName)); };
+  if (has(/ (nachste|nachstes|nachsten) (training|einheit) /) || has(/ wann (trainiere|muss|ist) .*(wieder|nachste)/) && has(/ (training|trainiere|trainieren) /)) {
+    for (let i = 0; i <= 21; i++) { const d = addDays(td, i); if (!dayTrains(d) || dayLogged(d)) continue; return { text: '', say: `Dein nächstes Training ist ${rel(d)}: ${dayName(dayKeyFor(d), d)}.` }; }
+    return { text: '', say: 'In den nächsten drei Wochen steht kein Training im Plan.' };
+  }
+  const past = has(/ (hab|habe|hatte|war|gemacht|trainiert|erledigt) /) && !has(/ (steht|geplant) /), ask = past || has(/ (steht|geplant|ansteht|dran|ruhetag|trainiere ich|muss ich|habe ich .*(frei|training)|(was|welches|welcher) .*(mache ich|training)) /);
+  let d = has(/ vorgestern /) ? addDays(td, -2) : has(/ gestern /) ? addDays(td, -1) : has(/ ubermorgen /) ? addDays(td, 2) : has(/ morgen /) ? addDays(td, 1) : has(/ heute /) ? td : null;
+  if (!d) { const w = WD.findIndex(x => has(new RegExp(' ' + normQ(x) + 's? '))); if (w >= 0) { const t = parseISO(td).getDay(); d = past || has(/ letzten? /) ? addDays(td, -((t - w + 7) % 7 || (has(/ letzten? /) ? 7 : 0))) : addDays(td, (w - t + 7) % 7 || (has(/ nachsten? /) ? 7 : 0)); } }
+  if (!d || !ask) return null;
+  // Eine bestimmte Übung, ein Muskel oder „statt“: das ist eine andere Frage
+  if (has(/ (weh|schmerz\w*|gegen|lieber|mir|nur|statt|verschieb\w*|tausch\w*|andern|andere\w*|ubung\w*|beine?|brust|rucken|schultern?|arme?|bauch|bizeps|trizeps|po) /) || past && !has(/ (hab|habe|hatte|war) ich /)) return null;
+  const L = did(d), P = plan(d), R = cap(rel(d));
+  if (d < td || past && d === td) {
+    if (L.length) return { text: '', say: `${R} hast du ${and(L)} gemacht.` + (P.filter(x => !L.includes(x)).length ? ` ${and(P.filter(x => !L.includes(x)))} stand im Plan, ist aber nicht eingetragen.` : '') };
+    return { text: '', say: `${R} ist nichts eingetragen.` + (P.length && d >= planFrom() ? ` Im Plan ${P.length === 1 ? 'stand' : 'standen'} ${and(P)}.` : '') };
+  }
+  const open = P.filter(x => !L.includes(x));
+  if (!P.length) return { text: '', say: L.length ? `${R} hast du ${and(L)} schon gemacht.` : `${R} hast du frei.` };
+  if (!open.length) return { text: '', say: `${R} ist alles geschafft: ${and(L)}.` };
+  const t = isTrainKey(dayKeyFor(d)) && !dayLogged(d) && !phaseOn(d) ? (S.profile.ovt || {})[d] || calT('k:' + dayKeyFor(d)) : null;
+  return { text: '', say: `${R} ${open.length === 1 ? 'steht' : 'stehen'} ${and(open)} im Plan${t ? ', das Training um ' + t + ' Uhr' : ''}.` + (L.length ? ` ${and(L)} hast du schon gemacht.` : '') };
+}
 // Vorschläge aus den eigenen Daten, passend zum Tab, auf dem „Frag celado“ geöffnet wurde
 function askIdeas(tab) {
   const cnt = {};
@@ -3708,7 +3741,8 @@ window.GW_FIT = function (dt) {
       return { mus, gear: n > 0 && w * 2 >= n }; };
     const clock = (k, d) => { const we = [0, 6].includes(parseISO(d).getDay()), own = window.calT && calT('k:' + k), cal = S.profile.cal || {};
       return (S.profile.ovt || {})[d] || own || cal[we ? 'we' : 'wk'] || null; }; // nur selbst gewählte Uhrzeiten
-    const o = { date: dt, today: dt === today(), past: dt < today(), setup: needsSetup() };
+    // before: Da gab es diesen Plan noch nicht. did: gemachter Sport an diesem Tag
+    const o = { date: dt, today: dt === today(), past: dt < today(), setup: needsSetup(), before: dt < today() && dt < planFrom(), did: actsFor(dt).filter(a => actDone(dt, a.id)).map(actName) };
     const ran = x => x && x.day in DAYS && Object.keys(x.ex || {}).some(e => doneSets(x, e).length);
     if (D) {
       const its = items(key, dt, s), work = its.filter(i => i.type !== 'cardio' && i.ex !== 'copen');
@@ -7720,6 +7754,7 @@ function actsFor(dt) {
 }
 const actName = a => a.sp === 'andere' ? (a.n || 'Aktivität') : SPORT[a.sp][1];
 const actIc = a => SPORT[a.sp][2];
+const actLabel = a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '');   // „Fußball 18:30“
 const actDur = a => fmtMin((+a.min || 0) * 60);
 // Aufgezeichneter Sport hakt Geplantes ab. Der Haken kommt aus Apple Health und bleibt deshalb auf dem iPhone
 // (localStorage), nicht in S.profile. on = von selbst abgehakt, off = vom Nutzer weggenommen: bleibt weg.
@@ -7779,9 +7814,10 @@ function dayDelBtn(key) { return `<button class="btn ghost bad-t" id="dayDel">${
 
 /* sheet: add / edit an activity */
 const AS = {};
-function openAct(id, mode) {
+// inst: „Lieber Sport“, die Sportart ersetzt das Training dieses Tages
+function openAct(id, mode, inst) {
   const a = id && actList().find(x => x.id === id), d = curDate();
-  Object.assign(AS, { mode: mode || 'day', id: a ? a.id : null, date: d, sp: a ? a.sp : null, n: a ? a.n || '' : '', min: a ? +a.min : 60, int: a ? +a.int : 2, wk: a ? actWeekly(a) : mode === 'plan', wd: a && actWeekly(a) ? a.wd : mode === 'plan' ? 2 : parseISO(d).getDay(), touched: !!a, del: false, t: a ? calT('a:' + a.id) : null });
+  Object.assign(AS, { mode: mode || 'day', id: a ? a.id : null, date: d, sp: a ? a.sp : null, n: a ? a.n || '' : '', min: a ? +a.min : 60, int: a ? +a.int : 2, wk: a ? actWeekly(a) : mode === 'plan', wd: a && actWeekly(a) ? a.wd : mode === 'plan' ? 2 : parseISO(d).getDay(), touched: !!a, del: false, t: a ? calT('a:' + a.id) : null, inst: !!inst && dayKeyFor(d) in DAYS && !phaseOn(d) && !phaseWork(d) });
   SH.warm = null; SH.idx = null; SH.pick = false; stopAnim(); renderAct(); showSheet();
 }
 function renderAct() {
@@ -7791,7 +7827,7 @@ function renderAct() {
     h += `<h1 class="ex-name">${esc(actName(a))} entfernen?</h1><p class="cap" style="font-size:15px;margin:0 0 14px">Das ist ein fester Termin jede Woche am ${WD[a.wd]}.</p><div class="opts"><button class="btn danger" id="asDelDay">Nur am ${esc(shortDate(a.date))} entfernen</button><button class="btn danger" id="asDelAll">Jede Woche entfernen</button></div>`;
     $('#sheetIn').innerHTML = h; $('#shBotIn').innerHTML = `<span></span><button class="btn sec" id="asDelNo">Abbrechen</button>`; $('#shBotIn').style.gridTemplateColumns = '0 1fr'; return;
   }
-  h += `<h1 class="ex-name">${a.id ? 'Sportart bearbeiten' : 'Was machst du?'}</h1><div class="sp-grid" role="group" aria-label="Sportart">${SPORTS.map(([k, n, ic]) => `<button class="sp" data-asp="${k}" aria-pressed="${a.sp === k}"><span aria-hidden="true">${ic}</span><b>${n}</b></button>`).join('')}</div>`;
+  h += `<h1 class="ex-name">${a.id ? 'Sportart bearbeiten' : 'Was machst du?'}</h1>${a.inst ? `<p class="cap">Das ersetzt heute „${esc(dayName(dayKeyFor(a.date), a.date))}“, dein Plan bleibt.</p>` : ''}<div class="sp-grid" role="group" aria-label="Sportart">${SPORTS.map(([k, n, ic]) => `<button class="sp" data-asp="${k}" aria-pressed="${a.sp === k}"><span aria-hidden="true">${ic}</span><b>${n}</b></button>`).join('')}</div>`;
   if (a.sp === 'andere') h += `<input class="inp as-name" id="asName" placeholder="Welche Sportart? Z. B. Surfen" maxlength="30" value="${esc(a.n)}" autocomplete="off">`;
   h += `<div class="as-sec"><div class="as-h">Dauer</div><div class="card as-dur"><button class="icon-btn" data-adur="-15" aria-label="15 Minuten weniger">−</button><b class="num">${fmtMin(a.min * 60)}</b><button class="icon-btn" data-adur="15" aria-label="15 Minuten mehr">+</button></div><div class="as-q">${[30, 45, 60, 90, 120].map(m => `<button class="chip-t" data-amin="${m}" aria-pressed="${a.min === m}">${durTxt(m)}</button>`).join('')}</div></div>`;
   { const T = calTimes(), wd = a.mode === 'plan' || a.wk ? a.wd : parseISO(a.date).getDay(), hm = a.t || (wd === 0 || wd === 6 ? T.we : T.wk);
@@ -7827,6 +7863,15 @@ function saveAct() {
   else { Object.assign(old, base); if (old.sp !== 'andere') delete old.n; }
   if (a.t) { const c = S.profile.cal = Object.assign({}, S.profile.cal); c.t = Object.assign({}, c.t, { ['a:' + tid]: a.t }); }
   if (S.profile.sports && (a.wk || a.mode === 'plan') && a.sp !== 'andere' && !sportSet(a.sp)) S.profile.sports = Object.assign({}, S.profile.sports, { [a.sp]: {} });
+  // Nachgetragen heißt gemacht. Aus „jede Woche“ wird ein einzelner Tag: Der Haken zieht mit um
+  if (a.mode !== 'plan' && (!old ? dt < today() : tid !== old.id && actDone(dt, old.id)) && !actDone(dt, tid)) actToggle(dt, tid);
+  if (a.inst && !old) {
+    const k = dayKeyFor(dt), back = GW_PLAN._skip(dt);
+    if (back) {
+      hideSheet(); actsSave(L);
+      toast(`${a.sp === 'andere' ? a.n : SPORT[a.sp][1]} statt ${dayName(k)}`, 'Rückgängig', () => { back(); actsSave(actList().filter(x => x.id !== tid)); }); return;
+    }
+  }
   hideSheet(); actsSave(L, a.id ? 'Gespeichert' : `${a.sp === 'andere' ? a.n : SPORT[a.sp][1]} eingetragen${a.wk || a.mode === 'plan' ? ', jede Woche' : ''}`);
 }
 function delAct(scope) {
@@ -7992,13 +8037,14 @@ window.GW_PLAN = {
   },
   _day(dt, k, td, p) { const tr = isTrainKey(k);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k, dt) : '', n: tr && k !== 'Y' ? dayItems(k, dt).length : 0,
-        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(a => actName(a) + (calT('a:' + a.id) ? ' ' + calT('a:' + a.id) : '')), sp: (actsFor(dt)[0] || {}).sp || null };
+        min: tr ? dayMin(k, dt) : 0, time: tr ? dayTime(dt, k) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actLabel), sp: (actsFor(dt)[0] || {}).sp || null };
   },
   // fester Wochenplan (jede Woche)
   base() {
     const T = calTimes();
     return WD_ORDER.map(wd => { const k = WD_MAP[wd], tr = k && isTrainKey(k);
-      return { wd, key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr ? dayMin(k) : 0, time: tr ? (calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk)) : null }; });
+      const ac = actList().filter(a => actWeekly(a) && a.wd === wd && sportPlanned(a.sp, today()) && (!a.to || a.to >= today()));
+      return { wd, acts: ac.map(actLabel), sp: (ac[0] || {}).sp || null, key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr ? dayMin(k) : 0, time: tr ? (calT('k:' + k) || (wd === 0 || wd === 6 ? T.we : T.wk)) : null }; });
   },
   // nur diese Woche: a -> b. mode 'swap' (Ziel-Training rückt auf a) oder 'replace' (Ziel-Training fällt aus)
   move(a, b, mode, quiet) {
@@ -8016,16 +8062,20 @@ window.GW_PLAN = {
     moveDay(a, b, quiet ? '' : `${dayName(ka)} ${isTrainKey(kb) ? 'getauscht' : 'verschoben'}`); return true;
   },
   undo(dt) { undoMove(dt); return true; },
-  // Training fällt nur an diesem Tag aus, der Plan bleibt
-  skip(dt) {
-    const k = dayKeyFor(dt); if (!isTrainKey(k) || phaseLock(dt, dt)) return false;
+  // Training fällt nur an diesem Tag aus, der Plan bleibt. _skip speichert ohne Hinweis und liefert den Rückweg
+  _skip(dt) {
+    if (!isTrainKey(dayKeyFor(dt)) || phaseLock(dt, dt)) return null;
     const old = ['ovr', 'ovm', 'ovt'].map(f => [f, S.profile[f] ? Object.assign({}, S.profile[f]) : null]);
     const o = S.profile.ovr = Object.assign({}, S.profile.ovr), m = S.profile.ovm = Object.assign({}, S.profile.ovm);
     if (m[dt]) { delete m[m[dt]]; delete m[dt]; }
     ovPut(o, dt, 'R');
     const t = S.profile.ovt = Object.assign({}, S.profile.ovt); delete t[dt]; if (!Object.keys(t).length) delete S.profile.ovt;
     ovTidy(); persist('profile'); hcClear(); rerender();
-    toast(`${dayName(k)} fällt aus`, 'Rückgängig', () => { old.forEach(([f, v]) => { if (v) S.profile[f] = v; else delete S.profile[f]; }); persist('profile'); hcClear(); rerender(); });
+    return () => { old.forEach(([f, v]) => { if (v) S.profile[f] = v; else delete S.profile[f]; }); persist('profile'); hcClear(); rerender(); };
+  },
+  skip(dt) {
+    const k = dayKeyFor(dt), back = this._skip(dt); if (!back) return false;
+    toast(`${dayName(k)} fällt aus`, 'Rückgängig', back);
     return true;
   },
   // Uhrzeit nur für diesen Tag
@@ -8154,7 +8204,7 @@ window.GW_TODAY = {
 };
 /* ---------- Alltag anders? Urlaub, unterwegs, krank, verletzt, Auszeit (Jonas 2026-12-24) ----------
    Für einen Zeitraum gilt ein eigenes Programm, der Plan (DAYS, myPlan) bleibt unberührt. Jeder Tag ist ein „Heute anders“:
-   ovr = FREE + Session mit s.today (Training und/oder Reha, s.phase = id) oder ovr = 'R' (frei). Höchstens eine laufende oder geplante.
+   ovr = FREE + Session mit s.today (Training und/oder Reha, s.phase = id) oder ovr = 'R' (frei). Höchstens eine laufende oder geplante, eine spätere wartet in phaseNext.
    S.profile.phase = { id, kind, from, to, train (pro Woche), min, reha, sp, prev: { Tag: { o: ovr, m: ovm } } }, Vergangenes in S.profile.phases. */
 const PHASE_KIND = { urlaub: ['Urlaub', 2, 1], reise: ['Unterwegs', 2, 1], krank: ['Krank', 0, 0], verletzt: ['Verletzt', 0, 1], auszeit: ['Auszeit', 0, 1] };   // Name, Trainings pro Woche, Reha
 const PHASE_MAX = 28;
@@ -8250,6 +8300,23 @@ function phaseTidy() {
     delete S.profile.pause; persist('profile');
     if (!S.profile.phase) GW_PHASE.start(Object.assign({ kind: PHASE_KIND[q.why] ? q.why : 'auszeit', from: td, to: addDays(td, 3) }, GW_PHASE.defaults(PHASE_KIND[q.why] ? q.why : 'auszeit')));
   }
+  phaseResume();
+}
+// Eine zweite, spätere Ausnahme wartet in S.profile.phaseNext (nur die Eingabe) und beginnt, sobald die laufende vorbei ist.
+// Krank oder verletzt schiebt sich davor und kürzt sie höchstens vorn, jede andere bleibt nur ohne Überschneidung.
+const phaseSick = k => k === 'krank' || k === 'verletzt';
+function phaseLater(n) {
+  const ok = x => x && x.kind !== n.kind && x.to >= today() && x.to > n.to && (phaseSick(n.kind) || n.to < x.from), a = S.profile.phase, b = S.profile.phaseNext, x = ok(a) ? a : ok(b) ? b : null;
+  if (!x) return null;
+  const from = x.from > n.to ? x.from : addDays(n.to, 1), days = {};
+  phaseDates(from, x.to).forEach(d => { const w = x === a ? phaseWhat(d) : (x.days || {})[d]; if (w) days[d] = w; });
+  return { kind: x.kind, from, to: x.to, train: x.train, min: x.min, reha: x.reha, sp: x.sp, flow: x.flow, hard: x.hard, days };
+}
+// Krank bis Sonntag, Urlaub ab Mittwoch eingetragen: Der Urlaub wartet, krank läuft weiter
+const phaseWaits = n => { const a = S.profile.phase; return !!a && a.to >= today() && phaseSick(a.kind) && a.kind !== n.kind && n.from > a.to; };
+function phaseResume() {
+  const x = S.profile.phaseNext; if (!x || S.profile.phase) return; delete S.profile.phaseNext;
+  if (x.to < today() || !GW_PHASE.start(Object.assign({}, x, { from: x.from < today() ? today() : x.from }))) persist('profile');
 }
 const phaseDone = () => { ovTidy(); persist('profile'); hcClear(); try { rerender(); } catch (e) { } dataChanged(); };
 window.GW_PHASE = {
@@ -8258,11 +8325,17 @@ window.GW_PHASE = {
   defaults(kind) { const k = PHASE_KIND[kind] || PHASE_KIND.urlaub; return { train: k[1], min: 30, reha: !!k[2] && (kind === 'verletzt' || rehaOn()) && phaseReha().length > 0, sp: null }; },
   preview(p) {
     const n = phaseNorm(p); if (!n) return { ok: false, why: p && p.to > addDays(p.from, PHASE_MAX - 1) ? 'Höchstens 4 Wochen am Stück.' : 'Heute hast du schon trainiert. Wähle ein Ende ab morgen.', days: [] };
-    return { ok: true, next: phaseDay(addDays(n.to, 1)), days: phasePlan(n).map(x => phaseRow(n, x.d, x.what)) };
+    // keep: diese andere Ausnahme bleibt, lost: diese fällt weg
+    const a = S.profile.phase, k = phaseLater(n), kl = k ? PHASE_KIND[k.kind][0] + ' ab ' + phaseDay(k.from) : '', w = phaseWaits(n), all = [a, S.profile.phaseNext].filter(x => x && x.to >= today() && x.kind !== n.kind);
+    const lost = w ? null : all.find(x => !k || x.kind !== k.kind);
+    return { ok: true, next: phaseDay(addDays(n.to, 1)), keep: w ? phaseUntil(a) : kl, lost: lost ? PHASE_KIND[lost.kind][0] : '', days: phasePlan(n).map(x => phaseRow(n, x.d, x.what)) };
   },
   start(p) {
     const n = phaseNorm(p); if (!n) return false;
-    phaseTidy(); phaseDrop(); flowReset(n.from, n.to);
+    phaseTidy();
+    if (phaseWaits(n)) { S.profile.phaseNext = n; phaseDone(); return true; }
+    const later = phaseLater(n); phaseDrop(); flowReset(n.from, n.to);
+    if (later) S.profile.phaseNext = later; else delete S.profile.phaseNext;
     const q = { id: 'p' + Date.now().toString(36), kind: n.kind, from: n.from, to: n.to, train: n.train, min: n.min, reha: n.reha, sp: n.sp, flow: n.flow, hard: n.hard, prev: {} }, days = phasePlan(n);
     const o = Object.assign({}, S.profile.ovr), m = Object.assign({}, S.profile.ovm), m0 = Object.assign({}, m);
     days.forEach(({ d }) => {
@@ -8275,11 +8348,11 @@ window.GW_PHASE = {
     phaseDone(); return true;
   },
   day(d, what) { const p = S.profile.phase; if (!phaseHas(p, d) || d < today() || phaseWork(d) || !['train', 'reha', 'rest'].includes(what)) return false; phasePut(p, d, what); phaseDone(); return true; },
-  end() { if (!S.profile.phase) return false; phaseDrop(); phaseDone(); return true; },
+  end() { if (!S.profile.phase) return false; phaseDrop(); phaseResume(); phaseDone(); return true; },
   state() {
     phaseTidy(); const p = S.profile.phase, td = today(); if (!p || p.to < td) return null;
-    const act = phaseHas(p, td), row = d => phaseRow(p, d, phaseWhat(d));
-    return { active: act, planned: !act, kind: p.kind, label: PHASE_KIND[p.kind][0], until: phaseUntil(p), next: phaseDay(addDays(p.to, 1)), from: p.from, to: p.to, left: phaseDates(act ? td : p.from, p.to).length, train: p.train, min: p.min, reha: p.reha, sp: p.sp, spn: p.sp ? SPORT[p.sp][1] : '', flow: p.flow || null, hard: p.hard !== false,
+    const act = phaseHas(p, td), row = d => phaseRow(p, d, phaseWhat(d)), nx = S.profile.phaseNext;
+    return { active: act, planned: !act, kind: p.kind, label: PHASE_KIND[p.kind][0], until: phaseUntil(p), next: phaseDay(addDays(p.to, 1)), from: p.from, to: p.to, left: phaseDates(act ? td : p.from, p.to).length, train: p.train, min: p.min, reha: p.reha, sp: p.sp, spn: p.sp ? SPORT[p.sp][1] : '', flow: p.flow || null, hard: p.hard !== false, later: nx ? PHASE_KIND[nx.kind][0] + ' ab ' + phaseDay(nx.from) : '',
       rest: act && (p.kind === 'krank' || !p.train && ['verletzt', 'auszeit'].includes(p.kind)), today: act ? row(td) : null, rehaDone: act && (s => !!s && (s.wadd || []).length > 0 && s.wadd.every(w => (s.warm || {})[w.ex]))(phaseSess(td)), days: phaseDates(p.from, p.to).map(row) };
   },
   // Erster Plan-Trainingstag danach: leichter anfangen? Nur nach Krankheit oder 7 Tagen ohne Krafttraining

@@ -277,7 +277,10 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
         let hk = GlowrepHealth.shared
         switch body["action"] as? String ?? "" {
         case "status": return hk.status()
-        case "request": return try await hk.requestAccess()
+        case "request":
+            let r = try await hk.requestAccess()
+            Task { @MainActor in await GlowrepCoach.shared.loadIfNeeded() }   // Schlaf und Puls sind jetzt mit beantwortet
+            return r
         case "saveWorkout":
             guard let id = body["id"] as? String, let s = body["start"] as? Double, let e = body["end"] as? Double else { return false }
             return try await hk.saveWorkout(id: id, start: Date(timeIntervalSince1970: s / 1000), end: Date(timeIntervalSince1970: e / 1000))

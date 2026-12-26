@@ -593,13 +593,15 @@ struct MoveSheet: View {
         return t.components(separatedBy: " · ").first ?? t
     }
 
-    // Freier Tag mit den wenigsten Trainings daneben: dort liegt am ehesten Ruhe dazwischen
+    // Freier Tag ohne Sport mit den wenigsten Trainings daneben: dort liegt am ehesten Ruhe dazwischen.
+    // Steht am Tag danach Sport (Spieltag), zählt das wie ein Training (Nachttest 2026-12-26: „Sonntag ist frei und passt gut“ am Spieltag)
     private var best: PlanDay? {
         func near(_ d: PlanDay) -> Int {
             guard let i = week.firstIndex(where: { $0.id == d.id }) else { return 9 }
             return [i - 1, i + 1].filter { week.indices.contains($0) && week[$0].key != nil && week[$0].key != "Y" && week[$0].id != day.id }.count
+                + (week.indices.contains(i + 1) && !week[i + 1].acts.isEmpty ? 1 : 0)
         }
-        let free: [PlanDay] = others.filter { $0.key == nil }
+        let free: [PlanDay] = others.filter { $0.key == nil && $0.acts.isEmpty }
         guard let b = free.min(by: { near($0) < near($1) }), near(b) < 2 else { return nil }
         return b
     }
@@ -607,6 +609,7 @@ struct MoveSheet: View {
     private var meaning: String {
         if let t = to {
             if t.key != nil { return "Am \(CalendarSettings.dayName(t.wd)) ist \(label(t)), die beiden tauschen die Tage." }
+            if !t.acts.isEmpty { return "Am \(CalendarSettings.dayName(t.wd)) steht schon \(t.acts.joined(separator: " und ")). Dann machst du beides." }
             return "\(CalendarSettings.dayName(t.wd)) ist frei."
         }
         if let b = best { return "\(CalendarSettings.dayName(b.wd)) ist frei und passt gut." }
@@ -664,11 +667,11 @@ struct MoveSheet: View {
 
     private func tile(_ w: PlanDay) -> some View {
         let sel: Bool = to?.id == w.id
-        let sub: String = w.key != nil ? "Tage tauschen" : w.id == best?.id ? "Passt gut" : (w.acts.first ?? "Kein Training")
+        let sub: String = w.key != nil ? "Tage tauschen" : w.id == best?.id ? "Passt gut" : w.acts.isEmpty ? "Kein Training" : "Dann beides an einem Tag"
         return Button { to = sel ? nil : w } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(name(w)).font(.footnote).foregroundStyle(.secondary)
-                Text(w.key != nil ? label(w) : "Frei").font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(w.key != nil ? label(w) : w.acts.isEmpty ? "Frei" : w.acts.joined(separator: ", ")).font(.body.weight(.semibold)).foregroundStyle(.primary)
                 Text(sub).font(.footnote).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
