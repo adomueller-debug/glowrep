@@ -15,7 +15,7 @@ struct SwapBoard: View {
         let name: String = node.str("name") ?? "Übung"
         if items.isEmpty { return ("\(name) tauschen.", "Ähnliche Übungen gibt es hier gerade nicht. Du kannst alle durchsuchen.") }
         let n: String = items.count == 1 ? "Diese Übung trainiert" : "Diese \(CountWord.of(items.count)) trainieren"
-        return ("\(name) besetzt?", "\(n) dieselben Muskeln.")
+        return ("\(name) besetzt?", "\(n) dieselben oder ähnliche Muskeln.")
     }
 
     var body: some View {
@@ -54,11 +54,16 @@ struct SwapBoard: View {
         .sensoryFeedback(.selection, trigger: pick)
     }
 
+    // Prozent sagten nichts, alle standen auf „100 % gleich“ (Test neuer Nutzer 2026-12-26)
+    private static func near(_ like: Int) -> String {
+        like >= 90 ? "gleiche Muskeln" : like >= 60 ? "fast gleiche Muskeln" : "ähnliche Muskeln"
+    }
+
     private func row(_ it: UINode) -> some View {
         let id: String = it.str("id") ?? ""
         let like: Int = Int(it.num("like") ?? 0)
         let eq: String = it.str("eq") ?? ""
-        let sub: String = it.bool("plan") ? "\(eq), steht in deinem Plan" : "\(eq), zu \(like)\u{00A0}% gleich"
+        let sub: String = it.bool("plan") ? "\(eq), steht in deinem Plan" : "\(eq), \(Self.near(like))"
         return Button { pick = id } label: {
             HStack(spacing: 12) {
                 ExercisePicture(ex: id)

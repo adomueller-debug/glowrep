@@ -18,6 +18,14 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Simulator-Build mit Watch-App** (101): kein `-sdk iphonesimulator`, nur `-destination`.
 - **Funktion, die `AnyLayout` liefert, direkt mit `{ }` aufgerufen** (2026-12-25): Swift liest das als Closure der Funktion. Erst in eine Konstante legen, dann `lay { … }`.
 
+## Aus dem Test als neuer Nutzer (2026-12-26)
+
+- **celado ändert etwas ohne ein Wort**: Der Plan wechselte beim ersten Start mit der Erfahrung. Ändert die App selbst etwas Sichtbares, sagt sie es in einem Satz.
+- **Vorgaben sahen aus wie eine Wahl**: „16:30“ und „Einsteiger“ standen da, obwohl niemand gefragt wurde. Eine Vorgabe nie als Angabe des Nutzers zeigen.
+- **Dieselbe Dauer dreimal verschieden** (40, 41, 47 Minuten): Schätzwerte nur über `min5`.
+- **Restzeit stieg nach dem Überspringen**: Übersprungenes zählte nicht als begonnen, dadurch sprang die Anzeige auf die volle Dauer zurück.
+- **„Weiter trainieren“ unsichtbar**: iOS 26 zeigt Knöpfe mit `role: .cancel` in Rückfragen nicht immer an. Ist der Knopf eine echte Wahl, ohne Rolle anlegen.
+
 ## Gesten, Scrollen, Navigation
 
 - **Scrollen hängt ab iOS 18** (128): SwiftUI-`DragGesture`/`LongPressGesture` an Zeilen blockiert die `ScrollView`. `HSwipe` und `HoldDrag` (UIKit-Erkenner) nutzen.

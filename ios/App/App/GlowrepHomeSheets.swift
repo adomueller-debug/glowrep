@@ -46,7 +46,7 @@ struct NowWhySheet: View {
         guard let t = coach.today else { return [] }
         var r: [Row] = []
         if let v = t.recovery.value {
-            let sub: String = t.recovery.estimated ? "Geschätzt aus deinen Antworten" : t.recovery.provisional ? "Vorläufig, die HRV fehlt noch" : t.recovery.driver.isEmpty ? t.recovery.word : t.recovery.driver
+            let sub: String = t.recovery.estimated ? "Geschätzt aus deinen Antworten" : t.recovery.noHRV ? "Vorläufig, aus Ruhepuls und Schlaf" : t.recovery.provisional ? "Vorläufig, die HRV fehlt noch" : t.recovery.driver.isEmpty ? t.recovery.word : t.recovery.driver
             r.append(Row(id: "rec", symbol: "heart", title: "Erholung", text: sub, value: "\(v)\u{00A0}%"))
         }
         if let n = t.night, n.asleep >= 60 {
@@ -636,6 +636,17 @@ struct WeekReviewSheet: View {
     private var full: Bool { trained && week.cur.t >= week.perWeek }
     private var most: Bool { trained && week.vols.count == 4 && week.cur.v > 0 && week.vols.dropLast().allSatisfy { $0 < week.cur.v } }
 
+    // „14. bis 20. Dezember“: ohne Datum war unklar, welche Woche gemeint ist (Test neuer Nutzer 2026-12-26)
+    private var span: String {
+        guard let a = GlowrepShared.date(week.reviewWeek, time: "12:00"), let b = Calendar.current.date(byAdding: .day, value: 6, to: a) else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "d. MMMM"
+        let same: Bool = Calendar.current.component(.month, from: a) == Calendar.current.component(.month, from: b)
+        let from: String = same ? "\(Calendar.current.component(.day, from: a))." : f.string(from: a)
+        return "\(from) bis \(f.string(from: b))"
+    }
+
     private var fact: String { full ? "Starke Woche." : trained ? "Gute Woche." : "Ruhige Woche." }
     private var meaning: String {
         guard trained else { return "Kein Training. Jede Woche ist ein neuer Anfang." }
@@ -662,6 +673,7 @@ struct WeekReviewSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
+                    if !span.isEmpty { Text(span).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                     PageSay(fact: fact, meaning: meaning)
                     if week.cur.v > 0 { moved }
                     HomeTileRow { trainings; weight }

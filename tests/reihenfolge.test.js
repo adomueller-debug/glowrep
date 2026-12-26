@@ -12,7 +12,7 @@ const SKI = min => `GW_ENDUR.set([{ id: 'a', sp: 'ski', end: Date.now() - 6e5, m
 const PADEL = (t = '19:00') => `S.profile.acts = [{ id: 'p', sp: 'padel', min: 90, int: 2, d: today() }]; S.profile.cal = { t: { 'a:p': '${t}' } };`;
 
 test('Urlaub ohne gewählte Reihenfolge: Ski morgens, Training mit Reha danach', async p => {
-  const r = await p.evaluate(`(() => { ${HOL()} const f = GW_FLOW.today(), t = f.items[1]; return { L: ${L}, n: t.n, plus: t.plus, same: t.min === mins(dayDur(FREE, today()).total) }; })()`);
+  const r = await p.evaluate(`(() => { ${HOL()} const f = GW_FLOW.today(), t = f.items[1]; return { L: ${L}, n: t.n, plus: t.plus, same: t.min === min5(mins(dayDur(FREE, today()).total)) }; })()`);
   assert.deepStrictEqual(r, { L: ['ski:m', 'train:n'], n: 'Ganzkörper', plus: true, same: true });
 });
 test('eigene Reihenfolge aus dem Blatt gilt an jedem Tag und bleibt beim Ändern des Zeitraums', async p => {
@@ -23,7 +23,7 @@ test('Reihenfolge egal: keine feste Reihenfolge, Training zuerst genannt', async
   assert.deepStrictEqual(await p.evaluate(`(() => { ${HOL("flow:'any'")} return [GW_FLOW.today().any, ${L}]; })()`), [true, ['train:', 'ski:']]);
 });
 test('Reha getrennt vom Training ist ein eigener Punkt, das Training zählt sie dann nicht mit', async p => {
-  const r = await p.evaluate(`(() => { ${HOL("flow:[{k:'reha',t:'m'},{k:'ski',t:'m'},{k:'train',t:'a'}]")} const f = GW_FLOW.today(), d = dayDur(FREE, today()); return [${L}, f.items[0].min === mins(d.reha), f.items[2].min === mins(d.total - d.reha), f.items[2].plus]; })()`);
+  const r = await p.evaluate(`(() => { ${HOL("flow:[{k:'reha',t:'m'},{k:'ski',t:'m'},{k:'train',t:'a'}]")} const f = GW_FLOW.today(), d = dayDur(FREE, today()); return [${L}, f.items[0].min === mins(d.reha), f.items[2].min === min5(mins(d.total - d.reha)), f.items[2].plus]; })()`);
   assert.deepStrictEqual(r, [['reha:m', 'ski:m', 'train:a'], true, true, false]);
 });
 test('Reha-Tag im Urlaub: Ski zuerst, Reha erbt die Tageszeit des Trainings; freier Tag hat keine Reihenfolge', async p => {
@@ -75,7 +75,7 @@ test('harter Skitag: Vorschlag Oberkörper und Bauch, kürzer, nichts von selbst
   assert.deepStrictEqual(r, { title: 'Oberkörper, Bauch', area: 'up', less: true, lead: 'Das war ein harter Skitag.', rest: 'Deine Beine sind müde. Mach heute nur Oberkörper und Bauch.', same: true });
 });
 test('kurze Fassung übernehmen: keine Beinübung, angekündigte Dauer stimmt, zurück geht auch', async p => {
-  const r = await p.evaluate(`(() => { ${HOL()} ${SKI(320)} const c = GW_FLOW.today().cut, was = JSON.stringify(phaseSess(today()).today); GW_FLOW.short(true); const it = dayItems(FREE, today()); const o = { n: it.length >= 3, legs: it.some(i => musOf(i.ex)[0].some(k => ['quad', 'ham', 'glute', 'calf'].includes(k))), min: mins(dayDur(FREE, today()).total) === c.min, name: dayName(FREE, today()), cut: GW_FLOW.today().cut, on: GW_FLOW.today().short };
+  const r = await p.evaluate(`(() => { ${HOL()} ${SKI(320)} const c = GW_FLOW.today().cut, was = JSON.stringify(phaseSess(today()).today); GW_FLOW.short(true); const it = dayItems(FREE, today()); const o = { n: it.length >= 3, legs: it.some(i => musOf(i.ex)[0].some(k => ['quad', 'ham', 'glute', 'calf'].includes(k))), min: min5(mins(dayDur(FREE, today()).total)) === c.min, name: dayName(FREE, today()), cut: GW_FLOW.today().cut, on: GW_FLOW.today().short };
     GW_FLOW.short(false); o.back = JSON.stringify(phaseSess(today()).today) === was; return o; })()`);
   assert.deepStrictEqual(r, { n: true, legs: false, min: true, name: 'Oberkörper, Bauch', cut: null, on: true, back: true });
 });

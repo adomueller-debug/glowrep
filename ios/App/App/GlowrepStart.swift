@@ -230,7 +230,9 @@ struct TrainTiles: View {
 struct GlowrepTour: View {
     let short: Bool
     let done: () -> Void
+    @EnvironmentObject var engine: GlowrepEngine
     @State private var page = 0
+    @State private var days: [TourDay] = TourDay.sample   // Beispiele aus dem eigenen Plan, sonst Ganzkörper
 
     private struct Slide { let fact: String; let meaning: String; let art: Int }
     private let all: [Slide] = [
@@ -249,7 +251,7 @@ struct GlowrepTour: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             PageSay(fact: s.fact, meaning: s.meaning)
-                            TourArt(kind: s.art, active: page == i)
+                            TourArt(kind: s.art, active: page == i, days: days)
                                 .padding(HomeTile.gap)
                                 .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.radius + 6, style: .continuous))
                                 .accessibilityElement(children: .ignore)
@@ -283,6 +285,25 @@ struct GlowrepTour: View {
         }
         .background(Glow.bg.ignoresSafeArea())
         .sensoryFeedback(.selection, trigger: page)
+        .task {
+            let own: [TourDay] = TourDay.parse(await engine.json("GW_PLAN.base()"))
+            if !own.isEmpty { days = own }
+        }
+    }
+}
+
+// Trainingstag für die Beispielbilder der Einführung
+struct TourDay: Identifiable {
+    let id: Int          // Wochentag, 0 = Sonntag
+    let title: String
+    static let sample: [TourDay] = [TourDay(id: 1, title: "Ganzkörper"), TourDay(id: 3, title: "Ganzkörper"), TourDay(id: 5, title: "Ganzkörper")]
+    static func parse(_ v: Any?) -> [TourDay] {
+        let list: [[String: Any]] = v as? [[String: Any]] ?? []
+        let out: [TourDay] = list.compactMap { o in
+            guard let t = o["title"] as? String, !t.isEmpty, let wd = (o["wd"] as? NSNumber)?.intValue else { return nil }
+            return TourDay(id: wd, title: t.components(separatedBy: " · ").first ?? t)
+        }
+        return Array(out.prefix(3))
     }
 }
 
@@ -290,6 +311,7 @@ struct GlowrepTour: View {
 struct TourArt: View {
     let kind: Int
     let active: Bool
+    let days: [TourDay]
     @State private var p: Double = 0
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -314,11 +336,13 @@ struct TourArt: View {
         }
     }
 
+    private var today: String { days.first?.title ?? "Ganzkörper" }
+
     private var home: some View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            PageSay(fact: "Heute Push.", meaning: "Du bist gut erholt, trainiere wie geplant.", size: 21)
+            PageSay(fact: "Heute \(today).", meaning: "Du bist gut erholt, trainiere wie geplant.", size: 21)
             HStack(spacing: HomeTile.gap) {
-                PictureTile(title: "Push", sub: "16:30\u{00A0}Uhr", height: 100) { Image("geraet_bank").resizable().scaledToFit().padding(8) }
+                PictureTile(title: today, sub: "Heute dran", height: 100) { Image(TrainingPicture.image(today)).resizable().scaledToFit().padding(8) }
                 VStack(spacing: 12) {
                     Text("Tagesform").font(.subheadline).foregroundStyle(.secondary)
                     HomeFan(p: p, quarter: 3, color: Glow.ink).aspectRatio(1.85, contentMode: .fit)
@@ -379,18 +403,17 @@ struct TourArt: View {
 
     private var plan: some View {
         LineCard {
-            row("Beine", "Montag", "geraet_beinpresse")
-            RowLine()
-            row("Pull", "Mittwoch", "geraet_latzug")
-            RowLine()
-            row("Push", "Freitag", "geraet_bank")
+            ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
+                if i > 0 { RowLine() }
+                row(d.title, SportPick.long[d.id], TrainingPicture.image(d.title))
+            }
         }
     }
 
     private func row(_ title: String, _ day: String, _ image: String) -> some View {
         HStack(spacing: 13) {
             RowPicture(name: image, size: 48)
-            LineRow(title: title, sub: day) { Text("17:30").monospacedDigit().foregroundStyle(.secondary) }
+            LineRow(title: title, sub: day) { Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary) }
         }
     }
 }

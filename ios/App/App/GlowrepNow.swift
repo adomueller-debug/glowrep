@@ -670,7 +670,7 @@ struct NowHome: View {
         }
         .task(id: "\(engine.ready)|\(train.finished != nil)|\(coach.today?.updated.timeIntervalSince1970 ?? 0)") { if engine.ready { await muscles.load(engine) } }
         // Beim Öffnen einmal schauen, ob du im Studio bist (GlowrepPlaces.swift: Regeln, Zuhause, Datenschutz)
-        .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)") { checkPlace() }
+        .task(id: "\(train.dayKey ?? "")|\(train.started != nil)|\(train.finished != nil)|\(train.trained)") { checkPlace() }
         .onChange(of: phase) { _, p in if p == .active { checkPlace() } }
         .sheet(isPresented: $review) {
             WeekReviewSheet(week: week).environmentObject(engine)
@@ -986,7 +986,7 @@ struct NowHome: View {
 
     private func checkPlace() {
         studio.check(planned: train.dayKey != nil && train.started == nil && train.finished == nil,
-                     running: train.started != nil && train.finished == nil)
+                     running: train.started != nil && train.finished == nil, trained: train.trained)
     }
 
     private func act(_ m: NowMoment) {

@@ -35,6 +35,8 @@ struct LWItem: Identifiable {
     var phase = "t"                // w, t, r
     var last: String? = nil        // derselbe Satz beim letzten Mal: „8 mal 26 kg“
     var lastValues: [String] = []  // dieselben Werte je Feld
+    var guess = false              // Gewicht ist geschätzt, es gibt noch keinen eigenen Wert
+    var hand = false               // Kurzhantel: Gewicht je Hand
     var inc: Double? = nil         // Gewichtsschritt
     var bar: Double? = nil         // Gewicht der Stange bei Langhantel und SZ-Stange, für die Hantelscheiben
     var canSwap = true             // „Aufwärmsätze“ gehören zur ersten Übung und lassen sich nicht tauschen
@@ -132,7 +134,8 @@ final class LiveWorkoutData: ObservableObject {
                               sets: sets, doneSets: doneSets, done: doneSets >= sets,
                               group: x["g"] as? String, groupName: x["gt"] as? String,
                               at: date(x["at"]), end: date(x["end"]), sec: num(x["sec"]),
-                              mv: g == "t" ? x["mv"] as? String : nil, phase: g, last: x["last"] as? String, lastValues: x["lastV"] as? [String] ?? [], inc: (x["inc"] as? NSNumber)?.doubleValue,
+                              mv: g == "t" ? x["mv"] as? String : nil, phase: g, last: x["last"] as? String, lastValues: x["lastV"] as? [String] ?? [],
+                              guess: x["est"] as? Bool ?? false, hand: x["hand"] as? Bool ?? false, inc: (x["inc"] as? NSNumber)?.doubleValue,
                               bar: (x["bar"] as? NSNumber)?.doubleValue, canSwap: x["swap"] as? Bool ?? true)
             }
             return LWBlock(id: g, title: b["t"] as? String ?? "", items: items,
@@ -225,6 +228,7 @@ struct LiveWorkout: View {
             .safeAreaInset(edge: .bottom) {
                 // Platz für „Fertig“ über der Tastatur, sonst liegt es auf dem Haken des Satzes (KI-Tester 2026-12-24)
                 if keyboard { Color.clear.frame(height: 56).allowsHitTesting(false) }
+                else if floatMain, restOver, let cur = data.model?.current { mainButton(cur).padding(.horizontal, 16).padding(.bottom, 8).frame(maxWidth: 640) }
                 else if let t = engine.timer { if !calm { restPanel(t) } }
                 else if floatMain, let cur = data.model?.current { mainButton(cur).padding(.horizontal, 16).padding(.bottom, 8).frame(maxWidth: 640) }
             }
@@ -273,7 +277,8 @@ struct LiveWorkout: View {
             }
             .confirmationDialog("Training schon abschließen?", isPresented: $askFinish, titleVisibility: .visible) {
                 Button("Abschließen und speichern") { engine.closeLive(then: "openFinish()") }
-                Button("Weiter trainieren", role: .cancel) { }
+                // Ohne role: .cancel, sonst zeigt iOS 26 den Knopf nicht an
+                Button("Weiter trainieren") { }
             } message: {
                 Text("Es sind noch Übungen oder Sätze offen. Deine erledigten Sätze werden gespeichert.")
             }
@@ -281,7 +286,7 @@ struct LiveWorkout: View {
                 Button((data.model?.any ?? false) ? "Beenden und speichern" : "Training beenden", role: (data.model?.any ?? false) ? ButtonRole?.none : ButtonRole.destructive) {
                     engine.closeLive(tap: "live:end")
                 }
-                Button("Weiter trainieren", role: .cancel) { }
+                Button("Weiter trainieren") { }
             } message: {
                 Text((data.model?.any ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
             }
@@ -507,10 +512,11 @@ struct LiveWorkout: View {
             }
             .modifier(TileBack(inset: 6))
             if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
-                SmallPrint("\(it.groupName ?? "Supersatz") mit \(others.map(\.name).joined(separator: ", "))")
+                SmallPrint("Im Wechsel mit: \(others.map(\.name).joined(separator: ", ")). Nach jedem Satz wechselst du die Übung, das spart Zeit.")
             }
             if it.kind == "ex" { setWork(it) } else if it.sec >= 60, let a = it.at { PrepClock(start: a, total: it.sec) }
-            if !floatMain, engine.timer == nil { mainButton(it) }
+            // Ist die Pausenzeit um, geht es ohne Umweg über „Weiter“ mit dem Satz weiter (Test neuer Nutzer 2026-12-26)
+            if !floatMain, !calm { mainButton(it) }
             if it.phase == "w", m.phase == "w" {
                 Button("Restliches Aufwärmen überspringen") { act("GW.endWarm()") }.buttonStyle(PlainLinkStyle())
             }
@@ -573,7 +579,7 @@ struct LiveWorkout: View {
             let r = it.rows[j]
             VStack(spacing: 10) {
                 ForEach(Array(it.fields.enumerated()), id: \.offset) { k, f in
-                    StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f),
+                    StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f, it, first: j == 0),
                              step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
                              edit: { openPad(it, j, k) })
                 }
@@ -600,6 +606,12 @@ struct LiveWorkout: View {
             .buttonStyle(NowPrimaryStyle())
             .modifier(VoiceMicBeside())
         }
+    }
+
+    // „kg je Hand, geschätzt“
+    static func unitName(_ f: String, _ it: LWItem, first: Bool) -> String {
+        guard f == "kg" else { return unitName(f) }
+        return (it.hand ? "kg je Hand" : "kg") + (it.guess && first ? ", geschätzt" : "")
     }
 
     static func unitName(_ f: String) -> String {

@@ -41,7 +41,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Übung tauschen mit schon erledigten Sätzen: Die alte Übung bleibt mit diesen Sätzen, die neue folgt direkt dahinter mit dem Rest (`swapKeepDone`, Test `node tests/tauschen.test.js`).
 - Ohne Verlauf schlägt der Satz die untere Wiederholungszahl aus dem Plan vor und ein vorsichtiges Startgewicht aus Körpergewicht, Muskelgruppe, Gerät und Erfahrung (`startKg`, Jonas 2026-12-24; Kurzhantel = pro Hand).
-- Tauschen (`SwapBoard`, `GW_SWAP`): vier ähnlichste Übungen mit „zu X % gleich“ (gemeinsame Muskeln, Hauptmuskel zählt mehr), nur heute oder ab jetzt immer. Die ganze Suchliste liegt hinter „Alle Übungen durchsuchen“ (`GW_SWAP.all`). Tests: `node tests/entwurf-details.test.js`.
+- Tauschen (`SwapBoard`, `GW_SWAP`): vier ähnlichste Übungen mit „gleiche“, „fast gleiche“ oder „ähnliche Muskeln“ (`musLike`), schwere Übungen mit dem eigenen Gewicht für Neue nicht zuerst. Das Gewicht geht vom bisherigen aus (`swapKg`), daneben steht „geschätzt“, bis man es selbst einträgt. Nur heute oder ab jetzt immer. Die ganze Suchliste liegt hinter „Alle Übungen durchsuchen“ (`GW_SWAP.all`). Tests: `node tests/entwurf-details.test.js`.
 - Gewicht fürs nächste Mal von Hand (`S.profile.kgNext`, `nextKg`): gilt einmal, danach zählt wieder der Verlauf. „Weniger Zeit“ kürzt auf 20 oder 30 Minuten (`setDayAdj(3, min)`).
 - **Nur 10 Minuten** (Jonas 2026-12-25, `GlowrepMini.swift`, rechnet `GW_MINI` in index.html, Stufe 4 in `dayAdj`): zwei Übungen des Tages im Wechsel, je zwei Sätze, der leichte erste Satz zählt als einer davon (nur hier, sonst kommen Aufwärmsätze dazu; Zähler, Wechsel und Pause rechnen mit `roundSets`, Bestwerte mit `doneSets`), ohne Reha. Bei Knie-Beschwerden keine Kniebeugen. Home schlägt es bei schwacher Tagesform vor, der bleibende Weg ist „Passt heute nicht?“ > „Weniger Zeit“. `s.mini` merkt sich jede Änderung, `GW_MINI.off()` nimmt alles zurück (auch wenn die Vorschau ohne „Starten“ geschlossen wird). Der Tag bleibt Plan-Tag und zählt voll. Danach 20 Minuten lang „Noch eine Übung“ (`GW_MINI.more`). Bei Krankheit und Pause kein Vorschlag. Tests: `node tests/zehn-minuten.test.js`.
 - Beim ersten Mal übernehmen offene Sätze auch die Wiederholungen des letzten erledigten Satzes (`carryReps`). Tauschen mitten in der Übung behält Wiederholungsbereich, RIR und Pause (`s.addAs`).
@@ -69,7 +69,15 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Art einer Übung wechseln gilt für heute; bei Plan-Übungen bietet der Hinweis danach „Immer so“ an. Erledigte Sätze bleiben bei der alten Art, beim Zurückwechseln kommen sie wieder zusammen (2026-12-25).
 - Alle 281 Übungen haben eine geprüfte 3D-Bewegung. Gleich aussehen dürfen nur Rad-Ergometer/Fahrrad und die beiden Kabelrudern-Einträge. Maschinenarme zeichnet das Bauteil `lever`, Knieauflage `kneePad`, Treppe `steps` (2026-12-25).
 
+- „Mit celado anpassen“ führt „Mittwoch auf Dienstag legen“ sofort aus (`GW_PLAN.wishDo`, jede Woche oder „nur diese Woche“) und bietet „Rückgängig“. Nur eindeutige Sätze mit genau zwei Wochentagen, alles andere geht in das Gespräch zum neuen Plan.
+- Uhrzeiten zeigt der Plan nur, wenn man sie selbst gewählt hat (`ownTime`). Kalender und Erinnerungen rechnen ohne Wahl weiter mit `calTimes()`. Dauer vorher ist überall auf 5 Minuten gerundet (`min5`).
+- Erholung ohne HRV: Nach 7 Nächten mit Ruhepuls und Schlaf gibt es einen vorläufigen Wert (`noHRV` in `GlowrepCoach.recovery`), weil manche Bänder keine HRV weitergeben.
+- Studio und Standort fragt Home erst nach dem ersten Training. Nach dem Abmelden auf dem iPhone kommt zuerst das Anmelden, nicht „Loslegen“.
+
 ## Sportarten
+
+- Eine neu gewählte Sportart bleibt an ihrem Platz und öffnet gleich ihre Tage. Feste Tage können eine Uhrzeit haben (`GW_SPORTS.time`), Ski beginnt mit Dezember bis März. Abhaken geht erst am Tag selbst.
+- Frag celado beantwortet Fragen zu Uhren, anderen Apps und zum Einplanen von Sport fest (`askHelp`) und verlinkt die Seite.
 
 - „Deine Sportarten“ in den Einstellungen und bei der ersten Einrichtung („Was machst du außer Fitnessstudio?“): übliche Tage, Dauer, Saison, einplanen, für müde Muskeln zählen. Nicht gewählte Sportarten bekommen keinen Platz auf Home und im Plan, aufgezeichnete Einheiten bleiben sichtbar.
 - Muskel-Erholung und Trainingsvorschläge zählen Einheiten aus Apple Health und von Hand abgehakten Sport der letzten 4 Tage (`endHand()`, Dauer und Intensität aus dem Eintrag). Steht dieselbe Sportart am selben Tag in Apple Health, zählt nur die Aufzeichnung. Alle Sportarten außer Yoga, Tischtennis und „Andere“ haben Muskeln (`END_MUS`). `actDone` merkt den Zeitpunkt des Hakens (alte Haken: 1). Der Erholungswert in Prozent kommt weiter nur aus Schlaf und Puls.

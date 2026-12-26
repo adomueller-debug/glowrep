@@ -76,6 +76,69 @@ test('Anmelden: leere E-Mail meldet celado selbst', async p => {
   assert.ok(await p.evaluate(() => !/id="gateForm">/.test(document.documentElement.innerHTML)));
 });
 
+test('Plan-Wunsch: Wochentage aus eigenen Worten, nur wenn es eindeutig ist', async p => {
+  const r = await p.evaluate(() => ['Training von Mittwoch auf Dienstag legen', 'Lieber Dienstag statt Mittwoch', 'statt Mittwoch am Dienstag', 'Tausche Montag und Freitag', 'Mittwochs auf Dienstag, nur diese Woche',
+    'Ich will Montag und Mittwoch trainieren', 'Montag, Mittwoch, Freitag', '3-mal pro Woche', 'von Montag bis Freitag', 'nicht von Montag auf Dienstag legen'].map(x => { const w = GW_PLAN.wish(x); return w && [w.a, w.b, w.once].join(); }));
+  assert.deepStrictEqual(r, ['3,2,false', '3,2,false', '3,2,false', '1,5,false', '3,2,true', null, null, null, null, null]);
+});
+test('Plan-Wunsch: legt den Tag jede Woche um und lässt sich zurücknehmen', async p => {
+  const r = await p.evaluate(() => { const o = GW_PLAN.wishDo('Training von Mittwoch auf Dienstag legen'), now = [!!WD_MAP[2], !!WD_MAP[3]]; GW_PLAN.moveBase(o.b, o.a); return [o.ok, o.say, now, !!WD_MAP[3], GW_PLAN.wishDo('Von Samstag auf Dienstag legen').say]; });
+  assert.deepStrictEqual(r, [true, 'Ab jetzt trainierst du am Dienstag statt am Mittwoch. Übungen und Gewichte bleiben.', [true, false], true, 'Am Samstag steht kein Training. Du trainierst am Montag, Mittwoch, Freitag und Sonntag.']);
+});
+test('Plan-Wunsch nur diese Woche: der Wochenplan bleibt', async p => {
+  const r = await p.evaluate(() => { const o = GW_PLAN.wishDo('Mittwoch auf Dienstag legen, nur diese Woche'), d = weekDates(0); return [o.once, dayKeyFor(d[1]) in DAYS, dayKeyFor(d[2]) in DAYS, !!WD_MAP[3]]; });
+  assert.deepStrictEqual(r, [true, true, false, true]);
+});
+test('Tauschen: das Gewicht geht vom bisherigen aus und gilt als geschätzt', async p => {
+  const r = await p.evaluate(() => { S.profile.bw = [{ d: '2026-12-01', kg: 82 }]; const i = 1, d = today(), k = dayKeyFor(d), sid = sidFor(d, k); const was = startKg('chestpress');
+    S.baselines.dbbench = { kg: 8, reps: 8 }; doSwap(k, d, i, 'chestpress', false); const it = itemFor(k, i, d), v = prefill(it, sid, 0), b = GW.before(it, sid, [], []); return { ex: it.ex, less: v.kg < was, kg: v.kg, est: b.est }; });
+  assert.deepStrictEqual(r, { ex: 'chestpress', less: true, kg: 22.5, est: true });
+});
+test('Tauschen: Klimmzüge stehen für Neue nicht oben', async p => {
+  const r = await p.evaluate(() => { S.profile.exp = '1'; S.selDate = today(); SH.day = dayKeyFor(today()); SH.idx = 2; return GW_SWAP.data().items.map(x => x.id); });
+  assert.ok(r.length > 1 && !/pullup|chinup|neutralpull/.test(r[0]), r.join());
+});
+test('Sport von morgen lässt sich heute nicht abhaken', async p => {
+  const r = await p.evaluate(`(() => { ${ACT}; const d = weekDates(0)[6], n = weekDates(-1)[6]; return [actToggle(d, 'f'), !!actDone(d, 'f'), /data-actdone/.test(actSection(d)), /data-actdone/.test(actSection(n))]; })()`);
+  assert.deepStrictEqual(r, [false, false, false, true]);
+});
+test('Ski beginnt mit der Saison Dezember bis März, andere Sportarten ohne', async p => {
+  const r = await p.evaluate(() => { GW_SPORTS.add('ski'); GW_SPORTS.add('rad'); return GW_SPORTS.get().sel.map(x => [x.k, x.s]); });
+  assert.deepStrictEqual(r.sort(), [['rad', null], ['ski', [12, 3]]]);
+});
+test('übersprungenes Aufwärmen: die Restzeit steigt nicht', async p => {
+  const r = await p.evaluate(() => { const d = today(), k = dayKeyFor(d), s = sess(sidFor(d, k), k, d, true); s.started = Date.now(); S.profile.warm = 'erg'; buildPrep(); const W = PW(s).filter(w => wg(w) === 'w'); if (W.length < 2) return 'zu wenig';
+    s.warm = { [W[0].ex]: 1 }; const a = dayLeft(k, s); s.pend = { w: 1 }; s.wskip = Object.fromEntries(W.slice(1).map(w => [w.ex, 1])); const b = dayLeft(k, s); return b != null && b <= a; });
+  assert.strictEqual(r, true);
+});
+test('Erfahrung ändert den Plan: celado sagt es', async p => {
+  const r = await p.evaluate(() => { window.GLOWREP_SWIFTUI = true; const L = []; const t0 = toast; window.toast = m => L.push(m); S.profile = { isNew: 1 }; GW_QUICK.save({ goal: 'muscle', days: [1, 3, 5], min: 45, place: 'gym' }); GW_QUICK.first(3, 82); const a = L.filter(x => /Erfahrung/.test(x)).length; return a; });
+  assert.strictEqual(r, 1);
+});
+test('nach dem Training gibt es kein „Verschiebung rückgängig“ mehr', async p => {
+  const r = await p.evaluate(() => { const d = today(), m = addDays(d, 1); GW_PLAN.move(addDays(d, 2), d, 'swap', true); S.selDate = d; renderToday(); const a = !!document.getElementById('mvUndo'); const k = dayKeyFor(d), s = sess(sidFor(d, k), k, d, true); s.ex = { gobletsq: [{ kg: 10, reps: 8, d: 1 }] }; s.finished = 1; renderToday(); return [a, !!document.getElementById('mvUndo')]; });
+  assert.deepStrictEqual(r, [true, false]);
+});
+
+test('Frag celado: Uhren, Apps und Sportarten führen auf die passende Seite', async p => {
+  const r = await p.evaluate(() => ['Wie verbinde ich Whoop?', 'Kann ich Strava nutzen', 'Wie plane ich Fußball ein, wo eintragen?', 'Wann war ich zuletzt Joggen', 'Wie stark ist mein Bankdrücken'].map(q => (askHelp(q) || {}).page || null));
+  assert.deepStrictEqual(r, ['apps', 'apps', 'sports', null, null]);
+  assert.ok(!/whoop|strava/i.test(await p.evaluate(() => askHelp('Whoop verbinden').say)), 'keine fremden Namen');
+});
+test('Plan zeigt nur gewählte Uhrzeiten, Sport bekommt eine eigene', async p => {
+  const r = await p.evaluate(`(() => { ${ACT}; const t = () => [GW_PLAN.base()[0].time, GW_PLAN.week(0)[0].time, GW_TRAIN.card('A').time], a = t(); GW_PLAN.baseTime('A', '18:00'); const b = t(); GW_SPORTS.time('f', '15:00'); const c = actLabel(actList()[0]); GW_SPORTS.time('f', ''); return [a, b, c, actLabel(actList()[0])]; })()`);
+  assert.deepStrictEqual(r, [[null, null, null], ['18:00', '18:00', '18:00'], 'Fußball 15:00', 'Fußball']);
+});
+test('krank: vorher für heute eingetragener Sport ruht und kommt nach dem Beenden wieder', async p => {
+  await p.evaluate("S.selDate = today(); openAct(null, 'day'); AS.sp = 'padel'; saveAct()"); await p.clock.setFixedTime(new Date('2026-12-21T11:00:00'));
+  const r = await p.evaluate(`(() => { const n = () => actsFor(today()).length, a = n(); GW_PHASE.start(${K(2)}); const b = n(); GW_PHASE.end(); return [a, b, n()]; })()`);
+  assert.deepStrictEqual(r, [1, 0, 1]);
+});
+test('„Training wiederherstellen“ nach „Lieber Sport“ nimmt den Sport wieder heraus', async p => {
+  const r = await p.evaluate(() => { S.selDate = today(); openAct(null, 'day', true); AS.sp = 'padel'; saveAct(); S.tab = 'today'; renderToday(); const a = actsFor(today()).length; const b = document.querySelector('#app [data-ovr=""]'); b.click(); return [a, actsFor(today()).length, dayKeyFor(today()) in DAYS]; });
+  assert.deepStrictEqual(r, [1, 0, true]);
+});
+
 (async () => {
   const b = await chromium.launch();
   let fail = 0;

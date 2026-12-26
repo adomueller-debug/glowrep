@@ -33,7 +33,7 @@ struct NativeRootView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .fullScreenCover(isPresented: Binding(get: { engine.tourShort != nil && !engine.gated },
                                               set: { if !$0 && engine.tourShort != nil { engine.tourDone() } })) {
-            GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }
+            GlowrepTour(short: engine.tourShort ?? false) { engine.tourDone() }.environmentObject(engine)
         }
         .fullScreenCover(isPresented: Binding(get: { engine.healthAsk && !engine.gated },
                                               set: { if !$0 && engine.healthAsk { engine.healthAnswer(false) } })) {

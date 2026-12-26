@@ -125,8 +125,10 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     // Beim Öffnen von Home: einmal den Ort bestimmen (höchstens alle 10 Minuten)
-    func check(planned: Bool, running: Bool) {
+    func check(planned: Bool, running: Bool, trained: Bool) {
         self.running = running
+        // Erst trainieren, dann nach Orten fragen: am ersten Tag stand die Frage vor dem Training (Test neuer Nutzer 2026-12-26)
+        guard trained || !studios.isEmpty else { ask = nil; return }
         auth = manager.authorizationStatus
         switch auth {
         case .notDetermined:

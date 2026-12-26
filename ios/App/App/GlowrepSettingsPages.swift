@@ -747,6 +747,8 @@ struct ProfileEditor: View {
     @State private var heightText = ""
     @State private var health: (Date, Double)?
     @State private var askDelete = false
+    @State private var account = false
+    @State private var leave = false
 
     private var meaning: String {
         let t: String = count == 1 ? "ein Training geschafft" : "\(count) Trainings geschafft"
@@ -775,12 +777,20 @@ struct ProfileEditor: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { engine.js("openWizard(true)") }
                 }
             }
+            if loaded { LineCard {
+                if email.isEmpty {
+                    OpenRow(title: "Konto anlegen oder anmelden", sub: "Sichert deine Trainings und bringt sie auf andere Geräte", symbol: "person.crop.circle.badge.plus") { account = true }
+                } else {
+                    OpenRow(title: "Abmelden", sub: "Deine Daten bleiben im Konto", symbol: "rectangle.portrait.and.arrow.right") { leave = true }
+                }
+            } }
             if !email.isEmpty {
                 Button("Konto löschen") { askDelete = true }.buttonStyle(DangerButtonStyle()).padding(.top, 10)
                 SmallPrint("Angemeldet als \(email). Beim Löschen verschwinden dein Konto, alle Trainings, Ziele und Gewichte vom Server. Was in Apple Health steht, bleibt dort.")
             }
         }
         .modifier(KeyboardDone { saveName(); saveWeight(); saveBody() })
+        .modifier(ProfileAccount(account: $account, leave: $leave))
         .confirmationDialog("Konto löschen?", isPresented: $askDelete, titleVisibility: .visible) {
             Button("Konto endgültig löschen", role: .destructive) {
                 engine.closeSettings()
@@ -876,7 +886,7 @@ struct ProfileEditor: View {
         let expr = """
         (function(){var P=S.profile.plan||{},q=function(k){var x=GA_Q.find(function(g){return g.k===k;});return x?x.o:[];},td=today(),
           acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'',ss=trSessions('2000-01-01',td),f=ss.length?ss[0][1].date:'';
-          return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
+          return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:S.profile.quick?'':String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
             email:acc,n:ss.length,wks:f?Math.floor((parseISO(td)-parseISO(f))/6048e5):0,st:streak(),
             per:[7,6,5,4,3,2,1,0].map(function(i){return weekCount(addDays(monday(td),-7*i));}),
             opts:{goal:q('goal'),span:q('span'),rate:q('rate'),exp:LVL.map(function(x){return [x[0],x[1]];}),focus:FOCUS.map(function(x){return [x[0],x[1]];})}};})()
@@ -906,6 +916,25 @@ struct ProfileEditor: View {
         health = await coach.bodyMass()
         try? await Task.sleep(nanoseconds: 50_000_000)
         loaded = true
+    }
+}
+
+// Konto anlegen oder abmelden direkt im Profil. Eigener Modifier, sonst wird die Kette im Profil für Xcode 26 zu lang
+struct ProfileAccount: ViewModifier {
+    @Binding var account: Bool
+    @Binding var leave: Bool
+    @EnvironmentObject var engine: GlowrepEngine
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $account) { AccountSheet().environmentObject(engine) }
+            .confirmationDialog("Abmelden?", isPresented: $leave, titleVisibility: .visible) {
+                Button("Abmelden", role: .destructive) {
+                    engine.closeSettings()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.logout&&GB.logout()") }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { Text("Deine Daten bleiben in deinem Konto. Beim nächsten Anmelden sind sie wieder da.") }
     }
 }
 
@@ -1017,6 +1046,7 @@ struct RehaSettings: View {
 struct HealthSetup: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(CoachFeel.askKey) private var feelAsk = "off"
+    @AppStorage(GlowrepHealth.askedKey) private var asked = false
     @State private var asking = false
     @State private var reloading = false
     @State private var note: String?     // Rückmeldung nach „Freigaben anfragen“ / „Daten neu laden“
@@ -1028,7 +1058,8 @@ struct HealthSetup: View {
 
     // Warum fehlt etwas? (Jonas 2026-12-15: Puls und Trainings fehlten)
     private func why(_ k: String) -> String {
-        if coach.found.contains(k) { return "" }
+        if coach.found.contains(k) { return k == "hrv" ? "Zeigt, wie gut du dich nachts erholst" : "" }
+        if !asked { return k == "hrv" ? "Zeigt, wie gut du dich nachts erholst" : "" }
         switch k {
         case "hr": return "Kommt von der Uhr. Sonst fehlt die Freigabe „Herzfrequenz“"
         case "workouts": return "In 30 Tagen hat keine Uhr oder App etwas gespeichert"
@@ -1038,7 +1069,10 @@ struct HealthSetup: View {
 
     var body: some View {
         SettingsPage {
-            if coach.found.isEmpty { PageSay(fact: "Apple Health ist noch leer.", meaning: "Gib celado Werte frei, dann siehst du hier, was ankommt.") }
+            if coach.found.isEmpty && !asked {
+                PageSay(fact: "Apple Health ist noch nicht verbunden.", meaning: "Verbinde es, dann kennt celado deinen Schlaf, deinen Puls und deinen Sport.")
+                Button("Apple Health verbinden") { Task { await ask() } }.buttonStyle(NowPrimaryStyle()).disabled(asking)
+            } else if coach.found.isEmpty { PageSay(fact: "Apple Health ist noch leer.", meaning: "Gib celado Werte frei, dann siehst du hier, was ankommt.") }
             else { PageSay(fact: "Apple Health ist verbunden.", meaning: coach.found.count >= kinds.count ? "Alle Werte kommen an." : "\(CountWord.of(coach.found.count, start: true)) von \(CountWord.of(kinds.count)) Werten kommen an.") }
             HomeSectionTitle(text: "celado liest")
             RowCard(data: kinds, id: \.0) { k in
