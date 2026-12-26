@@ -53,6 +53,11 @@ extension View {
         toolbarBackground(FanTone.sky, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .background { FanGround(sheet: true) }
+            // Beim Scrollen blenden Kacheln und Schatten unter der Leiste weich aus statt mit harter Kante
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [FanTone.sky, FanTone.sky.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16).allowsHitTesting(false).accessibilityHidden(true)
+            }
     }
 }
 
@@ -257,8 +262,12 @@ struct FanStage: View {
             let a: Double = abs(s.tilt) * Double.pi / 180
             let reach: CGFloat = item.w / 2 * CGFloat(cos(a)) + item.h / 2 * CGFloat(sin(a))
             let limit: CGFloat = max(0, half - reach * boost - 12)
+            // Größere Kacheln auch etwas weiter weg vom Glas, aber ganz auf der Fläche
+            let high: CGFloat = (item.h / 2 * CGFloat(cos(a)) + item.w / 2 * CGFloat(sin(a))) * boost
+            let floor: CGFloat = max(0, Self.height / 2 - high - 8)
+            let y: CGFloat = boost > 1 ? min(floor, max(-floor, s.y * 1.16)) : s.y
             let depth: Double = 0.36 + 0.06 * Double(i % 5)   // wenig Tiefe: am Rand schneidet die Listenzeile ab
-            out.append(Laid(item: item, spot: FanSpot(x: min(limit, max(-limit, s.x)), y: s.y, tilt: s.tilt, z: depth, order: Double(i + 1), seed: i + 1, front: false)))
+            out.append(Laid(item: item, spot: FanSpot(x: min(limit, max(-limit, s.x)), y: y, tilt: s.tilt, z: depth, order: Double(i + 1), seed: i + 1, front: false)))
         }
         let mid = FanSpot(x: center.x, y: center.y, tilt: 0, z: 0.9, order: 0, seed: 0, front: true)
         out.append(Laid(item: front, spot: mid))

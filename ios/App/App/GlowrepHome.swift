@@ -983,6 +983,7 @@ final class HomeWeek: ObservableObject {
     @Published var topEx = ""                                  // Übung des größten Sprungs, für ihr Bild
     @Published var vols: [Double] = []                         // bewegtes Gewicht: drei Wochen davor und die Rückblick-Woche
     @Published var dots: [Bool] = []                           // Rückblick-Woche: an welchen Tagen trainiert wurde
+    @Published var goal = 1                                    // Soll der Rückblick-Woche (Startwoche, Pausen), gleiche Regel wie „Diese Woche“ auf Home
     @Published var acts: [Bool] = []                           // Rückblick-Woche: Tage mit abgehaktem Sport
     @Published var kgs: [Double] = []                          // Körpergewicht der letzten vier Wochen
     @Published var kgDelta: Double?                            // letzte Messung der Woche gegen die letzte davor
@@ -1001,7 +1002,7 @@ final class HomeWeek: ObservableObject {
             cur:[cur.trainings,cur.sets,cur.vol],prev:[prev.trainings,prev.sets,prev.vol],pw:perWeek(),st:streak(),
             vols:[-21,-14,-7,0].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+7)).vol;}),dots:[0,1,2,3,4,5,6].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+1)).trainings>0;}),acts:[0,1,2,3,4,5,6].map(function(x){return actAny(addDays(rw,x));}),
             bws:(S.profile.bw||[]).filter(function(b){return b.d<addDays(rw,7)&&b.d>=addDays(rw,-28);}).sort(function(a,b){return a.d<b.d?-1:1;}).map(function(b){return [b.d>=rw?1:0,b.kg];}),
-            a4:n4?[a4.trainings/4,a4.sets/4,a4.vol/4]:null,days:weekPlanDays(),need:weekNeed(wk),pause:(function(){var p=GW_PHASE.state();return p&&p.rest?{from:p.from,why:p.kind}:null;})(),
+            a4:n4?[a4.trainings/4,a4.sets/4,a4.vol/4]:null,days:weekPlanDays(),need:weekNeed(wk),goal:weekNeed(rw),pause:(function(){var p=GW_PHASE.state();return p&&p.rest?{from:p.from,why:p.kind}:null;})(),
             top:top?[EX[top.ex].n,top.d,top.t==='iso'?'s':top.t==='bw'?'Wdh.':'kg',top.ex]:null};})()
         """
         guard let o = await engine.json(expr) as? [String: Any] else { return }
@@ -1025,6 +1026,7 @@ final class HomeWeek: ObservableObject {
         cur = triple(o["cur"]); prev = triple(o["prev"])
         perWeek = Int(n(o["pw"]) ?? 1)
         streak = Int(n(o["st"]) ?? 0)
+        goal = Int(n(o["goal"]) ?? Double(perWeek))
         if let t = o["top"] as? [Any], t.count >= 3 { top = (t[0] as? String ?? "", n(t[1]) ?? 0, t[2] as? String ?? "") } else { top = nil }
         topEx = ((o["top"] as? [Any])?.last as? String) ?? ""
         vols = (o["vols"] as? [Any] ?? []).compactMap { n($0) }

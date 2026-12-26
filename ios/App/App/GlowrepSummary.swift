@@ -120,6 +120,9 @@ struct SummaryHead: View {
 struct SummaryFan: View {
     let node: UINode
 
+    // Dunkel hat das Übungsbild einen neutralen Grund, der Text darunter bekommt denselben. Hell bleibt er weiß
+    private static let night = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(HomeTile.tray).resolvedColor(with: $0) : UIColor.clear })
+
     private static let spots: [FanPlace: (x: CGFloat, y: CGFloat, tilt: Double)] = [
         .topLeft: (-126, -140, -9), .top: (-6, -158, 3), .topRight: (120, -136, 9), .right: (139, 18, 7),
         .bottomLeft: (-128, 128, -7), .bottom: (0, 164, 3), .bottomRight: (128, 146, 7),
@@ -167,6 +170,7 @@ struct SummaryFan: View {
             .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 9)
         }
+        .background(Self.night)
         return FanItem(id: 1 + i, look: .white, home: homes[min(i, 4)], w: 118, h: 146, key: "\(ex)|\(name)|\(sub)|\(right)", view: AnyView(view))
     }
 
@@ -314,9 +318,9 @@ struct SummaryHero: View {
                     if i > 0, !big { Spacer(minLength: 0) }
                     VStack(alignment: .leading, spacing: 0) {
                         ValueText(value: v.value, unit: v.unit, size: 30)
-                        Text(v.label).font(.subheadline).foregroundStyle(.secondary)
+                        Text(v.label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(big ? 0.7 : 1)
                     }
-                    .fixedSize()
+                    .fixedSize(horizontal: !big, vertical: true)
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -347,7 +351,8 @@ struct SummaryExercises: View {
     // So breit, dass das längste Wort hineinpasst („Ausfallkniebeuge“), alle Karten gleich
     private var width: CGFloat {
         let words: [CGFloat] = list.map { NameValueRow.word($0.str("n") ?? "", typeSize) }
-        return min(230, max(148, (words.max() ?? 0) + 32))
+        let w: CGFloat = min(230, max(148, (words.max() ?? 0) + 32))
+        return w > 156 && w < 188 ? 188 : w      // sonst füllen zwei Karten genau die Breite und die dritte fällt nicht auf
     }
 
     var body: some View {

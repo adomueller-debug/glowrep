@@ -635,7 +635,7 @@ struct WeekReviewSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var trained: Bool { week.cur.t > 0 }
-    private var full: Bool { trained && week.cur.t >= week.perWeek }
+    private var full: Bool { trained && week.cur.t >= week.goal }
     private var most: Bool { trained && week.vols.count == 4 && week.cur.v > 0 && week.vols.dropLast().allSatisfy { $0 > 0 && $0 < week.cur.v } }
 
     // „14. bis 20. Dezember“: ohne Datum war unklar, welche Woche gemeint ist (Test neuer Nutzer 2026-12-26)
@@ -649,11 +649,11 @@ struct WeekReviewSheet: View {
         return "\(from) bis \(f.string(from: b))"
     }
 
-    private var fact: String { full ? "Starke Woche." : !trained ? "Ruhige Woche." : week.cur.t * 2 >= week.perWeek ? "Gute Woche." : "Ein Anfang." }
+    private var fact: String { full ? "Starke Woche." : !trained ? "Ruhige Woche." : week.cur.t * 2 >= week.goal ? "Gute Woche." : "Ein Anfang." }
     private var meaning: String {
         guard trained else { return "Kein Training. Jede Woche ist ein neuer Anfang." }
         let one: String = week.cur.t == 1 ? "Ein" : CountWord.of(week.cur.t, start: true)
-        let n: String = "\(one) von \(CountWord.of(max(week.perWeek, week.cur.t))) Trainings"
+        let n: String = week.cur.t == 1 && week.goal <= 1 ? "Ein Training" : "\(one) von \(CountWord.of(max(week.goal, week.cur.t))) Trainings"
         return most ? "\(n) und so viel bewegt wie seit vier Wochen nicht." : "\(n)."
     }
 
@@ -755,7 +755,7 @@ struct WeekReviewSheet: View {
     }
 
     private var trainings: some View {
-        ValueTile(value: "\(week.cur.t)", unit: week.cur.t > week.perWeek ? "" : "von \(week.perWeek)", label: week.cur.t == 1 && week.perWeek == 1 ? "Training" : "Trainings") {
+        ValueTile(value: "\(week.cur.t)", unit: week.cur.t > week.goal || week.goal == 0 ? "" : "von \(week.goal)", label: week.cur.t == 1 && week.goal == 1 ? "Training" : "Trainings") {
             HStack(spacing: 0) {
                 ForEach(Array(week.dots.enumerated()), id: \.offset) { i, on in
                     VStack(spacing: 5) {
@@ -926,7 +926,8 @@ private struct WeekFan: View {
 
     private var title: String {
         let t: Int = week.cur.t
-        return t > week.perWeek ? "\(t)\u{00A0}\(t == 1 ? "Training" : "Trainings")" : "\(t) von \(week.perWeek) \(week.perWeek == 1 ? "Training" : "Trainings")"
+        if t == 0, week.goal == 0 { return "Nichts geplant" }
+        return t > week.goal ? "\(t)\u{00A0}\(t == 1 ? "Training" : "Trainings")" : "\(t) von \(week.goal) \(week.goal == 1 ? "Training" : "Trainings")"
     }
 
     private var marks: [WeekFanDays.Day] {
