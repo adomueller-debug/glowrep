@@ -422,7 +422,7 @@ struct SummaryExercise: View {
         lay {
             ExerciseShot(ex: node.str("ex") ?? "")
                 .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: wide ? 150 : 320)
+                .frame(maxWidth: wide ? 150 : 420)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(HomeTile.tray)
                 .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
