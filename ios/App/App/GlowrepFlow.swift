@@ -266,49 +266,70 @@ struct FlowDaySheet: View {
 
 // MARK: Home: was danach kommt und was schon geschafft ist
 
+// Was unter der Heute-Kachel steht: die Punkte des Tages und jeder heute aufgezeichnete Sport, auch ungeplanter
+// (Jonas 2026-12-26: der Lauf stand unten bei „Ins Bett“ statt beim abgehakten Ski). Was in der Kachel steht, fehlt hier
+struct DayList: Equatable {
+    var flow: DayFlow?                          // Reihenfolge, nil: nur einzelne erledigte Sportarten
+    var items: [FlowItem] = []
+    var recorded: [String: SportSession] = [:]  // Aufzeichnung je Punkt
+    var extra: [SportSession] = []              // nicht geplant
+    var isEmpty: Bool { items.isEmpty && extra.isEmpty }
+
+    @MainActor
+    init(train: HomeTraining, today: HomeTodayInfo, sports: [SportSession], now: Date) {
+        flow = train.listed
+        let day: String = GlowrepShared.day(now)
+        let done: [SportSession] = sports.filter { $0.day == day && $0.minutes >= 10 && $0.id != today.session }.sorted { $0.start < $1.start }
+        items = flow?.items ?? train.acts.enumerated().filter { $0.element.done && $0.offset != today.act }.compactMap { i, a in
+            FlowItem(["k": "act\(i)", "kind": "act", "n": a.name, "sp": a.sport, "min": a.minutes, "done": true])
+        }
+        let m = FlowMatch.split(items, done.map(\.sport))
+        recorded = m.planned.mapValues { done[$0] }
+        extra = m.extra.map { done[$0] }
+    }
+}
+
 struct FlowRows: View {
-    let flow: DayFlow
+    let day: DayList
     let main: String?                       // steht schon groß in der Kachel
     let train: HomeTraining
-    let sports: [SportSession]
     let start: () -> Void                   // Training starten
     let tick: (FlowItem) -> Void
+    let session: (SportSession) -> Void
     let open: (FlowItem, SportSession?) -> Void
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let list = flow.items.filter { $0.id != main }
+        let list = day.items.filter { $0.id != main }
         let after: String? = follower
         VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.element.id) { i, x in
                 row(x, after: x.id == after).overlay(alignment: .top) { if i > 0 { Divider() } }
             }
+            ForEach(Array(day.extra.enumerated()), id: \.element.id) { i, s in
+                sport(s).overlay(alignment: .top) { if i > 0 || !list.isEmpty { Divider() } }
+            }
         }
         .padding(.horizontal, 16)
         .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-        .animation(.smooth, value: flow)
+        .animation(.smooth, value: day)
     }
 
     // Der nächste offene Punkt nach dem, was groß steht: „Danach …“
     private var follower: String? {
-        guard !flow.any, let i = flow.items.firstIndex(where: { $0.id == main }), !flow.items[i].done else { return nil }
+        guard let flow = day.flow, !flow.any, let i = flow.items.firstIndex(where: { $0.id == main }), !flow.items[i].done else { return nil }
         return flow.items.dropFirst(i + 1).first { !$0.done }?.id
-    }
-
-    private func session(_ x: FlowItem) -> SportSession? {
-        guard x.kind == .act, x.done else { return nil }
-        return sports.first { $0.sport == x.sport && $0.day == GlowrepShared.day(Date()) }
     }
 
     private func sub(_ x: FlowItem, _ s: SportSession?) -> String {
         if let s { return s.line }
         if x.done { return x.did.isEmpty ? "Erledigt" : x.did }
-        return x.info(phase: flow.phase)
+        return x.info(phase: day.flow?.phase ?? false)
     }
 
     @ViewBuilder private func row(_ x: FlowItem, after: Bool) -> some View {
-        let s = session(x)
+        let s = day.recorded[x.id]
         let large: Bool = typeSize >= .xxxLarge
         let lay: AnyLayout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
         lay {
@@ -333,12 +354,38 @@ struct FlowRows: View {
         .padding(.vertical, 12)
     }
 
+    // Aufgezeichnet, aber nicht geplant. Ohne eigenes Bild steht das Zeichen der Sportart
+    private func sport(_ s: SportSession) -> some View {
+        Button { session(s) } label: {
+            HStack(spacing: 13) {
+                if HomeTodayInfo.pictured.contains(s.sport) { RowPicture(name: HomeTodayInfo.image(s.sport)) } else {
+                    Image(systemName: s.symbol).font(.title3).foregroundStyle(Glow.ink).frame(width: 54, height: 54)
+                        .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(s.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(s.line).font(.footnote).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                circle(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(s.title), \(s.line), erledigt")
+        .accessibilityHint("Öffnet die Aufzeichnung")
+        .accessibilityAddTraits(.isButton)
+        .padding(.vertical, 12)
+    }
+
     @ViewBuilder private func trailing(_ x: FlowItem) -> some View {
-        if x.kind == .act {
+        if x.kind == .act, !x.done || x.hand {
             // Von Hand abgehakt lässt sich zurücknehmen, Aufgezeichnetes nicht
             Button { tick(x) } label: { circle(x.done) }
                 .buttonStyle(.plain)
-                .disabled(x.done && !x.hand)
                 .accessibilityLabel("\(x.name) geschafft")
                 .accessibilityAddTraits(x.done ? .isSelected : [])
         } else if x.done {

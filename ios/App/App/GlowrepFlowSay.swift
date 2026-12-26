@@ -105,6 +105,20 @@ struct DayFlow: Equatable {
     var hard: FlowCut? { next?.kind == .train && items.contains(where: { $0.kind == .act && $0.done }) ? cut : nil }
 }
 
+// Welche Aufzeichnung zu welchem abgehakten Punkt gehört. Jede zählt einmal, was übrig bleibt, war nicht geplant (Jonas 2026-12-26)
+enum FlowMatch {
+    // sports: Sportart je Aufzeichnung von heute. planned: Kennung des Punkts -> Stelle in sports
+    static func split(_ items: [FlowItem], _ sports: [String]) -> (planned: [String: Int], extra: [Int]) {
+        var left: [Int] = Array(sports.indices)
+        var planned: [String: Int] = [:]
+        for x in items where x.kind == .act && x.done && x.sport != "andere" {
+            guard let i = left.firstIndex(where: { sports[$0] == x.sport }) else { continue }
+            planned[x.id] = left.remove(at: i)
+        }
+        return (planned, left)
+    }
+}
+
 // Ausblick auf morgen (GW_FLOW.next), wenn für heute alles geschafft ist (Jonas 2026-12-25, Entwurf A)
 struct NextDay: Equatable {
     let date: String

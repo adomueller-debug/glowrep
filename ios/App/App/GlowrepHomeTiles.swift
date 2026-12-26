@@ -112,10 +112,10 @@ struct HomeTodayInfo: Equatable {
     var session: UUID? = nil     // ebenso ihre Aufzeichnung
 
     // Sportarten ohne eigenes Bild
+    static let pictured: Set<String> = ["fussball", "padel", "joggen", "rad", "schwimmen", "tennis", "basketball", "volleyball", "handball",
+                                        "hockey", "badminton", "tischtennis", "klettern", "wandern", "yoga", "kampfsport", "tanzen", "rudern", "ski", "hiit"]
     static func image(_ sport: String) -> String {
-        let known: Set<String> = ["fussball", "padel", "joggen", "rad", "schwimmen", "tennis", "basketball", "volleyball", "handball",
-                                  "hockey", "badminton", "tischtennis", "klettern", "wandern", "yoga", "kampfsport", "tanzen", "rudern", "ski", "hiit"]
-        return "sport_" + (known.contains(sport) ? sport : "joggen")
+        "sport_" + (pictured.contains(sport) ? sport : "joggen")
     }
 
     // Alles geschafft: morgen steht in der Kachel, heute abgehakt in den Zeilen darunter (Jonas 2026-12-25)
