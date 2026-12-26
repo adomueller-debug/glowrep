@@ -649,17 +649,18 @@ struct WeekReviewSheet: View {
         return "\(from) bis \(f.string(from: b))"
     }
 
-    private var fact: String { full ? "Starke Woche." : trained ? "Gute Woche." : "Ruhige Woche." }
+    private var fact: String { full ? "Starke Woche." : !trained ? "Ruhige Woche." : week.cur.t * 2 >= week.perWeek ? "Gute Woche." : "Ein Anfang." }
     private var meaning: String {
         guard trained else { return "Kein Training. Jede Woche ist ein neuer Anfang." }
-        let n: String = "\(CountWord.of(week.cur.t, start: true)) von \(CountWord.of(max(week.perWeek, week.cur.t))) Trainings"
+        let one: String = week.cur.t == 1 ? "Ein" : CountWord.of(week.cur.t, start: true)
+        let n: String = "\(one) von \(CountWord.of(max(week.perWeek, week.cur.t))) Trainings"
         return most ? "\(n) und so viel bewegt wie seit vier Wochen nicht." : "\(n)."
     }
 
     // Über dem Fächer: Die Zahl der Trainings steht schon auf dem Glas
     private var fanMeaning: String {
         guard trained else { return meaning }
-        return most ? "So viel bewegt wie seit vier Wochen nicht." : full ? "Alles Geplante ist geschafft." : "\(CountWord.of(week.cur.t, start: true)) von \(CountWord.of(max(week.perWeek, week.cur.t))) Trainings."
+        return most ? "So viel bewegt wie seit vier Wochen nicht." : full ? "Alles Geplante ist geschafft." : week.cur.t == 1 ? "Ein Training ist geschafft." : "\(CountWord.of(week.cur.t, start: true)) Trainings sind geschafft."
     }
 
     // Sport der Woche aus Apple Health, ohne Spaziergänge und abgewählte Sportarten
@@ -828,6 +829,7 @@ private struct WeekFan: View {
         if let a = FitAgeModel.value(week: week.reviewWeek) { out.append(age(a)) }
         if let b = bed { out.append(b) }
         if out.count < 6, week.cur.s > 0 { out.append(sets) }
+        if out.count < 6, week.streak > 1 { out.append(weeks) }
         return out
     }
 
@@ -867,7 +869,7 @@ private struct WeekFan: View {
     private func record(_ t: (String, Double, String)) -> FanItem {
         let v: String = "+\(ProfileEditor.fmt(t.1))\u{00A0}\(t.2)"
         let name: String = SummaryFan.short(t.0)
-        return FanItem(id: 5, look: .warm, home: .right, w: 118, h: 100, key: v + name, view: AnyView(FanText(value: v, lines: [name, "Rekord"], trailing: true)))
+        return FanItem(id: 5, look: .warm, home: .right, w: 118, h: 100, key: v + name, view: AnyView(FanText(value: v, lines: [name, "Rekord"], trailing: true, room: 94)))
     }
 
     private func weight(_ now: Double, _ d: Double) -> FanItem {
@@ -913,6 +915,15 @@ private struct WeekFan: View {
         return FanItem(id: 9, look: .blue, home: .bottom, w: 112, h: 118, key: v, view: AnyView(view))
     }
 
+    private var weeks: FanItem {
+        let v: String = "\(week.streak)\u{00A0}Wochen"
+        let view = ZStack(alignment: .bottomTrailing) {
+            Image(systemName: "calendar").font(.system(size: 42, weight: .light)).foregroundStyle(FanTone.line).padding(.trailing, 12).padding(.bottom, 10)
+            FanText(value: v, lines: ["in Folge im Plan"]).frame(maxHeight: .infinity, alignment: .top)
+        }
+        return FanItem(id: 10, look: .white, home: .topRight, w: 120, h: 112, key: v, view: AnyView(view))
+    }
+
     private var title: String {
         let t: Int = week.cur.t
         return t > week.perWeek ? "\(t)\u{00A0}\(t == 1 ? "Training" : "Trainings")" : "\(t) von \(week.perWeek) \(week.perWeek == 1 ? "Training" : "Trainings")"
@@ -955,7 +966,7 @@ private struct WeekFanDays: View {
             ForEach(days) { d in
                 VStack(spacing: 4) {
                     ZStack(alignment: .bottom) {
-                        Capsule().fill(FanTone.faint)
+                        Capsule().fill(FanTone.line.opacity(0.18))
                         Group {
                             if d.train { Capsule().fill(FanTone.line).frame(height: 38) }
                             if d.sport { Capsule().fill(FanTone.sport).frame(height: d.train ? 14 : 26).padding(d.train ? 3 : 0) }

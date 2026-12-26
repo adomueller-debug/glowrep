@@ -142,22 +142,24 @@ struct SummaryFan: View {
         if let k = node.num("kcal"), k >= 20, values.count < 2 || exs.count < 4 { values.append(kcal(Int(k.rounded()))) }
         let work: [Double] = (node.raw["setv"] as? [NSNumber] ?? []).map(\.doubleValue)
         if work.count > 2, values.count < 2 || exs.count < 3 { values.append(perSet(work)) }
-        let cards: [FanItem] = exs.prefix(min(5, 7 - values.count)).enumerated().map { exercise($0.offset, $0.element) }
+        let shown: Int = min(5, 7 - values.count, exs.count)
+        let count: Int = shown + values.count
+        let cards: [FanItem] = exs.prefix(shown).enumerated().map { exercise($0.offset, $0.element, full: count >= 7) }
         return cards + values
     }
 
-    private func exercise(_ i: Int, _ e: UINode) -> FanItem {
+    private func exercise(_ i: Int, _ e: UINode, full: Bool) -> FanItem {
         let homes: [FanPlace] = [.topLeft, .top, .topRight, .bottomLeft, .right]
         let name: String = Self.short(e.str("n") ?? "")
         let sub: String = Self.load(e)
         let ex: String = e.str("ex") ?? ""
-        let right: Bool = i == 4                     // liegt halb hinter dem Glas, Text deshalb rechts
+        let right: Bool = i == 4 && full             // Platz rechts, halb hinter dem Glas: Text deshalb rechts
         let view = VStack(spacing: 0) {
             ExerciseShot(ex: ex).aspectRatio(1, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(FanTone.pair(0xEEF1F6, 0x222D3A))
+                .background(HomeTile.tray)                 // dieselbe Farbe wie der Grund des Übungsbilds
             VStack(alignment: right ? .trailing : .leading, spacing: 1) {
-                Text(name).font(.system(size: 13, weight: .semibold)).tracking(-0.2).lineLimit(3).minimumScaleFactor(0.75)
+                Text(name).font(.system(size: FanWord.size(name, 13, .semibold, in: 98), weight: .semibold)).tracking(-0.2).lineLimit(3).minimumScaleFactor(0.75)
                 if !sub.isEmpty { Text(sub).font(.system(size: 12)).opacity(0.7).lineLimit(2).minimumScaleFactor(0.8) }
             }
             .multilineTextAlignment(right ? .trailing : .leading)
@@ -165,7 +167,7 @@ struct SummaryFan: View {
             .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 9)
         }
-        return FanItem(id: 1 + i, look: .white, home: homes[min(i, 4)], w: 118, h: 146, key: "\(ex)|\(name)|\(sub)", view: AnyView(view))
+        return FanItem(id: 1 + i, look: .white, home: homes[min(i, 4)], w: 118, h: 146, key: "\(ex)|\(name)|\(sub)|\(right)", view: AnyView(view))
     }
 
     private func record(_ r: UINode) -> FanItem {
@@ -174,7 +176,7 @@ struct SummaryFan: View {
         let v: String = (up.isEmpty ? r.str("v") ?? "" : up).replacingOccurrences(of: " ", with: "\u{00A0}")
         let name: String = Self.short(r.str("n") ?? "")
         return FanItem(id: 10, look: .warm, home: .bottomRight, w: 126, h: 108, key: v + name,
-                       view: AnyView(FanText(value: v, lines: [name, "Bestleistung"], size: 22)))
+                       view: AnyView(FanText(value: v, lines: [name, "Bestleistung"], size: 22, room: 102)))
     }
 
     private func pulse(_ hr: Int) -> FanItem {
@@ -193,7 +195,7 @@ struct SummaryFan: View {
 
     private func perSet(_ work: [Double]) -> FanItem {
         let view = VStack(alignment: .leading, spacing: 10) {
-            FanText(value: "\(sets)\u{00A0}Sätze", lines: ["Gewicht je Satz"])
+            FanText(value: "\(sets)\u{00A0}Sätze", lines: ["Bewegt je Satz"])
             FanBars(values: work.map { Optional($0) }).padding(.horizontal, 12)
         }
         return FanItem(id: 13, look: .white, home: .bottomRight, w: 126, h: 106, key: "\(sets)|\(work.count)", view: AnyView(view))
@@ -342,6 +344,12 @@ struct SummaryExercises: View {
     let list: [UINode]
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    // So breit, dass das längste Wort hineinpasst („Ausfallkniebeuge“), alle Karten gleich
+    private var width: CGFloat {
+        let words: [CGFloat] = list.map { NameValueRow.word($0.str("n") ?? "", typeSize) }
+        return min(230, max(148, (words.max() ?? 0) + 32))
+    }
+
     var body: some View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
@@ -355,7 +363,7 @@ struct SummaryExercises: View {
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: HomeTile.gap) {
-                            ForEach(list, id: \.uid) { SummaryExercise(node: $0).frame(width: 148) }
+                            ForEach(list, id: \.uid) { SummaryExercise(node: $0).frame(width: width) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .scrollTargetLayout()

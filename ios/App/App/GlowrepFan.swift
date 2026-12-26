@@ -30,9 +30,9 @@ struct FanGround: View {
             let w: CGFloat = g.size.width, h: CGFloat = g.size.height
             ZStack {
                 LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom)
-                blob(FanTone.pair(0x8FB3DF, 0x2F4E74), 420).position(x: w * 0.14, y: h * 0.33)
+                blob(FanTone.pair(0x8FB3DF, 0x2F4E74), 420).position(x: w * 0.14, y: sheet ? max(h * 0.33, 230) : h * 0.33)   // im Blatt ganz unter der Leiste, sonst Kante
                 blob(FanTone.pair(0x6E93C2, 0x27415F), 380).position(x: w * 0.96, y: h * 0.45)
-                blob(FanTone.pair(0xF6D2BA, 0x4A382E), 320).position(x: w * 0.62, y: h * warmY)
+                blob(FanTone.pair(0xF6D2BA, 0x4A382E), 320).position(x: w * 0.62, y: sheet ? max(h * warmY, 180) : h * warmY)
             }
             .frame(width: w, height: h)
             .clipped()
@@ -113,6 +113,7 @@ struct FanFloat: ViewModifier {
 struct FanPlate: ViewModifier {
     let look: FanLook
     let width: CGFloat, height: CGFloat
+    var near = false                  // knapper Schatten, wo der Rand der Listenzeile ihn sonst abschneidet
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -135,7 +136,7 @@ struct FanPlate: ViewModifier {
                 .overlay { shape.strokeBorder(edge, lineWidth: 1) }
                 .background { shape.fill(shade).blur(radius: 24).offset(y: 20).padding(10) }
         } else {
-            shape.fill(LinearGradient(colors: fill, startPoint: .topLeading, endPoint: .bottomTrailing).shadow(.drop(color: shade, radius: 14, y: 12)))
+            shape.fill(LinearGradient(colors: fill, startPoint: .topLeading, endPoint: .bottomTrailing).shadow(.drop(color: shade, radius: near ? 8 : 14, y: near ? 7 : 12)))
                 .overlay { shape.strokeBorder(LinearGradient(colors: [edge, edge.opacity(0)], startPoint: .top, endPoint: .center), lineWidth: 1) }
         }
     }
@@ -218,7 +219,7 @@ struct FanStage: View {
                             .equatable()
                             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .onTapGesture { tap(p.item.id) }
-                            .modifier(FanFocus(state: state(p.item.id), spot: p.spot, width: p.item.w, tall: p.item.h))
+                            .modifier(FanFocus(state: state(p.item.id), spot: p.spot, width: p.item.w, tall: p.item.h, base: p.spot.front ? 1 : boost))
                             .modifier(FanFloat(pose: FanPose(p.spot, t: t, still: still)))
                             .modifier(FanCome(state: state(p.item.id), spot: p.spot))
                             .zIndex(focus == p.item.id ? 3 : p.spot.front ? 2 : 1)
@@ -244,6 +245,9 @@ struct FanStage: View {
         var id: Int { item.id }
     }
 
+    // Wenige Kacheln etwas größer, sonst bleibt viel leere Fläche
+    private var boost: CGFloat { items.count <= 3 ? 1.22 : 1 }
+
     // Kacheln am Rand rücken so weit nach innen, dass sie samt Neigung und Schweben ganz zu sehen sind
     private func laid(_ half: CGFloat) -> [Laid] {
         let places: [FanPlace] = FanPlace.assign(items.map(\.home), left: spots[.left] != nil)
@@ -252,7 +256,7 @@ struct FanStage: View {
             guard let s = spots[places[i]] else { continue }
             let a: Double = abs(s.tilt) * Double.pi / 180
             let reach: CGFloat = item.w / 2 * CGFloat(cos(a)) + item.h / 2 * CGFloat(sin(a))
-            let limit: CGFloat = max(0, half - reach - 9)
+            let limit: CGFloat = max(0, half - reach * boost - 12)
             let depth: Double = 0.36 + 0.06 * Double(i % 5)   // wenig Tiefe: am Rand schneidet die Listenzeile ab
             out.append(Laid(item: item, spot: FanSpot(x: min(limit, max(-limit, s.x)), y: s.y, tilt: s.tilt, z: depth, order: Double(i + 1), seed: i + 1, front: false)))
         }
@@ -279,9 +283,10 @@ private struct FanFocus: ViewModifier {
     let state: FanState
     let spot: FanSpot
     let width: CGFloat, tall: CGFloat
+    let base: CGFloat
     func body(content: Content) -> some View {
         let big: CGFloat = min(1.6, 220 / width, 220 / tall)
-        let scale: CGFloat = state == .near ? big : state == .glass ? 0.8 : state == .far ? 0.86 : 1
+        let scale: CGFloat = state == .near ? big : state == .glass ? 0.8 : state == .far ? 0.86 * base : base
         let alpha: Double = state == .glass ? 0.35 : state == .far ? 0.75 : 1
         content
             .scaleEffect(scale)
@@ -316,7 +321,7 @@ private struct FanSeen: ViewModifier {
 private struct FanCard: View, Equatable {
     let item: FanItem
     static func == (a: FanCard, b: FanCard) -> Bool { a.item.id == b.item.id && a.item.key == b.item.key && a.item.look == b.item.look }
-    var body: some View { item.view.modifier(FanPlate(look: item.look, width: item.w, height: item.h)) }
+    var body: some View { item.view.modifier(FanPlate(look: item.look, width: item.w, height: item.h, near: true)) }
 }
 
 // Satz über dem Fächer, mittig
@@ -333,12 +338,23 @@ struct FanSay: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12).padding(.top, 6)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(fact + " " + meaning)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
 // MARK: - Inhalt der Kacheln
+
+// Schriftgröße, bei der das längste Wort noch in die Breite passt. minimumScaleFactor hilft dafür nicht: iOS bricht lieber mitten im Wort um
+enum FanWord {
+    static func size(_ text: String, _ size: CGFloat, _ weight: UIFont.Weight = .regular, in width: CGFloat) -> CGFloat {
+        let font: UIFont = UIFont.systemFont(ofSize: size, weight: weight)
+        let words: [CGFloat] = text.split(whereSeparator: { $0 == " " || $0 == "-" }).map { (String($0) as NSString).size(withAttributes: [.font: font]).width + 5 }
+        let long: CGFloat = words.max() ?? 0
+        return long > width ? size * width / long : size
+    }
+}
 
 // Zahl groß, darunter ein bis zwei Zeilen
 struct FanText: View {
@@ -346,11 +362,12 @@ struct FanText: View {
     var lines: [String] = []
     var size: CGFloat = 20
     var trailing = false
+    var room: CGFloat = 96            // Platz für das längste Wort
     var body: some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 1) {
             Text(value).font(.system(size: size, weight: .semibold)).tracking(-0.4).lineLimit(1).minimumScaleFactor(0.7)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                Text(l).font(.system(size: 12)).opacity(0.75).lineLimit(3).minimumScaleFactor(0.8)
+                Text(l).font(.system(size: FanWord.size(l, 12, in: room))).opacity(0.75).lineLimit(3).minimumScaleFactor(0.8)
             }
         }
         .multilineTextAlignment(trailing ? .trailing : .leading)

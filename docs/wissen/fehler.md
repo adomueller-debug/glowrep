@@ -142,6 +142,10 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Haken im Tage-Band schon nach dem ersten Satz** (2026-12-26): `GW_DAYS` und `weekDayData()` zählten das laufende Training mit. Beide immer gleich ändern, `weekDayData()` löst das Neuladen des Bands aus. Wer „erledigt“ zählt, lässt `liveSid()` aus, wie `weekPlanDays()`.
 - **Fitnessalter 40 mit 29** (2026-12-26): Eine einzelne, ungenaue VO₂max der Uhr wurde direkt in Jahre übersetzt (1 Punkt = 3 Jahre), die Normwerte stimmten nicht mit der genannten Studie überein. Regel: Messfehler gegen die Umrechnung halten, mehrere Werte mitteln, Zahlen mit Quelle belegen und nachrechnen.
 
+- **Kopf „Nächste Woche“, darunter die Tage dieser Woche** (2026-12-26, Rundgang): Zwei Ladevorgänge liefen gleichzeitig, der ältere kam später zurück und überschrieb den neuen. Nach jedem `await` prüfen, ob die Auswahl noch dieselbe ist (`asked == mode`), bevor das Ergebnis angezeigt wird.
+- **Langes Wort in einer Kachel mit fester Breite bricht mitten im Wort, trotz `minimumScaleFactor`** (2026-12-26): iOS bricht lieber um, als zu verkleinern. Schriftgröße (`FanWord.size`) oder Kartenbreite (`NameValueRow.word`) nach dem längsten Wort rechnen.
+- **„1 von vier“** (2026-12-26): `CountWord.of(1)` liefert die Ziffer, weil „ein“ vom Fall abhängt. Den Fall 1 in jedem Satz selbst ausschreiben.
+
 ## Datenverlust
 
 - **Eigenes Zielgewicht nach „Etwas ändern“ weg** (2026-12-26): `GW_QUICK.save` rechnete es immer neu. Selbst gewählte Werte merken (`GW_QUICK.mine`), nur Vorschläge neu rechnen.

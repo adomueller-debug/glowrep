@@ -1064,7 +1064,9 @@ struct NameValueRow: View {
     let value: String?
     @Environment(\.dynamicTypeSize) private var size
 
-    private var word: CGFloat {
+    private var word: CGFloat { Self.word(name, size) }
+    // Breite des längsten Worts in dieser Schriftgröße
+    static func word(_ name: String, _ size: DynamicTypeSize) -> CGFloat {
         let base: UIFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
         let font: UIFont = UIFont.systemFont(ofSize: base.pointSize, weight: .semibold)
         let widths: [CGFloat] = name.split(whereSeparator: { $0 == " " || $0 == "-" }).map { (String($0) as NSString).size(withAttributes: [.font: font]).width }
