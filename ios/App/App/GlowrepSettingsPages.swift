@@ -1527,7 +1527,7 @@ struct SuppDetail: View {
     private var meaning: String {
         let t = item.times.sorted()
         if t.isEmpty { return "Ohne Uhrzeit erinnert dich celado nicht." }
-        return t.count == 1 ? "\(SuppEditor.part(t[0])) um \(t[0])\u{00A0}Uhr." : "\(CountWord.of(t.count, start: true)) mal am Tag."
+        return t.count == 1 ? "\(SuppEditor.part(t[0])) um \(t[0])\u{00A0}Uhr." : "\(CountWord.of(t.count, start: true))mal am Tag."
     }
 
     var body: some View {

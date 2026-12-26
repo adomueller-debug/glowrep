@@ -560,7 +560,7 @@ enum NowEngine {
 
     // „Kreatin, Magnesium und 5 weitere“, angefangen „3 von 7 genommen“
     static func suppLine(_ xs: [HomeSupp]) -> String {
-        if xs.count == 1 { return xs[0].dose.isEmpty ? "Antippen zum Abhaken" : xs[0].dose }
+        if xs.count == 1 { return xs[0].dose.isEmpty ? (xs[0].taken ? "Genommen" : "") : xs[0].dose }
         let taken = xs.filter(\.taken).count
         if taken > 0, taken < xs.count { return "\(taken) von \(xs.count) genommen" }
         let names = xs.map(\.name)
