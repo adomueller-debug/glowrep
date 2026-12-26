@@ -412,7 +412,7 @@ struct FormCheckFlow: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 16)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Form-Check \(number)").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Form-Check \(number)").inlineBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(test == nil ? "Schließen" : "Abbrechen") { stopVoice(); dismiss() } }
                 ToolbarItem(placement: .primaryAction) {

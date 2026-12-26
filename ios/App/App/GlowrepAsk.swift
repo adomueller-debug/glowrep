@@ -349,7 +349,7 @@ struct AskSheet: View {
             .background(Glow.bg.ignoresSafeArea())
             .sheet(item: $phaseKind) { k in PhaseSheet(kind: k.id).environmentObject(engine) }
             .navigationTitle(turns.isEmpty ? "" : "Frag celado")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
                 if !turns.isEmpty && !busy {

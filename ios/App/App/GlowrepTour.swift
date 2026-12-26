@@ -181,7 +181,7 @@ struct TourPlanSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(days == nil ? "Ist das der Grund?" : changed > 0 ? "Plan angepasst" : "Plan bleibt")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: days == nil ? .cancellationAction : .confirmationAction) {
                     Button(days == nil ? "Abbrechen" : "Fertig") { dismiss() }

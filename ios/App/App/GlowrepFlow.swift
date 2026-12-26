@@ -218,7 +218,7 @@ struct FlowDaySheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {

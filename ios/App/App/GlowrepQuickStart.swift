@@ -91,6 +91,22 @@ struct QuickStart: View {
     private var daysOK: Bool { days.count >= 2 && days.count <= 6 }
 
     var body: some View {
+        ZStack {
+            // Eins von beiden, nie übereinander: Sonst liest VoiceOver die Einrichtung unter der Einführung mit
+            if tour { GlowrepTour(short: true) { engine.tourDone(); close() }.transition(.opacity) } else { questions.transition(.opacity) }
+        }
+        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 24) }
+        .interactiveDismissDisabled()
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { r in
+            guard case .success(let url) = r else { return }
+            let open = url.startAccessingSecurityScopedResource()
+            defer { if open { url.stopAccessingSecurityScopedResource() } }
+            if let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) { restore(s) }
+            else { engine.receive(["type": "toast", "text": "Die Datei ließ sich nicht öffnen"]) }
+        }
+    }
+
+    private var questions: some View {
         NavigationStack {
             SettingsPage {
                 if let plan { result(plan) } else {
@@ -117,18 +133,6 @@ struct QuickStart: View {
                     ToolbarItem(placement: .principal) { Text("\(step + 1) von 3").font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
                 }
             }
-        }
-        .overlay {
-            if tour { GlowrepTour(short: true) { engine.tourDone(); close() }.transition(.opacity) }
-        }
-        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 24) }
-        .interactiveDismissDisabled()
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { r in
-            guard case .success(let url) = r else { return }
-            let open = url.startAccessingSecurityScopedResource()
-            defer { if open { url.stopAccessingSecurityScopedResource() } }
-            if let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) { restore(s) }
-            else { engine.receive(["type": "toast", "text": "Die Datei ließ sich nicht öffnen"]) }
         }
     }
 

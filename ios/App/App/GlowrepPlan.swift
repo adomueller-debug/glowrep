@@ -433,7 +433,7 @@ struct AddTrainingDay: View {
                     .buttonStyle(NowPrimaryStyle())
                     .padding(.horizontal, 16).padding(.bottom, 8)
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .sensoryFeedback(.selection, trigger: name)
@@ -499,7 +499,7 @@ struct TimeSheet: View {
                 .padding(.horizontal, 16).padding(.bottom, 20)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .onAppear { t = CalendarSettings.date(day.time ?? "16:30") }
@@ -561,7 +561,7 @@ struct ClashSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .sensoryFeedback(.selection, trigger: sel)
@@ -657,7 +657,7 @@ struct MoveSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .onAppear { if time.isEmpty { time = day.time ?? "16:30" } }
@@ -736,7 +736,7 @@ struct TemplateSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 if step == 0 {
                     SheetClose { dismiss() }
@@ -884,7 +884,7 @@ struct GoalSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .sensoryFeedback(.selection, trigger: goal)

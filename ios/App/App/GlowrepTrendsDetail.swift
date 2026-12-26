@@ -142,7 +142,7 @@ extension View {
             .barRoom()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar(.visible, for: .navigationBar)
     }
 }

@@ -150,7 +150,7 @@ struct ScoreDetail: View {
         .barRoom()
         .background(Glow.bg.ignoresSafeArea())
         .navigationTitle(kind.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineBar()
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(kind.title).font(.headline).opacity(scrolled ? 1 : 0).animation(.easeOut(duration: 0.15), value: scrolled)
@@ -818,7 +818,7 @@ struct ScoreMethodSheet: View {
                 .padding(.bottom, 24)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("So rechnet celado").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("So rechnet celado").inlineBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .presentationDragIndicator(.visible)
@@ -840,7 +840,7 @@ struct SleepTipsSheet: View {
                 .padding(.bottom, 24)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Schlaftipps").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Schlaftipps").inlineBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.medium, .large])

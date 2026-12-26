@@ -524,7 +524,7 @@ struct MetricDetail: View {
             .readableWidth()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(metric.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.large])
@@ -660,7 +660,7 @@ struct HealthCalendar: View {
             .readableWidth()
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Verlauf")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 SheetClose { dismiss() }
                 ToolbarItem(placement: .confirmationAction) { Button("Heute") { pick(today) } }
@@ -1022,7 +1022,7 @@ struct SleepPlanSheet: View {
                 .padding(.bottom, 24)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle("Schlafzeiten").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Schlafzeiten").inlineBar()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } }
         }
         .sensoryFeedback(.selection, trigger: wake)

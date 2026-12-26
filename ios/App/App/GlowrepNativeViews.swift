@@ -48,6 +48,7 @@ struct NativeRootView: View {
         .modifier(QuickStartHost(engine: engine))
         .modifier(PlanInboxHost(engine: engine))
         .environmentObject(engine)
+        .modifier(WholeWords())
         .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
     }
 }
@@ -686,7 +687,7 @@ struct TabScreen: View {
                 NodeList(nodes: nodes(screen, back: back), eyebrow: screen?.str("eyebrow"), showModeSwitch: false)
                     .barRoom()
                     .navigationTitle(screen?.str("title") ?? "")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .inlineBar()
                     .navigationBarBackButtonHidden(true)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
@@ -757,7 +758,7 @@ struct SheetScreen: View {
         NavigationStack {
             sheetBody(guide ? bodyNodes.filter { !($0.t == "button" || $0.t == "buttons") } : bodyNodes, guide: guide, now: guide && sheet?.bool("now") == true, title: sheet?.str("title") ?? "")
                 .navigationTitle(nat == nil ? (sheet?.str("title") ?? "") : "")
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineBar()
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         if let close = sheet?.node("close") {
@@ -1142,7 +1143,7 @@ struct NodeList: View {
                         }
                     }
                 } footer: {
-                    if let f = block.footer { Text(f).wholeWords() }
+                    if let f = block.footer { Text(f) }
                 }
             }
         }
@@ -1975,9 +1976,12 @@ struct ButtonRow: View {
 // Kleine Glas-Buttons nebeneinander (Liquid Glass ab iOS 26, sonst bordered)
 struct PillButtons: View {
     let items: [UINode]
+    @Environment(\.dynamicTypeSize) private var size
     @EnvironmentObject var engine: GlowrepEngine
     var body: some View {
-        HStack(spacing: 10) {
+        // Sehr große Schrift: untereinander, sonst steht „Aufwär…“ (2026-12-26)
+        let lay: AnyLayout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return lay {
             ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                 Button { engine.tap(it.str("act")) } label: {
                     Group {
@@ -3920,7 +3924,7 @@ struct PlanEditSheet: View {
             .listStyle(.insetGrouped)
             .readableWidth()
             .navigationTitle(node.str("title") ?? "")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig", action: done).fontWeight(.semibold) }
             }
@@ -4458,7 +4462,7 @@ struct ExerciseLog: View {
                 NavigationStack {
                     NodeList(nodes: sorted.extras[k] ?? [], eyebrow: nil, showModeSwitch: false)
                         .navigationTitle(k == .guide ? "Anleitung" : "Notiz")
-                        .navigationBarTitleDisplayMode(.inline)
+                        .inlineBar()
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { extra = nil } } }
                 }
                 .environmentObject(engine)

@@ -26,6 +26,14 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Restzeit stieg nach dem Überspringen**: Übersprungenes zählte nicht als begonnen, dadurch sprang die Anzeige auf die volle Dauer zurück.
 - **„Weiter trainieren“ unsichtbar**: iOS 26 zeigt Knöpfe mit `role: .cancel` in Rückfragen nicht immer an. Ist der Knopf eine echte Wahl, ohne Rolle anlegen.
 
+- **Wörter mit Trennstrich („Muskel-kater“, „trai-niert“, „Start-wert“):** iOS trennt deutsche Wörter selbst. `WholeWords` (GlowrepPageKit) stellt das ab, nur ganz große Schrift trennt weiter. Ein Blatt übernimmt den Wert nur, wenn er sich dort ändert, deshalb setzt `WholeWords` ihn erst auf `.automatic` zurück: Seiten mit kleinem Titel deshalb immer mit `.inlineBar()` (oder `.calmBar()`) statt `.navigationBarTitleDisplayMode(.inline)`. In der Beschriftung eines `Menu` direkt an den Text (`.modifier(WholeWords())`).
+- **Inhalt läuft unter Zurück und Schließen durch:** Eine Seite ohne Titel in der Leiste bekommt von iOS dort keinen Grund. Neue Seiten mit `PageSay` statt Titel brauchen `.calmBar()`.
+- **Karte verschwindet nach „Beenden“ oder zeigt den alten Stand:** Zwei `PhaseCard` auf einer Seite luden jede für sich. Beide hängen jetzt an einem gemeinsamen Zähler (`phaseRev`). Dasselbe gilt für jede Karte, die zweimal vorkommt.
+- **Satz und Kurve widersprechen sich („Noch 13 Wochen“, Kurve endet im Februar):** Der Satz kam aus dem Plan, die Kurve aus dem Tempo. Der Satz rechnet jetzt aus derselben Kurve (`WeightCurve.arrival`). Ebenso „so viel bewegt wie seit vier Wochen nicht“: nur sagen, wenn die drei Wochen davor Werte haben.
+- **Suchfeld auf dem iPhone SE, Treffer unter der Tastatur:** Beim Tippen fällt der Kopf der Seite weg und die Auswahl wird eine Zeile (`engine.searching`).
+- **Seite blitzt hinter einer zweiten Vollbildseite auf:** Erst schließen, dann öffnen zeigt kurz Home. Die Einführung läuft deshalb in derselben Vollbildseite wie die Einrichtung (`tour` in GlowrepQuickStart). Beide nie übereinander legen: `accessibilityHidden` wirkt auf einen `NavigationStack` nicht, VoiceOver liest dann beide.
+- **Knopf grau ohne Erklärung:** Daneben steht als Satz, was fehlt („In deiner E-Mail fehlt das @.“).
+
 ## Gesten, Scrollen, Navigation
 
 - **Scrollen hängt ab iOS 18** (128): SwiftUI-`DragGesture`/`LongPressGesture` an Zeilen blockiert die `ScrollView`. `HSwipe` und `HoldDrag` (UIKit-Erkenner) nutzen.

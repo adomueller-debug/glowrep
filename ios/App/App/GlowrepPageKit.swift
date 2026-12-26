@@ -13,7 +13,7 @@ struct PageSay: View {
     var size: CGFloat = 28
     var body: some View {
         let a: Text = Text(fact).foregroundStyle(Color.primary)
-        let b: Text = Text(meaning.isEmpty ? "" : " " + meaning).foregroundStyle(Color.secondary)
+        let b: Text = Text(meaning.isEmpty ? "" : (fact.isEmpty ? "" : " ") + meaning).foregroundStyle(Color.secondary)
         (a + b)
             .scaledFont(size: size, weight: .semibold)
             .tracking(-0.4)
@@ -487,9 +487,28 @@ struct NoteTile: View {
     }
 }
 
-// Deutsche Silbentrennung aus: „Start-wert“ und „auf-bauen“ statt einer neuen Zeile
+// Seite ohne Titel in der Leiste: iOS legt dort keinen Grund unter Zurück und Schließen, der Inhalt lief darunter durch.
+// Die Leiste bekommt die Seitenfarbe, oben fällt sie dadurch nicht auf.
 extension View {
-    func wholeWords() -> some View { typesettingLanguage(.explicit(Locale.Language(identifier: "tr"))) }
+    func calmBar() -> some View {
+        inlineBar().toolbarBackground(Glow.bg, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
+    }
+
+    // Kleiner Titel in der Leiste. Blätter erben WholeWords nicht von NativeRootView, deshalb steht es auch hier
+    func inlineBar() -> some View {
+        navigationBarTitleDisplayMode(.inline).modifier(WholeWords())
+    }
+}
+
+// Deutsche Silbentrennung aus: iOS trennte „Muskel-kater“ und „Start-wert“, statt eine neue Zeile zu beginnen.
+// Ganz große Schrift behält sie, dort passt ein langes Wort sonst in keine Zeile. Gilt ab NativeRootView für die Tabs, in Blättern über inlineBar() und calmBar().
+struct WholeWords: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+    func body(content: Content) -> some View {
+        content.typesettingLanguage(.explicit(Locale.Language(identifier: "tr")), isEnabled: !size.isAccessibilitySize)
+            // Erst zurücksetzen (gilt außen zuerst): Ein Blatt übernimmt denselben Wert wie die Seite darunter sonst nicht
+            .typesettingLanguage(.automatic)
+    }
 }
 
 // Leiser Fließtext unter Kacheln

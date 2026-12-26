@@ -130,7 +130,7 @@ struct TodayAltSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 if second {
                     ToolbarItem(placement: .cancellationAction) {

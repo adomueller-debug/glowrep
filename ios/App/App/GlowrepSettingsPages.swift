@@ -20,7 +20,7 @@ struct SettingsPage<Content: View>: View {
         .background(Glow.bg.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .calmBar()
     }
 }
 
@@ -57,7 +57,7 @@ struct PickRow: View {
         } label: {
             LineRow(title: title, sub: sub, symbol: symbol) {
                 HStack(spacing: 6) {
-                    Text(current).wholeWords().multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                    Text(current).modifier(WholeWords()).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
                 }
                 .foregroundStyle(.secondary)

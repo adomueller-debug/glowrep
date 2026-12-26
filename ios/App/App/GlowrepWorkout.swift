@@ -224,7 +224,7 @@ struct LiveWorkout: View {
             .overlay { DragGhost(drag: drag) }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(data.model?.title ?? "Training")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .safeAreaInset(edge: .bottom) {
                 // Platz für „Fertig“ über der Tastatur, sonst liegt es auf dem Haken des Satzes (KI-Tester 2026-12-24)
                 if keyboard { Color.clear.frame(height: 56).allowsHitTesting(false) }
@@ -383,7 +383,7 @@ struct LiveWorkout: View {
         let fact: String = m.last.map { $0.up ? "Stark, \(Self.glue($0.say))." : Self.capital(Self.glue($0.say)) + " geschafft." } ?? "Kurz durchatmen."
         guard let it = m.current else { return (fact, "Atme durch.") }
         guard it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }), j > 0 else { return (fact, "Atme durch, gleich kommt \(it.name).") }
-        return (fact, j == it.rows.count - 1 ? "Atme durch, gleich kommt der letzte Satz." : "Atme durch, gleich kommt Satz \(j + 1) von \(it.rows.count).")
+        return (fact, j == it.rows.count - 1 ? "Atme durch, gleich kommt der letzte Satz." : "Atme durch, gleich kommt Satz\u{00A0}\(j + 1) von\u{00A0}\(it.rows.count).")
     }
 
     static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
@@ -535,7 +535,7 @@ struct LiveWorkout: View {
     private func stageSay(_ it: LWItem, _ m: LWModel) -> (String, String) {
         if it.kind == "ex" {
             guard let j = it.rows.firstIndex(where: { !$0.done }) else { return ("\(it.name).", "Alle Sätze sind geschafft.") }
-            let set: String = it.rows.count == 1 ? "Ein Satz" : "Satz \(j + 1) von \(it.rows.count)"
+            let set: String = it.rows.count == 1 ? "Ein Satz" : "Satz\u{00A0}\(j + 1) von\u{00A0}\(it.rows.count)"
             if it.rows[j].warm { return ("\(it.name).", "Erst ein leichter Satz zum Aufwärmen.") }
             if let l = it.last { return ("\(it.name).", "\(set), letztes Mal \(Self.glue(l)).") }
             return ("\(it.name).", "\(set), dein erstes Mal.")
@@ -1019,9 +1019,11 @@ struct StepTile: View {
                         .monospacedDigit()
                         .foregroundStyle(value.isEmpty ? .tertiary : .primary)
                         .lineLimit(1).minimumScaleFactor(0.5)
+                        .fixedSize(horizontal: false, vertical: true)      // sonst schrumpft die Zahl bei großer Schrift unter die Einheit
                         .contentTransition(.numericText())
                         .animation(.snappy(duration: 0.18), value: value)
-                    Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
@@ -1501,7 +1503,7 @@ struct VariantPicker: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(node.str("label") ?? "Variante")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
             }

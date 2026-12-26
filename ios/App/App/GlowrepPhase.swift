@@ -165,7 +165,7 @@ struct PhaseSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 if step == 0 {
                     SheetClose { dismiss() }
