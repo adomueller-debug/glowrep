@@ -108,8 +108,6 @@ struct HomeTodayInfo: Equatable {
     var info: String
     var done = false
     var goto: Goto
-    var act: Int? = nil          // diese Sportart steht in der Kachel, nicht noch einmal als Zeile
-    var session: UUID? = nil     // ebenso ihre Aufzeichnung
 
     // Sportarten ohne eigenes Bild
     static func image(_ sport: String) -> String {
@@ -180,7 +178,7 @@ struct HomeTodayInfo: Equatable {
             let rec = a.done ? sports.first { $0.sport == a.sport && $0.day == GlowrepShared.day(now) } : nil
             let plan = a.time.map { "\($0)\u{00A0}Uhr, \(HomeDuration.text(a.minutes))" } ?? "\(HomeDuration.text(a.minutes)) geplant"
             return HomeTodayInfo(picture: .object(image(a.sport)), title: a.name == "Ski" ? "Ski fahren" : a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
-                                 goto: rec.map { HomeTodayInfo.Goto.sport($0) } ?? HomeTodayInfo.Goto.training, act: i, session: rec?.id)
+                                 goto: rec.map { HomeTodayInfo.Goto.sport($0) } ?? HomeTodayInfo.Goto.training)
         }
         let next = train.nextTitle ?? train.nextActs.first
         return HomeTodayInfo(picture: .sculpture(.recovering(muscles)), title: train.phase?.active == true ? "Frei" : "Ruhetag",
@@ -754,59 +752,6 @@ private struct HomeGoalCurve: View, Animatable {
             }
         }
         .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Zeilen: Supplemente, weitere Einheiten, Schlafengehen
-
-struct HomeRows: View {
-    let rows: [NowDayRow]
-    let onTap: (NowDayRow) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                Group {
-                    if r.id == "bed" {
-                        CoachLink(kind: CoachKind.sleep) { row(r) }
-                    } else {
-                        Button { onTap(r) } label: { row(r) }
-                    }
-                }
-                .buttonStyle(.plain)
-                .overlay(alignment: .top) { if i > 0 { Divider() } }
-            }
-        }
-        .padding(.horizontal, 16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-        .animation(.smooth, value: rows)
-    }
-
-    private func row(_ r: NowDayRow) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: r.done ? "checkmark" : r.symbol)
-                .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(.secondary)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.title).font(.body.weight(r.current ? .semibold : .medium))
-                    .foregroundStyle(r.done ? Color.secondary : Color.primary)
-                if let sub = r.sub { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
-            }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let time = r.time {
-                Text(time).font(.body).monospacedDigit().foregroundStyle(.primary).fixedSize()
-            }
-        }
-        .padding(.vertical, 13)
-        .frame(minHeight: 60)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(r.time.map { $0 + " Uhr, " } ?? "")\(r.title)\(r.sub.map { ", " + $0 } ?? "")\(r.done ? ", erledigt" : r.current ? ", jetzt" : "")")
-        .accessibilityAddTraits(.isButton)
     }
 }
 

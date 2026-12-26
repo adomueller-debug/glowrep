@@ -264,99 +264,221 @@ struct FlowDaySheet: View {
     }
 }
 
-// MARK: Home: was danach kommt und was schon geschafft ist
+// MARK: Home: „Dein Tag“, der ganze Tag auf einer Achse (Jonas 2026-12-26, Entwurf B)
 
-struct FlowRows: View {
-    let flow: DayFlow
-    let main: String?                       // steht schon groß in der Kachel
-    let train: HomeTraining
-    let sports: [SportSession]
-    let start: () -> Void                   // Training starten
-    let tick: (FlowItem) -> Void
-    let open: (FlowItem, SportSession?) -> Void
-    @AppStorage(MuscleFigure.key) private var figure = "auto"
-    @Environment(\.dynamicTypeSize) private var typeSize
+// Sport, Training, Supplemente, jetzt und „Ins Bett“ der Reihe nach. Einziger Ort dafür auf Home.
+struct DayStop: Identifiable, Equatable {
+    enum What: Equatable { case item(FlowItem, SportSession?), sport(SportSession), supps(String), now, bed }
+    let id: String
+    let what: What
+    let rank: Int
+    var minute: Int?            // Uhrzeit links, nil: keine feste
+    var title: String
+    var sub: String = ""
+    var late: String?           // „Seit 2 Stunden offen“
+    var done = false
 
-    var body: some View {
-        let list = flow.items.filter { $0.id != main }
-        let after: String? = follower
-        VStack(spacing: 0) {
-            ForEach(Array(list.enumerated()), id: \.element.id) { i, x in
-                row(x, after: x.id == after).overlay(alignment: .top) { if i > 0 { Divider() } }
-            }
+    @MainActor
+    static func list(train: HomeTraining, supps: [HomeSupp], sports: [SportSession], now: Date) -> [DayStop] {
+        let minute: Int = Self.minute(now)
+        let day: String = GlowrepShared.day(now)
+        let items: [FlowItem] = train.day?.items ?? []
+        let phase: Bool = train.day?.phase ?? false
+        let rec: [SportSession] = sports.filter { $0.day == day && $0.minutes >= 10 }.sorted { $0.start < $1.start }
+        let match = FlowMatch.split(items, rec.map(\.sport))
+        let starts: [String: Int] = match.planned.mapValues { Self.minute(rec[$0].start) }
+        let ranks: [String: Int] = DayOrder.ranks(items, starts: starts, minute: minute)
+        var out: [DayStop] = [DayStop(id: "now", what: .now, rank: DayOrder.rank(minute, DayOrder.now), minute: minute, title: "Jetzt")]
+        for x in items {
+            let s: SportSession? = match.planned[x.id].map { rec[$0] }
+            let at: Int? = x.done ? starts[x.id] ?? x.at : DayOrder.minutes(x.time)
+            out.append(DayStop(id: x.id, what: .item(x, s), rank: ranks[x.id] ?? 0, minute: at, title: x.name,
+                               sub: line(x, s, phase: phase, minute: minute), done: x.done))
         }
-        .padding(.horizontal, 16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-        .animation(.smooth, value: flow)
+        for i in match.extra {
+            let s = rec[i], at: Int = Self.minute(s.start)
+            out.append(DayStop(id: s.id.uuidString, what: .sport(s), rank: DayOrder.rank(min(at, minute), 31), minute: at, title: s.title, sub: s.line, done: true))
+        }
+        for (time, xs) in Dictionary(grouping: supps, by: \.time) {
+            let at: Int? = DayOrder.minutes(time)
+            let taken: Bool = xs.allSatisfy(\.taken)
+            out.append(DayStop(id: "s" + time, what: .supps(time), rank: DayOrder.rank(at ?? minute, 40), minute: at,
+                               title: xs.count == 1 ? xs[0].name : "\(xs.count) Supplemente", sub: NowEngine.suppLine(xs),
+                               late: taken ? nil : at.flatMap { DayOrder.late(minute - $0) }, done: taken))
+        }
+        if GlowrepCoach.shared.today?.night?.byDay != true { out.append(bed(now, minute)) }
+        return out.sorted { ($0.rank, $0.id) < ($1.rank, $1.id) }
     }
 
-    // Der nächste offene Punkt nach dem, was groß steht: „Danach …“
-    private var follower: String? {
-        guard !flow.any, let i = flow.items.firstIndex(where: { $0.id == main }), !flow.items[i].done else { return nil }
-        return flow.items.dropFirst(i + 1).first { !$0.done }?.id
+    // Ende des Tages. Nach Mitternacht steht der Schlaf gleich nach jetzt, der Rest gehört zum neuen Tag
+    @MainActor
+    private static func bed(_ now: Date, _ minute: Int) -> DayStop {
+        let b = NowEngine.bed(now)
+        let night: Bool = minute < 300
+        let late: Bool = now >= b.bed   // über der Zeit: zeigen, was noch bleibt
+        let left: Double = late ? b.wake.timeIntervalSince(now) / 60 : b.need
+        let asleep: String = HomeDuration.text(Int(left.rounded()))
+        return DayStop(id: "bed", what: .bed, rank: night ? DayOrder.rank(minute, DayOrder.now + 5) : Int.max, minute: late ? nil : Self.minute(b.bed),
+                       title: night ? "Schlafen" : "Ins Bett", sub: late ? "Noch \(asleep) bis \(CoachMath.clock(b.wake))" : "Damit du auf \(asleep) kommst")
     }
 
-    private func session(_ x: FlowItem) -> SportSession? {
-        guard x.kind == .act, x.done else { return nil }
-        return sports.first { $0.sport == x.sport && $0.day == GlowrepShared.day(Date()) }
-    }
-
-    private func sub(_ x: FlowItem, _ s: SportSession?) -> String {
+    private static func line(_ x: FlowItem, _ s: SportSession?, phase: Bool, minute: Int) -> String {
         if let s { return s.line }
         if x.done { return x.did.isEmpty ? "Erledigt" : x.did }
-        return x.info(phase: flow.phase)
+        if x.begun { return "Läuft gerade" }
+        let long: String? = x.minutes > 0 && !(phase && x.kind == .act) ? HomeDuration.short(x.minutes) + (x.plus ? " mit Reha" : "") : nil
+        // Steht die Uhrzeit links, nicht noch einmal. Eine Tageszeit, die vorbei ist, auch nicht
+        let over: Bool = x.slot == "m" && minute >= 12 * 60 || x.slot == "n" && minute >= 18 * 60
+        let when: String? = x.time != nil ? nil : over ? "Noch offen" : x.slot.isEmpty ? (phase ? "Egal wann" : nil) : FlowSay.word(x.slot)
+        return [when, long].compactMap { $0 }.joined(separator: ", ")
     }
 
-    @ViewBuilder private func row(_ x: FlowItem, after: Bool) -> some View {
-        let s = session(x)
-        let large: Bool = typeSize >= .xxxLarge
-        let lay: AnyLayout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-        lay {
-            Button { open(x, s) } label: {
-                HStack(spacing: 13) {
-                    RowPicture(name: x.kind == .train && !x.id.hasPrefix("sid:") ? train.picture(MuscleFigure.resolve(figure)) : x.picture(MuscleFigure.resolve(figure)))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(after ? "Danach \(x.name)" : x.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        Text(sub(x, s)).font(.footnote).foregroundStyle(.secondary)
+    private static func minute(_ d: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+}
+
+struct DayAxis: View {
+    let stops: [DayStop]
+    let main: String?                       // dafür steht der Knopf schon über der Achse
+    let canStart: Bool
+    let start: () -> Void                   // Training starten
+    let tick: (FlowItem) -> Void
+    let take: (String) -> Void              // Supplemente dieser Uhrzeit abhaken
+    let open: (DayStop) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var column: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var head: CGFloat = 26
+
+    private var large: Bool { typeSize >= .xxxLarge }   // Uhrzeit über dem Titel, sonst wird es zu eng
+    private var inset: CGFloat { large ? 0 : column + 10 }
+
+    var body: some View {
+        let now: Int = stops.firstIndex { $0.what == .now } ?? 0
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Dein Tag").font(.headline).padding(.bottom, 14).accessibilityAddTraits(.isHeader)
+            ForEach(Array(stops.enumerated()), id: \.element.id) { i, x in
+                let last: Bool = i == stops.count - 1
+                row(x)
+                    .padding(.bottom, last ? 0 : 20)
+                    .background(alignment: .topLeading) {
+                        // Strich bis zur Mitte des nächsten Zeichens, das deckend darüber liegt
+                        if !last {
+                            Rectangle().fill(i < now ? Glow.ink : HomeTile.track).frame(width: 2)
+                                .padding(.top, head / 2).padding(.bottom, -head / 2).padding(.leading, inset + 12)
+                        }
                     }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .animation(.smooth, value: stops)
+    }
+
+    @ViewBuilder private func row(_ x: DayStop) -> some View {
+        let lay: AnyLayout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        lay {
+            switch x.what {
+            case .now: label(x).accessibilityElement(children: .ignore).accessibilityLabel("Jetzt, \(DayOrder.clock(x.minute ?? 0)) Uhr")
+            case .bed: CoachLink(kind: CoachKind.sleep) { label(x) }.buttonStyle(.plain)
+            default:
+                Button { open(x) } label: { label(x) }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(spoken(x))
+                    .accessibilityHint(hint(x))
+                    .accessibilityAddTraits(.isButton)
+            }
+            trailing(x).padding(.leading, large ? 36 : 0)
+        }
+    }
+
+    private func label(_ x: DayStop) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            if !large {
+                Text(x.minute.map(DayOrder.clock) ?? "").font(.subheadline.weight(x.what == .now ? .semibold : .regular)).monospacedDigit()
+                    .foregroundStyle(x.what == .now ? Glow.ink : Color.secondary).fixedSize()
+                    .frame(width: column, height: head, alignment: .trailing)
+            }
+            mark(x).frame(width: 26, height: head)
+            VStack(alignment: .leading, spacing: 1) {
+                if large, let m = x.minute { Text(DayOrder.clock(m)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary) }
+                Text(x.title).font(.body.weight(.semibold)).foregroundStyle(x.what == .now ? Glow.ink : Color.primary).frame(minHeight: head)
+                if let l = x.late { Text(l).font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink) }
+                if !x.sub.isEmpty { Text(x.sub).font(.footnote).foregroundStyle(.secondary) }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+
+    // Haken = erledigt, Ring = offen, Punkt = jetzt, Mond = Ende des Tages
+    @ViewBuilder private func mark(_ x: DayStop) -> some View {
+        switch x.what {
+        case .now:
+            Circle().fill(Glow.ink).frame(width: 14, height: 14)
+                .background { Circle().fill(HomeTile.button).frame(width: 24, height: 24) }
+        case .bed:
+            Image(systemName: "moon").font(.body).foregroundStyle(Glow.ink)
+                .background { Circle().fill(HomeTile.card).frame(width: 26, height: 26) }
+        default:
+            if x.done {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink)
+                    .background { Circle().fill(HomeTile.card).frame(width: 22, height: 22) }
+            } else {
+                Circle().strokeBorder(Glow.ink, lineWidth: 2.5).frame(width: 13, height: 13)
+                    .background { Circle().fill(HomeTile.card) }
+            }
+        }
+    }
+
+    // Offenes direkt von hier abhaken oder starten. Zurücknehmen geht nach einem Tipp auf die Zeile
+    @ViewBuilder private func trailing(_ x: DayStop) -> some View {
+        if !x.done {
+            switch x.what {
+            case .supps(let time): circle("\(x.title) genommen") { take(time) }
+            case .item(let f, _):
+                if f.kind == .act {
+                    if !f.act.isEmpty { circle("\(f.name) geschafft") { tick(f) } }
+                } else if canStart, f.id != main {
+                    Button { if f.kind == .train { start() } else { open(x) } } label: {
+                        Text("Starten").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(HomeTile.button, in: Capsule()).contentShape(Capsule())
+                    }
+                    .buttonStyle(TilePress())
+                    .accessibilityLabel("\(f.name) starten")
                 }
-                .contentShape(Rectangle())
+            default: EmptyView()
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(s != nil ? "Öffnet die Aufzeichnung" : !x.sid.isEmpty ? "Öffnet die Zusammenfassung" : "Öffnet den Tag in Fitness")
-            trailing(x)
-        }
-        .padding(.vertical, 12)
-    }
-
-    @ViewBuilder private func trailing(_ x: FlowItem) -> some View {
-        if x.kind == .act {
-            // Von Hand abgehakt lässt sich zurücknehmen, Aufgezeichnetes nicht
-            Button { tick(x) } label: { circle(x.done) }
-                .buttonStyle(.plain)
-                .disabled(x.done && !x.hand)
-                .accessibilityLabel("\(x.name) geschafft")
-                .accessibilityAddTraits(x.done ? .isSelected : [])
-        } else if x.done {
-            circle(true).accessibilityLabel("Erledigt")
-        } else if train.started == nil || train.finished != nil {
-            Button { if x.kind == .train { start() } else { open(x, nil) } } label: {
-                Text("Starten").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(HomeTile.button, in: Capsule()).contentShape(Capsule())
-            }
-            .buttonStyle(TilePress())
-            .accessibilityLabel("\(x.name) starten")
         }
     }
 
-    private func circle(_ on: Bool) -> some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2)
-            .foregroundStyle(on ? Glow.ink : Color.secondary)
-            .frame(width: 44, height: 44).contentShape(Rectangle())
+    private func circle(_ name: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: "circle").font(.title2).foregroundStyle(.secondary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+
+    private func spoken(_ x: DayStop) -> String {
+        let time: String? = x.minute.map { DayOrder.clock($0) + " Uhr" }
+        let parts: [String?] = [time, x.title, x.late, x.sub.isEmpty || x.sub == "Erledigt" ? nil : x.sub, x.done ? "erledigt" : "offen"]
+        return parts.compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func hint(_ x: DayStop) -> String {
+        switch x.what {
+        case .sport: return "Öffnet die Aufzeichnung"
+        case .supps: return "Öffnet deine Supplemente"
+        case .item(let f, let s): return s != nil ? "Öffnet die Aufzeichnung" : f.sid.isEmpty ? "Öffnet den Tag in Fitness" : "Öffnet die Zusammenfassung"
+        default: return ""
+        }
     }
 }

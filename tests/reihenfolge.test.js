@@ -142,6 +142,12 @@ test('Tag geschafft mit nur einem Training; läuft danach ein freies Training, i
     s.ex = { pushup: [{ d: 1, reps: 10 }] }; s.finished = s.started + 6e5; const c = GW_FLOW.closed(); return [a, live, b, c.items.length, c.items.every(x => x.done && x.sid && x.n), c.items.some(x => x.sid === sid)]; })()`);
   assert.deepStrictEqual(r, [['train:fertig'], true, null, 2, true, true]);
 });
+test('Achse „Dein Tag“: alle Punkte, auch ein einzelner und offene, fertiges Training mit Uhrzeit', async p => {
+  const r = await p.evaluate(`(() => { const D = () => { const x = GW_FLOW.day(); return x && x.items.map(i => i.k + (i.done ? ':fertig' : '')); }, a = D(); ${HOL()} const b = D(); ${DID};
+    const x = GW_FLOW.day().items.find(i => i.k === 'train'), z = new Date(S.sessions[x.sid].started), u = z.getHours() * 60 + z.getMinutes();
+    const f = dayKeyFor; window.dayKeyFor = dayKeyFor = d => d === today() ? 'R' : f(d); S.profile.phases = null; return [a, b, D().includes('train:fertig') || D().some(k => k.startsWith('sid:')), iso(z) !== today() || x.at === u]; })()`);
+  assert.deepStrictEqual(r, [['train'], ['ski', 'train'], true, true]);
+});
 test('nichts geplant ist nicht „geschafft“; nur Sport abgehakt schon', async p => {
   const r = await p.evaluate(`(() => { const f = dayKeyFor; window.dayKeyFor = dayKeyFor = d => d === today() ? 'R' : f(d); const a = ${CL}; ${PADEL()} const b = ${CL}; actToggle(today(), 'p'); return [a, b, ${CL}]; })()`);
   assert.deepStrictEqual(r, [null, null, ['padel:fertig']]);

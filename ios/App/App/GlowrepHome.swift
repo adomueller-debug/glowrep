@@ -436,7 +436,7 @@ final class HomeTraining: ObservableObject {
     @Published var closed: DayFlow?     // alles Geplante von heute ist geschafft: die abgehakten Punkte
     @Published var tomorrow: NextDay?   // Ausblick auf morgen
     @Published var tomorrowPicture: HomeTodayInfo.Picture = .sculpture(.ganz)
-    var listed: DayFlow? { closed ?? flow }   // steht als Zeilen unter der Kachel
+    @Published var day: DayFlow?        // alles von heute für die Achse „Dein Tag“
     @Published var left = false         // heute wurde etwas weggelassen: Weg zum Zurückholen zeigen
     // „Ganzkörper“ statt „Ganzkörper ohne Geräte“ (Jonas 2026-12-25)
     var name: String? { title.map { $0.replacingOccurrences(of: " ohne Geräte", with: "") + (adj == 4 ? ", kurz" : "") } }
@@ -446,12 +446,6 @@ final class HomeTraining: ObservableObject {
     @Published var loaded = false
     @Published var trained = false      // schon einmal trainiert: erst danach fragt Home nach dem Studio
     var part: HomeTodayInfo.Picture { HomeSculpture.pick(muscles).training(gear: gear) }
-    func picture(_ sex: String) -> String {
-        switch part {
-        case .object(let n): return n
-        case .sculpture(let p): return p.image(sex)
-        }
-    }
     @Published var atGym = false        // „Fitnessstudio“ gewählt: nur noch fragen, ob celado es sich merken soll
     private var loadedAt = Date.distantPast
 
@@ -472,7 +466,7 @@ final class HomeTraining: ObservableObject {
           if(d)dayOrder(k,cd,s).filter(function(x){return !isSkipped(s,x);}).map(function(x){return itemFor(k,x,cd);}).forEach(function(i){
             var pm=i&&i.type!=='cardio'&&EX[i.ex]&&musOf(i.ex);if(!pm)return;gn++;if((i.type||VT[i.ex]||'w')==='w')gw++;
             [[pm[0],1],[pm[1],.5]].forEach(function(q){(q[0]||[]).forEach(function(g){mus[g]=(mus[g]||0)+q[1]*(+i.sets||1);});});});
-          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),flow:GW_FLOW.today(),closed:GW_FLOW.closed(),tom:GW_FLOW.next(),left:GW_FLOW.edit().off.length>0,back:GW_PHASE.back(),mini:GW_MINI.can(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?min5(mins(dayDur(k,cd).total)):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),gym:!!(S.profile.bk&&S.profile.bk.place==='gym'),
+          return JSON.stringify({key:d?k:null,title:d?dayName(k,cd):null,phase:GW_PHASE.state(),flow:GW_FLOW.today(),closed:GW_FLOW.closed(),day:GW_FLOW.day(),tom:GW_FLOW.next(),left:GW_FLOW.edit().off.length>0,back:GW_PHASE.back(),mini:GW_MINI.can(),items:items,mus:mus,gear:gn>0&&gw*2>=gn,min:d?min5(mins(dayDur(k,cd).total)):null,name:userName(),time:(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),timeSet:!!((S.profile.ovt||{})[cd]||(window.calT&&calT('k:'+k))||(S.profile.cal||{})[(wd===0||wd===6)?'we':'wk']),home:!!(S.profile.bk&&S.profile.bk.place&&S.profile.bk.place!=='gym'),gym:!!(S.profile.bk&&S.profile.bk.place==='gym'),
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
@@ -491,8 +485,10 @@ final class HomeTraining: ObservableObject {
         phase = PhaseState(o["phase"])
         let order = DayFlow(o["flow"])
         if order != flow { flow = order }
-        let ready = DayFlow(closed: o["closed"])
+        let ready = DayFlow(day: o["closed"])
         if ready != closed { closed = ready }
+        let whole = DayFlow(day: o["day"])
+        if whole != day { day = whole }
         let tom = o["tom"] as? [String: Any] ?? [:]
         let ahead = NextDay(tom)
         if ahead != tomorrow { tomorrow = ahead }
