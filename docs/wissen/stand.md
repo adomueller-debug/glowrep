@@ -7,6 +7,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - Die App rechnet selbst. Apple-KI versteht oder formuliert nur und erfindet keine Zahlen (134, 170).
 - Gestaltung: erst Entwürfe zur Wahl, dann umsetzen. Ruhig und Apple-artig.
+- Skills in `.claude/skills`: `apple-look` prüft das Aussehen gegen Apples HIG. `apple-motion`, `gestures` und `improve-animations` prüfen Bewegung und Gesten, geschrieben fürs Web, Übersetzung nach SwiftUI in `.claude/skills/EMIL-KOWALSKI-SKILLS.md`. `write-swift` hilft beim Swift-Code.
 - Farben: Light Mode Nebelblau `#4A6A8F` (123), Dark Mode Graphit und unverändert. Farbe zeigt die Tagesform, Orange nur Belastung (115). Glas nur bei Schwebendem.
 - Tage heißen nach Trainingsart, nie A/B/C (`dayName()`, 126).
 - Gewichtskurve: beim Abnehmen nach unten, beim Aufbau nach oben.
