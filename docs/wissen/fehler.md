@@ -57,6 +57,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Titel bekommt nur die halbe Breite** (2026-12-25): `ViewThatFits` neben einem `Spacer` im `HStack` braucht `.layoutPriority(1)`, sonst wählt es zu früh die kurze Fassung.
 - **Weiße Balken oben und unten** (184): `.clipped()` auf Listen schnitt den Hintergrund ab.
 - **Inhalt springt** (146): Pausenkarte schob die Sätze nach unten. Vorübergehendes schwebt, statt Platz im Fluss zu nehmen.
+- **Ersatzbild blitzt vor dem echten Inhalt auf** (Jonas 2026-12-26, Laufschuhe vor der Route): Die Seite hielt „noch nicht geladen“ für „gibt es nicht“, und die Route wartete unnötig auf Puls und Vergleich. Zwei Zustände trennen (`Drawn.done`), bis zur Antwort eine ruhige Fläche in der endgültigen Größe zeigen, unabhängige Abfragen gleichzeitig starten, Fertiges im Speicher halten (`SportDetailModel.seen`).
 - **Leeres Balkendiagramm** (82): Zahl auf der x-Achse mit `.ratio`-Breite ergibt 0 px. Kategorie-Achse nutzen. Kam in `TrendCard` (Pausen je Satz) wieder vor, behoben 2026-12-24.
 - **Sehr große Schrift** (110, 116, 117): Schrift ist auf AX3 begrenzt (`accessibility3`); Kacheln dann untereinander.
 - **Nur Farbe als Unterschied** (110, 124, 143): Symbol oder Form dazu.

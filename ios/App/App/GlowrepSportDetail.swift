@@ -6,7 +6,7 @@ import SwiftUI
 
 // MARK: - Eine Sporteinheit ansehen (Lauf, Rad, Ski …), dazu Zeile, Tagesliste und Trends-Seite
 // Alles kommt aus Apple Health. Was dort fehlt (Route, Puls, Strecke), lässt die Seite weg.
-// Die Route wird nur zum Zeichnen geladen und nirgends gespeichert. Gerechnet wird in GlowrepSportMath.swift.
+// Die Route wird nur zum Zeichnen geladen und nie gespeichert, höchstens bis zum Beenden der App im Speicher gehalten. Gerechnet wird in GlowrepSportMath.swift.
 
 private struct OpenSportKey: EnvironmentKey {
     static let defaultValue: (SportSession) -> Void = { _ in }
@@ -56,7 +56,11 @@ final class SportDetailModel: ObservableObject {
         var profile: [Alt] = []
         var lines: [(id: Int, pts: [Alt])] = []
         var splits: [SportSplit] = []
+        var done = false   // Apple Health hat geantwortet, mit oder ohne Route
     }
+
+    // Schon gezeichnete Routen: beim nächsten Öffnen ist die Karte sofort da
+    private(set) static var seen: [UUID: Drawn] = [:]
 
     @Published var drawn = Drawn()
     @Published var pulse: [(Date, Double)] = []
@@ -66,11 +70,33 @@ final class SportDetailModel: ObservableObject {
     func load(_ s: SportSession) async {
         async let p: Void = loadPulse(s)
         async let c: Void = loadCompare(s)
-        _ = await (p, c)
-        guard let w = await SportStore.shared.workout(s.id) else { return }
+        async let g: Void = giveUp()
+        // Gleichzeitig, nicht danach: loadRoute endet erst, wenn die Seite zugeht
+        await loadWorkout(s)
+        _ = await (p, c, g)
+    }
+
+    private func loadWorkout(_ s: SportSession) async {
+        guard let w = await SportStore.shared.workout(s.id) else {
+            if !Task.isCancelled { drawn.done = true }
+            return
+        }
         let segments = s.downhill ? Self.segments(w) : []
-        if !segments.isEmpty { drawn.splits = segments }
+        // Mit Tempo bleiben sie auch nach dem Laden der Route stehen (siehe draw)
+        if !drawn.done, segments.contains(where: { $0.topSpeed != nil }) { drawn.splits = segments }
         await loadRoute(w, s, segments)
+    }
+
+    // Ohne Antwort nicht ewig eine leere Fläche zeigen. Kommt die Route später, erscheint sie trotzdem
+    private func giveUp() async {
+        try? await Task.sleep(for: .seconds(3))
+        if !Task.isCancelled { drawn.done = true }
+    }
+
+    private func noRoute(_ segments: [SportSplit]) {
+        guard drawn.path.isEmpty else { return }
+        drawn.splits = segments
+        drawn.done = true
     }
 
     private func loadPulse(_ s: SportSession) async {
@@ -94,10 +120,11 @@ final class SportDetailModel: ObservableObject {
 
     // Die Route kann Minuten nach der Einheit ankommen: die Abfrage bleibt offen, solange die Seite offen ist
     private func loadRoute(_ w: HKWorkout, _ s: SportSession, _ segments: [SportSplit]) async {
+        points = []   // die Seite lädt beim Zurückkommen noch einmal
         let q = HKAnchoredObjectQueryDescriptor(predicates: [.workoutRoute(HKQuery.predicateForObjects(from: w))], anchor: nil)
         do {
             for try await r in q.results(for: SportStore.shared.store) {
-                guard !r.addedSamples.isEmpty else { continue }
+                guard !r.addedSamples.isEmpty else { noRoute(segments); continue }
                 for route in r.addedSamples {
                     for try await l in HKWorkoutRouteQueryDescriptor(route).results(for: SportStore.shared.store) {
                         guard l.horizontalAccuracy >= 0, l.horizontalAccuracy <= 50 else { continue }
@@ -105,16 +132,23 @@ final class SportDetailModel: ObservableObject {
                                                  alt: l.verticalAccuracy > 0 ? l.altitude : nil, speed: l.speed >= 0 ? l.speed : nil))
                     }
                 }
+                guard !Task.isCancelled else { return }
                 let raw = points, meters = s.meters, ski = s.downhill
                 // Kilometerzeiten nur, wo sie etwas sagen (nicht bei Fußball, Schwimmen, Rudern)
                 let km = ["joggen", "spazieren", "wandern", "rad", "ski"].contains(s.sport)
                 drawn = await Task.detached(priority: .userInitiated) { Self.draw(raw, meters: meters, ski: ski, kilometers: km, segments: segments) }.value
+                if drawn.path.count > 1 { Self.seen[s.id] = drawn }
             }
-        } catch { print("celado Sport: Route", error) }
+        } catch {
+            guard !Task.isCancelled else { return }
+            print("celado Sport: Route", error)
+            noRoute(segments)
+        }
     }
 
     nonisolated private static func draw(_ raw: [SportPoint], meters: Double?, ski: Bool, kilometers: Bool, segments: [SportSplit]) -> Drawn {
         var d = Drawn()
+        d.done = true
         // Ski: die Strecke in Health zählt nur Abfahrten, die Route auch den Lift: deshalb nicht angleichen
         let p = SportMath.measured(raw, total: ski ? nil : meters)
         d.path = SportMath.thin(p, 500).map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
@@ -155,22 +189,36 @@ struct SportDetailPage: View {
     @StateObject private var model = SportDetailModel()
 
     private var ski: Bool { session.downhill }
+    private var drawn: SportDetailModel.Drawn {
+        model.drawn.path.isEmpty ? SportDetailModel.seen[session.id] ?? model.drawn : model.drawn
+    }
 
     var body: some View {
-        let d = model.drawn
+        let d = drawn
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
+                // Ski: erst zeigen, wenn die Abfahrten gezählt sind, sonst wechselt der Satz vor den Augen
                 PageSay(fact: say.0, meaning: say.1)
-                if d.path.count > 1, !ski {
+                    .opacity(ski && !d.done && d.splits.isEmpty ? 0 : 1)
+                if ski {
+                    // Kein Bild: das Höhenprofil ist das Bild
+                    SmallPrint(Self.when(session))
+                    if !d.lines.isEmpty {
+                        SkiProfile(profile: d.profile, lines: d.lines, longest: d.lines.max { Self.drop($0.pts) < Self.drop($1.pts) }?.id)
+                    } else if !d.done {
+                        SkiProfile(profile: [], lines: [], longest: nil)
+                            .opacity(0)
+                            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                            .accessibilityHidden(true)
+                    }
+                } else if d.path.count > 1 || (!d.done && session.meters != nil) {
+                    // Mit Strecke gehört der Platz von Anfang an der Karte, das Bild kommt nur ohne Route
                     SportMap(path: d.path)
                     SmallPrint(Self.when(session))
                 } else {
                     PictureTile(title: session.title, sub: Self.when(session), height: 170) {
                         Image(HomeTodayInfo.image(session.sport)).resizable().scaledToFit().padding(12)
                     }
-                }
-                if !d.lines.isEmpty {
-                    SkiProfile(profile: d.profile, lines: d.lines, longest: d.lines.max { Self.drop($0.pts) < Self.drop($1.pts) }?.id)
                 }
                 TileGrid {
                     ForEach(facts) { f in ValueTile(value: f.value, unit: f.unit, label: f.label) }
@@ -189,11 +237,11 @@ struct SportDetailPage: View {
         .task(id: session.id) { await model.load(session) }
     }
 
-    private var facts: [SportFact] { session.facts(runs: ski ? model.drawn.splits : []) }
+    private var facts: [SportFact] { session.facts(runs: ski ? drawn.splits : []) }
 
     // Was es war, dann der Vergleich mit den letzten Malen
     private var say: (String, String) {
-        let runs = model.drawn.splits
+        let runs = drawn.splits
         let fact: String
         if ski, runs.count > 1 {
             fact = "\(CountWord.of(runs.count, start: true)) Abfahrten."
@@ -221,18 +269,27 @@ struct SportDetailPage: View {
     }
 }
 
+// Solange die Route lädt, steht die Fläche schon in voller Größe da, die Karte blendet darauf ein
 private struct SportMap: View {
     let path: [CLLocationCoordinate2D]
+    private var ready: Bool { path.count > 1 }
     var body: some View {
-        Map(interactionModes: []) {
-            MapPolyline(coordinates: path).stroke(Glow.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        ZStack {
+            Rectangle().fill(HomeTile.tray)
+            if ready {
+                Map(interactionModes: []) {
+                    MapPolyline(coordinates: path).stroke(Glow.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                }
+                .mapStyle(.standard(pointsOfInterest: .excludingAll))
+                .transition(.opacity)
+            }
         }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .animation(.easeOut(duration: 0.3), value: ready)
         .frame(height: 220)
         .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
         .modifier(TileBack(inset: 6))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Karte mit deiner Strecke")
+        .accessibilityLabel(ready ? "Karte mit deiner Strecke" : "Karte wird geladen")
     }
 }
 
