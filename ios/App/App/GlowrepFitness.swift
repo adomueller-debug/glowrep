@@ -106,7 +106,7 @@ struct FitHead: View {
             return more > 0 ? "Bestleistung bei \(b) und \(more == 1 ? "einer weiteren Übung" : "\(more) weiteren Übungen")." : "Bei \(b) warst du so stark wie nie."
         }
         if let d = Self.diff(f) { return d.prefix(1).uppercased() + d.dropFirst() + "." }
-        return "\(HomeDuration.text(Int(f.num("took") ?? 0))), \(Int(f.num("sets") ?? 0)) \(f.num("sets") == 1 ? "Satz" : "Sätze")."
+        return "\(HomeDuration.text(Int(f.num("took") ?? 0))), \(Int(f.num("sets") ?? 0))\u{00A0}\(f.num("sets") == 1 ? "Satz" : "Sätze")."
     }
 
     // „0,4 t mehr als zuletzt“

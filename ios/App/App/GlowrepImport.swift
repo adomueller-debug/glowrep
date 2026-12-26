@@ -129,7 +129,7 @@ struct PlanImportSheet: View {
                 }
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { if days.isEmpty { dismiss() } else { withAnimation { days = [] } } } label: { Image(systemName: days.isEmpty ? "xmark" : "chevron.left") }
@@ -161,7 +161,7 @@ struct PlanImportSheet: View {
                             Text("Plan hier einfügen, z. B.\n\nTag A Oberkörper\nBankdrücken 4x8\nLatzug 3x10").foregroundStyle(.tertiary).padding(.horizontal, 17).padding(.top, 8).allowsHitTesting(false)
                         }
                     }
-                    .navigationTitle("Text einfügen").navigationBarTitleDisplayMode(.inline)
+                    .navigationTitle("Text einfügen").inlineBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { showText = false } }
                         ToolbarItem(placement: .confirmationAction) {
@@ -338,7 +338,7 @@ struct ExercisePickSheet: View {
                 }
             }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Übung suchen")
-            .navigationTitle("Übung wählen").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Übung wählen").inlineBar()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
             .task(id: q) { await search() }
             .onAppear { if q.isEmpty { q = query } }

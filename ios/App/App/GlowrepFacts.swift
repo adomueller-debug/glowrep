@@ -243,7 +243,7 @@ struct FactSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Gut zu wissen")
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
         .task {

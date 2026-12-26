@@ -182,7 +182,7 @@ struct MuscleArea: Identifiable, Equatable {
 
 extension MuscleRecoveryData {
     var areas: [MuscleArea] { MuscleArea.all(groups) }
-    var readyCount: Int { groups.filter { $0.level == .ready }.count }
+    var readyCount: Int { areas.filter { $0.level == .ready }.count }   // dieselben Bereiche wie im Satz (say)
 
     // Was bereit ist, dann was noch wie lange braucht
     var say: (fact: String, meaning: String) {
@@ -235,7 +235,7 @@ struct MuscleTile: View {
     @ObservedObject var data: MuscleRecoveryData
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     var body: some View {
-        PictureTile(title: "Muskeln", sub: "\(data.readyCount) von \(data.groups.count) bereit", height: 172) {
+        PictureTile(title: "Muskeln", sub: "\(data.readyCount) von \(data.areas.count) bereit", height: 172) {
             MuscleBodyMap(groups: data.groups, sex: MuscleFigure.resolve(figure))
         }
         .accessibilityHint("Zeigt jeden Muskel")

@@ -186,6 +186,7 @@ extension GlowrepHealth {
         guard kilograms >= 30, kilograms <= 250, day.count == 10, day.allSatisfy({ $0.isNumber || $0 == "-" }) else { return }
         let kg = (kilograms * 10).rounded() / 10
         engine.saveProfile("var _t=Date.now();S.profile.bw=(S.profile.bw||[]).filter(function(x){return x&&x.d!=='\(day)';}).concat([{d:'\(day)',kg:\(kg),t:_t}]);if(S.profile.bwStart==null)S.profile.bwStart=bwNow()")
+        engine.say("\(ProfileEditor.fmt(kg))\u{00A0}kg gespeichert")
         guard available else { return }
         // Nicht auf Health warten: Bleibt die Freigabe offen, hätte die Seite den neuen Wert erst nach einem Neustart gezeigt
         Task {

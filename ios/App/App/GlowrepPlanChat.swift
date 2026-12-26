@@ -175,7 +175,7 @@ struct PlanChatSheet: View {
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Plan mit celado")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
                 if stage < 2 && !msgs.isEmpty {

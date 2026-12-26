@@ -415,7 +415,7 @@ struct TechLive: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 12)
             .background(Glow.bg.ignoresSafeArea())
-            .navigationTitle(move.title).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(move.title).inlineBar()
             .toolbar { SheetClose { run.end(); done(nil) } }
         }
         .task {

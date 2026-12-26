@@ -104,7 +104,7 @@ struct NowWhySheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
             .sheet(isPresented: $feel) { FeelSheet().environmentObject(engine) }
         }
@@ -263,7 +263,7 @@ struct NowAdjustSheet: View {
             }
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
             .sheet(isPresented: $phaseOpen) { PhaseSheet { await reload(); dismiss() }.environmentObject(engine) }
         }
@@ -413,7 +413,7 @@ struct NowSuppSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 SheetClose { dismiss() }
                 ToolbarItem(placement: .confirmationAction) {
@@ -542,7 +542,7 @@ struct FeelSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.large])
@@ -634,7 +634,7 @@ struct WeekReviewSheet: View {
 
     private var trained: Bool { week.cur.t > 0 }
     private var full: Bool { trained && week.cur.t >= week.perWeek }
-    private var most: Bool { trained && week.vols.count == 4 && week.cur.v > 0 && week.vols.dropLast().allSatisfy { $0 < week.cur.v } }
+    private var most: Bool { trained && week.vols.count == 4 && week.cur.v > 0 && week.vols.dropLast().allSatisfy { $0 > 0 && $0 < week.cur.v } }
 
     // „14. bis 20. Dezember“: ohne Datum war unklar, welche Woche gemeint ist (Test neuer Nutzer 2026-12-26)
     private var span: String {
@@ -685,7 +685,7 @@ struct WeekReviewSheet: View {
                 .readableWidth()
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .calmBar()
             .toolbar {
                 SheetClose { dismiss() }
                 ToolbarItem(placement: .confirmationAction) {

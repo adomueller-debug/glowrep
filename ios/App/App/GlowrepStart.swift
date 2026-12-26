@@ -37,6 +37,8 @@ struct LoginScreen: View {
     @EnvironmentObject var engine: GlowrepEngine
     @AppStorage(MuscleFigure.key) private var figure = "auto"
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var typing = -1        // Feld mit dem Cursor
+    @State private var ticks: [Int: Int] = [:]
 
     var body: some View {
         let gate: UINode? = engine.gate
@@ -45,15 +47,24 @@ struct LoginScreen: View {
         let fields: [UINode] = gate?.list("fields") ?? []
         // iPhone SE und große Schrift: Bild klein, sonst liegt das Passwortfeld unter der Tastatur (KI-Tester 2026-12-24)
         let small: Bool = UIScreen.main.bounds.height < 700 || typeSize >= .xxxLarge
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
-                Image(HomeSculpture.ganz.image(MuscleFigure.resolve(figure))).resizable().scaledToFit()
-                    .frame(maxWidth: .infinity).frame(height: small ? 96 : 230)
-                    .padding(.top, small ? 8 : 40)
-                    .accessibilityHidden(true)
+                // Beim Tippen auf kleinen Geräten ohne Bild: sonst liegen Passwort und Knopf unter der Tastatur
+                if !(small && typing >= 0) {
+                    Image(HomeSculpture.ganz.image(MuscleFigure.resolve(figure))).resizable().scaledToFit()
+                        .frame(maxWidth: .infinity).frame(height: small ? 96 : 230)
+                        .padding(.top, small ? 8 : 40)
+                        .accessibilityHidden(true)
+                }
                 PageSay(fact: say.0, meaning: say.1)
-                ForEach(Array(fields.enumerated()), id: \.offset) { _, f in
-                    FieldView(node: f.with(["label": ""]))
+                ForEach(Array(fields.enumerated()), id: \.offset) { i, f in
+                    let last: Bool = i == fields.count - 1
+                    FieldView(node: f.with(["label": ""]), last: last, enter: {
+                        if !last { ticks[i + 1, default: 0] += 1 } else if let submit, !submit.bool("disabled") { engine.tap(submit.str("act")) }
+                    }, tick: ticks[i] ?? 0, typing: { on in
+                        if on { typing = i } else if typing == i { typing = -1 }
+                    })
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
@@ -65,6 +76,7 @@ struct LoginScreen: View {
                     Button(submit.str("label") ?? "Weiter") { engine.tap(submit.str("act")) }
                         .buttonStyle(NowPrimaryStyle())
                         .disabled(submit.bool("disabled")).opacity(submit.bool("disabled") ? 0.5 : 1)
+                        .id("submit")
                 }
                 VStack(spacing: 0) {
                     ForEach(Array((gate?.list("links") ?? []).enumerated()), id: \.offset) { _, l in
@@ -82,7 +94,15 @@ struct LoginScreen: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .animation(.smooth, value: typing >= 0)
+        // Erst wenn die Tastatur steht, sonst rechnet die Seite noch mit der vollen Höhe
+        .task(id: typing) {
+            guard typing >= 0 else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { withAnimation(.smooth) { proxy.scrollTo("submit", anchor: .bottom) } }
+        }
         .background(Glow.bg.ignoresSafeArea())
+        }
     }
 
     private static func say(title: String, text: String, button: String) -> (String, String) {

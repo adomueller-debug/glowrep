@@ -124,7 +124,7 @@ struct PlateSheet: View {
                 .animation(.snappy, value: kg)
             }
             .background(Glow.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBar()
             .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.large])

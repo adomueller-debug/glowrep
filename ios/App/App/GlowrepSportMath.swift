@@ -29,7 +29,7 @@ struct SportFact: Identifiable, Equatable {
     let unit: String
     let label: String
     var id: String { label }
-    var text: String { unit.isEmpty ? value : value + (unit.hasPrefix("/") ? " " : "\u{00A0}") + unit }
+    var text: String { unit.isEmpty ? value : value + (unit.hasPrefix("/") ? " " : "\u{00A0}") + unit.replacingOccurrences(of: "/", with: "/\u{2060}") }   // „S/min“ nie am Schrägstrich trennen
 }
 
 enum SportMath {

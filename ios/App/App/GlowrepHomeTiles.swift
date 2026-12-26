@@ -732,7 +732,7 @@ struct HomeDurationTile: View {
         .modifier(HomeEnter(p: $p, delay: 0.85, duration: 0.9))
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(session.title) dauerte \(session.minutes) Minuten")
+        .accessibilityLabel("\(session.title) dauerte \(session.minutes) \(session.minutes == 1 ? "Minute" : "Minuten")")
         .accessibilityHint("Öffnet die Zusammenfassung")
     }
 }
