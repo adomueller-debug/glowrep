@@ -153,7 +153,7 @@ struct PlanInboxHost: ViewModifier {
             .onChange(of: ready, initial: true) { _, r in
                 guard r else { return }
                 Task {
-                    // Ganz neu: der Plan aus der Datei kommt vor den drei Fragen
+                    // Ganz neu: der Plan aus der Datei kommt vor der Einrichtung
                     try? await Task.sleep(for: .milliseconds(600))
                     if engine.quickOpen { engine.quickOpen = false; try? await Task.sleep(for: .milliseconds(700)) }
                     open = inbox.text != nil

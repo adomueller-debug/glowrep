@@ -7343,8 +7343,8 @@ window.GW_AROUND = {
   },
   skip() { const r = this.find(true); if (r) localStorage.setItem(AROUND_NO, r.sig); return true; }
 };
-// Schneller Start (Jonas 2026-12-25, Paket B): drei Fragen, dann steht der Plan. Oberfläche: GlowrepQuickStart.swift.
-// Erfahrung und Gewicht fragt celado erst vor dem ersten Training, alles andere bleibt freiwillig.
+// Schneller Start (Jonas 2026-12-25, Paket B, seit 2026-12-26 mit Sportfrage): vier Fragen, dann steht der Plan. Oberfläche: GlowrepQuickStart.swift.
+// Das Gewicht fragt celado spätestens vor dem ersten Training, alles andere bleibt freiwillig.
 window.GW_QUICK = {
   open() { if (!window.GLOWREP_SWIFTUI) { openWizard(); return; } S.quickOpen = 1; GW.post('quick'); },
   close() { S.quickOpen = 0; },
@@ -7364,7 +7364,7 @@ window.GW_QUICK = {
   },
   // Tage vorschlagen, die zum Sport passen, und erklären
   suggest(n) { return GW_QUICK.explain(aroundDays(n)); },
-  explain(ds) { return Object.assign({ days: ds }, aroundSay(ds)); },
+  explain(ds) { ds = WD_ORDER.filter(w => ds.includes(w)); return Object.assign({ days: ds }, aroundSay(ds)); },
   // Gewicht und Zielgewicht direkt nach der Einrichtung
   weight(kg, to, health) { bwSet(kg, health); const g = num(to); if (g != null && g >= 30 && g <= 250) S.profile.bwGoal = g; persist('profile'); dataChanged(); return GW_QUICK.goal(); },
   goal() {

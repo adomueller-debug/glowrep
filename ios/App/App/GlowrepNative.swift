@@ -108,7 +108,7 @@ final class GlowrepEngine: ObservableObject {
     @Published var showWeb = false          // Einführung, Vollbild-3D: die Web-Ansicht zeigen
     @Published var healthAsk = false        // Frage „Mit Apple Health verbinden?“ (nativ, HealthPrompt)
     @Published var tourShort: Bool? = nil   // App-Einführung offen (nativ, GlowrepTour); true = kurze Fassung nach dem Einrichten
-    @Published var quickOpen = false        // Schneller Start: drei Fragen nach dem ersten Öffnen (GlowrepQuickStart.swift)
+    @Published var quickOpen = false        // Schneller Start: Einrichtung nach dem ersten Öffnen (GlowrepQuickStart.swift)
     @Published var firstStart = false       // Frage vor dem allerersten Training: Erfahrung und Gewicht
     @Published var searching = false        // Suchfeld in einem Blatt hat den Cursor: Kopf und Filter machen Platz für Treffer
     @Published var toast: Toast?

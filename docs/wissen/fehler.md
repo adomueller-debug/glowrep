@@ -162,3 +162,4 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Kein Tippen im Simulator** (108): AXe auf v2.2.0 festgelegt.
 - **Lokaler Lauf: „claude fehlt“** (2026-12-24): `scripts/local/run.sh` nimmt jetzt selbst `runs/bin` in den PATH, auch aus einer Warteschlange.
 - **Befunde können falsch oder schon behoben sein:** erst Screenshot und aktuellen Code ansehen.
+- **Test nur im Gesamtlauf rot** (2026-12-26, `touren`, `reihenfolge`): Laufen vier Browser gleichzeitig, kann die Seite nach dem Aufbau des Tests noch einmal ihren Plan laden. Erst die rote Datei allein dreimal laufen lassen, dann suchen.
