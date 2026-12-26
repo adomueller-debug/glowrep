@@ -2687,7 +2687,8 @@ const askD = d => (+d.slice(8, 10)) + '.' + (+d.slice(5, 7)) + '.';
 // habe ich nichts gefunden“, obwohl es Anleitungen gibt). page: apps oder sports
 function askHelp(q) {
   const t = normQ(q);
-  if (/\b(whoop|strava|garmin|coros|oura|polar|fitbit|apple watch|smartwatch)\b/.test(t) && !/\b(wann|wie viel|wie lange|wie oft|zuletzt|gestern)\b/.test(t))
+  const dev = /\b(verbind\w*|verknupf\w*|koppel\w*|koppl\w*|anschlie\w*)\b/.test(t) && /\b(uhr|\w*armband|band|ring)\b/.test(t);   // „Uhr“ allein wäre auch „um 18 Uhr“
+  if ((dev || /\b(whoop|strava|garmin|coros|oura|polar|fitbit|apple watch|smartwatch)\b/.test(t)) && !/\b(wann|wie viel|wie lange|wie oft|zuletzt|gestern)\b/.test(t))
     return { page: 'apps', say: /apple watch|smartwatch/.test(t) ? 'Deine Apple Watch verbindet sich über Apple Health. Trag sie auch nachts, dann misst sie Schlaf und Erholung.' : 'Das läuft über Apple Health, ohne neues Konto in celado. Schalte die Weitergabe einmal in der anderen App ein. Die Schritte stehen unter „Deine Apps und Uhren“.' };
   const s = SPORTS.find(x => x[0] !== 'andere' && t.includes(normQ(x[1])));
   if (s && /\b(einplanen|eintragen|hinzufugen|dazu|beruck\w*|planst|plane|plan|einstellen|wo|festlegen|mitplanen)\b/.test(t) && !/\b(wann|gestern|heute|morgen|zuletzt)\b/.test(t))
