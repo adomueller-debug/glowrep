@@ -1,3 +1,10 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Exemplo — estilo Apple</title>
+<style>
 /*
  * Apple-style tokens and components for web output.
  * Values marked as suggestions are the skill's own; references/tokens.md lists every value and its source.
@@ -31,11 +38,12 @@
   --segment-selected: #ffffff;
   --segment-track: rgba(118, 118, 128, 0.12);
 
-  /* Cores de sistema */
+  /* Cores de sistema (azul, vermelho e laranja com os valores da Apple de antes de junho de 2025) */
   --accent: #007aff;
   --accent-fill: #0071ec;   /* fundo de botão prominente com texto branco (>= 4,5:1) */
   --accent-text: #0062ce;   /* texto azul sobre claro e tinted (>= 4,5:1) */
   --red: #ff3b30;
+  --red-fill: #de332a;      /* fundo de botão destrutivo com texto branco (>= 4,5:1) */
   --green: #34c759;
   --orange: #ff9500;
   --gray: #8e8e93;
@@ -58,7 +66,7 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* Tipografia (tamanho padrão do iOS, em rem) */
+  /* Tipografia (tamanho padrão do iOS, em rem; as entrelinhas também, para crescerem com o texto) */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-serif: ui-serif, "New York", Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -103,6 +111,7 @@
     --accent-fill: #0974df;
     --accent-text: #3f9eff;
     --red: #ff453a;
+    --red-fill: #d83b31;
     --green: #30d158;
     --orange: #ff9f0a;
     --gray: #8e8e93;
@@ -136,6 +145,7 @@
   --accent-fill: #0974df;
   --accent-text: #3f9eff;
   --red: #ff453a;
+  --red-fill: #d83b31;
   --green: #30d158;
   --orange: #ff9f0a;
   --glass-bg: rgba(30, 30, 32, 0.55);
@@ -155,7 +165,7 @@ body {
   margin: 0;
   font-family: var(--font);
   font-size: var(--text-body);
-  line-height: 22px;
+  line-height: 1.375rem;
   color: var(--label);
   background: var(--bg-grouped);
   -webkit-font-smoothing: antialiased;
@@ -163,17 +173,17 @@ body {
 }
 
 /* ---------- Estilos de texto ---------- */
-.t-large-title { font-size: var(--text-large-title); line-height: 41px; font-weight: 400; letter-spacing: -0.02em; }
-.t-title-1     { font-size: var(--text-title-1); line-height: 34px; font-weight: 400; letter-spacing: -0.02em; }
-.t-title-2     { font-size: var(--text-title-2); line-height: 28px; font-weight: 400; letter-spacing: -0.015em; }
-.t-title-3     { font-size: var(--text-title-3); line-height: 25px; font-weight: 400; letter-spacing: -0.01em; }
-.t-headline    { font-size: var(--text-headline); line-height: 22px; font-weight: 600; }
-.t-body        { font-size: var(--text-body); line-height: 22px; font-weight: 400; }
-.t-callout     { font-size: var(--text-callout); line-height: 21px; font-weight: 400; }
-.t-subhead     { font-size: var(--text-subhead); line-height: 20px; font-weight: 400; }
-.t-footnote    { font-size: var(--text-footnote); line-height: 18px; font-weight: 400; }
-.t-caption-1   { font-size: var(--text-caption-1); line-height: 16px; font-weight: 400; letter-spacing: 0.01em; }
-.t-caption-2   { font-size: var(--text-caption-2); line-height: 13px; font-weight: 400; letter-spacing: 0.02em; }
+.t-large-title { font-size: var(--text-large-title); line-height: 2.5625rem; font-weight: 400; letter-spacing: -0.02em; }
+.t-title-1     { font-size: var(--text-title-1); line-height: 2.125rem; font-weight: 400; letter-spacing: -0.02em; }
+.t-title-2     { font-size: var(--text-title-2); line-height: 1.75rem; font-weight: 400; letter-spacing: -0.015em; }
+.t-title-3     { font-size: var(--text-title-3); line-height: 1.5625rem; font-weight: 400; letter-spacing: -0.01em; }
+.t-headline    { font-size: var(--text-headline); line-height: 1.375rem; font-weight: 600; }
+.t-body        { font-size: var(--text-body); line-height: 1.375rem; font-weight: 400; }
+.t-callout     { font-size: var(--text-callout); line-height: 1.3125rem; font-weight: 400; }
+.t-subhead     { font-size: var(--text-subhead); line-height: 1.25rem; font-weight: 400; }
+.t-footnote    { font-size: var(--text-footnote); line-height: 1.125rem; font-weight: 400; }
+.t-caption-1   { font-size: var(--text-caption-1); line-height: 1rem; font-weight: 400; letter-spacing: 0.01em; }
+.t-caption-2   { font-size: var(--text-caption-2); line-height: 0.8125rem; font-weight: 400; letter-spacing: 0.02em; }
 .t-secondary   { color: var(--label-2); }
 .t-tertiary    { color: var(--label-3); }
 .t-accent      { color: var(--accent-text); }
@@ -305,15 +315,16 @@ body {
 .btn--prominent { background: var(--accent-fill); color: #ffffff; }
 .btn--tinted { background: var(--fill-2); color: var(--accent-text); }
 .btn--plain { background: none; color: var(--accent-text); font-weight: 400; padding: 0 var(--space-2); }
-.btn--destructive { background: var(--red); color: #ffffff; }
+.btn--destructive { background: var(--red-fill); color: #ffffff; }
 .btn--block { width: 100%; }
 
 /* Foco visível para navegação por teclado */
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
 }
+/* :where() não pesa na especificidade: quem já tem raio próprio o mantém ao receber foco */
+:where(:focus-visible) { border-radius: 6px; }
 
 /* ---------- Controle segmentado ---------- */
 .segmented {
@@ -405,6 +416,10 @@ body {
   width: 100%;
 }
 button.list-row { cursor: pointer; }
+/* A lista corta o que passa da borda, então o anel de foco fica por dentro da linha */
+.list-row:focus-visible { outline-offset: -3px; }
+.list-row:first-child:focus-visible { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
+.list-row:last-child:focus-visible { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
 .list-row + .list-row::before {
   content: "";
   position: absolute;
@@ -499,3 +514,155 @@ button.list-row { cursor: pointer; }
   overflow: hidden; clip: rect(0, 0, 0, 0);
   white-space: nowrap; border: 0;
 }
+
+/* Complementos do exemplo */
+.screen { padding-bottom: var(--space-6); }
+.toolbar {
+  margin: 0 calc(-1 * clamp(16px, 4vw, 20px)) var(--space-2);
+  padding-left: clamp(16px, 4vw, 20px);
+  padding-right: clamp(16px, 4vw, 20px);
+  border-left: 0;
+  border-right: 0;
+}
+.toolbar .spacer { flex: 1; }
+.field-wrap { margin: var(--space-2) 0 var(--space-4); }
+.segmented { display: flex; width: 100%; margin-bottom: var(--space-4); }
+.segmented button { flex: 1; }
+.card { margin-bottom: var(--space-6); }
+.card .t-title-3 { margin: var(--space-1) 0 var(--space-2); }
+.card .t-subhead { margin: 0 0 var(--space-4); }
+.card-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.card-actions .btn { flex: 1; }
+.tab svg { width: 24px; height: 24px; }
+.sidebar-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+.list .list-row .chevron { font-size: 1.1em; }
+.list-section-header { margin-top: var(--space-2); }
+.title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin: var(--space-2) 0 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="split">
+
+    <aside class="sidebar glass" aria-label="Navegação">
+      <button class="sidebar-item" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
+        Hoje
+      </button>
+      <button class="sidebar-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+        Explorar
+      </button>
+      <button class="sidebar-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+        Favoritos
+      </button>
+      <button class="sidebar-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+        Ajustes
+      </button>
+    </aside>
+
+    <main class="screen">
+      <header class="toolbar glass">
+        <span class="spacer"></span>
+        <button class="btn btn--plain">Editar</button>
+      </header>
+
+      <div class="title-row">
+        <h1 class="t-large-title">Hoje</h1>
+      </div>
+
+      <div class="field-wrap">
+        <input class="field" type="search" placeholder="Pesquisar" aria-label="Pesquisar">
+      </div>
+
+      <div class="segmented" role="group" aria-label="Período">
+        <button aria-pressed="true">Dia</button>
+        <button aria-pressed="false">Semana</button>
+        <button aria-pressed="false">Mês</button>
+      </div>
+
+      <section class="card">
+        <p class="t-footnote t-secondary">Resumo de hoje</p>
+        <h2 class="t-title-3">Você está a 2 km da meta</h2>
+        <p class="t-subhead t-secondary">Faltam dois quilômetros para concluir o objetivo semanal.</p>
+        <div class="card-actions">
+          <button class="btn btn--prominent">Continuar</button>
+          <button class="btn btn--tinted">Detalhes</button>
+        </div>
+      </section>
+
+      <p class="list-section-header">Notificações</p>
+      <div class="list">
+        <div class="list-row">
+          <span>Lembretes diários</span>
+          <button class="switch" role="switch" aria-checked="true" aria-label="Lembretes diários"></button>
+        </div>
+        <div class="list-row">
+          <span>Silenciar à noite</span>
+          <button class="switch" role="switch" aria-checked="false" aria-label="Silenciar à noite"></button>
+        </div>
+      </div>
+
+      <p class="list-section-header">Conta</p>
+      <div class="list">
+        <button class="list-row">
+          <span>Privacidade</span><span class="chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="list-row">
+          <span>Armazenamento</span><span class="chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </main>
+  </div>
+
+  <nav class="tabbar glass" aria-label="Seções">
+    <button class="tab" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
+      Hoje
+    </button>
+    <button class="tab">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+      Explorar
+    </button>
+    <button class="tab">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+      Favoritos
+    </button>
+    <button class="tab">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+      Ajustes
+    </button>
+  </nav>
+</div>
+
+<script>
+  // Segmentos: apenas um pressionado por grupo
+  document.querySelectorAll('.segmented').forEach(group => {
+    group.addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      group.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    });
+  });
+
+  // Switches: alternam o estado
+  document.querySelectorAll('[role="switch"]').forEach(sw => {
+    sw.addEventListener('click', () => {
+      sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true'));
+    });
+  });
+
+  // Tab bar e sidebar: um item atual por grupo
+  document.querySelectorAll('.tabbar, .sidebar').forEach(nav => {
+    nav.addEventListener('click', e => {
+      const item = e.target.closest('.tab, .sidebar-item');
+      if (!item) return;
+      nav.querySelectorAll('.tab, .sidebar-item').forEach(i => i.removeAttribute('aria-current'));
+      item.setAttribute('aria-current', 'page');
+    });
+  });
+</script>
+</body>
+</html>

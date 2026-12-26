@@ -46,7 +46,7 @@ With `review`, `interrupt`, and `performance` from the main flow, that's all six
 
 Model-invoked skills the others lean on. Reach for them directly when the **knowledge**, not a process, is what's missing.
 
-- **`/emil-apple-design`**: Apple's principles for interface design and fluid, physical motion, translated for the web.
+- **`/apple-motion`**: Apple's principles for interface design and fluid, physical motion, translated for the web.
 - **`/animation-vocabulary`**: when the problem is the **word**. "What's it called when…" turns a vague description into the exact term to prompt with.
 
 ## Standalone

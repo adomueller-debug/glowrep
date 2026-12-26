@@ -14,6 +14,7 @@
  * Requires Node 18 or newer.
  */
 
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,7 +160,7 @@ export function textPairs(vars) {
   const white = { r: 255, g: 255, b: 255, a: 1 };
   const fillOnCell = composite(fill2, bgCell);
   const fillOnGrouped = composite(fill2, bgGrouped);
-  return [
+  const pairs = [
     { name: 'texto primário / fundo agrupado', fg: composite(label, bgGrouped), bg: bgGrouped },
     { name: 'texto secundário / célula', fg: composite(label2, bgCell), bg: bgCell },
     { name: 'texto secundário / fundo agrupado', fg: composite(label2, bgGrouped), bg: bgGrouped },
@@ -168,6 +169,12 @@ export function textPairs(vars) {
     { name: 'texto azul / botão tinted', fg: composite(accentText, fillOnCell), bg: fillOnCell },
     { name: 'texto azul / célula', fg: composite(accentText, bgCell), bg: bgCell },
   ];
+  // A stylesheet adapted from an earlier copy of this one has no --red-fill: its button is white on --red.
+  const destructiveFill = vars['--red-fill'] || vars['--red'];
+  if (destructiveFill) {
+    pairs.push({ name: 'branco / botão destrutivo', fg: white, bg: composite(parseColor(destructiveFill), white) });
+  }
+  return pairs;
 }
 
 /** Compares the token table in a Markdown file with the stylesheet. Returns mismatch strings. */
@@ -279,8 +286,19 @@ async function main() {
   process.exitCode = failures ? 1 : 0;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+/**
+ * True when node runs this file directly, false when another module imports it. Both paths are
+ * resolved, because node resolves symlinks in the path it runs unless --preserve-symlinks-main is set.
+ */
+function isMain() {
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   main().catch((err) => {
     console.error(err.message);
     process.exitCode = 2;
