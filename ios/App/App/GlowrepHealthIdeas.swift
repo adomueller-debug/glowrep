@@ -170,6 +170,8 @@ enum FitAgeModel {
     }
 
     static var current: Int? { history.last?.1 }
+    // Wert einer bestimmten Woche (Montag), nil ohne Rechnung in dieser Woche
+    static func value(week: String) -> Int? { (UserDefaults.standard.dictionary(forKey: weeksKey) as? [String: Int])?[week] }
 
     static func monday(_ d: Date) -> String {
         var cal = Calendar(identifier: .gregorian); cal.firstWeekday = 2

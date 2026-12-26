@@ -1240,18 +1240,36 @@ struct EffortPicker: View {
     private static let steps: [(Int, String)] = [(3, "Leicht"), (6, "Passend"), (8, "Schwer"), (10, "Am Limit")]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Wie anstrengend war es?").font(.body.weight(.semibold))
-            Picker("Wie anstrengend war es?", selection: Binding(get: { value }, set: { pick($0) })) {
-                ForEach(Self.steps, id: \.0) { Text($0.1).tag($0.0) }
+        VStack(spacing: 10) {
+            Text("Wie schwer war es?").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            // Vier in einer Reihe, bei großer Schrift zwei und zwei
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { ForEach(Self.steps, id: \.0) { choice($0) } }
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) { ForEach(Self.steps.prefix(2), id: \.0) { choice($0) } }
+                    HStack(spacing: 8) { ForEach(Self.steps.suffix(2), id: \.0) { choice($0) } }
+                }
             }
-            .pickerStyle(.segmented)
             Text(value == 0 ? "Damit rechnet celado deine Belastung genauer." : "Gespeichert, deine Belastung ist jetzt genauer.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-        .modifier(TileBack())
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 14)
         .sensoryFeedback(.selection, trigger: value)
         .onAppear { if value == 0, let i = initial { value = i <= 4 ? 3 : i <= 6 ? 6 : i <= 8 ? 8 : 10 } }
+    }
+
+    private func choice(_ s: (Int, String)) -> some View {
+        let on: Bool = value == s.0
+        return Button { pick(s.0) } label: {
+            Text(s.1).font(.subheadline.weight(on ? .semibold : .regular)).fixedSize()
+                .foregroundStyle(on ? Glow.onInk : Color.primary)
+                .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 48)
+                .background(on ? Glow.ink : HomeTile.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(TilePress())
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func pick(_ v: Int) {

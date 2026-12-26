@@ -446,6 +446,12 @@ struct PlanWeekBoard: View {
             if compact { SmallPrint("Halte ein Training gedrückt und zieh es auf einen anderen Tag.") } else { footer }
         }
         .task(id: "\(mode)|\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await load() }
+        // initial: Der Plan-Tab entsteht vielleicht erst durch den Tipp im Wochenrückblick
+        .onChange(of: planFocus.openWeek, initial: true) { _, w in
+            guard compact, let w else { return }
+            mode = w
+            planFocus.openWeek = nil
+        }
         .confirmationDialog(askTitle, isPresented: $asking, titleVisibility: .visible) {
             if let a = ask {
                 Button("Tauschen") { run(a.from, a.to, "swap") }
