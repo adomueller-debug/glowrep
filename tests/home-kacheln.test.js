@@ -14,7 +14,7 @@ test('Trainingstag: Muskeln mit Gewicht und Dauer wie in Fitness', async p => {
   const o = await load(p);
   assert.ok(o.key, 'Trainingstag');
   assert.ok(Object.keys(o.mus).length > 2 && Object.values(o.mus).every(v => v > 0), JSON.stringify(o.mus));
-  assert.strictEqual(o.min, await p.evaluate(() => mins(dayDur(dayKeyFor(today()), today()).total)));
+  assert.strictEqual(o.min, await p.evaluate(() => min5(mins(dayDur(dayKeyFor(today()), today()).total))));
 });
 test('jeder gemeldete Muskel zählt bei der Skulptur mit, jede Skulptur hat beide Bilder', async p => {
   const src = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHomeTiles.swift'), 'utf8');

@@ -396,7 +396,7 @@ struct SportMuscleEffect: View {
 // Oben, was wirklich liefert. Darunter die Anleitungen für alles, was noch fehlt.
 struct ConnectAppsPage: View {
     private struct Guide: Identifiable { let id: String; let steps: [String]; var note: String? = nil }
-    private static let noHRV = "Die Herzfrequenzvariabilität kommt nicht mit. Deine Erholung bleibt deshalb vorläufig."
+    private static let noHRV = "Ein Messwert fehlt dann: die Herzfrequenzvariabilität. Sie zeigt, wie gut du dich nachts erholst. celado rechnet deine Erholung deshalb vorläufig, aus Ruhepuls und Schlaf."
     @State private var sources: [HealthSource] = []
     @State private var loaded = false
     @State private var open: String?      // Anbieter mit offener Anleitung
@@ -404,6 +404,7 @@ struct ConnectAppsPage: View {
         guides.filter { g in !sources.contains { ($0.name + " " + $0.id).lowercased().contains(g.id.lowercased()) } }
     }
     private let guides = [
+        Guide(id: "Apple Watch", steps: ["In der Health-App celado alle Werte erlauben", "In der Uhr den Schlaf-Fokus einrichten und sie nachts tragen", "Sport in der Trainings-App der Uhr starten, celado übernimmt ihn"]),
         Guide(id: "Strava", steps: ["Im Reiter „Du“ oben auf das Zahnrad tippen", "„Apps und Geräte verwalten“, dann „Gesundheit“ öffnen", "Verbinden und „An Health senden“ einschalten"],
               note: "Zeichnest du mit einer Uhr oder einem Radcomputer auf, verbinde auch dessen App. Von dort kommen meist mehr Daten."),
         Guide(id: "Whoop", steps: ["In den App-Einstellungen „Integrationen“ öffnen", "„Apple Health“ wählen und verbinden", "Alle Kategorien erlauben"], note: noHRV),

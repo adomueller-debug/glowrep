@@ -189,6 +189,11 @@ enum SportMath {
 
     // MARK: Vergleich mit den letzten Einheiten derselben Sportart
 
+    // Bei Fußball, Padel oder Yoga sagt die Strecke nichts, dort zählt die Zeit
+    static func byDistance(_ sport: String) -> Bool {
+        ["rad", "joggen", "schwimmen", "ski", "langlauf", "wandern", "rudern", "spazieren"].contains(sport)
+    }
+
     static func compare(meters: Double?, minutes: Double, before: [(meters: Double?, minutes: Double)], many: String) -> String? {
         let last = Array(before.prefix(4))
         guard last.count >= 2 else { return nil }

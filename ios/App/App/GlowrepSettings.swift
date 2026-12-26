@@ -1050,7 +1050,7 @@ struct TrainingSheet: View {
         .onChange(of: time) { _, t in
             guard loaded, let c = card else { return }
             let hm = CalendarSettings.hm(t)
-            guard hm != c.time else { return }
+            guard hm != (c.time.isEmpty ? "16:30" : c.time) else { return }
             Task { _ = await engine.json("GW_PLAN.baseTime(\(jsString(c.key)),\(jsString(hm)))") }
         }
     }

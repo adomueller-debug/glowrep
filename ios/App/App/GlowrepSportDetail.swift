@@ -89,7 +89,7 @@ final class SportDetailModel: ObservableObject {
     private func loadCompare(_ s: SportSession) async {
         guard let from = Calendar.current.date(byAdding: .day, value: -365, to: s.start) else { return }
         let old = await SportStore.shared.sessions(from: from, to: s.start).filter { $0.name == s.name && $0.id != s.id && $0.start < s.start }
-        compare = SportMath.compare(meters: s.meters, minutes: s.minutes, before: old.map { ($0.meters, $0.minutes) }, many: SportMath.noun(s.name).many)
+        compare = SportMath.compare(meters: SportMath.byDistance(s.sport) ? s.meters : nil, minutes: s.minutes, before: old.map { ($0.meters, $0.minutes) }, many: SportMath.noun(s.name).many)
     }
 
     // Die Route kann Minuten nach der Einheit ankommen: die Abfrage bleibt offen, solange die Seite offen ist

@@ -150,6 +150,7 @@ struct PlanChatSheet: View {
     @State private var text = ""
     @State private var busy = false
     @State private var loaded = false
+    @State private var moved: String?     // gerade verschobener Tag: Ausdruck zum Zurücknehmen
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -289,6 +290,12 @@ struct PlanChatSheet: View {
     @ViewBuilder private var answers: some View {
         if busy {
             EmptyView()
+        } else if let back = moved {
+            FlowLayout(spacing: 8) {
+                chip("Fertig", prominent: true) { dismiss() }
+                chip("Rückgängig") { Task { await undoMove(back) } }
+                chip("Plan neu zusammenstellen") { moved = nil; me("Plan neu zusammenstellen"); done = []; stage = 0; only = false; next() }
+            }
         } else if let q = ask {
             VStack(alignment: .leading, spacing: 10) {
                 FlowLayout(spacing: 8) {
@@ -345,9 +352,9 @@ struct PlanChatSheet: View {
     private func me(_ s: String) { withAnimation(.smooth) { msgs.append(PlanChatMsg(kind: .me, text: s)) } }
 
     private func start(again: Bool) {
-        msgs = []; done = []; stage = 0; only = false; text = ""
+        msgs = []; done = []; stage = 0; only = false; text = ""; moved = nil
         say(hasPlan
-            ? "Lass uns deinen Plan neu zusammenstellen. Ich frage kurz ein paar Dinge. Deine bisherigen Antworten sind markiert, du kannst auch einfach schreiben, was du willst."
+            ? "Lass uns deinen Plan neu zusammenstellen. Ich frage kurz ein paar Dinge. Deine bisherigen Antworten sind markiert. Du kannst auch einfach schreiben, zum Beispiel „Mittwoch auf Dienstag legen“."
             : "Ich stelle dir deinen Plan zusammen. Ein paar kurze Fragen, oder schreib einfach in eigenen Worten, was du willst.")
         next()
     }
@@ -447,6 +454,13 @@ struct PlanChatSheet: View {
         }
     }
 
+    private func undoMove(_ back: String) async {
+        me("Rückgängig")
+        _ = await engine.json(back)
+        moved = nil
+        say("Alles ist wieder wie vorher. Was möchtest du ändern?")
+    }
+
     // MARK: Eigene Worte
 
     private func understand() async {
@@ -457,6 +471,19 @@ struct PlanChatSheet: View {
         me(t)
         let wasAsking = ask
         ask = nil
+        // „Training von Mittwoch auf Dienstag legen“: direkt ausführen, kein neuer Plan (Test neuer Nutzer 2026-12-26)
+        if let o = await engine.json("GW_PLAN.wishDo(\(jsString(t)))") as? [String: Any], let answer = o["say"] as? String {
+            say(answer)
+            if o["ok"] as? Bool == true {
+                func n(_ k: String) -> Int { (o[k] as? NSNumber)?.intValue ?? 0 }
+                if let from = o["from"] as? String { moved = "GW_PLAN.undo(\(jsString(from)))" } else { moved = "GW_PLAN.moveBase(\(n("b")),\(n("a")))" }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } else {
+                ask = wasAsking
+            }
+            return
+        }
+        moved = nil
         busy = true
         var got = PlanChatWords.parse(t)
         if let ai = await PlanChatWords.ai(t) { got.merge(ai) { _, new in new } }

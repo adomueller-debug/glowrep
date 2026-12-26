@@ -87,6 +87,7 @@ struct CoachScore {
     var value: Int?
     var calibrating = false
     var provisional = false  // Erholung ohne HRV der Nacht: vorläufig, bis die Messung da ist
+    var noHRV = false        // HRV kommt nie an: der Wert bleibt vorläufig
     var estimated = false    // aus deinen Antworten geschätzt, Uhr nachts nicht getragen (Anzeige mit ≈)
     var word = ""          // gut / mittel / niedrig
     var sub = ""           // kleine Zeile unter dem Ring
@@ -1080,16 +1081,18 @@ enum CoachMath {
     // Abzüge: Atemfrequenz > +1/min oder Hauttemperatur > +0,5 °C über normal (frühe Infekt-Zeichen,
     // Mishra et al. 2020, Natarajan et al. 2020). Ergebnis über die Normalverteilung auf 1–99: ein normaler Tag ≈ 58.
 
-    struct RecoveryResult { var value: Int?; var calibrating = false; var hrvNights = 0; var missingHRV = false; var factors: [CoachFactor] = []; var zHRV: Double?; var dRHR: Double?; var hrvPct: Double?; var sick = false; var z = 0.0; var driver = "" }
+    struct RecoveryResult { var value: Int?; var calibrating = false; var hrvNights = 0; var missingHRV = false; var noHRV = false; var factors: [CoachFactor] = []; var zHRV: Double?; var dRHR: Double?; var hrvPct: Double?; var sick = false; var z = 0.0; var driver = "" }
 
     static func recovery(raw: CoachRaw, day: String, sleepScore: Int?, load: LoadState? = nil) -> RecoveryResult {
         var r = RecoveryResult()
         let hrvBase = baseline(raw.hrv, before: day, days: 60).filter { $0 > 0 }
         let rhrBase = baseline(raw.rhr, before: day).filter { $0 > 0 }
-        r.hrvNights = hrvBase.count
-        // Normalbereich: mindestens 7 Nächte mit HRV in den 60 Tagen davor
-        guard hrvBase.count >= 7 else {
-            r.calibrating = raw.hrv[day] != nil || raw.nights[day] != nil
+        r.hrvNights = max(hrvBase.count, rhrBase.count)
+        // Normalbereich: mindestens 7 Nächte mit HRV in den 60 Tagen davor. Manche Bänder geben keine HRV an Apple Health weiter:
+        // dann reichen 7 Nächte Ruhepuls und der Schlaf für einen vorläufigen Wert (Test neuer Nutzer 2026-12-26)
+        r.noHRV = hrvBase.count < 7
+        if r.noHRV, raw.rhr[day] == nil || rhrBase.count < 7 || sleepScore == nil {
+            r.calibrating = rhrBase.count < 7 && (raw.hrv[day] != nil || raw.nights[day] != nil)
             return r
         }
         var parts: [(String, Double, Double)] = []   // Name, Gewicht, z
@@ -1098,11 +1101,11 @@ enum CoachMath {
         // (Saw et al. 2016, Review: Selbstauskunft zeigt Ermüdung oft empfindlicher als Messwerte)
         let manual = raw.nights[day]?.manual == true
         let lnBase = hrvBase.map { log($0) }
-        let m = mean(lnBase), s = max(0.08, sd(lnBase))
+        let m = r.noHRV ? 0 : mean(lnBase), s = r.noHRV ? 1 : max(0.08, sd(lnBase))
 
         // HRV heute. Die Apple Watch misst die HRV nur ab und zu im Hintergrund; in manchen Nächten fehlt eine Messung.
         // Dann rechnet celado ohne sie (Trend, Ruhepuls, Schlaf, Belastung) statt gar keinen Wert zu zeigen.
-        if let hrv = raw.hrv[day] {
+        if !r.noHRV, let hrv = raw.hrv[day] {
             let zH = clamp((log(hrv) - m) / s, -3, 3)
             parts.append(("hrv", 0.35, zH))
             r.zHRV = zH
@@ -1110,12 +1113,12 @@ enum CoachMath {
             r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: "\(Int(hrv.rounded())) ms · Normal \(Int(exp(m - s).rounded()))–\(Int(exp(m + s).rounded())) ms · 35 %", effect: tag(zH)))
         } else {
             r.missingHRV = true
-            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: manual ? "Uhr nicht getragen · Wert geschätzt" : "Keine Messung von Uhr oder Band · Wert ohne HRV der Nacht", effect: 0))
+            r.factors.append(CoachFactor(name: "HRV letzte Nacht", detail: manual ? "Uhr nicht getragen · Wert geschätzt" : r.noHRV ? "Kommt nicht in Apple Health an · Wert aus Ruhepuls und Schlaf" : "Keine Messung von Uhr oder Band · Wert ohne HRV der Nacht", effect: 0))
         }
 
         // HRV-Trend (7 Nächte inkl. heute). Fehlt die HRV der Nacht, trägt der Trend mehr (30 %).
         let last7 = (0..<7).compactMap { raw.hrv[addDays(day, -$0)] }.filter { $0 > 0 }
-        if last7.count >= 4 {
+        if !r.noHRV, last7.count >= 4 {
             let m7 = mean(last7.map { log($0) })
             let z7 = clamp((m7 - m) / s, -3, 3)   // innerhalb ±0,5 Streuung (kleinste relevante Änderung) gilt als stabil
             let w = r.missingHRV ? (manual ? 0.25 : 0.3) : 0.15
@@ -1279,6 +1282,7 @@ enum CoachMath {
         t.sick = rec.sick
         t.recovery.calibrating = rec.calibrating
         t.recovery.provisional = rec.missingHRV && rec.value != nil
+        t.recovery.noHRV = rec.noHRV && rec.value != nil
         t.recovery.factors = rec.factors
         if let v = rec.value {
             t.recovery.word = word(v)
@@ -1293,12 +1297,13 @@ enum CoachMath {
                 t.recovery.estimated = true
                 t.recovery.sub = "geschätzt"
                 t.recovery.summary += " Geschätzt: Ohne Uhr fehlen HRV und Ruhepuls der Nacht. Der Wert stützt sich auf dein Befinden, deinen geschätzten Schlaf, den HRV-Trend der Nächte davor und deine Belastung."
+            } else if rec.noHRV { t.recovery.summary += " Vorläufig: Der Wert stützt sich auf Ruhepuls und Schlaf. Trägst du nachts eine Apple Watch, wird er genauer."
             } else if rec.missingHRV { t.recovery.summary += " Vorläufig: Für letzte Nacht fehlt die HRV-Messung deiner Uhr oder deines Bands, der Wert stützt sich deshalb auf HRV-Trend, Ruhepuls und Schlaf. Kommt die Messung noch in Apple Health an, rechnet celado neu." }
         } else {
             t.recovery.sub = rec.calibrating ? "kalibriert" : "keine Daten"
-            t.recovery.summary = rec.calibrating ? "Trag die Uhr auch nachts: Nach 7 Nächten kennt celado deinen Normalbereich und zeigt hier einen Wert. Bisher \(rec.hrvNights == 1 ? "ist es 1 Nacht" : "sind es \(rec.hrvNights) Nächte")."
-                : t.night != nil ? "Für letzte Nacht fehlen HRV und Ruhepuls. Sobald sie in Apple Health stehen, erscheint hier der Wert."
-                : "Für die Erholung braucht celado HRV-Messungen deiner Uhr oder deines Bands aus der Nacht."
+            t.recovery.summary = rec.calibrating ? "Trag Uhr oder Band auch nachts: Nach 7 Nächten kennt celado deinen Normalbereich und zeigt hier einen Wert. Bisher \(rec.hrvNights == 1 ? "ist es 1 Nacht" : "sind es \(rec.hrvNights) Nächte")."
+                : t.night != nil ? "Für letzte Nacht fehlen Ruhepuls oder Schlaf. Sobald sie in Apple Health stehen, erscheint hier der Wert."
+                : "Für die Erholung braucht celado Ruhepuls und Schlaf von deiner Uhr oder deinem Band."
         }
 
         // Belastung + Ziel je nach Erholung

@@ -584,7 +584,7 @@ struct MoveSheet: View {
     @State private var time = ""
     @State private var wheel = false
 
-    private var hm: String? { time.isEmpty || time == day.time ? nil : time }
+    private var hm: String? { time.isEmpty || time == (day.time ?? "16:30") ? nil : time }
     private var changed: Bool { to != nil || hm != nil }
     private var allEvery: Bool { base || every }
     private var others: [PlanDay] { week.filter { $0.id != day.id && (allEvery || !$0.locked) } }

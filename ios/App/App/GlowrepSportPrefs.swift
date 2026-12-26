@@ -11,6 +11,7 @@ struct SportDay: Identifiable, Equatable {
     let wd: Int          // 0 = Sonntag
     var minutes: Int
     var intensity: Int   // 1 locker, 2 intensiv, 3 sehr hart
+    var time: String?    // selbst gewählte Uhrzeit
 }
 
 struct SportPick: Identifiable, Equatable {
@@ -72,7 +73,7 @@ final class SportPrefs: ObservableObject {
                              plan: x["plan"] as? Bool ?? true, legs: x["leg"] as? Bool ?? true, muscles: x["musN"] as? [String] ?? [],
                              days: (x["days"] as? [[String: Any]] ?? []).compactMap { d in
                                  guard let id = d["id"] as? String, let wd = int(d["wd"]), (0...6).contains(wd) else { return nil }
-                                 return SportDay(id: id, wd: wd, minutes: int(d["min"]) ?? 60, intensity: int(d["int"]) ?? 1)
+                                 return SportDay(id: id, wd: wd, minutes: int(d["min"]) ?? 60, intensity: int(d["int"]) ?? 1, time: d["t"] as? String)
                              })
         }
         if list != picks { picks = list }
@@ -113,6 +114,8 @@ struct SportsPage: View {
     @ObservedObject private var prefs = SportPrefs.shared
     @ObservedObject private var store = SportStore.shared
     @State private var more = false
+    @State private var order: [String] = []   // Reihenfolge beim Öffnen: eine gewählte Kachel springt nicht weg
+    @State private var added: String?         // gerade gewählt: Tage gleich festlegen
     private static let top = 8
 
     private func count(_ id: String) -> Int { store.recent.filter { $0.sport == id && $0.minutes >= 20 }.count }
@@ -121,10 +124,17 @@ struct SportsPage: View {
         let on: Set<String> = Set(prefs.picks.map(\.id))
         let mine: [SportName] = prefs.picks.map { SportName(id: $0.id, name: $0.name) }
         let rest: [SportName] = prefs.all.filter { !on.contains($0.id) }.map { SportName(id: $0.id, name: $0.name, count: count($0.id)) }
-        return mine + rest.filter { $0.count > 0 } + rest.filter { $0.count == 0 }
+        let now: [SportName] = mine + rest.filter { $0.count > 0 } + rest.filter { $0.count == 0 }
+        guard !order.isEmpty else { return now }
+        let place: [String: Int] = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        return now.sorted { (place[$0.id] ?? Int.max) < (place[$1.id] ?? Int.max) }
     }
     private var shown: [SportName] {
-        more ? list : Array(list.prefix(max(Self.top, prefs.picks.count + prefs.picks.count % 2)))
+        if more { return list }
+        // Gewählte bleiben immer sichtbar, auch wenn sie weiter unten stehen
+        let on: Set<String> = Set(prefs.picks.map(\.id))
+        let first: [SportName] = Array(list.prefix(Self.top))
+        return first + list.dropFirst(Self.top).filter { on.contains($0.id) }
     }
 
     var body: some View {
@@ -137,11 +147,11 @@ struct SportsPage: View {
                             .buttonStyle(TilePress())
                             .accessibilityAddTraits(.isSelected)
                     } else {
-                        Button { Task { await prefs.run("add(\(jsString(s.id)))", engine) } } label: {
+                        Button { Task { await prefs.run("add(\(jsString(s.id)))", engine); added = s.id } } label: {
                             SportTile(id: s.id, name: s.name, sub: s.count > 0 ? "\(s.count)-mal in 30\u{00A0}Tagen" : "Nicht dabei")
                         }
                         .buttonStyle(TilePress())
-                        .accessibilityHint("Nimmt die Sportart dazu")
+                        .accessibilityHint("Nimmt die Sportart dazu und öffnet die Tage")
                     }
                 }
             }
@@ -159,7 +169,13 @@ struct SportsPage: View {
         }
         .animation(.smooth, value: prefs.picks)
         .sensoryFeedback(.selection, trigger: prefs.picks.count)
-        .task { await prefs.load(engine) }
+        .navigationDestination(isPresented: Binding(get: { added != nil }, set: { if !$0 { added = nil } })) {
+            if let added { SportDetailSettings(id: added) }
+        }
+        .task {
+            await prefs.load(engine)
+            if order.isEmpty { order = list.map(\.id) }
+        }
     }
 }
 
@@ -254,6 +270,16 @@ struct SportDetailSettings: View {
                 Text("Sehr hart").tag(3)
             }
             .pickerStyle(.segmented)
+            if let t = d.time {
+                HStack(spacing: 8) {
+                    DatePicker("Uhrzeit", selection: Binding(get: { CalendarSettings.date(t) }, set: { run("time(\(jsString(d.id)),\(jsString(CalendarSettings.hm($0))))") }), displayedComponents: .hourAndMinute)
+                        .frame(minHeight: 44)
+                    Button { run("time(\(jsString(d.id)),'')") } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 44, height: 44) }
+                        .buttonStyle(.plain).accessibilityLabel("Uhrzeit entfernen")
+                }
+            } else {
+                Button("Uhrzeit festlegen") { run("time(\(jsString(d.id)),'18:00')") }.buttonStyle(PlainLinkStyle())
+            }
         }
         .modifier(TileBack())
     }

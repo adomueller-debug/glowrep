@@ -49,11 +49,11 @@ enum ScoreSay {
     }
 
     private static func recovery(_ t: CoachToday?, day: String, canAdd: Bool) -> (String, String) {
-        guard let t else { return ("Noch keine Daten.", "Für die Erholung braucht celado HRV-Messungen aus der Nacht.") }
+        guard let t else { return ("Noch keine Daten.", "Für die Erholung braucht celado Ruhepuls und Schlaf aus der Nacht.") }
         guard let v = t.recovery.value else {
-            if t.recovery.calibrating { return ("celado lernt dich noch kennen.", "Nach 7 Nächten mit Uhr siehst du hier deinen Wert.") }
+            if t.recovery.calibrating { return ("celado lernt dich noch kennen.", "Nach 7 Nächten mit Uhr oder Band siehst du hier deinen Wert.") }
             if canAdd { return ("Für die Erholung fehlt die Nacht.", "Drei kurze Fragen, dann schätzt celado deinen Wert.") }
-            return ("Für die Erholung fehlt die Messung.", "celado braucht HRV-Werte deiner Uhr oder deines Bands aus der Nacht.")
+            return ("Für die Erholung fehlt die Messung.", "celado braucht Ruhepuls und Schlaf von deiner Uhr oder deinem Band.")
         }
         let now: Bool = isToday(day) || t.carryDay == day
         if t.sick { return (now ? "Deine Nacht war auffällig." : "Diese Nacht war auffällig.", now ? "Atmung, Temperatur oder Ruhepuls sind erhöht. Heute lieber Pause." : "Atmung, Temperatur oder Ruhepuls waren erhöht.") }
@@ -201,7 +201,7 @@ struct ScoreDetail: View {
             }
             .padding(.top, 12)
         } else if s?.provisional == true {
-            Text("Vorläufig, weil die HRV der Nacht fehlt. Kommt sie noch in Apple Health an, rechnet celado neu.")
+            Text(s?.noHRV == true ? "Vorläufig, aus Ruhepuls und Schlaf. Mit einer Apple Watch in der Nacht wird der Wert genauer." : "Vorläufig, weil die HRV der Nacht fehlt. Kommt sie noch in Apple Health an, rechnet celado neu.")
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
         }
