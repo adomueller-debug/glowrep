@@ -51,7 +51,7 @@ test('Ruhetag: keine Muskeln, keine Dauer', async p => {
 });
 test('jede Sportart hat ein Bild in hell und dunkel', async p => {
   const tiles = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/GlowrepHomeTiles.swift'), 'utf8');
-  const known = tiles.slice(tiles.indexOf('let known')).split(']')[0].match(/"([a-z0-9]+)"/g).map(x => x.slice(1, -1));
+  const known = tiles.slice(tiles.indexOf('let pictured')).split(']')[0].match(/"([a-z0-9]+)"/g).map(x => x.slice(1, -1));
   const dir = path.resolve(__dirname, '../ios/App/App/Assets.xcassets/HomeSport');
   known.forEach(k => ['l', 'd'].forEach(m => assert.ok(fs.existsSync(`${dir}/sport_${k}.imageset/sport_${k}_${m}.png`), k + m)));
   const all = await p.evaluate(() => Array.isArray(SPORTS) ? SPORTS.map(x => x.k || x.id || x[0]) : Object.keys(SPORTS));
