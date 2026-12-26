@@ -176,7 +176,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 ## Ohne Konto (Jonas 2026-12-25)
 
-- **Das Konto ist freiwillig.** Die iPhone-App startet mit „Loslegen“. Die Web-App braucht weiter eine Anmeldung.
+- **Das Konto ist freiwillig.** Die iPhone-App startet mit „Loslegen“, darunter „Konto anlegen oder anmelden“. Ein neues Konto geht danach durch dieselbe Einrichtung. Die Web-App braucht weiter eine Anmeldung.
+- **Startbildschirm** (Jonas 2026-12-26): `WelcomeScreen` in `GlowrepWelcome.swift`. Kacheln fächern sich hinter dem heutigen Training auf und schweben (`WelcomePose` rechnet die Lage, `WelcomeCard` bleibt dabei unverändert). Keine nackten Skulpturen auf dem Startbildschirm. Die Formen darauf sind Bilderbögen mit durchsichtigem Grund (`HomeDreh/start`, 8 mal 5 Bilder, `_hell` für dunkle und `_dunkel` für helle Kacheln). Mit „Bewegung reduzieren“ steht alles still.
 - Speicher: Ohne Konto ist die Kennung `local`, alles liegt in `Application Support/celado/daten.json` (`GlowrepStore.swift`, in index.html `GB.store`), dazu eine Tageskopie `.bak`. localStorage ist nur noch Zwischenspeicher, weil iOS ihn leeren darf.
 - `PRV` (index.html) trennt vor jedem Speichern: Puls und Gewicht aus Health in `health-<Kennung>` (nicht im iPhone-Backup, danach neu aus Health gelesen), Beschwerden bei einem Konto in `privat-<Kennung>`. `S` enthält immer alles. Neue Felder mit Health-Werten oder Beschwerden dort eintragen.
 - `S.profile.share = { hk, pain }`: neue Konten `hk: 0`, Beschwerden nach Wahl. Fehlt es (alte Konten), geht wie früher alles ins Konto, bis man es unter „Daten und Sicherung“ ausschaltet.

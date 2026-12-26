@@ -41,13 +41,18 @@ struct LoginScreen: View {
     @State private var ticks: [Int: Int] = [:]
 
     var body: some View {
+        // Erster Start: eigener Bildschirm mit den schwebenden Kacheln (GlowrepWelcome.swift)
+        if let gate = engine.gate, gate.node("submit")?.str("label") == "Loslegen" { WelcomeScreen(gate: gate) } else { form }
+    }
+
+    private var form: some View {
         let gate: UINode? = engine.gate
         let submit: UINode? = gate?.node("submit")
         let say: (String, String) = Self.say(title: gate?.str("title") ?? "", text: gate?.str("text") ?? "", button: submit?.str("label") ?? "")
         let fields: [UINode] = gate?.list("fields") ?? []
         // iPhone SE und große Schrift: Bild klein, sonst liegt das Passwortfeld unter der Tastatur (KI-Tester 2026-12-24)
         let small: Bool = UIScreen.main.bounds.height < 700 || typeSize >= .xxxLarge
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 // Beim Tippen auf kleinen Geräten ohne Bild: sonst liegen Passwort und Knopf unter der Tastatur
@@ -83,9 +88,6 @@ struct LoginScreen: View {
                         Button(l.str("label") ?? "") { engine.tap(l.str("act")) }.buttonStyle(PlainLinkStyle())
                     }
                 }
-                if submit?.str("label") == "Loslegen" {
-                    SmallPrint("Ohne Anmeldung. Alles bleibt auf dem iPhone.").multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                }
                 // Der Hinweis zum Datenschutz muss beim Anlegen des Kontos sichtbar bleiben
                 if submit?.str("label") == "Konto anlegen", let t = gate?.str("text") { SmallPrint(t) }
             }
@@ -107,7 +109,6 @@ struct LoginScreen: View {
 
     private static func say(title: String, text: String, button: String) -> (String, String) {
         switch button {
-        case "Loslegen": return ("Schön, dass du da bist.", "Vier Fragen, dann steht dein Plan.")
         case "Konto anlegen": return ("Schön, dass du da bist.", "Dein Plan ist in drei Minuten fertig.")
         case "Anmelden": return ("Schön, dass du da bist.", text)
         case "Link senden": return ("Passwort vergessen?", text)

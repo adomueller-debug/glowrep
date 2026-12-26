@@ -48,7 +48,7 @@ const assert = require('assert'), path = require('path'), { chromium } = require
   await check('Erster Start: Loslegen und Konto stehen zur Wahl', async () => {
     await a.p.waitForFunction(() => document.body.classList.contains('gated')); await idle(a.p);
     const g = await a.p.evaluate(() => window.__ui.filter(x => x.gate).pop().gate);
-    assert.strictEqual(g.submit.label, 'Loslegen'); assert.ok(g.links.some(l => l.label === 'Ich habe schon ein Konto')); assert.strictEqual(g.fields.length, 0);
+    assert.strictEqual(g.submit.label, 'Loslegen'); assert.ok(g.links.some(l => l.label === 'Konto anlegen oder anmelden')); assert.strictEqual(g.fields.length, 0);
   });
   await check('Bevor der Startbildschirm feststeht, bekommt iOS keine fremde Startseite', async () => {
     assert.strictEqual(await a.p.evaluate(() => window.__ui[0].gated), true);
@@ -110,6 +110,11 @@ const assert = require('assert'), path = require('path'), { chromium } = require
   await check('Bestehendes Konto bleibt, wie es ist', async () => {
     const d = await phone({}, acc()); await d.p.evaluate(() => localStorage.setItem('gymbuch.auth', JSON.stringify({ access_token: 'T', refresh_token: 'R', expires_at: 9e9, user: { id: 'u1', email: 'a@b.de' } }))); await d.open(); await d.settled();
     await d.p.evaluate(() => { S.profile.name = 'Test'; persist('profile'); }); await idle(d.p); assert.strictEqual(d.server.profile.bw[0].src, 'health'); assert.strictEqual(d.server.profile.share, undefined); assert.ok(!d.error, d.error); await d.ctx.close();
+  });
+  await check('Startbildschirm: Konto anlegen führt direkt in die Einrichtung, Health bleibt auf dem iPhone', async () => {
+    const d = await phone(); await d.p.click('[data-gm=login]'); await d.p.click('[data-gm=register]'); assert.strictEqual(await d.p.textContent('#gateForm button[type=submit]'), 'Konto anlegen');
+    await d.p.fill('#gMail', 'neu@b.de'); await d.p.fill('#gPw', 'geheim1'); await d.p.click('#gateForm button[type=submit]'); await d.settled(); await d.p.waitForFunction(() => S.profile.isNew);
+    assert.deepStrictEqual(await d.p.evaluate(() => [!!GB.guest, needsSetup(), S.profile.share]), [false, true, { hk: 0, pain: 0 }]); assert.ok(!d.error, d.error); await d.ctx.close();
   });
   await check('Eigener Kalender: echte Tage, ohne Reha', async () => {
     const d = await phone(); await d.p.click('#gbGuest'); await d.settled(); await seed(d.p); const r = await d.p.evaluate(() => GW_CAL.days(28, true)); assert.strictEqual(r.length, 4); assert.ok(r.every(x => /^\d\d:\d\d$/.test(x.hm) && x.title === 'Push' && /1\. /.test(x.notes)));
