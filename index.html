@@ -3762,7 +3762,7 @@ window.GW_FIT = function (dt) {
     const clock = (k, d) => { const we = [0, 6].includes(parseISO(d).getDay()), own = window.calT && calT('k:' + k), cal = S.profile.cal || {};
       return (S.profile.ovt || {})[d] || own || cal[we ? 'we' : 'wk'] || null; }; // nur selbst gewählte Uhrzeiten
     // before: Da gab es diesen Plan noch nicht. did: gemachter Sport an diesem Tag
-    const o = { date: dt, today: dt === today(), past: dt < today(), setup: needsSetup(), before: dt < today() && dt < planFrom(), did: actsFor(dt).filter(a => actDone(dt, a.id)).map(actName) };
+    const o = { date: dt, today: dt === today(), past: dt < today(), setup: needsSetup(), before: dt < today() && dt < planFrom(), did: actsFor(dt).filter(a => actDone(dt, a.id)).map(actName), after: dt <= today() ? GW_ENDUR.after(dt) : null };
     const ran = x => x && x.day in DAYS && Object.keys(x.ex || {}).some(e => doneSets(x, e).length);
     if (D) {
       const its = items(key, dt, s), work = its.filter(i => i.type !== 'cardio' && i.ex !== 'copen');
@@ -8732,6 +8732,43 @@ function endText(h) {
     btn: h.to ? (to === 'morgen' ? 'Mit morgen tauschen' : `Mit ${WD[parseISO(h.to).getDay()]} tauschen`) : '', ease: reg + ' leichter',
     until: ((END_LEAD[reg] || 'Deine Muskeln sind').replace(/ sind$/, ' brauchen').replace(/ ist$/, ' braucht')) + ' noch bis etwa ' + (ud === td ? 'heute Abend' : ud === addDays(td, 1) ? 'morgen' : WD[parseISO(ud).getDay()]) + ' Erholung.' };
 }
+// Morgen steht Sport für die Beine an und die Beine sind heute noch müde, egal wovon (Jonas 2026-12-26)
+const END_LEGS = ['quad', 'ham', 'glute', 'calf'];
+function endEve() {
+  const td = today(), key = endPlan(td), tm = addDays(td, 1); if (!key || S.profile.pause || phaseOn(td) || dayAdj(td, key) || (S.profile.legAdj || {})[td]) return null;
+  const a = actsFor(tm).find(x => +x.min >= 45 && +x.int >= 2 && sportCounts(x.sp) && END_LEGS.some(k => (END_MUS[x.sp] || {})[k] >= .7)); if (!a) return null;
+  const at = endAt(td), C = recContrib(at), main = {};
+  dayItems(key, td).forEach(it => { const pm = it.type !== 'cardio' && it.ex !== 'copen' && musOf(it.ex); if (pm) pm[0].forEach(k => { main[k] = 1; }); });
+  const m = END_LEGS.filter(k => main[k] && recAt(C[k], at) > END_FRESH); if (!m.length || endShare(key, td, END_LEGS) < .3) return null;
+  return { d: td, key, m, ids: [], mode: 'ease', eve: a };
+}
+const endToday = () => endHint(today()) || endEve();
+const EVE_ALT = ['chest', 'back', 'shoulders', 'arms'];
+function eveText(h) {
+  const b = GW_TODAY.state().can ? GW_TODAY.preview(EVE_ALT, 45) : { ok: false };
+  return { mode: 'ease', ids: [], hand: [], lead: 'Deine Beine sind noch müde.', rest: `Morgen ist ${actName(h.eve)}. Heute lieber leichter?`, btn: '', ease: 'Heute leichter', until: '',
+    alt: b.ok ? { t: 'Oberkörper statt Beine', sub: `Rund ${b.min} Minuten` } : null };
+}
+// Nach gemachtem Sport: was gearbeitet hat und was das für das nächste Training heißt (Fitness, Jonas 2026-12-26)
+const END_PLAY = ['fussball', 'handball', 'basketball', 'volleyball', 'hockey', 'tennis', 'padel', 'badminton'];
+function endAfter(dt) {
+  const L = END.list.filter(e => iso(new Date(e.end)) === dt); if (!L.length) return null;
+  const e = L.reduce((a, x) => endSets(x) > endSets(a) ? x : a), reg = k => k === 'delt' ? 'Schultern' : END_LEGS.includes(k) ? 'Beine' : REGION[k], sum = {};
+  Object.entries(END_MUS[e.sp]).forEach(([k, w]) => { if (w >= .5) sum[reg(k)] = Math.max(sum[reg(k)] || 0, w); });
+  const R = Object.keys(sum).sort((a, b) => sum[b] - sum[a]).slice(0, 2), pro = r => (r === 'Rücken' ? 'dein ' : 'deine ') + r;
+  const o = { say: END_PLAY.includes(e.sp) ? endWord(e.sp) + ' gespielt.' : ['ski', 'rad'].includes(e.sp) ? endWord(e.sp) + ' gefahren.' : '',
+    rest: R.length ? `${endDur(e.min)}, ${pro(R[0])}${R[1] ? ' und ' + (pro(R[1]).startsWith('dein ') === pro(R[0]).startsWith('dein ') ? R[1] : pro(R[1])) : ''} ${R[1] || R[0] !== 'Rücken' ? 'haben' : 'hat'} gearbeitet.` : '' };
+  const t0 = Date.now(), C = {}; L.forEach(x => endurContrib(C, t0, x.id)); const K = Object.keys(C).filter(k => recAt(C[k], t0) > END_FRESH); if (!K.length) return o;
+  let t = t0; for (let i = 0; i < 48 && K.some(k => recAt(C[k], t) > END_OK); i++) t += 2 * 36e5;
+  const td = today(), ud = iso(new Date(t)), r = reg(K.sort((a, b) => recAt(C[b], t0) - recAt(C[a], t0))[0]), one = r === 'Rücken';
+  o.note = `${one ? 'Dein Rücken braucht' : `Deine ${r} brauchen`} noch bis etwa ${ud === td ? 'heute Abend' : ud === addDays(td, 1) ? 'morgen' : WD[parseISO(ud).getDay()]} Erholung.`;
+  for (let i = 0; i <= 2; i++) {
+    const d = addDays(td, i), h = endHint(d); if (!h) continue;
+    const w = i === 0 ? 'heute' : i === 1 ? 'morgen' : 'am ' + WD[parseISO(d).getDay()];
+    o.fix = d; o.btn = `Training ${w} anpassen`; o.note += ` ${w[0].toUpperCase() + w.slice(1)} lieber ohne ${one ? 'schweres Ziehen' : r === 'Beine' ? 'schwere Beine' : 'schwere Übungen dafür'}.`; break;
+  }
+  return o;
+}
 const END_SKIP = 'glowrep.endur.skip', END_BACK = 'glowrep.endur.back', END_F = ['ovr', 'ovm', 'ovt', 'legAdj'];
 const endSnap = () => JSON.stringify(END_F.map(k => S.profile[k] || null));
 function endEase(h) {
@@ -8745,11 +8782,21 @@ window.GW_ENDUR = {
     hcClear(); return END.all.length;
   },
   sore(list) { END.sore = (list || []).filter(x => x && Array.isArray(x.m) && +x.ts > 0).map(x => ({ m: x.m.filter(k => MNAME[k]), ts: +x.ts })); hcClear(); return END.sore.length; },
-  today() { if (localStorage.getItem(END_SKIP) === today()) return null; const h = endHint(today()); return h ? endText(h) : null; },
+  today() { if (localStorage.getItem(END_SKIP) === today()) return null; const h = endToday(); return !h ? null : h.eve ? eveText(h) : endText(h); },
   // Heute steht schon die leichtere Version
   eased() { const a = (S.profile.legAdj || {})[today()]; return !!a && a.day === dayKeyFor(today()); },
   swap() { const h = endHint(today()); if (!h || !h.to) return false; return GW_PLAN.move(h.d, h.to, 'swap'); },
-  ease() { const h = endHint(today()); if (!h) return false; endEase(h); endDone(); return true; },
+  ease() { const h = endToday(); if (!h) return false; endEase(h); endDone(); return true; },
+  // „Oberkörper statt Beine“ am Tag vor dem Spiel, nur für heute
+  other() { const b = GW_TODAY.preview(EVE_ALT, 45); return !!b.ok && GW_TODAY.apply(EVE_ALT, 45); },
+  after(dt) { try { return endAfter(dt); } catch (e) { return null; } },
+  // Ein einzelner Tag nach dem Sport: tauschen oder leichter, mit Rückgängig
+  fix(d) {
+    const h = endHint(d); if (!h) return false; const before = endSnap(), n = dayName(h.key, d);
+    if (h.to) GW_PLAN.move(d, h.to, 'swap', true); else endEase(h);
+    endDone(); localStorage.setItem(END_BACK, JSON.stringify({ d: today(), before, after: endSnap() }));
+    toast(h.to ? `${n} ist jetzt ${endDay(h.to, addDays(today(), 0))}` : `${n} ist jetzt leichter`, 'Rückgängig', () => GW_ENDUR.undo()); return true;
+  },
   unease() { if (!S.profile.legAdj) return false; S.profile.legAdj = Object.assign({}, S.profile.legAdj); delete S.profile.legAdj[today()]; if (!Object.keys(S.profile.legAdj).length) delete S.profile.legAdj; localStorage.setItem(END_SKIP, today()); endDone(); return true; },
   skip() { localStorage.setItem(END_SKIP, today()); return true; },
   light(ids) { localStorage.setItem(END_LIGHT, JSON.stringify([...new Set(endLight().concat((ids || []).filter(i => String(i).startsWith('hand:'))))].slice(-50))); hcClear(); return true; },

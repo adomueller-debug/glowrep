@@ -342,10 +342,10 @@ struct LiveWorkout: View {
             VStack(spacing: 14) {
                 RestDial(node: t)
                 HStack(spacing: 10) {
-                    Button { act("GW.restBy(-30)") } label: { Text("30\u{00A0}s weniger").modifier(SoftPill()) }
+                    Button { act("GW.restBy(-15)") } label: { Text("15\u{00A0}s kürzer").modifier(SoftPill()) }
                     Button {
-                        if heldRest { heldRest = false } else { act("GW.restBy(30)") }
-                    } label: { Text("30\u{00A0}s mehr").modifier(SoftPill()) }
+                        if heldRest { heldRest = false } else { act("GW.restBy(15)") }
+                    } label: { Text("15\u{00A0}s länger").modifier(SoftPill()) }
                         // Halten merkt sich die Pause für diese Übung
                         .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
                             heldRest = true
@@ -358,14 +358,13 @@ struct LiveWorkout: View {
                 .buttonStyle(TilePress())
             }
             .modifier(TileBack())
-            Button("Pause beenden") { engine.tap(t.str("skip")) }.buttonStyle(NowPrimaryStyle())
-            if let l = m.last, l.ask { SetEffort(last: l) { v in act("GW.effort(\(l.index),\(l.row),\(v))") }.id("\(l.index):\(l.row)") }
             if let it = m.current, it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }) {
+                HomeSectionTitle(text: "Gleich")
                 RowCard(data: [it], id: \.id) { it in
                     Button { openPad(it, j, 0) } label: {
                         HStack(spacing: 12) {
                             ExerciseThumb(image: data.thumbs[it.ex])
-                            LineRow(title: j == 0 ? it.name : "Nächster Satz", sub: Self.repsText(it.rows[j], it.fields)) {
+                            LineRow(title: "\(it.name), Satz \(j + 1) von \(it.rows.count)", sub: Self.repsText(it.rows[j], it.fields)) {
                                 if let kg = Self.kgText(it, j) { Text(kg).monospacedDigit().fixedSize() }
                                 Image(systemName: "pencil").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                             }
@@ -375,8 +374,16 @@ struct LiveWorkout: View {
                     .accessibilityHint("Öffnet den Ziffernblock")
                 }
             }
+            Button(restNext(m)) { engine.tap(t.str("skip")) }.buttonStyle(NowPrimaryStyle())
+            if let l = m.last, l.ask { SetEffort(last: l) { v in act("GW.effort(\(l.index),\(l.row),\(v))") }.id("\(l.index):\(l.row)") }
             if let f = restFact, let text = f.pause { RestFact(text: text).modifier(TileBack()) }
         }
+    }
+
+    // Der Knopf sagt, was nach der Pause kommt
+    private func restNext(_ m: LWModel) -> String {
+        guard let it = m.current, it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }) else { return "Weiter" }
+        return j == 0 ? "Nächste Übung" : "Nächster Satz"
     }
 
     private func restSay(_ m: LWModel) -> (String, String) {
@@ -1419,7 +1426,7 @@ struct SetKind {
         case "AW": return .orange
         case "D": return .purple
         case "V": return .red
-        default: return done ? .green : .secondary
+        default: return done ? Glow.ink : .secondary
         }
     }
 }
@@ -1589,7 +1596,7 @@ struct WatchDetectBanner: View {
                     Image(systemName: it.logged ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
                         .symbolA11y(it.logged ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
                         .font(.title2)
-                        .foregroundStyle(it.logged ? Color.green : Glow.ink)
+                        .foregroundStyle(Glow.ink)
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.logged ? "Satz eingetragen" : "Satz erkannt")

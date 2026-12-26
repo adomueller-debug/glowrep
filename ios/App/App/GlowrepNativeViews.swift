@@ -3186,7 +3186,7 @@ struct SetRow: View {
             Button { engine.tap(node.str("ok")) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(.title2)
-                    .foregroundStyle(done ? Color.green : Color(uiColor: .tertiaryLabel))
+                    .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
                     .tapArea()
             }
             .buttonStyle(.plain)
@@ -3255,7 +3255,7 @@ struct DotsView: View {
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<max(0, min(total, 10)), id: \.self) { i in
-                Circle().fill(i < done ? Color.green : Color(uiColor: .tertiarySystemFill)).frame(width: 7, height: 7)
+                Circle().fill(i < done ? Glow.ink : Color(uiColor: .tertiarySystemFill)).frame(width: 7, height: 7)
             }
         }
     }

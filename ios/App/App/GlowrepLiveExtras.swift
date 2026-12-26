@@ -283,7 +283,7 @@ struct RestDial: View {
                         GeometryReader { g in
                             VStack(spacing: 0) {
                                 RestLeft(node: node).scaledFont(size: min(56, max(24, g.size.height * 0.36)), weight: .semibold).fixedSize()
-                                Text("von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                                Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         }
@@ -302,7 +302,7 @@ struct RestDial: View {
         let share: Double
         var body: some View {
             Canvas { c, size in
-                let n = 61
+                let n = 46
                 let r: CGFloat = min(size.width / 2, size.height) - 2
                 let mid = CGPoint(x: size.width / 2, y: size.height - 2)
                 for i in 0..<n {
@@ -310,9 +310,9 @@ struct RestDial: View {
                     let a: Double = Double.pi * (1 + at)
                     let dx: CGFloat = CGFloat(cos(a)), dy: CGFloat = CGFloat(sin(a))
                     var line = Path()
-                    line.move(to: CGPoint(x: mid.x + dx * (r - 16), y: mid.y + dy * (r - 16)))
+                    line.move(to: CGPoint(x: mid.x + dx * (r - 13), y: mid.y + dy * (r - 13)))
                     line.addLine(to: CGPoint(x: mid.x + dx * r, y: mid.y + dy * r))
-                    c.stroke(line, with: .color(at < share ? Glow.ink : HomeTile.track), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                    c.stroke(line, with: .color(at < share ? Glow.ink : HomeTile.track), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
                 }
             }
             .accessibilityHidden(true)

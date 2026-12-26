@@ -27,6 +27,7 @@ struct FitHead: View {
                 let s = say(f)
                 PageSay(fact: s.0, meaning: s.1)
                 if f.bool("before"), !f.has("vol") { EmptyView() } else if f.has("key") { training(f) } else { free(f) }
+                after(f)
                 buttons(f)
             }
         }
@@ -77,10 +78,14 @@ struct FitHead: View {
                 if more > 0 { text += ", dazu " + (list[1].str("n") ?? "noch etwas") }
                 text += "."
             }
+            if done, list.count == 1, let p = played(f) { return p }
             if done { return ("\(name) ist geschafft.", "Das zählt für deine Woche.") }
             return (past ? "\(name) stand am \(weekday(day)) im Plan." : when(f, name), past ? "" : text)
         }
-        if today || past, let s = did(f) { return ("\(s) \(s.contains(" und ") ? "sind" : "ist") geschafft.", "Das zählt für deine Woche.") }
+        if today || past, let s = did(f) {
+            if !s.contains(" und "), let p = played(f) { return p }
+            return ("\(s) \(s.contains(" und ") ? "sind" : "ist") geschafft.", "Das zählt für deine Woche.")
+        }
         if f.bool("before") { return before(f) }
         let fact: String = today ? "Heute ist Ruhetag." : past ? "\(weekday(day)) war Ruhetag." : "\(weekday(day)) ist Ruhetag."
         if !acts.note.isEmpty { return (fact, Self.sentence(acts.note)) }
@@ -129,6 +134,22 @@ struct FitHead: View {
         let e = Date(timeIntervalSinceReferenceDate: (raw / 300).rounded() * 300)
         let c = Calendar.current.dateComponents([.hour, .minute], from: e)
         return String(format: "%d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    // Nach dem Sport: was das heißt, und ein Knopf, der das nächste Training anpasst (Jonas 2026-12-26)
+    @ViewBuilder private func after(_ f: UINode) -> some View {
+        if let a = f.node("after"), let note = a.str("note"), !f.bool("live") {
+            NoteTile(title: "Was das heißt", text: note)
+            if let d = a.str("fix"), let b = a.str("btn") {
+                Button(b) { engine.js("GW_ENDUR.fix(\(jsString(d)))") }.buttonStyle(NowPrimaryStyle())
+            }
+        }
+    }
+
+    // „Padel gespielt.“ und was gearbeitet hat, wenn an dem Tag nur Sport war
+    private func played(_ f: UINode) -> (String, String)? {
+        guard let a = f.node("after"), let s = a.str("say"), !s.isEmpty, let r = a.str("rest"), !r.isEmpty else { return nil }
+        return (s, r)
     }
 
     // MARK: Kacheln
