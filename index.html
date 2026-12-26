@@ -13,7 +13,8 @@
 <meta name="apple-mobile-web-app-title" content="celado">
 <meta name="theme-color" content="#F2F2F7">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<!-- media=print: Schrift lädt nebenher. Normal eingebunden hält sie bei schlechtem Netz alle Skripte und damit den Start der iPhone-App an. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: one column, max 560px, large-title iOS hierarchy; thumb-zone actions pinned to the bottom. */
 :root{
@@ -3730,11 +3731,11 @@ function weekDates(off) {
 }
 /* Tage einer Woche als Daten (iPhone-App: Wochenleiste zum Wischen zeigt auch die Nachbarwochen) */
 function weekDayData(off) {
-  const sel = curDate(), td = today();
+  const sel = curDate(), td = today(), lv = liveSid();
   return weekDates(off).map(dt => {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
-    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || actAny(dt);
+    const logged = Object.entries(S.sessions).some(([id, x]) => id !== lv && x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || actAny(dt);
     const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     return { date: dt, wd: WD[d.getDay()].slice(0, 2), d: String(d.getDate()), tag, sel: dt === sel, today: dt === td, rest: k === 'R' && !ac.length, logged };
   });
@@ -3742,7 +3743,7 @@ function weekDayData(off) {
 // Durchgehendes Tage-Band (iPhone, wie ein Picker mit Einrasten): Tage ab Datum from, n Stück
 window.GW_DAYS = function (from, n) { try { const sel = curDate(), td = today();
   // erledigte Tage einmal vorab sammeln (das Band hat jetzt ein Jahr an Tagen)
-  const done = new Set(Object.values(S.sessions).filter(x => x && x.date && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))).map(x => x.date));
+  const lv = liveSid(), done = new Set(Object.entries(S.sessions).filter(([id, x]) => id !== lv && x && x.date && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))).map(([, x]) => x.date));   // ein laufendes Training bekommt den Haken erst am Ende, wie auf Home
   return Array.from({ length: n }, (_, i) => addDays(from, i)).map(dt => {
   const d = parseISO(dt), k = dayKeyFor(dt), ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
   const logged = done.has(dt) || actAny(dt);
@@ -3806,7 +3807,7 @@ function weekStrip() {
   days.forEach(dt => {
     const d = parseISO(dt), k = dayKeyFor(dt);
     const ac = actsFor(dt), ae = ac.slice(0, 2).map(actIc).join('');
-    const logged = Object.values(S.sessions).some(x => x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || actAny(dt);
+    const logged = Object.entries(S.sessions).some(([id, x]) => id !== liveSid() && x && x.date === dt && (x.yoga || Object.keys(x.ex || {}).some(q => doneSets(x, q).length))) || actAny(dt);
     const tag = isFree(k) ? 'Frei' + (ae ? ' ' + ae : '') : k === 'Y' ? 'Yoga' + (ae ? ' ' + ae : '') : k === 'R' ? (ae || (isRemoved(dt) ? 'frei' : d.getDay() === 2 && legacy() ? 'aktiv' : 'frei')) : k + (ae ? ' ' + ae : '');
     h += `<button data-date="${dt}" aria-pressed="${dt === sel}" class="${dt === td ? 'is-today' : ''} ${k === 'R' && !ac.length ? 'rest' : ''}"><small>${WD[d.getDay()].slice(0, 2)}</small><b class="num">${d.getDate()}</b><span class="tag">${tag}</span>${logged ? '<i class="ld"></i>' : ''}</button>`;
   });

@@ -42,6 +42,17 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     const r = await p.evaluate(a => { const g = () => S.profile.bwGoal, x = []; GW_QUICK.save(a); GW_QUICK.weight(76, 73); GW_QUICK.save(a); x.push(g()); GW_QUICK.weight(76, 73.5); GW_QUICK.save(Object.assign({}, a, { goal: 'fat' })); x.push(g()); GW_QUICK.weight(76, 73); GW_QUICK.save(Object.assign({}, a, { goal: 'strength' })); x.push(g()); return x; }, A);
     assert.deepStrictEqual(r, [73, 71, null]);
   });
+  await check('Tage-Band: Haken erst nach dem Training, nicht schon nach dem ersten Satz', async p => {
+    const r = await p.evaluate(a => { GW_QUICK.save(a); const dt = today(), key = dayKeyFor(dt), sid = sidFor(dt, key), ex = itemFor(key, 0, DAYS[key]).ex, f = () => [GW_DAYS(dt, 1)[0].logged, weekDayData(0).find(d => d.date === dt).logged].join(), x = [];
+      const s = S.sessions[sid] = { date: dt, day: key, started: Date.now(), ex: { [ex]: [{ kg: 40, r: 10, d: 1 }] } }; x.push(liveSid() === sid, f()); s.finished = Date.now(); x.push(f()); return x; }, A);
+    assert.deepStrictEqual(r, [true, 'false,false', 'true,true']);
+  });
+  await check('Start ohne Antwort vom Schrift-Server: die App lädt trotzdem', async () => {
+    const q = await b.newPage(); await q.route(/^https?:/, r => /fonts\.googleapis/.test(r.request().url()) ? new Promise(() => {}) : r.abort());
+    q.goto('file://' + path.resolve(__dirname, '../index.html'), { waitUntil: 'commit' }).catch(() => {});
+    let ok = false; for (let i = 0; i < 50 && !ok; i++) { ok = await Promise.race([q.evaluate(() => typeof GW_DAYS === 'function').catch(() => false), new Promise(r => setTimeout(() => r(false), 300))]); if (!ok) await new Promise(r => setTimeout(r, 100)); }
+    await q.close(); assert.ok(ok);
+  });
   await check('Alle Trainingstage am Spiel: trotzdem einmal Beine pro Woche', async p => {
     const r = await p.evaluate(() => { GW_QUICK.sports([{ k: 'fussball', days: [{ wd: 0, game: true }] }]); GW_QUICK.save({ goal: 'muscle', days: [1, 6], min: 45, place: 'gym' }); return 1; }); assert.ok(r);
     assert.deepStrictEqual(await wk(p), [[1, 'Ganzkörper'], [6, 'Oberkörper']]);
