@@ -343,7 +343,7 @@ struct AskSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: turns.count) { _, _ in
-                    if let last = turns.last { withAnimation(.smooth) { proxy.scrollTo(last.id, anchor: .top) } }
+                    if let last = turns.last { withAnimation(GlowMotion.swap) { proxy.scrollTo(last.id, anchor: .top) } }
                 }
             }
             .background(Glow.bg.ignoresSafeArea())
@@ -351,9 +351,9 @@ struct AskSheet: View {
             .navigationTitle(turns.isEmpty ? "" : "Frag celado")
             .inlineBar()
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                SheetClose { dismiss() }
                 if !turns.isEmpty && !busy {
-                    ToolbarItem(placement: .cancellationAction) {
+                    ToolbarItem(placement: .primaryAction) {
                         Button("Neu") { newChat() }.accessibilityLabel("Neues Gespräch")
                     }
                 }
@@ -366,7 +366,7 @@ struct AskSheet: View {
                         .submitLabel(.send)
                         .onSubmit { Task { await ask() } }
                         .padding(.horizontal, 16).padding(.vertical, 12)
-                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                     Button { Task { await ask() } } label: {
                         Image(systemName: "arrow.up").font(.headline).frame(width: 30, height: 30)
                     }
@@ -442,7 +442,7 @@ struct AskSheet: View {
         let long: Bool = a.count > 220
         return PageSay(fact: p.0, meaning: p.1, size: long ? 19 : 24)
             .contentTransition(.opacity)
-            .animation(.smooth(duration: 0.2), value: a)
+            .animation(GlowMotion.swap, value: a)
             .textSelection(.enabled)
     }
 
@@ -474,7 +474,7 @@ struct AskSheet: View {
                 .accessibilityLabel("Du fragst: \(t.q)")
             if t.a.isEmpty && !t.done {
                 // Konkret sagen, was gerade passiert
-                HStack(spacing: 10) { ProgressView(); Text(t.direct == nil ? "Ich schaue in deine Daten" : "Ich formuliere die Antwort").foregroundStyle(.secondary) }
+                HStack(spacing: 10) { ProgressView(); Text(t.direct == nil ? "Ich schaue in deine Daten" : "Ich formuliere die Antwort").foregroundStyle(Glow.sub) }
             } else {
                 answer(t.a)
             }
@@ -515,7 +515,7 @@ struct AskSheet: View {
                     vote(t, good: true)
                     vote(t, good: false)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Glow.sub)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -528,7 +528,7 @@ struct AskSheet: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(s.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Text("\(ProfileEditor.fmt(s.kg))\u{00A0}kg").foregroundStyle(.secondary).fixedSize()
+                    Text("\(ProfileEditor.fmt(s.kg))\u{00A0}kg").foregroundStyle(Glow.sub).fixedSize()
                 }
                 MiniLine(values: s.points.map(\.v)).frame(height: 64)
                 HStack {
@@ -536,7 +536,7 @@ struct AskSheet: View {
                     Spacer(minLength: 8)
                     Text("Zuletzt")
                 }
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Glow.sub)
             }
             .modifier(TileBack())
             .accessibilityElement(children: .combine)
@@ -550,7 +550,7 @@ struct AskSheet: View {
             Button("In den Plan übernehmen") { Task { await takeStall(t) } }.buttonStyle(NowPrimaryStyle()).disabled(busy)
         }
         DisclosureGroup {
-            Text(s.why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(s.why).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
         } label: { Text("Warum das hilft").font(.body.weight(.semibold)).foregroundStyle(Color.primary) }
             .tint(Glow.ink)
@@ -564,7 +564,7 @@ struct AskSheet: View {
         guard let i = turns.firstIndex(where: { $0.id == t.id }) else { return }
         if ok {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.smooth) { turns[i].stallDone = true }
+            withAnimation(GlowMotion.swap) { turns[i].stallDone = true }
         } else {
             turns[i].a = "Das hat gerade nicht geklappt. Du kannst die Sätze auch auf der Plan-Seite ändern."
             turns[i].stall = nil
@@ -581,7 +581,7 @@ struct AskSheet: View {
             t.a = "Gerade steht nichts still. Um das zu erkennen, brauche ich von einer Übung mindestens drei Trainings in drei Wochen."
         }
         t.done = true
-        withAnimation(.smooth) { turns.append(t) }
+        withAnimation(GlowMotion.swap) { turns.append(t) }
     }
 
     private static func asksStall(_ q: String) -> Bool {
@@ -593,9 +593,9 @@ struct AskSheet: View {
     private func todayCard(_ t: AskTurn, _ p: TodayPreview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Nur für heute").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Nur für heute").font(.footnote.weight(.semibold)).foregroundStyle(Glow.sub)
                 Text(p.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text(p.summary).font(.footnote).foregroundStyle(.secondary)
+                Text(p.summary).font(.footnote).foregroundStyle(Glow.sub)
             }
             TodayPreviewList(p: p, thumbs: todayThumbs, limit: 3)
             if t.todayDone {
@@ -618,7 +618,7 @@ struct AskSheet: View {
         busy = false
         if ok {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.smooth) { turns[i].todayDone = true }
+            withAnimation(GlowMotion.swap) { turns[i].todayDone = true }
         } else {
             turns[i].today = nil
             turns[i].a = "Das hat gerade nicht geklappt. Schau auf der Fitness-Seite, ob heute schon ein Training läuft."
@@ -632,7 +632,7 @@ struct AskSheet: View {
             : "Klar. Sag mir kurz, bis wann und was du trotzdem machst, dann passe ich die Tage an."
         t.phase = kind
         t.done = true
-        withAnimation(.smooth) { turns.append(t) }
+        withAnimation(GlowMotion.swap) { turns.append(t) }
         phaseKind = PhaseKind.of(kind)
     }
 
@@ -644,7 +644,7 @@ struct AskSheet: View {
 
     private func answerToday(_ q: String, _ r: TodayWords.Ask) async {
         var t = AskTurn(q: q)
-        withAnimation(.smooth) { turns.append(t) }
+        withAnimation(GlowMotion.swap) { turns.append(t) }
         let i = turns.count - 1
         let st = await TodayAlt.state(engine)
         if st.active {
@@ -663,7 +663,7 @@ struct AskSheet: View {
         guard i < turns.count else { return }
         turns[i].a = t.a
         turns[i].today = t.today
-        withAnimation(.smooth) { turns[i].done = true }
+        withAnimation(GlowMotion.swap) { turns[i].done = true }
     }
 
     private func vote(_ t: AskTurn, good: Bool) -> some View {
@@ -691,7 +691,7 @@ struct AskSheet: View {
     }
 
     private func newChat() {
-        withAnimation(.smooth) { turns = [] }
+        withAnimation(GlowMotion.swap) { turns = [] }
         question = ""
         data.reset()
         #if canImport(FoundationModels)
@@ -716,12 +716,12 @@ struct AskSheet: View {
         if direct == nil && !again, let o = await engine.json("askHelp(\(jsString(q)))") as? [String: Any], let say = o["say"] as? String {
             var t = AskTurn(q: q, a: say, done: true)
             t.page = o["page"] as? String
-            withAnimation(.smooth) { turns.append(t) }
+            withAnimation(GlowMotion.swap) { turns.append(t) }
             data.note(say)
             return
         }
         if direct == nil && !again, let o = await engine.json("askDays(\(jsString(q)))") as? [String: Any], let say = o["say"] as? String {
-            withAnimation(.smooth) { turns.append(AskTurn(q: q, a: say, done: true)) }
+            withAnimation(GlowMotion.swap) { turns.append(AskTurn(q: q, a: say, done: true)) }
             data.note(say)
             return
         }
@@ -729,7 +729,7 @@ struct AskSheet: View {
         data.newTurn()
         var t = AskTurn(q: q, direct: direct ?? prev?.direct)
         if let p = prev { t.series = p.series; t.seriesName = p.seriesName; t.unit = p.unit; turns.removeLast() }
-        withAnimation(.smooth) { turns.append(t) }
+        withAnimation(GlowMotion.swap) { turns.append(t) }
         let i = turns.count - 1
         if let expr = direct { _ = await data.run(expr) }
         var out: String?
@@ -768,7 +768,7 @@ struct AskSheet: View {
             turns[i].a = "Dazu habe ich in deinen Daten nichts gefunden. Frag zum Beispiel nach einer Übung, deinem Gewicht oder deinen Bestwerten."
             turns[i].ai = false
         }
-        withAnimation(.smooth) { turns[i].done = true }
+        withAnimation(GlowMotion.swap) { turns[i].done = true }
     }
 }
 

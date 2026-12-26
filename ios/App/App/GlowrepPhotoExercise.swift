@@ -117,7 +117,7 @@ struct PhotoExerciseSheet: View {
     private var photo: some View {
         Color.clear.frame(height: 210)
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
-            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             .modifier(TileBack(inset: 6))
             .accessibilityHidden(true)
     }

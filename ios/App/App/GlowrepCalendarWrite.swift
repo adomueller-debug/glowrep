@@ -276,7 +276,7 @@ struct CalendarWriteCard: View {
                 HStack(spacing: 12) {
                     RowPicture(name: TrainingPicture.image(e.title), size: 48)
                     LineRow(title: e.title, sub: day(e)) {
-                        Text(e.time ?? "Ganzer Tag").monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                        Text(e.time ?? "Ganzer Tag").monospacedDigit().foregroundStyle(Glow.sub).fixedSize()
                     }
                 }
             }

@@ -39,7 +39,7 @@ struct WelcomeScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text("Vier Fragen, dann steht dein Plan.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, low ? 5 : 8)
             if !msg.isEmpty {
@@ -68,7 +68,7 @@ private struct WelcomeLinkStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(quiet ? .footnote : .callout.weight(.semibold))
-            .foregroundStyle(quiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(Glow.ink))
+            .foregroundStyle(quiet ? AnyShapeStyle(Glow.sub) : AnyShapeStyle(Glow.ink))
             .frame(maxWidth: .infinity, minHeight: 44)
             .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
@@ -181,7 +181,7 @@ private struct WelcomeCard: View, Equatable {
     private var today: some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Heute, 45\u{00A0}min").font(.system(size: 14)).foregroundStyle(.secondary)
+                Text("Heute, 45\u{00A0}min").font(.system(size: 14)).foregroundStyle(Glow.sub)
                 Text("Oberkörper").font(.system(size: 25, weight: .semibold)).tracking(-0.6)
             }
             .fixedSize().padding(.horizontal, 20).padding(.top, 17)

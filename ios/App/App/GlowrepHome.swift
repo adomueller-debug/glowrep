@@ -29,7 +29,7 @@ enum CoachColors {
             return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         })
     }
-    static func tone(_ t: Int) -> Color { t > 0 ? .green : t < 0 ? .orange : .secondary }
+    static func tone(_ t: Int) -> Color { t > 0 ? .green : t < 0 ? .orange : Glow.sub }
 }
 
 
@@ -122,7 +122,7 @@ struct HomeScreen: View {
     @State private var wideKind: CoachKind = .recovery
     @State private var wideDay: String?
     @AppStorage("glowrep.calendar.kind") private var calKind = CoachKind.recovery.rawValue
-    @Namespace private var zoom
+    @Environment(\.glowZoom) private var zoom    // dieselbe Quelle wie die Kacheln (MainTabs), sonst fände der Zoom sie nicht
 
     private var greet: UINode? {
         NodePrune.find(engine.screen(for: "today")?.list("nodes") ?? []) { $0.t == "greet" }
@@ -198,7 +198,7 @@ struct HomeScreen: View {
                     if week.showReview { WeekReviewRow(week: week) }
                     // Supplemente stehen als Zeile unter den Kacheln und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
-                        HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
+                        HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(Glow.sub) }
                     } else if coach.today == nil && !coach.loading && !primerLater && (train.trained || !train.loaded) {
                         HealthPrimer()
                     }
@@ -295,7 +295,7 @@ struct HomeScreen: View {
                     DateChevron(text: dateShort, font: .headline, tint: .primary) { calendar = true }.fixedSize()
                 }
                 if let sub = train.phase?.active == true ? train.phase?.badge : train.dayOne ? "Dein erster Tag" : now.weekLine {
-                    Text(sub).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(sub).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .layoutPriority(1)
@@ -584,7 +584,7 @@ struct HealthPrimer: View {
                 row("lock", "Bleibt auf dem iPhone", "celado speichert in Health nur Trainings und Gewicht und schickt keine Gesundheitsdaten weg")
             }
             Button("Weiter") { Task { await coach.requestAccess() } }.buttonStyle(NowPrimaryStyle()).padding(.top, 6)
-            Button("Später") { withAnimation(.smooth) { later = true } }.buttonStyle(PlainLinkStyle())
+            Button("Später") { withAnimation(GlowMotion.swap) { later = true } }.buttonStyle(PlainLinkStyle())
             SmallPrint("Als Nächstes fragt Apple, welche Werte du freigibst. Ohne Freigabe funktioniert dein Training trotzdem, nachholen kannst du das in den Einstellungen.")
         }
     }
@@ -876,7 +876,7 @@ struct MorphTitle: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             name
-                            Text(lage).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).fixedSize().opacity(beside)
+                            Text(lage).font(.subheadline).foregroundStyle(Glow.sub).lineLimit(1).fixedSize().opacity(beside)
                         }
                         name
                     }
@@ -892,7 +892,7 @@ struct MorphTitle: View {
             }
             if let lage {
                 Text(lage).font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Glow.sub)
                     .lineLimit(2).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subH = $0 }
@@ -957,8 +957,7 @@ enum TrendsPeriod { static let key = "glowrep.trends.days" }
 struct TilePress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
+            .modifier(GlowPress(on: configuration.isPressed))
     }
 }
 
@@ -1071,7 +1070,7 @@ struct SundayCheckCard: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Sonntags-Check").font(.headline)
-                        Text(week.checkDone && !editing ? "Erledigt für diese Woche" : "Einmal pro Woche, morgens nüchtern").font(.subheadline).foregroundStyle(.secondary)
+                        Text(week.checkDone && !editing ? "Erledigt für diese Woche" : "Einmal pro Woche, morgens nüchtern").font(.subheadline).foregroundStyle(Glow.sub)
                     }
                     Spacer()
                     if week.checkDone && !editing {
@@ -1092,8 +1091,8 @@ struct SundayCheckCard: View {
                         TextField(week.bw.map(ProfileEditor.fmt) ?? "kg", text: $kg)
                             .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                             .padding(.vertical, 6).padding(.horizontal, 10)
-                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        Text("kg").foregroundStyle(.secondary)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                        Text("kg").foregroundStyle(Glow.sub)
                     }
                     if let h = health, kg.isEmpty {
                         Button { kg = ProfileEditor.fmt(h) } label: {
@@ -1110,7 +1109,7 @@ struct SundayCheckCard: View {
                                         Text("\(i)").font(.caption.weight(.bold)).monospacedDigit()
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .foregroundStyle(pain == i ? Glow.onInk : Color.primary)
-                                            .background(pain == i ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                            .background(pain == i ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -1130,7 +1129,7 @@ struct SundayCheckCard: View {
 
     private func value(_ l: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(l).font(.caption).foregroundStyle(.secondary)
+            Text(l).font(.caption).foregroundStyle(Glow.sub)
             Text(v).font(.title3.bold()).monospacedDigit()
         }
     }

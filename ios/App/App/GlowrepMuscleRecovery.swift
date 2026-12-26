@@ -267,7 +267,7 @@ struct MuscleBodyMap: View {
                     .colorMultiply(MuscleTint.body(g.level, dark: dark))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: sex)
+        .animation(GlowMotion.swap, value: sex)
         .padding(6)
         .accessibilityHidden(true)
     }
@@ -318,7 +318,7 @@ struct MuscleRecoveryDetail: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(g.name).font(.body.weight(.semibold))
-                Text(g.when).font(.footnote).foregroundStyle(.secondary)
+                Text(g.when).font(.footnote).foregroundStyle(Glow.sub)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

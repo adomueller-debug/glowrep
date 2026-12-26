@@ -340,7 +340,7 @@ struct FanSay: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(fact)
-            Text(meaning).foregroundStyle(.secondary)
+            Text(meaning).foregroundStyle(Glow.sub)
         }
         .scaledFont(size: 27, weight: .semibold).tracking(-0.6)
         .multilineTextAlignment(.center)

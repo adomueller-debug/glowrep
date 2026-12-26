@@ -51,6 +51,7 @@ struct MiniSheet: View {
     @ObservedObject var week: HomeWeek
     let ease: Bool                 // schwache Tagesform: 10 Prozent weniger Gewicht
     let start: () -> Void          // schließt die Blätter und startet das Training
+    var pushed = false             // Seite in einem offenen Blatt
     @Environment(\.dismiss) private var dismiss
     @State private var plan: MiniPlan?
     @State private var turn = 0
@@ -73,7 +74,7 @@ struct MiniSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PageStack(pushed: pushed) {
             SettingsPage {
                 PageSay(fact: "Zwei Übungen im Wechsel.", meaning: meaning)
                 if let p = plan {
@@ -94,7 +95,7 @@ struct MiniSheet: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 160)
                 }
             }
-            .toolbar { SheetClose { dismiss() } }
+            .toolbar { if !pushed { SheetClose { dismiss() } } }
         }
         .task { if plan == nil { await load(0) } }
         // Ohne „Starten“ geschlossen: alles wie geplant
@@ -113,7 +114,7 @@ struct MiniSheet: View {
             ExercisePicture(ex: x.id)
             VStack(alignment: .leading, spacing: 2) {
                 Text(x.name).font(.body.weight(.semibold))
-                Text(x.dose).font(.subheadline).foregroundStyle(.secondary)
+                Text(x.dose).font(.subheadline).foregroundStyle(Glow.sub)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
@@ -127,7 +128,7 @@ struct MiniSheet: View {
         busy = true
         let ok = await engine.json("GW_MINI.on(\(ease),\(n))") as? Bool ?? false
         let p = ok ? MiniPlan(await engine.json("GW_MINI.info()")) : nil
-        withAnimation(.smooth) { if let p { plan = p; turn = n } else if plan == nil { failed = true } }
+        withAnimation(GlowMotion.swap) { if let p { plan = p; turn = n } else if plan == nil { failed = true } }
         busy = false
     }
 }

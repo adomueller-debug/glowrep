@@ -210,19 +210,19 @@ final class WatchDetect: ObservableObject {
             let ms = (m["until"] as? NSNumber)?.doubleValue ?? 0
             let new = Item(ref: ref, name: m["n"] as? String ?? "Satz", reps: (m["reps"] as? NSNumber)?.intValue,
                            kg: (m["kg"] as? NSNumber)?.doubleValue, until: ms > 0 ? Date(timeIntervalSince1970: ms / 1000) : nil)
-            withAnimation(.snappy) { item = new }
+            withAnimation(GlowMotion.swap) { item = new }
             return
         }
         guard item?.ref == ref else { return }
         if m["how"] as? String == "no" {
-            withAnimation(.snappy) { item = nil }
+            withAnimation(GlowMotion.swap) { item = nil }
         } else {
-            withAnimation(.snappy) { item?.logged = true; item?.until = nil }
+            withAnimation(GlowMotion.swap) { item?.logged = true; item?.until = nil }
             // „Satz eingetragen“ nach 5 Sekunden ausblenden
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if WatchDetect.shared.item?.ref == ref, WatchDetect.shared.item?.logged == true {
-                    withAnimation(.snappy) { WatchDetect.shared.item = nil }
+                    withAnimation(GlowMotion.swap) { WatchDetect.shared.item = nil }
                 }
             }
         }
@@ -231,10 +231,10 @@ final class WatchDetect: ObservableObject {
     func answer(_ ok: Bool) {
         guard let it = item else { return }
         GlowrepWatchLink.shared.answerDetection(ref: it.ref, ok: ok)
-        withAnimation(.snappy) {
+        withAnimation(GlowMotion.swap) {
             if ok { item?.logged = true; item?.until = nil } else { item = nil }
         }
     }
 
-    func dismiss() { withAnimation(.snappy) { item = nil } }
+    func dismiss() { withAnimation(GlowMotion.swap) { item = nil } }
 }

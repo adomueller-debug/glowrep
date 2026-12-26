@@ -94,6 +94,20 @@ enum GlowTone: Int, Codable {
         }
     }
 
+    // Dieselbe Farbe für Schrift und Symbole: im Hellen dunkler, sonst wäre sie auf Weiß zu blass (2,0 bis 3,1 statt über 4,5 zu 1)
+    var textColor: Color {
+        switch self {
+        case .good: return GlowTone.text(0.169, 0.478, 0.310, dark: color)      // #2B7A4F
+        case .mid: return GlowTone.text(0.561, 0.384, 0.0, dark: color)         // #8F6200
+        case .low: return GlowTone.text(0.722, 0.271, 0.184, dark: color)       // #B8452F
+        case .neutral: return GlowTone.graphite
+        }
+    }
+    private static func text(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, dark: Color) -> Color {
+        let night = UIColor(dark), day = UIColor(red: r, green: g, blue: b, alpha: 1)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? night : day })
+    }
+
     // Graphit: im hellen Modus fast schwarz, im dunklen fast weiß (wie die Schrift), darauf die Gegenfarbe
     static let graphite = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.949, green: 0.949, blue: 0.969, alpha: 1)   // #F2F2F7
@@ -103,7 +117,14 @@ enum GlowTone: Int, Codable {
         : UIColor.white })
 
     // Schrift auf einem Knopf in dieser Farbe
-    var onColor: Color { self == .neutral ? GlowTone.onGraphite : .white }
+    // Auf Bernstein dunkel: Weiß hätte dort nur 2,2 zu 1 Kontrast
+    var onColor: Color {
+        switch self {
+        case .neutral: return GlowTone.onGraphite
+        case .mid: return Color(red: 0.110, green: 0.110, blue: 0.118)
+        case .good, .low: return .white
+        }
+    }
 
     var label: String {
         switch self {

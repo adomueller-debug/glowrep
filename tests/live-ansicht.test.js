@@ -46,6 +46,40 @@ test('ohne Anleitung nie', async p => {
   await start(p);
   assert.strictEqual(await p.evaluate(() => { SH.guide = false; return GW.guideNow(); }), false);
 });
+const rows = p => p.evaluate(() => { const c = +GW.model().cur.split(':')[1]; return GW.model().blocks.flatMap(b => b.items).find(x => x.kind === 'ex' && x.i === c).rows.map(r => [r.v[1], r.d ? 1 : 0, r.w ? 1 : 0]); });
+test('Satz gelöscht: „Rückgängig“ setzt genau ihn wieder ein, später Abgehaktes bleibt', async p => {
+  await p.evaluate(() => { S.profile.warm = 'none'; }); await start(p);
+  await p.evaluate(() => { const L = GW.live(); L.s.noWarm = 1; L.s.warm = {}; PW(L.s).forEach((w, i) => { if (w.ph !== 'r') skipWarm(i, true); }); GW.touch(L);
+    const i = GW.model().blocks.flatMap(b => b.items).find(x => x.kind === 'ex').i; GW.focus('ex', i); GW.val(i, 0, 0, '20'); GW.val(i, 0, 1, '11'); GW.tick(i, 0); GW.val(i, 1, 1, '7'); });
+  const cur = await p.evaluate(() => +GW.model().cur.split(':')[1]), before = await rows(p);
+  await p.evaluate(i => { GW.del(i, 0); window.undo = document.querySelector('#toast button'); }, cur);
+  const gone = await rows(p); assert.strictEqual(gone.length, before.length - 1);
+  assert.ok((await p.textContent('#toast')).includes('Satz 1 gelöscht'));
+  await p.evaluate(i => { GW.val(i, 0, 0, '20'); GW.tick(i, 0); undo.click(); }, cur);
+  const back = await rows(p); assert.strictEqual(back.length, before.length);
+  assert.deepStrictEqual(back.slice(0, 2).map(r => [String(r[0]), r[1]]), [['11', 1], ['7', 1]]);
+});
+test('Satz löschen neben einem leichten Satz: eine Zeile weniger, nie null Arbeitssätze', async p => {
+  await start(p);
+  const r = await p.evaluate(() => {
+    const L = GW.live(), i = GW.model().blocks.flatMap(b => b.items).find(x => x.kind === 'ex').i, ex = itemFor(L.key, i, L.d).ex;
+    L.s.ex = { [ex]: [{ w: 1, d: 0, kg: 10, reps: 8 }] }; GW.touch(L);
+    const n = () => GW.model().blocks.flatMap(b => b.items).find(x => x.kind === 'ex' && x.i === i).rows.length;
+    const a = [n()]; GW.del(i, 1); a.push(n()); document.querySelector('#toast button').click(); a.push(n());
+    for (let k = 0; k < 9; k++) GW.del(i, 1); a.push(n(), S.sessions[L.sid].ex[ex][0].w); return a;
+  });
+  assert.deepStrictEqual(r, [r[0], r[0] - 1, r[0], 2, 1]);
+});
+test('Übungsseite: Satz löschen neben einem leichten Satz, „Rückgängig“ stellt ihn wieder her', async p => {
+  await start(p);
+  const r = await p.evaluate(() => {
+    const L = GW.live(), i = GW.model().blocks.flatMap(b => b.items).find(x => x.kind === 'ex').i, ex = itemFor(L.key, i, L.d).ex;
+    L.s.ex = { [ex]: [{ w: 1, d: 0, kg: 10, reps: 8 }] }; openEx(L.key, i);
+    const n = () => setN(itemFor(L.key, i, L.d), S.sessions[L.sid].ex[ex]), a = [n()];
+    delSet(1); a.push(n()); document.querySelector('#toast button').click(); a.push(n()); return a;
+  });
+  assert.deepStrictEqual(r, [r[0], r[0] - 1, r[0]]);
+});
 
 (async () => {
   const b = await chromium.launch();

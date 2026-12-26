@@ -225,7 +225,7 @@ struct FitAgePage: View {
         ForEach(r.areas) { a in
             HomeSectionTitle(text: a.id)
             RowCard(a.items) { i in
-                LineRow(title: i.name, sub: i.detail) { Text(Self.say(i.years)).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
+                LineRow(title: i.name, sub: i.detail) { Text(Self.say(i.years)).font(.subheadline).foregroundStyle(Glow.sub).fixedSize() }
             }
         }
         if !r.hasWatch {
@@ -270,7 +270,7 @@ struct FitAgePage: View {
         let note: String = r.known == 3 ? "Grobe Schätzung aus drei Bereichen" : "Erst zwei von drei Bereichen, noch ungenau"
         return VStack(alignment: .leading, spacing: 1) {
             ValueText(value: "\(r.value)", unit: "Jahre", size: 40)
-            Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(note).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             FitAgeScale(age: r.age, value: r.value).frame(height: 48).padding(.top, 14)
         }
         .modifier(TileBack())
@@ -307,8 +307,8 @@ struct FitAgeScale: View {
                 Capsule().fill(HomeTile.track).frame(height: 5).offset(y: 7)
                 Circle().fill(Color.secondary).frame(width: 11, height: 11).position(x: ya, y: 9.5)
                 Circle().fill(Glow.ink).frame(width: 18, height: 18).position(x: yv, y: 9.5)
-                Text("\(value), du").font(.footnote).foregroundStyle(.secondary).fixedSize().position(x: min(w - 14, max(24, yv)), y: 36)
-                if !near { Text("\(age)").font(.footnote).foregroundStyle(.secondary).fixedSize().position(x: ya, y: 36) }
+                Text("\(value), du").font(.footnote).foregroundStyle(Glow.sub).fixedSize().position(x: min(w - 14, max(24, yv)), y: 36)
+                if !near { Text("\(age)").font(.footnote).foregroundStyle(Glow.sub).fixedSize().position(x: ya, y: 36) }
             }
         }
         .accessibilityHidden(true)
@@ -411,7 +411,7 @@ struct FormCheckCard: View {
             HomeSectionTitle(text: "Form-Check")
             VStack(alignment: .leading, spacing: 12) {
                 Text(data.entries.isEmpty ? "Vier kurze Tests zu Hause, etwa 10 Minuten. Alle vier Wochen wiederholt, siehst du, wie du fitter wirst." : status)
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 if data.span > 1 { path }
                 if !data.entries.isEmpty {
                     VStack(spacing: 0) {
@@ -420,7 +420,7 @@ struct FormCheckCard: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(t.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 8)
-                                Text(FormCheckEntry.text(t.rawValue, data.last)).foregroundStyle(.secondary)
+                                Text(FormCheckEntry.text(t.rawValue, data.last)).foregroundStyle(Glow.sub)
                                     .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.vertical, 12)
@@ -459,7 +459,7 @@ struct FormCheckCard: View {
                     }
                 }
             }
-            Text("Woche \(min(data.week, weeks)) von \(weeks)" + (data.checkWeeks.contains { (1...weeks).contains($0) } ? ", Kreise sind Form-Checks" : "")).font(.caption).foregroundStyle(.secondary)
+            Text("Woche \(min(data.week, weeks)) von \(weeks)" + (data.checkWeeks.contains { (1...weeks).contains($0) } ? ", Kreise sind Form-Checks" : "")).font(.caption).foregroundStyle(Glow.sub)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Woche \(data.week) von \(weeks), Form-Check in den Wochen \(data.checkWeeks.map(String.init).joined(separator: ", "))")
@@ -501,11 +501,12 @@ struct FormCheckFlow: View {
                     resultView
                 }
             }
+            .glowStep(step)
             .padding(.horizontal, 16).padding(.bottom, 16)
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle("Form-Check \(number)").inlineBar()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(test == nil ? "Schließen" : "Abbrechen") { stopVoice(); dismiss() } }
+                SheetClose { stopVoice(); dismiss() }
                 ToolbarItem(placement: .primaryAction) {
                     Button { voice.toggle(); if !voice { stopVoice() } } label: {
                         Image(systemName: voice ? "speaker.wave.2.fill" : "speaker.slash.fill")
@@ -583,7 +584,7 @@ struct FormCheckFlow: View {
         case .plank: entry.plank = seconds
         }
         seconds = 0; start = nil
-        withAnimation(.smooth) { step += 1 }
+        withAnimation(GlowMotion.swap) { step += 1 }
         if step >= 4 { done(entry); say(-3) } else { say(step) }
     }
 
@@ -597,7 +598,7 @@ struct FormCheckFlow: View {
                         Text(t.name).font(.subheadline.weight(.semibold)).fixedSize()
                         Spacer(minLength: 8)
                         if last != nil {
-                            Text(FormCheckEntry.text(t.rawValue, last)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(FormCheckEntry.text(t.rawValue, last)).font(.subheadline).foregroundStyle(Glow.sub)
                                 .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
                         }

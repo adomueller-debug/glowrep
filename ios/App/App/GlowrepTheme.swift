@@ -15,6 +15,11 @@ enum Glow {
         ? UIColor.systemGreen
         : UIColor(red: 0.357, green: 0.510, blue: 0.690, alpha: 1) })  // #5B82B0
     static let bg = Color(uiBg)
+    // Erklärtexte: Blaugrau #5E6672 (5,3 zu 1 auf dem Grund). Apples Grau hat dort nur 3,1 zu 1. Im Dunkeln bleibt Apples Grau.
+    // Immer Glow.sub statt .secondary für Schrift und Symbole.
+    static let sub = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor.secondaryLabel.resolvedColor(with: $0)
+        : UIColor(red: 0.369, green: 0.400, blue: 0.447, alpha: 1) })
     static let uiBg = UIColor { $0.userInterfaceStyle == .dark
         ? UIColor.systemGroupedBackground.resolvedColor(with: $0)
         : UIColor(red: 0.949, green: 0.957, blue: 0.973, alpha: 1) }  // #F2F4F8
@@ -37,7 +42,73 @@ final class GlowTheme: ObservableObject {
             }
     }
 
-    var day: Color { tone.color }
+    var day: Color { tone.color }          // Flächen und Ringe
+    var dayText: Color { tone.textColor }  // Schrift, Symbole, gewählter Tab
+}
+
+// MARK: - Bewegung
+// Vier Bewegungen für die ganze App. Neue Animationen nehmen eine davon statt eigener Zahlen; nur Diagramme, die sich
+// aufbauen, und der schwebende Fächer haben eigene Zeiten. „Bewegung reduzieren“ ist hier schon eingerechnet.
+@MainActor
+enum GlowMotion {
+    static var calm: Bool { UIAccessibility.isReduceMotionEnabled }
+    private static func pick(_ a: Animation) -> Animation { calm ? .easeOut(duration: 0.18) : a }
+
+    static var press: Animation { pick(.snappy(duration: 0.18)) }               // Knopf gibt nach, Wert springt um
+    static var swap: Animation { pick(.smooth(duration: 0.28)) }                // Inhalt wechselt, klappt auf, ordnet sich
+    static var card: Animation { pick(.smooth(duration: 0.38)) }                // eine ganze Karte kommt oder geht
+    static var party: Animation { pick(.spring(duration: 0.5, bounce: 0.22)) }  // Bestwert, Ziel erreicht
+
+    /// Loslassen nach dem Wischen: Die Feder übernimmt das Tempo des Fingers (pt/s).
+    static func release(from: CGFloat, to: CGFloat, velocity: CGFloat) -> Animation {
+        let way: CGFloat = to - from
+        guard !calm, abs(way) > 1 else { return swap }
+        let v: CGFloat = min(14, max(-6, velocity / way))
+        return .interpolatingSpring(duration: 0.34, bounce: 0.08, initialVelocity: Double(v))
+    }
+
+    /// Über das Ende hinaus gibt es nach, aber immer schwerer (nie mehr als `limit`).
+    static func rubber(_ over: CGFloat, limit: CGFloat = 60) -> CGFloat {
+        guard over > 0 else { return 0 }
+        return limit * (1 - 1 / (over * 0.55 / limit + 1))
+    }
+}
+
+struct GlowPress: ViewModifier {
+    let on: Bool
+    var scale: CGFloat = 0.97
+    func body(content: Content) -> some View {
+        content.scaleEffect(on && !GlowMotion.calm ? scale : 1).opacity(on && GlowMotion.calm ? 0.7 : 1).animation(GlowMotion.press, value: on)
+    }
+}
+
+/// Runder Knopf oder Zeile ohne eigenen Stil: gibt beim Drücken nach wie alle anderen.
+struct GlowPressStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(GlowPress(on: configuration.isPressed, scale: scale))
+    }
+}
+
+/// Abläufe mit mehreren Schritten: Weiter kommt von rechts, Zurück von links. Der alte Schritt blendet nur aus,
+/// denn SwiftUI nimmt für das Entfernen die Richtung vom letzten Zeichnen, die wäre beim Umkehren falsch.
+struct GlowStep: ViewModifier {
+    let step: Int
+    @State private var seen: Int?
+
+    func body(content: Content) -> some View {
+        let back: Bool = step < (seen ?? step)
+        let way: CGFloat = GlowMotion.calm ? 0 : back ? -28 : 28
+        let into: AnyTransition = AnyTransition.offset(x: way).combined(with: .opacity)
+        content
+            .id(step)
+            .transition(AnyTransition.asymmetric(insertion: into, removal: AnyTransition.opacity))
+            .onChange(of: step, initial: true) { _, s in seen = s }
+    }
+}
+
+extension View {
+    func glowStep(_ step: Int) -> some View { modifier(GlowStep(step: step)) }
 }
 
 // MARK: - Zoom-Übergänge (ab iOS 18): eine Karte wächst in die Seite hinein, die sie öffnet.
@@ -70,6 +141,15 @@ extension View {
     @ViewBuilder func zoomSource(_ id: String, in ns: Namespace.ID?) -> some View {
         if #available(iOS 18, *), let ns {
             self.matchedTransitionSource(id: id, in: ns)
+        } else {
+            self
+        }
+    }
+
+    // Kachel mit runden Ecken: Der Zoom beginnt genau in ihrer Form
+    @ViewBuilder func zoomTile(_ id: String, in ns: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let ns {
+            self.matchedTransitionSource(id: id, in: ns) { $0.clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous)) }
         } else {
             self
         }

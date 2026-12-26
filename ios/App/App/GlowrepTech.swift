@@ -69,7 +69,7 @@ struct TechPage: View {
                     HStack(spacing: 12) {
                         ExercisePicture(ex: m.picture)
                         LineRow(title: m.title, sub: r.map { "Zuletzt am \(TrendFmt.date($0.day, "d. MMMM"))" } ?? "Noch nie gemacht", chevron: true) {
-                            if let r { Text(r.grade.word).foregroundStyle(.secondary).fixedSize() }
+                            if let r { Text(r.grade.word).foregroundStyle(Glow.sub).fixedSize() }
                         }
                     }
                 }
@@ -122,10 +122,10 @@ struct TechResultView: View {
                     TechFigure(pose: q, weak: result.weak?.id)
                         .frame(maxWidth: .infinity).frame(height: 250)
                         .background(HomeTile.tray)
-                        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(result.move.title).font(.headline)
-                        Text(result.move == .squat ? "Du am tiefsten Punkt, von vorn" : "Du am weitesten Punkt, von der Seite").font(.subheadline).foregroundStyle(.secondary)
+                        Text(result.move == .squat ? "Du am tiefsten Punkt, von vorn" : "Du am weitesten Punkt, von der Seite").font(.subheadline).foregroundStyle(Glow.sub)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
@@ -134,7 +134,7 @@ struct TechResultView: View {
                 .accessibilityElement(children: .combine)
             }
             RowCard(result.items) { i in
-                LineRow(title: i.name, sub: i.text) { Text(i.grade.word).foregroundStyle(i.grade == .good ? Color.secondary : Color.primary).fixedSize() }
+                LineRow(title: i.name, sub: i.text) { Text(i.grade.word).foregroundStyle(i.grade == .good ? Glow.sub : Color.primary).fixedSize() }
                     .accessibilityElement(children: .combine)
             }
             if let h = result.help {
@@ -171,7 +171,7 @@ struct TechResultView: View {
     private func plan(_ h: (text: String, ex: String, name: String), _ t: TrainCard) async {
         let js: String = "(function(){var k=\(jsString(t.key)),e=\(jsString(h.ex));if(((DAYS[k]||{}).items||[]).some(function(i){return i.ex===e;}))return 'da';return GW_EDIT.add(k,e)?'ok':'';})()"
         let r: String = await engine.json(js) as? String ?? ""
-        withAnimation(.snappy) {
+        withAnimation(GlowMotion.swap) {
             planned = r == "ok" ? "\(h.name) steht jetzt in \(t.title)." : r == "da" ? "\(h.name) steht schon in \(t.title)." : "Das hat gerade nicht geklappt."
         }
     }
@@ -455,7 +455,7 @@ struct TechLive: View {
                     .font(run.phase == .looking ? .body.weight(.semibold) : .title.weight(.semibold)).monospacedDigit()
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 18).padding(.vertical, 12)
-                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                     .padding(14)
             }
             .frame(width: w, height: h)

@@ -176,7 +176,7 @@ struct ScoreDetail: View {
                 if isToday, CoachManual.get(day) == nil, !CoachManual.skipped(day) {
                     Button("Heute ohne Werte") {
                         CoachManual.skip(day)
-                        withAnimation(.smooth) { coach.recompute() }
+                        withAnimation(GlowMotion.swap) { coach.recompute() }
                     }
                     .buttonStyle(PlainLinkStyle())
                 }
@@ -189,7 +189,7 @@ struct ScoreDetail: View {
         if s?.estimated == true {
             HStack(alignment: .center, spacing: 10) {
                 Text("Geschätzt aus deinen Antworten. Kommen noch Daten der Uhr, ersetzen sie die Schätzung.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if CoachManual.get(day) != nil {
                     Button { editNight = true } label: {
@@ -202,7 +202,7 @@ struct ScoreDetail: View {
             .padding(.top, 12)
         } else if s?.provisional == true {
             Text(s?.noHRV == true ? "Vorläufig, aus Ruhepuls und Schlaf. Mit einer Apple Watch in der Nacht wird der Wert genauer." : "Vorläufig, weil die HRV der Nacht fehlt. Kommt sie noch in Apple Health an, rechnet celado neu.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
         }
     }
@@ -211,10 +211,10 @@ struct ScoreDetail: View {
     private func hero(_ s: CoachScore, _ right: Text?) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ValueText(value: (s.estimated ? "≈\u{202F}" : "") + (s.value.map { "\($0)" } ?? "–"), unit: "%", size: 44)
-                .animation(.snappy, value: s.value)
+                .animation(GlowMotion.swap, value: s.value)
             Spacer(minLength: 0)
             if let right {
-                right.font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                right.font(.subheadline).foregroundStyle(Glow.sub).multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
         }
@@ -325,7 +325,7 @@ struct ScoreDetail: View {
             HomeSectionTitle(text: "Verglichen mit dir selbst")
             RowCard(rows) { r in OwnRow(row: r) { if let m = r.metric { metric = m } } }
             Text("Graues Stück: dein Normalbereich der letzten 30 Tage.")
-                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 6).fixedSize(horizontal: false, vertical: true)
         }
         let week = history(s)
         HomeTileRow {
@@ -386,7 +386,7 @@ struct ScoreDetail: View {
                         .padding(.top, 14)
                     DayHours(day: day, plan: planHours()).padding(.top, 22)
                     if !t.targetNote.isEmpty {
-                        Text(t.targetNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                        Text(t.targetNote).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
                     }
                 }
             }
@@ -467,7 +467,7 @@ struct ScoreDetail: View {
                 if open {
                     let sub: String = [train.shownTime.map { "\($0)\u{00A0}Uhr" }, train.started != nil ? "läuft gerade" : "geplant"].compactMap { $0 }.joined(separator: ", ")
                     LineRow(title: train.title ?? "Training", sub: sub, symbol: "dumbbell") {
-                        if let m = train.minutes { Text(HomeDuration.short(m)).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
+                        if let m = train.minutes { Text(HomeDuration.short(m)).foregroundStyle(Glow.sub).monospacedDigit().fixedSize() }
                     }
                     .overlay(alignment: .top) { if !t.workouts.isEmpty { Divider() } }
                     .accessibilityElement(children: .combine)
@@ -520,7 +520,7 @@ private struct ScoreSheets: ViewModifier {
             .sheet(isPresented: $tips) { SleepTipsSheet() }
             .sheet(item: $metric) { m in MetricDetail(metric: m, day: day) }
             .sheet(isPresented: $calendar) {
-                HealthCalendar(kind: kind, selected: day) { k, d in withAnimation(.snappy) { kind = k; day = d } }
+                HealthCalendar(kind: kind, selected: day) { k, d in withAnimation(GlowMotion.swap) { kind = k; day = d } }
             }
     }
 }
@@ -589,7 +589,7 @@ struct NightStages: View {
                 .font(.body.weight(.semibold)).monospacedDigit()
             HStack(spacing: 5) {
                 Circle().fill(Self.color(k)).frame(width: 7, height: 7).accessibilityHidden(true)
-                Text(name).font(.footnote).foregroundStyle(.secondary)
+                Text(name).font(.footnote).foregroundStyle(Glow.sub)
             }
         }
         .fixedSize()
@@ -618,7 +618,7 @@ private struct BedDots: View {
                     }
                     .frame(height: 32)
                     Text(String(ScoreDetail.weekday(d).prefix(1))).font(.caption2.weight(d == day ? .bold : .regular))
-                        .foregroundStyle(d == day ? Color.primary : Color.secondary).fixedSize()
+                        .foregroundStyle(d == day ? Color.primary : Glow.sub).fixedSize()
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -633,8 +633,8 @@ private struct NormalMark: View {
     var body: some View {
         GeometryReader { g in
             VStack(spacing: 2) {
-                Image(systemName: "arrowtriangle.up.fill").font(.system(size: 7)).foregroundStyle(.secondary)
-                Text("Normaler Tag: 58").font(.footnote).foregroundStyle(.secondary).fixedSize()
+                Image(systemName: "arrowtriangle.up.fill").font(.system(size: 7)).foregroundStyle(Glow.sub)
+                Text("Normaler Tag: 58").font(.footnote).foregroundStyle(Glow.sub).fixedSize()
             }
             .position(x: g.size.width * CGFloat(share), y: 14)
         }
@@ -794,7 +794,7 @@ struct ScoreMethodSheet: View {
                         HomeCard {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(n.id).font(.body.weight(.semibold))
-                                Text(n.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Text(n.text).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -809,10 +809,10 @@ struct ScoreMethodSheet: View {
                     HomeCard {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Quellen").font(.body.weight(.semibold))
-                            Text(studies).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(studies).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Text("Kein Ersatz für ärztlichen Rat.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
+                    Text("Kein Ersatz für ärztlichen Rat.").font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 6)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)

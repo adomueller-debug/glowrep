@@ -124,7 +124,7 @@ struct BodyPhotosPage: View {
             }
         }
         .confirmationDialog("Foto löschen?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), titleVisibility: .visible, presenting: remove) { s in
-            Button("Löschen", role: .destructive) { withAnimation(.smooth) { store.delete(s) } }
+            Button("Löschen", role: .destructive) { withAnimation(GlowMotion.swap) { store.delete(s) } }
             Button("Abbrechen", role: .cancel) {}
         } message: { s in Text("Das Foto vom \(TrendFmt.date(s.day, "d. MMMM yyyy")) wird aus celado entfernt.") }
     }
@@ -140,7 +140,7 @@ struct BodyPhotosPage: View {
         VStack(spacing: 0) {
             Color.clear.aspectRatio(3 / 4, contentMode: .fit)
                 .overlay { if let i = store.image(s) { Image(uiImage: i).resizable().scaledToFill() } else { HomeTile.tray } }
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 .accessibilityElement()
                 .accessibilityLabel("Foto vom \(TrendFmt.date(s.day, "d. MMMM yyyy"))")
             Menu {
@@ -152,7 +152,7 @@ struct BodyPhotosPage: View {
                 HStack(spacing: 6) {
                     Text(TrendFmt.date(s.day, "d. MMM yy")).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Glow.sub).accessibilityHidden(true)
                 }
                 .foregroundStyle(Color.primary)
                 .padding(.horizontal, 10).frame(minHeight: 48).contentShape(Rectangle())

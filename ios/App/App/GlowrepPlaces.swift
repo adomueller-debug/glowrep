@@ -230,7 +230,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         d.set(GlowrepShared.day(Date()), forKey: K.answered)
         d.removeObject(forKey: K.open)
         d.set(0, forKey: K.skips)
-        withAnimation(.smooth) { ask = nil }
+        withAnimation(GlowMotion.swap) { ask = nil }
     }
 
     // MARK: Antworten auf Home
@@ -240,7 +240,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         switch ask {
         case .permission?:
             d.set(true, forKey: K.permDone)
-            withAnimation(.smooth) { ask = nil }
+            withAnimation(GlowMotion.swap) { ask = nil }
             manager.requestWhenInUseAuthorization()
         case .studio(let name)?:
             answered()
@@ -253,7 +253,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
         case .always?:
             d.set(true, forKey: K.always)
-            withAnimation(.smooth) { ask = nil }
+            withAnimation(GlowMotion.swap) { ask = nil }
             enableArrival()
         case nil:
             remember()
@@ -278,13 +278,13 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         case nil:
             break
         }
-        withAnimation(.smooth) { ask = nil }
+        withAnimation(GlowMotion.swap) { ask = nil }
     }
 
     // „Nicht jetzt“ auf die Standort-Bitte: heute Ruhe, am nächsten Trainingstag höchstens noch einmal
     func later() {
         d.set(GlowrepShared.day(Date()), forKey: K.answered)
-        withAnimation(.smooth) { ask = nil }
+        withAnimation(GlowMotion.swap) { ask = nil }
     }
 
     // „Hier wohne ich“
@@ -307,7 +307,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         homeFailed = false
         homeJustSaved = false
         homeStarted = Date()
-        withAnimation(.smooth) { homeBusy = true }
+        withAnimation(GlowMotion.swap) { homeBusy = true }
         locate(.saveHome)
     }
 
@@ -317,13 +317,13 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let wait = max(0, 1.6 - Date().timeIntervalSince(homeStarted))
         Task {
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            withAnimation(.smooth(duration: 0.5)) {
+            withAnimation(GlowMotion.card) {
                 if let c { self.setHome(c); self.homeJustSaved = true } else { self.homeFailed = true }
                 self.homeBusy = false
             }
             guard c != nil else { return }
             try? await Task.sleep(nanoseconds: 2_200_000_000)
-            withAnimation(.smooth) { self.homeJustSaved = false }
+            withAnimation(GlowMotion.swap) { self.homeJustSaved = false }
         }
     }
 
@@ -612,9 +612,9 @@ struct PlacesSettings: View {
                 RowCard(studio.studios) { s in
                     LineRow(title: s.name, sub: sub(s), symbol: "dumbbell") {
                         Menu {
-                            Button("Studio vergessen", role: .destructive) { withAnimation(.smooth) { studio.forget(s) } }
+                            Button("Studio vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forget(s) } }
                         } label: {
-                            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                            Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel("\(s.name) bearbeiten")
                     }
@@ -629,9 +629,9 @@ struct PlacesSettings: View {
                     LineRow(title: "Zuhause", sub: "Hier fragt celado nie nach dem Studio", symbol: "house") {
                         Menu {
                             Button("Hier neu merken") { studio.rememberHome() }
-                            Button("Zuhause vergessen", role: .destructive) { withAnimation(.smooth) { studio.forgetHome() } }
+                            Button("Zuhause vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forgetHome() } }
                         } label: {
-                            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                            Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel("Zuhause bearbeiten")
                     }
@@ -646,7 +646,7 @@ struct PlacesSettings: View {
                 PageRow(title: "Geräte in deinem Studio", sub: "Was es gibt und was fehlt", symbol: "dumbbell") { StudioGearPage() }
                 RowLine()
                 if studio.auth == .authorizedAlways {
-                    LineRow(title: "Beim Ankommen melden", sub: "Auch wenn celado geschlossen ist") { Text("An").foregroundStyle(.secondary) }
+                    LineRow(title: "Beim Ankommen melden", sub: "Auch wenn celado geschlossen ist") { Text("An").foregroundStyle(Glow.sub) }
                 } else {
                     OpenRow(title: "Beim Ankommen melden", sub: studio.studios.isEmpty ? "Erst ein Studio merken" : "Braucht den Standort „Immer“") { studio.enableArrival() }
                         .disabled(studio.studios.isEmpty)
@@ -691,13 +691,13 @@ struct HomePlaceCard: View {
             }
             .frame(height: 170)
             .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
 
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.semibold))
                         .contentTransition(.opacity)
-                    Text(sub).font(.footnote).foregroundStyle(.secondary)
+                    Text(sub).font(.footnote).foregroundStyle(Glow.sub)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button { studio.rememberHome() } label: {
@@ -714,10 +714,10 @@ struct HomePlaceCard: View {
             .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 10)
         }
         .modifier(TileBack(inset: 6))
-        .animation(.smooth(duration: 0.45), value: studio.homeBusy)
-        .animation(.smooth(duration: 0.45), value: studio.hasHome)
+        .animation(GlowMotion.card, value: studio.homeBusy)
+        .animation(GlowMotion.card, value: studio.hasHome)
         .confirmationDialog("Zuhause vergessen?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Zuhause vergessen", role: .destructive) { withAnimation(.smooth) { studio.forgetHome() } }
+            Button("Zuhause vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forgetHome() } }
         } message: {
             Text("celado lernt es danach wieder von selbst.")
         }
@@ -773,7 +773,7 @@ struct HomeMap: View {
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(.regularMaterial, in: Capsule())
                     .padding(10)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(still ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .move(edge: .top)))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -826,7 +826,7 @@ struct HomeEmpty: View {
             Image(systemName: failed ? "location.slash.fill" : "house")
                 .symbolA11y(failed ? "location.slash.fill" : "house")
                 .font(.system(size: 34, weight: .regular))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Glow.sub)
         }
         .accessibilityHidden(true)
     }

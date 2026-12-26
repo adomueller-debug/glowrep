@@ -34,7 +34,7 @@ struct PageRow<Page: View>: View {
     var body: some View {
         NavigationLink { page() } label: {
             LineRow(title: title, sub: sub, symbol: symbol, chevron: true) {
-                if !value.isEmpty { Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                if !value.isEmpty { Text(value).foregroundStyle(Glow.sub).multilineTextAlignment(.trailing) }
             }
         }
         .buttonStyle(TilePress())
@@ -60,7 +60,7 @@ struct PickRow: View {
                     Text(current).modifier(WholeWords()).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Glow.sub)
             }
         }
         .buttonStyle(.plain)
@@ -82,7 +82,7 @@ struct NumberRow: View {
                 TextField("Offen", text: $text).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     .frame(minWidth: 60, maxWidth: 90).frame(minHeight: 44)
                     .selectsAllOnFocus().accessibilityLabel(title)
-                Text(unit).foregroundStyle(.secondary).fixedSize()
+                Text(unit).foregroundStyle(Glow.sub).fixedSize()
             }
         }
     }
@@ -150,9 +150,9 @@ struct SettingsScreen: View {
     var body: some View {
         NavigationStack {
             root
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { engine.closeSettings() }.fontWeight(.semibold) } }
+                .toolbar { SheetClose { engine.closeSettings() } }
         }
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast).environmentObject(engine) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast).environmentObject(engine) }
         .sheet(isPresented: Binding(get: { engine.settingsOpen && engine.sheetShown.wrappedValue },
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
             SheetScreen().environmentObject(engine)
@@ -214,7 +214,7 @@ struct SettingsScreen: View {
                 Button("Abmelden") { leave = true }.buttonStyle(PlainLinkStyle()).padding(.top, 8)
             }
             Text("celado \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
-                .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                .font(.footnote).foregroundStyle(Glow.sub).frame(maxWidth: .infinity)
         }
         .onChange(of: look) { _, _ in GlowLook.apply() }
         .confirmationDialog("Abmelden?", isPresented: $leave, titleVisibility: .visible) {
@@ -236,7 +236,7 @@ struct SettingsScreen: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name.isEmpty ? "Dein Profil" : name).font(.headline)
-                Text(info.goal).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(info.goal).font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
@@ -323,7 +323,7 @@ struct PauseSettings: View {
                 LineCard {
                     LineRow(title: own == 1 ? "Eine Übung mit eigener Pause" : "\(CountWord.of(own, start: true)) Übungen mit eigener Pause")
                     RowLine()
-                    Button { engine.saveProfile("delete S.profile.restEx"); withAnimation(.smooth) { own = 0 } } label: {
+                    Button { engine.saveProfile("delete S.profile.restEx"); withAnimation(GlowMotion.swap) { own = 0 } } label: {
                         Text("Wieder wie im Plan").font(.body.weight(.semibold)).foregroundStyle(Glow.ink)
                             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).contentShape(Rectangle())
                     }
@@ -533,11 +533,11 @@ struct DataSettings: View {
 
     private var counts: some View {
         LineCard {
-            LineRow(title: "Trainings") { Text("\(trainings)").monospacedDigit().foregroundStyle(.secondary) }
+            LineRow(title: "Trainings") { Text("\(trainings)").monospacedDigit().foregroundStyle(Glow.sub) }
             RowLine()
-            LineRow(title: "Messungen", sub: "Gewicht und Körperwerte") { Text("\(weights + measured)").monospacedDigit().foregroundStyle(.secondary) }
+            LineRow(title: "Messungen", sub: "Gewicht und Körperwerte") { Text("\(weights + measured)").monospacedDigit().foregroundStyle(Glow.sub) }
             RowLine()
-            LineRow(title: "Fotos", sub: "Nur auf diesem iPhone") { Text("\(photos.shots.count)").monospacedDigit().foregroundStyle(.secondary) }
+            LineRow(title: "Fotos", sub: "Nur auf diesem iPhone") { Text("\(photos.shots.count)").monospacedDigit().foregroundStyle(Glow.sub) }
         }
     }
 
@@ -687,7 +687,7 @@ struct AISettings: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Funktioniert es?").font(.body.weight(.semibold))
                 Text(testResult ?? (lastLog.isEmpty ? "Noch kein Satz versucht. Öffne einmal Home." : "Letzter Satz auf Home: " + lastLog))
-                    .font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(.subheadline).foregroundStyle(Glow.sub).textSelection(.enabled)
                 Button { Task { testing = true; testResult = await NowPhrase.shared.test(); testing = false } } label: {
                     HStack(spacing: 8) { if testing { ProgressView() }; Text(testing ? "Wird getestet" : "Jetzt testen") }
                 }
@@ -704,7 +704,7 @@ struct AISettings: View {
                     }
                     .buttonStyle(TilePress())
                     RowLine()
-                    Button { AIFeedback.clear(); withAnimation(.smooth) { feedback = [] } } label: {
+                    Button { AIFeedback.clear(); withAnimation(GlowMotion.swap) { feedback = [] } } label: {
                         Text("Rückmeldungen löschen").font(.body.weight(.semibold)).foregroundStyle(.red)
                             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).contentShape(Rectangle())
                     }
@@ -813,7 +813,7 @@ struct ProfileEditor: View {
             }
             RowLine()
             if let a = coach.healthAge() {
-                LineRow(title: "Alter", sub: "Aus Apple Health") { Text("\(a)\u{00A0}Jahre").foregroundStyle(.secondary).fixedSize() }
+                LineRow(title: "Alter", sub: "Aus Apple Health") { Text("\(a)\u{00A0}Jahre").foregroundStyle(Glow.sub).fixedSize() }
             } else {
                 NumberRow(title: "Alter", unit: "Jahre", text: $ageText)
             }
@@ -861,7 +861,7 @@ struct ProfileEditor: View {
             PickRow(title: "Erfahrung", symbol: "chart.bar", pick: $exp, options: opts["exp"] ?? [])
             RowLine()
             LineRow(title: "Schwerpunkt", symbol: "figure.strengthtraining.traditional") {
-                Text((opts["focus"] ?? []).first { $0.first == focus }?.last ?? "Offen").foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                Text((opts["focus"] ?? []).first { $0.first == focus }?.last ?? "Offen").foregroundStyle(Glow.sub).multilineTextAlignment(.trailing)
             }
         }
         if let paceHint, goal == "fat" || goal == "recomp" { NoteTile(title: "Das passt noch nicht zusammen", text: paceHint) }
@@ -1000,7 +1000,7 @@ struct RehaSettings: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity).frame(height: 220)
                 .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 .modifier(TileBack(inset: 6))
                 .accessibilityHidden(true)
             LineCard {
@@ -1115,7 +1115,7 @@ struct HealthSetup: View {
             Button("Health öffnen") { if let u = URL(string: "x-apple-health://") { UIApplication.shared.open(u) } }.buttonStyle(SoftButtonStyle()).padding(.top, 6)
             SmallPrint("Schlaf und Puls bleiben auf deinem iPhone.")
         }
-        .animation(.smooth, value: note)
+        .animation(GlowMotion.swap, value: note)
     }
 
     private func action(_ title: String, _ symbol: String, _ busy: Bool, _ run: @escaping () async -> Void) -> some View {
@@ -1206,7 +1206,7 @@ struct CalendarSettings: View {
                         CalEventEditor(event: e, delete: e.id.hasPrefix("k:") && planDayCount <= 1 ? nil : { toDelete = e }) { changed in apply(old: e, new: changed) }
                     } label: {
                         LineRow(title: e.title, sub: "\(Self.dayName(e.wd)), \(HomeDuration.short(e.minutes))", chevron: true) {
-                            Text(e.time).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                            Text(e.time).monospacedDigit().foregroundStyle(Glow.sub).fixedSize()
                         }
                     }
                     .buttonStyle(TilePress())
@@ -1360,7 +1360,7 @@ struct CalEventEditor: View {
                 .buttonStyle(DangerButtonStyle()).padding(.top, 10)
             }
         }
-        .animation(.smooth, value: draft.own)
+        .animation(GlowMotion.swap, value: draft.own)
         .onDisappear {
             var d = draft
             d.time = CalendarSettings.hm(time)
@@ -1469,7 +1469,7 @@ struct SuppEditor: View {
                 RowCard(s.items) { x in
                     Button { editing = x } label: {
                         LineRow(title: x.name.isEmpty ? "Ohne Namen" : x.name, sub: x.dose, chevron: true) {
-                            if let d = x.days { Text(d == 1 ? "reicht 1\u{00A0}Tag" : "reicht \(d)\u{00A0}Tage").font(.subheadline).foregroundStyle(.secondary).fixedSize() }
+                            if let d = x.days { Text(d == 1 ? "reicht 1\u{00A0}Tag" : "reicht \(d)\u{00A0}Tage").font(.subheadline).foregroundStyle(Glow.sub).fixedSize() }
                         }
                     }
                     .buttonStyle(TilePress())
@@ -1570,8 +1570,7 @@ struct SuppDetail: View {
                 }
             }
             .toolbar {
-                SheetClose { dismiss() }
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) }
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) }   // speichert
             }
             .modifier(KeyboardDone())
         }

@@ -45,6 +45,10 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Knopf ohne Wirkung in der Mini-Leiste** (145): Rückfragen aus der Tab-Leiste an der Wurzel-Ansicht zeigen.
 
 ## Darstellung
+- **Glückwunsch zum Bestwert im Training unsichtbar** (2026-12-27): `CeleView` lag nur in der Wurzel, also hinter dem Trainingsblatt. Wie bei `ToastView`: Was über allem liegen soll, muss in jedes Blatt, das offen sein kann, und in der Wurzel nur zeigen, wenn dieses Blatt zu ist.
+- **„Zurück“ bewegte sich wie „Weiter“, Karte flog zur falschen Zeit weg** (2026-12-27): SwiftUI nimmt für das Entfernen den Übergang vom letzten Zeichnen. Die Richtung deshalb nur beim Erscheinen setzen (`glowStep`) oder schon vorher festlegen (`leaves` in `LiveWorkout`).
+- **Seite wächst nicht aus ihrer Kachel** (2026-12-27): `zoomTarget` braucht dieselbe Kennung und denselben Namensraum (`glowZoom`) als Quelle (`zoomSource`, `zoomTile`). Fehlt sie, meldet niemand etwas, iOS schiebt nur normal.
+- **Gezogenes Training sprang erst zurück** (2026-12-27): Das Loslassen setzte den Versatz auf null, die neue Woche kam erst nach der Rechnung. Versatz halten und zusammen mit den neuen Daten zurücksetzen.
 
 - **Text mit „…“ oder zerrissen** (38, 116, 136, 138, 142, 143): „Schla/f“, „13. D…“, „erho…“. Breite rechnen, umbrechen lassen, `ViewThatFits`, Listenzeilen nicht stauchen.
 - **Letzter Knopf unter der Leiste** (125, 143, 185, 192, 198): Mit der System-`TabView` stimmt der sichere Bereich. Feste Abstände nur für schwebende Zusätze.
@@ -73,6 +77,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Versprochen und gezeigt passten nicht zusammen** (2026-12-25, schneller Start): „je 60 Minuten“, Home zeigte 38. Zahlen immer aus derselben Rechnung holen (`dayDur`), nie die Eingabe wiederholen. Gewähltes nicht noch einmal fragen („Fitnessstudio“, danach „Trainierst du in einem Studio?“).
 
 ## Inhalt und Zahlen
+- **Satz neben einem leichten Satz ließ sich nicht löschen** (2026-12-27): `nset` zählt nur Arbeitssätze, leichte Sätze (`w`) kommen in `setN()` dazu. Wer `nset` schreibt, zieht sie vorher ab.
 
 - **Aussagen ohne Grundlage in der ersten Woche** (2026-12-26): „0 Trainings“ trotz Training (gezählt wurde höchstens das Wochensoll, in der Startwoche 0), „So stark wie vor einem Monat“ am ersten Tag, Tage vor dem Plan als verpasst. Neue Sätze und Zahlen immer mit einem Konto prüfen, das einen Tag alt ist.
 - **„Sonntag ist frei“ am Spieltag** (2026-12-26): Verschieben sah nur Trainings. Ob ein Tag frei ist, entscheidet `key` und `acts` zusammen.

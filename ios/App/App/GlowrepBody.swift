@@ -125,7 +125,7 @@ struct VitalsTrendPage: View {
 
     @ViewBuilder private func curve(_ v: [Double]) -> some View {
         if v.count >= 2 { MiniLine(values: v).frame(height: 40) } else {
-            Text("Kurve ab der zweiten Messung").font(.footnote).foregroundStyle(.secondary)
+            Text("Kurve ab der zweiten Messung").font(.footnote).foregroundStyle(Glow.sub)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -203,7 +203,7 @@ struct WeightEntrySheet: View {
                     RowCard(BodyMeasure.allCases) { m in field(m) }
                     if let b = badMeasure { SmallPrint("\(b.title): bitte einen Wert zwischen \(Int(b.range.lowerBound)) und \(Int(b.range.upperBound)) eingeben.") }
                     HStack(spacing: 13) {
-                        Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+                        Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(Glow.sub).frame(width: 24).accessibilityHidden(true)
                         DatePicker("Datum", selection: $date, in: ...Date(), displayedComponents: .date).font(.body.weight(.semibold))
                     }
                     .modifier(TileBack())
@@ -244,7 +244,7 @@ struct WeightEntrySheet: View {
                     .multilineTextAlignment(.center)
                     .keyboardType(.decimalPad).focused($focused).selectsAllOnFocus()
                     .accessibilityLabel("Gewicht in Kilogramm")
-                Text("kg").font(.footnote).foregroundStyle(.secondary)
+                Text("kg").font(.footnote).foregroundStyle(Glow.sub)
             }
             .frame(maxWidth: .infinity)
             StepButton(symbol: "plus", label: "Mehr") { step(0.1) }
@@ -265,7 +265,7 @@ struct WeightEntrySheet: View {
                     .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
                     .frame(width: 104, height: 44)
                     .accessibilityLabel("\(m.title) eintragen")
-                if !(more[m] ?? "").isEmpty { Text(m.unit).foregroundStyle(.secondary) }
+                if !(more[m] ?? "").isEmpty { Text(m.unit).foregroundStyle(Glow.sub) }
             }
         }
     }

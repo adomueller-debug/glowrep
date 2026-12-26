@@ -139,7 +139,7 @@ struct QuickStart: View {
             // Eins von beiden, nie übereinander: Sonst liest VoiceOver die Einrichtung unter der Einführung mit
             if tour { GlowrepTour(short: true) { engine.tourDone(); close() }.transition(.opacity) } else { questions.transition(.opacity) }
         }
-        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 24) }
+        .overlay(alignment: .bottom) { ToastView(edge: .bottom).padding(.bottom, 24) }
         .interactiveDismissDisabled()
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { r in
             guard case .success(let url) = r else { return }
@@ -154,7 +154,7 @@ struct QuickStart: View {
         NavigationStack {
             SettingsPage {
                 if let plan { result(plan) } else {
-                    MeterBar(share: Double(step + 1) / Double(Self.last + 1), height: 4).animation(.smooth, value: step).padding(.horizontal, 6).accessibilityHidden(true)
+                    MeterBar(share: Double(step + 1) / Double(Self.last + 1), height: 4).animation(GlowMotion.swap, value: step).padding(.horizontal, 6).accessibilityHidden(true)
                     switch step {
                     case 0: goalStep
                     case 1: sportStep
@@ -163,7 +163,7 @@ struct QuickStart: View {
                     }
                 }
             }
-            .id(plan == nil ? step : 9)      // jede Frage beginnt oben
+            .glowStep(plan == nil ? step : 9)      // jede Frage beginnt oben
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Der Hauptknopf bleibt sichtbar: auf dem iPhone SE lag er unter dem Rand (2026-12-25)
                 mainButton.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8).background { ButtonGround() }
@@ -172,10 +172,10 @@ struct QuickStart: View {
                 if plan == nil {
                     if step > 0 {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button { withAnimation(.smooth) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                            Button { withAnimation(GlowMotion.swap) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                         }
                     }
-                    ToolbarItem(placement: .principal) { Text("\(step + 1) von \(Self.last + 1)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                    ToolbarItem(placement: .principal) { Text("\(step + 1) von \(Self.last + 1)").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit() }
                 }
             }
         }
@@ -185,11 +185,11 @@ struct QuickStart: View {
         if plan != nil {
             Button("Los geht es") { Task { await finish() } }.buttonStyle(NowPrimaryStyle())
         } else if step == 0 {
-            Button("Weiter") { withAnimation(.smooth) { step = 1 } }.buttonStyle(NowPrimaryStyle())
+            Button("Weiter") { withAnimation(GlowMotion.swap) { step = 1 } }.buttonStyle(NowPrimaryStyle())
         } else if step == 1 {
             Button(sports.isEmpty ? "Kein anderer Sport" : "Weiter") { Task { await sportsDone() } }.buttonStyle(NowPrimaryStyle()).disabled(busy)
         } else if step == 2 {
-            Button("Weiter") { withAnimation(.smooth) { step = 3 } }
+            Button("Weiter") { withAnimation(GlowMotion.swap) { step = 3 } }
                 .buttonStyle(NowPrimaryStyle()).disabled(!daysOK).opacity(daysOK ? 1 : 0.5)
         } else {
             Button { Task { await build() } } label: {
@@ -235,14 +235,14 @@ struct QuickStart: View {
         TileGrid {
             ForEach(shownSports) { s in
                 let pick: QuickSport? = sports.first { $0.id == s.id }
-                Button { withAnimation(.smooth) { toggle(s) } } label: { SportTile(id: s.id, name: s.name, sub: pick?.sub ?? "", on: pick != nil) }
+                Button { withAnimation(GlowMotion.swap) { toggle(s) } } label: { SportTile(id: s.id, name: s.name, sub: pick?.sub ?? "", on: pick != nil) }
                     .buttonStyle(TilePress()).accessibilityAddTraits(pick != nil ? .isSelected : [])
             }
         }
         .sensoryFeedback(.selection, trigger: sports.count)
         .task { if prefs.all.isEmpty { await prefs.load(engine) } }
         if !allSports, prefs.all.count > shownSports.count {
-            Button("Alle \(prefs.all.count) zeigen") { withAnimation(.smooth) { allSports = true } }.buttonStyle(PlainLinkStyle())
+            Button("Alle \(prefs.all.count) zeigen") { withAnimation(GlowMotion.swap) { allSports = true } }.buttonStyle(PlainLinkStyle())
         }
     }
 
@@ -288,7 +288,7 @@ struct QuickStart: View {
             read(await engine.json("GW_QUICK.suggest(\(min(max(days.count, 2), 5)))"), days: true)
         }
         busy = false
-        withAnimation(.smooth) { step = 2 }
+        withAnimation(GlowMotion.swap) { step = 2 }
     }
 
     private func read(_ raw: Any?, days take: Bool = false) {
@@ -344,13 +344,18 @@ struct QuickStart: View {
         if Self.lengths.indices.contains(i) { minutes = Self.lengths[i] }
     }
 
+    // Muss bei 11 pt in 44 pt passen, sonst steht dort „Sport“
+    private static func fits(_ s: String) -> Bool {
+        (s as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 11, weight: .medium)]).width <= 42
+    }
+
     private func day(_ wd: Int) -> some View {
         let on: Bool = days.contains(wd)
         let name: String = CalendarSettings.dayName(wd)
         return Button { if on { days.remove(wd) } else { days.insert(wd) } } label: {
             VStack(spacing: 2) {
                 Text(String(name.prefix(2))).font(.body.weight(.semibold)).fixedSize()
-                if let m = marks[wd] { Text(m.count > 7 ? "Sport" : m).font(.system(size: 10, weight: .medium)).fixedSize() }   // muss in 44 pt passen
+                if let m = marks[wd] { Text(Self.fits(m) ? m : "Sport").font(.system(size: 11, weight: .medium)).fixedSize() }
             }
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 64)
@@ -401,7 +406,7 @@ struct QuickStart: View {
         weight = QuickWeight(await engine.json("GW_QUICK.goal()"))
         busy = false
         guard let p = QuickPlan(raw) else { failed = true; return }
-        withAnimation(.smooth) { plan = p }
+        withAnimation(GlowMotion.swap) { plan = p }
     }
 
     // MARK: Ergebnis
@@ -433,7 +438,7 @@ struct QuickStart: View {
             }
             PageRow(title: "Tut dir etwas weh?", sub: "Dann kommen passende Reha-Übungen dazu", symbol: "cross") { RehaSettings() }
         }
-        Button("Etwas ändern") { withAnimation(.smooth) { plan = nil; step = 0 } }
+        Button("Etwas ändern") { withAnimation(GlowMotion.swap) { plan = nil; step = 0 } }
         .buttonStyle(PlainLinkStyle())
     }
 
@@ -453,14 +458,14 @@ struct QuickStart: View {
 
     @ViewBuilder private func long(_ minutes: Int) -> some View {
         if !typeSize.isAccessibilitySize {
-            Text("\(minutes)\u{00A0}min").font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+            Text("\(minutes)\u{00A0}min").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit().fixedSize()
         }
     }
 
     // Die Einführung läuft gleich hier weiter. Als eigene Ansicht danach blitzte dazwischen kurz Home auf.
     private func finish() async {
         let open: Bool = await engine.json("!S.profile.tour&&!localStorage.getItem('glowrep.tour.'+DB.uid)") as? Bool ?? false
-        if open { withAnimation(.smooth) { tour = true } } else { close() }
+        if open { withAnimation(GlowMotion.swap) { tour = true } } else { close() }
     }
 
     private func close() {
@@ -615,14 +620,14 @@ struct BigStepper: View {
                 } else {
                     Text(value).scaledFont(size: 40, weight: .semibold).monospacedDigit().contentTransition(.numericText())
                 }
-                Text(label).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(label).font(.subheadline).foregroundStyle(Glow.sub).multilineTextAlignment(.center)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: typed == nil ? .combine : .contain)
             knob("plus", "Mehr", more)
         }
-        .animation(.snappy, value: value)
+        .animation(GlowMotion.swap, value: value)
         .sensoryFeedback(.selection, trigger: value)
         .modifier(TileBack())
     }

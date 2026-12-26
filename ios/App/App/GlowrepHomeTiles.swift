@@ -10,7 +10,11 @@ import SwiftUI
 // Nur das Bild in der Heute-Kachel bewegt sich weiter (HomeSpin, Videos in HomeDreh).
 
 enum HomeTile {
-    static let radius: CGFloat = 26
+    // Vier Rundungen für die ganze App. Knöpfe sind Kapseln, Balken in Diagrammen bleiben schmal gerundet.
+    static let radius: CGFloat = 26        // Kachel, Karte, schwebende Fläche
+    static let inner: CGFloat = 20         // Fläche in einer Kachel, Sprechblase, Wischzeile
+    static let small: CGFloat = 12         // Feld, kleines Bild, kleiner Knopf
+    static let mini: CGFloat = 8           // Marke, kleines Symbol
     static let gap: CGFloat = 10
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let track = Color(uiColor: .tertiarySystemFill)
@@ -266,7 +270,7 @@ struct HomeTodayTile: View {
             HomeTray(picture: info.picture)
                 .frame(maxWidth: .infinity).frame(height: 146)
                 .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(info.title).font(.headline).foregroundStyle(.primary)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -275,7 +279,7 @@ struct HomeTodayTile: View {
                     }
                     Text(info.info).font(.subheadline)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Glow.sub)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -446,14 +450,14 @@ struct HomeFormTile: View {
     var body: some View {
         Button(action: open) {
             VStack(spacing: 0) {
-                Text("Tagesform").font(.subheadline).foregroundStyle(.secondary)
+                Text("Tagesform").font(.subheadline).foregroundStyle(Glow.sub)
                 HomeFan(p: p, quarter: stufe.map { $0.rawValue + 1 }, color: color)
                     .aspectRatio(1.85, contentMode: .fit)
                     .frame(maxWidth: 190)
                     .overlay(alignment: .bottom) {
                         Text(stufe?.word ?? "Offen")
                             .scaledFont(size: 21, weight: .semibold)
-                            .foregroundStyle(stufe == nil ? Color.secondary : Color.primary)
+                            .foregroundStyle(stufe == nil ? Glow.sub : Color.primary)
                             .multilineTextAlignment(.center)
                             .minimumScaleFactor(0.7)
                             .frame(maxWidth: 104)
@@ -513,6 +517,7 @@ struct ScoreTile: View {
     let day: String              // Tag der Werte (nach Mitternacht noch gestern)
     var tone: Color = Glow.ink   // Tagesfarbe für die Erholung
     @State private var p: Double = 0
+    @Environment(\.glowZoom) private var zoom
 
     static func color(_ kind: CoachKind) -> Color { CoachColors.colors(kind, nil).last ?? Glow.ink }
 
@@ -522,21 +527,22 @@ struct ScoreTile: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     if let v {
-                        if score?.estimated == true { Text("≈").font(.subheadline).foregroundStyle(.secondary) }
+                        if score?.estimated == true { Text("≈").font(.subheadline).foregroundStyle(Glow.sub) }
                         HomeCount(value: Double(v) * p).scaledFont(size: 26, weight: .semibold)
-                        Text("%").font(.footnote).foregroundStyle(.secondary)
+                        Text("%").font(.footnote).foregroundStyle(Glow.sub)
                     } else {
-                        Text("–").scaledFont(size: 26, weight: .semibold).foregroundStyle(.secondary)
+                        Text("–").scaledFont(size: 26, weight: .semibold).foregroundStyle(Glow.sub)
                     }
                 }
                 .fixedSize()
-                Text(kind.title).font(.footnote).foregroundStyle(.secondary).fixedSize()
+                Text(kind.title).font(.footnote).foregroundStyle(Glow.sub).fixedSize()
                 Spacer(minLength: 16)
                 chart(v).frame(height: 32, alignment: .bottom)
             }
             .modifier(HomeTileBack(inset: 14))
         }
         .buttonStyle(TilePress())
+        .zoomTile("ring-\(kind)", in: zoom)
         .modifier(HomeEnter(p: $p, delay: delay))
         .animation(.smooth, value: v)
         .accessibilityElement(children: .ignore)
@@ -612,10 +618,10 @@ private struct HomeSmallTile<Graphic: View>: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 big.scaledFont(size: 26, weight: .semibold)
-                if !unit.isEmpty { Text(unit).font(.footnote).foregroundStyle(.secondary) }
+                if !unit.isEmpty { Text(unit).font(.footnote).foregroundStyle(Glow.sub) }
             }
             .fixedSize()
-            Text(sub).font(.subheadline).foregroundStyle(.secondary)
+            Text(sub).font(.subheadline).foregroundStyle(Glow.sub)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 14)
             graphic()
@@ -647,7 +653,7 @@ struct HomeWeekTile: View {
                             HomeWeekDot(day: d)
                             Text(String(d.label.prefix(1)))
                                 .font(.caption2.weight(d.today ? .bold : .regular))
-                                .foregroundStyle(d.today ? Color.primary : Color.secondary)
+                                .foregroundStyle(d.today ? Color.primary : Glow.sub)
                         }
                         .fixedSize()
                         .frame(maxWidth: .infinity)

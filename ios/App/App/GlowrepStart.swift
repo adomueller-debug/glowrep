@@ -70,7 +70,7 @@ struct LoginScreen: View {
                         if on { typing = i } else if typing == i { typing = -1 }
                     })
                         .padding(.horizontal, 18).frame(minHeight: 54)
-                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 }
                 if let msg = gate?.str("msg"), !msg.isEmpty {
                     Text(msg).font(.subheadline).foregroundStyle(.primary).padding(.horizontal, 6)
@@ -95,12 +95,12 @@ struct LoginScreen: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .animation(.smooth, value: typing >= 0)
+        .animation(GlowMotion.swap, value: typing >= 0)
         // Erst wenn die Tastatur steht, sonst rechnet die Seite noch mit der vollen Höhe
         .task(id: typing) {
             guard typing >= 0 else { return }
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { withAnimation(.smooth) { proxy.scrollTo("submit", anchor: .bottom) } }
+            if !Task.isCancelled { withAnimation(GlowMotion.swap) { proxy.scrollTo("submit", anchor: .bottom) } }
         }
         .background(Glow.bg.ignoresSafeArea())
         }
@@ -130,7 +130,7 @@ struct StepHead: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let share { MeterBar(share: share, height: 4).animation(.smooth, value: share).padding(.horizontal, 6).accessibilityHidden(true) }
+            if let share { MeterBar(share: share, height: 4).animation(GlowMotion.swap, value: share).padding(.horizontal, 6).accessibilityHidden(true) }
             PageSay(fact: title, meaning: hint)
         }
     }
@@ -290,7 +290,7 @@ struct GlowrepTour: View {
                     Capsule().fill(i == page ? Glow.ink : HomeTile.track).frame(width: i == page ? 20 : 7, height: 7)
                 }
             }
-            .animation(.snappy, value: page)
+            .animation(GlowMotion.swap, value: page)
             .padding(.vertical, 16)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Seite \(page + 1) von \(slides.count)")
@@ -364,7 +364,7 @@ struct TourArt: View {
             HStack(spacing: HomeTile.gap) {
                 PictureTile(title: today, sub: "Heute dran", height: 100) { Image(TrainingPicture.image(today)).resizable().scaledToFit().padding(8) }
                 VStack(spacing: 12) {
-                    Text("Tagesform").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Tagesform").font(.subheadline).foregroundStyle(Glow.sub)
                     HomeFan(p: p, quarter: 3, color: Glow.ink).aspectRatio(1.85, contentMode: .fit)
                         .overlay(alignment: .bottom) { Text("Bereit").scaledFont(size: 20, weight: .semibold) }
                     Text("Warum?").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
@@ -382,7 +382,7 @@ struct TourArt: View {
                 knob("minus")
                 VStack(spacing: 0) {
                     ValueText(value: "42,5", unit: "kg", size: 38)
-                    Text("Bankdrücken, Satz 2 von 3").font(.footnote).foregroundStyle(.secondary)
+                    Text("Bankdrücken, Satz 2 von 3").font(.footnote).foregroundStyle(Glow.sub)
                 }
                 .frame(maxWidth: .infinity)
                 knob("plus")
@@ -390,7 +390,7 @@ struct TourArt: View {
             .modifier(TileBack())
             VStack(alignment: .leading, spacing: 10) {
                 ValueText(value: "1:30", size: 26)
-                Text("Pause").font(.subheadline).foregroundStyle(.secondary)
+                Text("Pause").font(.subheadline).foregroundStyle(Glow.sub)
                 MeterBar(share: p * 0.7)
             }
             .modifier(TileBack())
@@ -408,7 +408,7 @@ struct TourArt: View {
         VStack(spacing: HomeTile.gap) {
             VStack(alignment: .leading, spacing: 4) {
                 ValueText(value: "+6", unit: "%")
-                Text("stärker als vor vier Wochen").font(.subheadline).foregroundStyle(.secondary)
+                Text("stärker als vor vier Wochen").font(.subheadline).foregroundStyle(Glow.sub)
                 MiniLine(values: [40, 41, 41, 43, 44, 46, 50]).frame(height: 60).padding(.top, 10)   // höher ragt die Karte auf dem iPhone SE unten heraus
                     .mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * p + 6) } }
             }

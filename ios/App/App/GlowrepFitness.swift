@@ -32,7 +32,7 @@ struct FitHead: View {
             }
         }
         .padding(.top, 4)
-        .animation(.smooth(duration: 0.25), value: day)
+        .animation(GlowMotion.swap, value: day)
         .task(id: "\(engine.ready)|\(engine.dataRev)|\(day)|\(acts.start ?? "")|\(acts.resume ?? "")|\(acts.summary ?? "")") {
             guard engine.ready, let o = await engine.json("GW_FIT(\(jsString(day)))") as? [String: Any], !Task.isCancelled else { return }
             fit = UINode(o)
@@ -332,7 +332,7 @@ struct PhaseHead: View {
     }
 
     private func fold<L: View>(@ViewBuilder _ label: () -> L) -> some View {
-        Button { if sw != false { withAnimation(.snappy) { engine.tap(node.str("act")) } } } label: {
+        Button { if sw != false { withAnimation(GlowMotion.swap) { engine.tap(node.str("act")) } } } label: {
             HStack(spacing: 12) { label() }.contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -342,7 +342,7 @@ struct PhaseHead: View {
     private var texts: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(node.str("title") ?? "").font(.body.weight(.semibold)).foregroundStyle(.primary)
-            Text(line).font(.footnote).foregroundStyle(.secondary)
+            Text(line).font(.footnote).foregroundStyle(Glow.sub)
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -359,7 +359,7 @@ struct PhaseHead: View {
 
     @ViewBuilder private var toggle: some View {
         if let on = sw {
-            Toggle("Aufwärmen", isOn: Binding(get: { on }, set: { v in withAnimation(.snappy) { engine.js("GW.warmOn(\(v))") } }))
+            Toggle("Aufwärmen", isOn: Binding(get: { on }, set: { v in withAnimation(GlowMotion.swap) { engine.js("GW.warmOn(\(v))") } }))
                 .labelsHidden().tint(Glow.toggle)
                 .accessibilityLabel("Aufwärmen heute")
         }

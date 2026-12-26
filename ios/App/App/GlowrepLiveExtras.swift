@@ -13,11 +13,12 @@ private struct CardFlight: ViewModifier {
 }
 
 extension AnyTransition {
-    /// Die bisherige Karte fliegt nach oben weg, die neue rückt von hinten vor.
-    static func workoutCard(reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(
-            insertion: .scale(scale: 0.93, anchor: .top).combined(with: .opacity),
-            removal: .modifier(active: CardFlight(away: true), identity: CardFlight(away: false)))
+    /// Übung fertig: Die Karte fliegt nach oben weg, die neue rückt von hinten vor. Sonst (`fly` aus) blendet sie nur um.
+    static func workoutCard(reduceMotion: Bool, fly: Bool) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        let into: AnyTransition = .scale(scale: 0.96, anchor: .top).combined(with: .opacity)
+        let out: AnyTransition = fly ? .modifier(active: CardFlight(away: true), identity: CardFlight(away: false)) : .opacity
+        return .asymmetric(insertion: into, removal: out)
     }
 }
 
@@ -30,7 +31,7 @@ struct ScrollToNow: ViewModifier {
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content.onChange(of: card) {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { proxy.scrollTo(Self.top, anchor: .top) }
+                withAnimation(reduceMotion ? nil : GlowMotion.card) { proxy.scrollTo(Self.top, anchor: .top) }
             }
         }
     }
@@ -133,12 +134,12 @@ struct SetPad: View {
     private var valueCard: some View {
         VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                Text(target.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text(target.title).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { close(changed, false) } label: {
                     Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.subheadline.weight(.bold))
-                        .foregroundStyle(.secondary).tapArea()
+                        .foregroundStyle(Glow.sub).tapArea()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Ziffernblock schließen, Werte übernehmen")
@@ -220,7 +221,7 @@ struct SetPad: View {
             .font(.system(size: 24, weight: .medium))
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity).frame(height: h)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(TilePress())
@@ -280,7 +281,7 @@ struct RestDial: View {
                     // Sehr große Schrift passt nicht in den Bogen: Zeit, Text und Balken untereinander
                     VStack(spacing: 8) {
                         RestLeft(node: node).scaledFont(size: 40, weight: .semibold).fixedSize()
-                        Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit()
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         MeterBar(share: left / total)
                     }
@@ -294,7 +295,7 @@ struct RestDial: View {
                         GeometryReader { g in
                             VStack(spacing: 0) {
                                 RestLeft(node: node).scaledFont(size: min(56, max(24, g.size.height * 0.36)), weight: .semibold).fixedSize()
-                                Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                                Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit()
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         }

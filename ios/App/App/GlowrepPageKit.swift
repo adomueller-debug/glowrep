@@ -13,7 +13,7 @@ struct PageSay: View {
     var size: CGFloat = 28
     var body: some View {
         let a: Text = Text(fact).foregroundStyle(Color.primary)
-        let b: Text = Text(meaning.isEmpty ? "" : (fact.isEmpty ? "" : " ") + meaning).foregroundStyle(Color.secondary)
+        let b: Text = Text(meaning.isEmpty ? "" : (fact.isEmpty ? "" : " ") + meaning).foregroundStyle(Glow.sub)
         (a + b)
             .scaledFont(size: size, weight: .semibold)
             .tracking(-0.4)
@@ -34,7 +34,7 @@ struct PageName: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.headline)
-            if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
+            if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(Glow.sub) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 6)
@@ -50,7 +50,7 @@ struct ValueText: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(value).scaledFont(size: size, weight: .semibold).monospacedDigit().contentTransition(.numericText())
-            if !unit.isEmpty { Text(unit).font(size > 30 ? .body : .footnote).foregroundStyle(.secondary) }
+            if !unit.isEmpty { Text(unit).font(size > 30 ? .body : .footnote).foregroundStyle(Glow.sub) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.6)
@@ -82,7 +82,7 @@ struct ValueTile<Graphic: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             ValueText(value: value, unit: unit)
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(Glow.sub)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 14)
             graphic()
@@ -160,11 +160,11 @@ struct PictureTile<Picture: View>: View {
             picture()
                 .frame(maxWidth: .infinity).frame(height: height)
                 .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline).foregroundStyle(.primary)
-                if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
+                if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(Glow.sub) }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -210,12 +210,12 @@ struct LineRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 13) {
             if !symbol.isEmpty {
-                Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(.secondary)
+                Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Glow.sub)
                     .frame(width: 24).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary) }
+                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(Glow.sub) }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -359,7 +359,7 @@ struct DayBars: View {
                         .fill(b.id == on && b.value != nil ? color : HomeTile.track)
                         .frame(height: 3 + (height - 3) * share)
                     if !b.label.isEmpty {
-                        Text(b.label).font(.caption2.weight(b.id == on ? .bold : .regular)).foregroundStyle(b.id == on ? Color.primary : Color.secondary).fixedSize()
+                        Text(b.label).font(.caption2.weight(b.id == on ? .bold : .regular)).foregroundStyle(b.id == on ? Color.primary : Glow.sub).fixedSize()
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -386,7 +386,7 @@ struct AxisLabels: View {
         HStack(spacing: 0) {
             ForEach(Array(labels.enumerated()), id: \.offset) { i, l in
                 if i > 0 { Spacer(minLength: 2) }
-                Text(l).font(.footnote).foregroundStyle(.secondary).fixedSize()
+                Text(l).font(.footnote).foregroundStyle(Glow.sub).fixedSize()
             }
         }
         .padding(.top, 6)
@@ -411,6 +411,16 @@ struct PlainLinkStyle: ButtonStyle {
 }
 
 // Schließen oben links in jedem Blatt
+// Ein Blatt auf einmal: Dieselbe Seite steht allein in ihrem Blatt oder wird in einem schon offenen Blatt weitergeschoben
+// (`pushed`). Dann bringt sie keinen eigenen Stapel und kein X mit, „Zurück“ oben links kommt vom System.
+struct PageStack<Content: View>: View {
+    let pushed: Bool
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if pushed { content() } else { NavigationStack { content() } }
+    }
+}
+
 struct SheetClose: ToolbarContent {
     let action: () -> Void
     var body: some ToolbarContent {
@@ -479,7 +489,7 @@ struct NoteTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.body.weight(.semibold))
-            Text(LocalizedStringKey(text)).font(.subheadline).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(text)).font(.subheadline).foregroundStyle(Glow.sub)
         }
         .fixedSize(horizontal: false, vertical: true)
         .modifier(TileBack())
@@ -516,7 +526,7 @@ struct SmallPrint: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.footnote).foregroundStyle(.secondary)
+        Text(text).font(.footnote).foregroundStyle(Glow.sub)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 6)
     }
@@ -559,7 +569,7 @@ struct WeightCurve: View {
                 Chart {
                     if let g = goal {
                         RuleMark(y: .value("Ziel", g))
-                            .foregroundStyle(Color.secondary.opacity(0.55))
+                            .foregroundStyle(Glow.sub.opacity(0.55))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
                     }
                     if let e = end, let g = goal {
@@ -587,7 +597,7 @@ struct WeightCurve: View {
             .accessibilityLabel("Gewicht von \(ProfileEditor.fmt(first.1)) auf \(ProfileEditor.fmt(last.1)) Kilogramm")
         } else {
             Text(all.isEmpty ? "Trag dein Gewicht ein oder verbinde eine Waage mit Apple Health." : "Ab der zweiten Messung siehst du hier deine Kurve.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -601,7 +611,7 @@ struct WeightCurve: View {
                 Text(now).layoutValue(key: SpotRow.Spot.self, value: true)
                 if at <= 0.68 { Text(Self.month(e)) }
             }
-            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            .font(.footnote).foregroundStyle(Glow.sub).lineLimit(1)
             .padding(.top, 6)
             .accessibilityHidden(true)
         } else {
@@ -650,8 +660,7 @@ struct SoftButtonStyle: ButtonStyle {
             .fixedSize(horizontal: false, vertical: true)   // nach frame, sonst wird der Knopf gestaucht; umbrechen statt „…“ bei großer Schrift
             .background(HomeTile.button, in: RoundedRectangle(cornerRadius: 27, style: .continuous))   // einzeilig eine Kapsel, mehrzeilig bleibt der Text in der Form
             .contentShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+            .modifier(GlowPress(on: configuration.isPressed))
     }
 }
 
@@ -738,7 +747,7 @@ struct ChoicePill: View {
 struct LineSymbol: View {
     let name: String
     var body: some View {
-        Image(systemName: name).font(.system(size: 18, weight: .regular)).foregroundStyle(.secondary).frame(width: 28).accessibilityHidden(true)
+        Image(systemName: name).font(.system(size: 18, weight: .regular)).foregroundStyle(Glow.sub).frame(width: 28).accessibilityHidden(true)
     }
 }
 

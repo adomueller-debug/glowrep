@@ -116,7 +116,10 @@ final class GlowrepRest {
             activity = try Activity.request(attributes: GlowrepRestAttributes(day: day), content: content, pushType: nil)
         } catch {
             print("celado Live Activity:", error)
-            report?("Live-Aktivität konnte nicht starten: \(error.localizedDescription)")
+            if !warnedOff {
+                warnedOff = true
+                report?("Die Anzeige auf dem Sperrbildschirm startet gerade nicht. Dein Training läuft normal weiter.")
+            }
         }
     }
 

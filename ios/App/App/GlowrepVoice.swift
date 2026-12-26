@@ -264,7 +264,7 @@ struct VoiceLogSheet: View {
         let tippen: Bool = typing || !rec.listening && rec.problem != nil
         PageSay(fact: tippen ? "Was hast du gemacht?" : rec.text.isEmpty ? (rec.listening ? "Ich höre zu." : "Bereit.") : rec.text,
                 meaning: tippen || rec.text.isEmpty ? "Zum Beispiel: Bankdrücken 3 mal 8 mit 60 Kilo." : "")
-            .animation(.smooth, value: rec.text)
+            .animation(GlowMotion.swap, value: rec.text)
         if tippen {
             TextField("Übung, Sätze, Gewicht", text: $rec.text, axis: .vertical)
                 .font(.title3)
@@ -291,8 +291,8 @@ struct VoiceLogSheet: View {
                 HStack(spacing: 12) {
                     ExercisePicture(ex: it.ex ?? "")
                     LineRow(title: it.ex != nil ? it.name : "„\(it.said)“", sub: it.ex != nil ? it.text : "Nicht im Katalog gefunden") {
-                        Button { withAnimation(.smooth) { items.removeAll { $0.id == it.id } } } label: {
-                            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                        Button { withAnimation(GlowMotion.swap) { items.removeAll { $0.id == it.id } } } label: {
+                            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(it.name) entfernen")
@@ -348,7 +348,7 @@ struct VoiceLogSheet: View {
             VoiceItem(said: o["said"] as? String ?? "", ex: o["ex"] as? String, name: o["n"] as? String ?? "",
                       text: o["text"] as? String ?? "", raw: o)
         }
-        withAnimation(.smooth) { checked = true; typing = false }
+        withAnimation(GlowMotion.swap) { checked = true; typing = false }
     }
 
     private func save(_ ok: [VoiceItem]) async {

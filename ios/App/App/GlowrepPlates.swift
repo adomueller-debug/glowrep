@@ -101,7 +101,7 @@ struct PlateSheet: View {
                     PageSay(fact: fact, meaning: meaning)
                     VStack(alignment: .leading, spacing: 14) {
                         PlateBar(list: plan.list).frame(height: 134)
-                        Text(plan.list.isEmpty ? "Keine Scheiben" : words).font(.subheadline).foregroundStyle(.secondary)
+                        Text(plan.list.isEmpty ? "Keine Scheiben" : words).font(.subheadline).foregroundStyle(Glow.sub)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .modifier(TileBack())
@@ -121,7 +121,7 @@ struct PlateSheet: View {
                 }
                 .padding(.horizontal, 16).padding(.bottom, 30)
                 .readableWidth()
-                .animation(.snappy, value: kg)
+                .animation(GlowMotion.swap, value: kg)
             }
             .background(Glow.bg.ignoresSafeArea())
             .inlineBar()
@@ -160,8 +160,8 @@ private struct PlateBar: View {
                     ForEach(Array(list.enumerated()), id: \.offset) { _, p in
                         let s: CGSize = Self.size(p)
                         ZStack {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTile.card)
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Glow.ink.opacity(Self.tint(p)))
+                            RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous).fill(HomeTile.card)
+                            RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous).fill(Glow.ink.opacity(Self.tint(p)))
                         }
                         .frame(width: s.width * k, height: s.height)
                     }

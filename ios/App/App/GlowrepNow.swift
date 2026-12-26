@@ -620,15 +620,13 @@ struct NowHome: View {
             WeekReviewSheet(week: week).environmentObject(engine)
         }
         .sheet(isPresented: $why) {
-            NowWhySheet(train: train, state: state).environmentObject(engine)
-                .presentationDetents([.medium, .large])
+            NowWhySheet(train: train, state: state).environmentObject(engine)   // Höhe bestimmt das Blatt selbst
                 .presentationDragIndicator(.visible)
         }
         .modifier(TourSheetHost(hint: $tourPlan) { await train.load(engine, force: true); await week.load(engine) })
         .background {
             Color.clear.sheet(isPresented: $adjust) {
                 NowAdjustSheet(train: train, week: week, start: startTraining).environmentObject(engine)
-                    .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -672,7 +670,7 @@ struct NowHome: View {
             AccountOfferHost(quiet: answersFirst(m) || nightAsk || m.night || (train.started != nil && train.finished == nil)).padding(.top, 18)
             tiles(m).padding(.top, 22)
         }
-        .animation(.smooth(duration: 0.45), value: m.kind)
+        .animation(GlowMotion.card, value: m.kind)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: minHeight, alignment: .top)
         // Für Uhr und Widgets bereitlegen (App Group): Stufe + nächstes Training
@@ -848,7 +846,7 @@ struct NowHome: View {
             }
             .padding(.top, 10)
             if let meta {
-                Text(meta).font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
+                Text(meta).font(.subheadline).foregroundStyle(Glow.sub).padding(.top, 12)
             }
             if !m.chips.isEmpty {
                 HStack(spacing: 8) {
@@ -894,7 +892,7 @@ struct NowHome: View {
                 HStack(spacing: 0) {
                     ForEach(Array(m.links.enumerated()), id: \.offset) { i, l in
                         Button {
-                            withAnimation(.smooth) {
+                            withAnimation(GlowMotion.swap) {
                                 if let s = m.sport {
                                     state.ack(NowEngine.sportID(s))
                                 } else if m.step == .mini { startTraining()
@@ -916,7 +914,7 @@ struct NowHome: View {
                         } label: {
                             // Tippfläche im Label: außen dran reagierte nur der Text (KI-Tester 2026-12-24)
                             Text(l).font(.subheadline.weight(.semibold))
-                                .foregroundStyle(i == 0 && m.kind != .sleepAsk && m.kind != .sport ? Glow.ink : Color.secondary)
+                                .foregroundStyle(i == 0 && m.kind != .sleepAsk && m.kind != .sport ? Glow.ink : Glow.sub)
                                 .fixedSize()
                                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                         }
@@ -927,7 +925,7 @@ struct NowHome: View {
             if let s = m.secondary {
                 quiet(s) { if case .studio? = studio.ask { studio.answerYes() } else { studio.remember() } }
             } else if m.kind == .gym {
-                quiet("Nicht im Studio", .secondary) { studio.leave() }
+                quiet("Nicht im Studio", Glow.sub) { studio.leave() }
             }
             // Widersprechen, wenn das Leben dazwischenkommt
             let fresh: Bool = train.started == nil && train.finished == nil
@@ -958,7 +956,7 @@ struct NowHome: View {
         case .place:
             studio.answerYes()
         case .sleepAsk:
-            withAnimation(.snappy) { nightAsk = true }
+            withAnimation(GlowMotion.swap) { nightAsk = true }
         case .sportAsk:
             guard let s = sports.newcomer else { return }
             Task {
@@ -1015,7 +1013,7 @@ struct NowHome: View {
         var d = UserDefaults.standard.dictionary(forKey: NowState.walksKey) as? [String: String] ?? [:]
         d[String(Int(w.start.timeIntervalSince1970))] = c
         UserDefaults.standard.set(d, forKey: NowState.walksKey)
-        withAnimation(.smooth) { state.ack(NowEngine.walkID(w)) }
+        withAnimation(GlowMotion.swap) { state.ack(NowEngine.walkID(w)) }
     }
 }
 
@@ -1031,14 +1029,14 @@ struct NowSentence: View {
         var a = AttributedString(lead)
         a.foregroundColor = Color.primary
         var b = AttributedString(rest.isEmpty ? "" : " " + rest)
-        b.foregroundColor = Color.secondary
+        b.foregroundColor = Glow.sub
         return Text(a + b)
             .font(.system(size: size, weight: .semibold))
             .tracking(-0.4)
             .lineSpacing(1)
             .fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
-            .animation(.smooth, value: lead + rest)
+            .animation(GlowMotion.swap, value: lead + rest)
             .opacity(on ? 1 : 0)
             .blur(radius: on ? 0 : 8)
             .offset(y: on ? 0 : 10)
@@ -1092,8 +1090,7 @@ struct NowPrimaryStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 54)
             .fixedSize(horizontal: false, vertical: true)   // nach frame, sonst wird der Knopf gestaucht; umbrechen statt „…“ bei großer Schrift
             .background(Glow.ink, in: RoundedRectangle(cornerRadius: 27, style: .continuous))   // einzeilig eine Kapsel, mehrzeilig bleibt der Text in der Form
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+            .modifier(GlowPress(on: configuration.isPressed))
     }
 }
 
@@ -1167,10 +1164,10 @@ struct NowRewardView: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(NowState.num(value)).scaledFont(size: 42, weight: .semibold)
                     .monospacedDigit().contentTransition(.numericText(value: value))
-                Text(b.unit).font(.body).foregroundStyle(.secondary)
+                Text(b.unit).font(.body).foregroundStyle(Glow.sub)
             }
             .fixedSize()
-            Text("\(b.name), neuer Rekord").font(.subheadline).foregroundStyle(.secondary)
+            Text("\(b.name), neuer Rekord").font(.subheadline).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
             bar(b).padding(.top, 16)
         }
@@ -1201,7 +1198,7 @@ struct NowRewardView: View {
                 Spacer(minLength: 8)
                 Text("+\(NowState.num(b.delta))\u{00A0}\(b.unit)").fontWeight(.semibold).foregroundStyle(.primary).fixedSize()
             }
-            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            .font(.footnote).foregroundStyle(Glow.sub).monospacedDigit()
         }
     }
 

@@ -245,7 +245,7 @@ struct LiveWorkout: View {
                         if let st = data.model?.start {
                             Text(st, style: .timer).font(.headline).monospacedDigit()
                         }
-                        Text(data.model?.title ?? "Training").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(data.model?.title ?? "Training").font(.caption).foregroundStyle(Glow.sub).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -291,10 +291,11 @@ struct LiveWorkout: View {
                 Text((data.model?.any ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
             }
         }
-        .overlay { padLayer }
+        // Bestwert im Training: Die Karte in der Wurzel läge hinter diesem Blatt
+        .overlay { ZStack { padLayer; CeleView() } }
         .overlay(alignment: .top) { WatchDetectBanner() }
         // Hinweise (z. B. „Bitte erst die Wiederholungen eintragen“) auch im Live-Blatt zeigen: die Hauptansicht liegt dahinter (KI-Tester 2026-12-23)
-        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(.snappy, value: engine.toast) }
+        .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(drag.active || pad != nil)
         // Übungsseite, Auswahl beim Hinzufügen/Tauschen: als Sheet über dem Dialog
@@ -318,7 +319,7 @@ struct LiveWorkout: View {
         return lay {
             VStack(alignment: .leading, spacing: 0) {
                 RestLeft(node: t).scaledFont(size: 24, weight: .semibold).fixedSize()
-                Text("Pause vorbei").font(.footnote).foregroundStyle(.secondary).fixedSize()
+                Text("Pause vorbei").font(.footnote).foregroundStyle(Glow.sub).fixedSize()
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             RestButtons(node: t)
@@ -327,11 +328,11 @@ struct LiveWorkout: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .glassCard(cornerRadius: 28)
+        .glassCard(cornerRadius: HomeTile.radius)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         .frame(maxWidth: 640)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
     }
 
@@ -420,7 +421,7 @@ struct LiveWorkout: View {
         try? await Task.sleep(for: .milliseconds(500))   // erst danach weiß das Modell, welche Übung als Nächstes dran ist
         guard !Task.isCancelled, let it = data.model?.current, it.kind == "ex",
               let f = FactStore.shared.pause(it.ex, name: it.name) else { return }
-        withAnimation(.smooth(duration: 0.35)) { restFact = f }
+        withAnimation(GlowMotion.card) { restFact = f }
     }
 
     private var restEnd: Double { engine.timer?.num("end") ?? 0 }
@@ -449,14 +450,14 @@ struct LiveWorkout: View {
         let v = it.rows[j].values
         let t = PadTarget(key: "\(it.id):\(j)", index: it.index, row: j, title: "\(it.name), Satz \(j + 1) von \(it.rows.count)",
                           fields: it.fields, values: it.fields.indices.map { v.indices.contains($0) ? v[$0] : "" }, last: it.lastValues, inc: it.inc, start: k)
-        withAnimation(.snappy(duration: 0.25)) { pad = t }
+        withAnimation(GlowMotion.swap) { pad = t }
     }
 
     private func closePad(_ t: PadTarget, _ values: [Int: String], done: Bool) {
         var js = values.sorted { $0.key < $1.key }.map { "GW.val(\(t.index),\(t.row),\($0.key),\(jsString($0.value)));" }.joined()
         if done { js += "GW.tick(\(t.index),\(t.row));"; ticks += 1 }
         if !js.isEmpty { act(js) }
-        withAnimation(.snappy(duration: 0.25)) { pad = nil }
+        withAnimation(GlowMotion.swap) { pad = nil }
     }
 
     private var padLayer: some View {
@@ -488,14 +489,20 @@ struct LiveWorkout: View {
             ForEach((calm ? nil : m.current).map { [$0] } ?? []) { it in
                 stage(it, m)
                     .background(Glow.bg)
-                    .transition(.workoutCard(reduceMotion: reduceMotion))
+                    .transition(.workoutCard(reduceMotion: reduceMotion, fly: leaves(it)))
                     .zIndex(Double(-m.card))
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.55), value: m.card)
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.4), value: calm)
+        .animation(GlowMotion.card, value: m.card)
+        .animation(GlowMotion.swap, value: calm)
         .task(id: restEnd) { await watchRest() }
         .task(id: restEnd > 0) { await showFact() }
+    }
+
+    // Nur wenn die Übung danach wirklich vorbei ist (letzter Satz, Supersatz, Aufwärmen), fliegt die Karte weg.
+    // Zwischen zwei Sätzen blendet sie ruhig um. SwiftUI nimmt den Übergang vom letzten Zeichnen, deshalb steht das vorher fest.
+    private func leaves(_ it: LWItem) -> Bool {
+        it.kind != "ex" || it.group != nil || it.rows.filter { !$0.done }.count <= 1
     }
 
     // iPhone SE und große Schrift: niedrigere Figur, sonst liegen Wiederholungen und „+“ unter dem Rand (KI-Tester 2026-12-24)
@@ -512,11 +519,11 @@ struct LiveWorkout: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: it.kind == "ex" || small ? stageHeight : 236)
                     .background(HomeTile.tray)
-                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 if it.kind != "ex" {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.name).font(.headline)
-                        if !it.sub.isEmpty { Text(it.sub).font(.subheadline).foregroundStyle(.secondary) }
+                        if !it.sub.isEmpty { Text(it.sub).font(.subheadline).foregroundStyle(Glow.sub) }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
@@ -575,7 +582,7 @@ struct LiveWorkout: View {
             if it.rows.count > 1 { Button { act("GW.fewer(\(it.index))") } label: { Label("Einen Satz weniger", systemImage: "minus") } }
             if let b = it.bar { Button { plates = PlateTarget(kg: Self.weight(it) ?? b, bar: b) } label: { Label("Hantelscheiben ansehen", systemImage: "circle.circle") } }
             supersetMenu(it, m)
-            Button { withAnimation(.snappy) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
+            Button { withAnimation(GlowMotion.swap) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
                 Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
             }
         }
@@ -690,7 +697,7 @@ struct LiveWorkout: View {
                     HStack(alignment: .firstTextBaseline) {
                         HomeSectionTitle(text: ph == phases.first ? "Als Nächstes" : Self.phaseName(ph))
                         Spacer()
-                        Text(Self.minutes(part.reduce(0) { $0 + $1.sec })).font(.footnote).foregroundStyle(.secondary).padding(.trailing, 6)
+                        Text(Self.minutes(part.reduce(0) { $0 + $1.sec })).font(.footnote).foregroundStyle(Glow.sub).padding(.trailing, 6)
                     }
                     // eine Karte je Teil, darin Zeilen; Supersätze mit kleiner Überschrift
                     let runs = Self.runs(part)
@@ -721,8 +728,8 @@ struct LiveWorkout: View {
 
     private func supersetHead(_ part: [LWItem]) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "link").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text("\(part[0].groupName ?? "Supersatz"), im Wechsel").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Image(systemName: "link").font(.caption.weight(.semibold)).foregroundStyle(Glow.sub).accessibilityHidden(true)
+            Text("\(part[0].groupName ?? "Supersatz"), im Wechsel").font(.footnote.weight(.semibold)).foregroundStyle(Glow.sub)
             Spacer()
             Button { act("GW.unlink([\(part.map { String($0.index) }.joined(separator: ","))])") } label: {
                 Text("Trennen").font(.footnote.weight(.semibold)).foregroundStyle(Glow.ink).tapTall()
@@ -739,7 +746,7 @@ struct LiveWorkout: View {
                 thumb(it, side: 54)
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.snappy) { act("GW.focus('\(it.kind)',\(it.index))") }
+                    withAnimation(GlowMotion.swap) { act("GW.focus('\(it.kind)',\(it.index))") }
                 } label: {
                     NameValueRow(name: it.name, sub: subLine(it), value: Self.kgText(it, it.rows.firstIndex { !$0.done } ?? 0))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -750,7 +757,7 @@ struct LiveWorkout: View {
                 Menu {
                     Button { act("GW.focus('\(it.kind)',\(it.index))") } label: { Label("Jetzt machen", systemImage: "play.fill") }
                     if it.kind == "ex" {
-                        Button { withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } } } label: {
+                        Button { withAnimation(GlowMotion.swap) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } } } label: {
                             Label(expanded ? "Sätze ausblenden" : "Sätze vorab eintragen", systemImage: "list.number")
                         }
                     }
@@ -759,7 +766,7 @@ struct LiveWorkout: View {
                     Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                    Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(Glow.sub)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Aktionen für \(it.name)")
@@ -780,7 +787,7 @@ struct LiveWorkout: View {
         if it.phase == "t", !others.isEmpty {
             Menu {
                 ForEach(others) { o in
-                    Button(o.name) { withAnimation(.snappy) { act("GW.link(\(o.index),\(it.index))") } }
+                    Button(o.name) { withAnimation(GlowMotion.swap) { act("GW.link(\(o.index),\(it.index))") } }
                 }
             } label: { Label("Supersatz mit …", systemImage: "link") }
         }
@@ -807,12 +814,12 @@ struct LiveWorkout: View {
         let list = m.finished
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Button { withAnimation(.snappy) { showDone.toggle() } } label: {
+                Button { withAnimation(GlowMotion.swap) { showDone.toggle() } } label: {
                     HStack {
                         Text("Erledigt").font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                        Text("\(list.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                        Text("\(list.count)").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).monospacedDigit()
                         Spacer()
-                        Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub)
                             .rotationEffect(.degrees(showDone ? 0 : -90))
                     }
                     .padding(.horizontal, 6)
@@ -834,11 +841,11 @@ struct LiveWorkout: View {
                 Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Glow.ink).frame(width: 24).accessibilityHidden(true)
                 Button {
                     guard it.kind == "ex" else { return }
-                    withAnimation(.snappy) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } }
+                    withAnimation(GlowMotion.swap) { if expanded { opened.remove(it.id) } else { opened.insert(it.id) } }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.name).font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        Text(doneLine(it)).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(doneLine(it)).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -848,7 +855,7 @@ struct LiveWorkout: View {
                 .accessibilityRemoveTraits(it.kind == "ex" ? [] : .isButton)
                 if it.kind == "warm" {
                     Button { act("GW.warm(\(it.index))") } label: {
-                        Image(systemName: "arrow.uturn.backward").symbolA11y("arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(width: 36, height: 36)
+                        Image(systemName: "arrow.uturn.backward").symbolA11y("arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Wieder öffnen")
@@ -905,7 +912,7 @@ struct LiveWorkout: View {
                 ForEach(Array(it.fields.enumerated()), id: \.offset) { _, f in Text(f).frame(maxWidth: .infinity) }
                 Image(systemName: "checkmark").symbolA11y("checkmark").frame(width: 40)
             }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
             ForEach(Array(it.rows.enumerated()), id: \.offset) { j, r in
                 HStack(spacing: 8) {
                     SetKindMenu(label: r.lab, first: j == 0) { k in act("GW.setKind(\(j),'\(k)',\(it.index))") } tile: {
@@ -922,9 +929,9 @@ struct LiveWorkout: View {
                     } label: {
                         Image(systemName: "checkmark").symbolA11y("checkmark").font(.headline)
                             .frame(width: 40, height: 38)
-                            .foregroundStyle(r.done ? Glow.onInk : Color.secondary)
+                            .foregroundStyle(r.done ? Glow.onInk : Glow.sub)
                             .background(r.done ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(r.done ? "Haken entfernen" : "Satz abhaken")
@@ -932,7 +939,7 @@ struct LiveWorkout: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .swipeReveal([
                     SwipeAction(label: "Löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
-                ], cornerRadius: 10)
+                ], cornerRadius: HomeTile.small)
             }
             HStack(spacing: 10) {
                 Button { act("GW.add(\(it.index))") } label: {
@@ -959,13 +966,16 @@ struct LiveWorkout: View {
     }
 
     private func remove(_ it: LWItem) {
-        withAnimation(.snappy) { _ = opened.remove(it.id) }
+        withAnimation(GlowMotion.swap) { _ = opened.remove(it.id) }
         act("GW.rm('\(it.kind)',\(it.index))")
     }
 
     private func act(_ js: String) {
-        engine.js("(function(){try{\(js);}catch(e){}})()")
-        data.schedule(engine, delay: 60_000_000)
+        // Sofort neu lesen: WebKit rechnet der Reihe nach, die Antwort enthält diese Änderung also schon.
+        // Beim Abhaken vorher die Seite melden lassen, sonst käme die Pause einen Moment nach der nächsten Karte.
+        let push: String = js.contains("GW.tick") || js.contains("GW.warm(") ? "try{glowrepNative.ui.now()}catch(e){}" : ""
+        engine.js("(function(){try{\(js);}catch(e){}\(push)})()")
+        Task { await data.load(engine) }
     }
 }
 
@@ -1025,8 +1035,8 @@ struct StepTile: View {
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .fixedSize(horizontal: false, vertical: true)      // sonst schrumpft die Zahl bei großer Schrift unter die Einheit
                         .contentTransition(.numericText())
-                        .animation(.snappy(duration: 0.18), value: value)
-                    Text(unit).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
+                        .animation(GlowMotion.press, value: value)
+                    Text(unit).font(.footnote).foregroundStyle(Glow.sub).lineLimit(1).minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)      // schrumpft sonst, weil die Zahl die Höhe behält
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
@@ -1051,7 +1061,7 @@ struct StepTile: View {
                 .foregroundStyle(Glow.ink)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlowPressStyle(scale: 0.92))
         .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(dir < 0 ? "Weniger \(unit)" : "Mehr \(unit)")
     }
@@ -1092,7 +1102,7 @@ struct NameValueRow: View {
     private var texts: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-            Text(sub).font(.footnote).foregroundStyle(.secondary)
+            Text(sub).font(.footnote).foregroundStyle(Glow.sub)
         }
         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
@@ -1126,7 +1136,7 @@ struct ProgressCheck: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(full ? "Erledigt" : total > 1 ? "\(done) von \(total) Sätzen, nächsten Satz abhaken" : "Abhaken")
-        .animation(.snappy, value: done)
+        .animation(GlowMotion.swap, value: done)
     }
 }
 
@@ -1151,9 +1161,9 @@ struct SetCell: View {
             .keyboardType(.decimalPad)
             .multilineTextAlignment(.center)
             .font(.body.weight(.semibold).monospacedDigit())
-            .foregroundStyle(done ? Color.primary : Color.secondary)
+            .foregroundStyle(done ? Color.primary : Glow.sub)
             .frame(maxWidth: .infinity, minHeight: 38)
-            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
             .focused($focused)
             .onAppear { text = value }
             .onChange(of: value) { _, v in if !focused { text = v } }
@@ -1190,12 +1200,12 @@ struct PainCheck: View {
                 ValueText(value: "\(value)", unit: "von 10", size: 56)
                 HStack(spacing: 4) {
                     ForEach(0...10, id: \.self) { i in
-                        Button { withAnimation(.snappy) { value = i } } label: {
+                        Button { withAnimation(GlowMotion.swap) { value = i } } label: {
                             VStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 4, style: .continuous).fill(i <= value ? Glow.ink : HomeTile.track)
                                     .frame(height: 10 + CGFloat(i) * 3)
                                 Text("\(i)").font(.footnote.weight(value == i ? .bold : .regular)).monospacedDigit()
-                                    .foregroundStyle(value == i ? Color.primary : Color.secondary).fixedSize()
+                                    .foregroundStyle(value == i ? Color.primary : Glow.sub).fixedSize()
                             }
                             .frame(maxWidth: .infinity, minHeight: 64, alignment: .bottom)
                             .contentShape(Rectangle())
@@ -1254,7 +1264,7 @@ struct EffortPicker: View {
                 VStack(spacing: 8) { ForEach(Self.steps, id: \.0) { choice($0) } }
             }
             Text(value == 0 ? "Damit rechnet celado deine Belastung genauer." : "Gespeichert, deine Belastung ist jetzt genauer.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Glow.sub).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 14)
@@ -1276,7 +1286,7 @@ struct EffortPicker: View {
     }
 
     private func pick(_ v: Int) {
-        withAnimation(.snappy) { value = v }
+        withAnimation(GlowMotion.swap) { value = v }
         engine.js("(function(){var s=S.sessions[\(jsString(sid))];if(s){s.rpe=\(v);persist('session',\(jsString(sid)));}})()")
         CoachRPE.set(day, v)
         GlowrepCoach.shared.recompute()
@@ -1295,7 +1305,7 @@ struct SwipeAction {
 
 struct SwipeReveal: ViewModifier {
     let actions: [SwipeAction]
-    var cornerRadius: CGFloat = 18
+    var cornerRadius: CGFloat = HomeTile.inner
     @State private var offset: CGFloat = 0
     @State private var open = false
     @State private var tracking: Bool?
@@ -1342,7 +1352,8 @@ struct SwipeReveal: ViewModifier {
         if tracking == nil { tracking = abs(dx) > abs(dy) * 1.2 }
         guard tracking == true else { return }
         let base: CGFloat = open ? -total : 0
-        offset = min(0, max(-total - 60, base + dx))
+        let x: CGFloat = base + dx
+        offset = x < -total ? -total - GlowMotion.rubber(-total - x, limit: 90) : min(0, x)
     }
 
     private func swipeEnded(_ dx: CGFloat, _ predicted: CGFloat, _ total: CGFloat) {
@@ -1356,14 +1367,17 @@ struct SwipeReveal: ViewModifier {
             last.run()
             return
         }
-        withAnimation(.snappy) {
-            open = end < -total / 2
-            offset = open ? -total : 0
+        let opens: Bool = end < -total / 2
+        let goal: CGFloat = opens ? -total : 0
+        // HSwipe schätzt 0,25 s voraus: daraus wieder das Tempo des Fingers
+        withAnimation(GlowMotion.release(from: offset, to: goal, velocity: (predicted - dx) * 4)) {
+            open = opens
+            offset = goal
         }
     }
 
     private func close() {
-        withAnimation(.snappy) { open = false; offset = 0 }
+        withAnimation(GlowMotion.swap) { open = false; offset = 0 }
     }
 }
 
@@ -1371,7 +1385,7 @@ struct SwipeReveal: ViewModifier {
 // Seit iOS 18 hält eine SwiftUI-DragGesture/LongPress-Geste auf einer Zeile in einer ScrollView das Scrollen fest,
 // sobald der Finger auf dieser Zeile startet (bekanntes Problem, Apple-Forum 760035). Ab iOS 18 laufen die Gesten
 // deshalb als UIKit-Erkenner: der waagerechte Wisch beginnt nur bei klar waagerechter Bewegung, das Halten-und-Ziehen
-// erst nach 0,6 s ohne Bewegung. Senkrecht gehört der Finger sofort der ScrollView. iOS 17 behält die alten Gesten.
+// erst nach 0,45 s ohne Bewegung. Senkrecht gehört der Finger sofort der ScrollView. iOS 17 behält die alten Gesten.
 
 /// Waagerechtes Wischen. changed(dx, dy), ended(dx, vorhergesagtes dx)
 struct HSwipe: ViewModifier {
@@ -1439,7 +1453,7 @@ struct HPanRecognizer: UIGestureRecognizerRepresentable {
 /// Halten, dann ziehen. Punkte in globalen Koordinaten; ended(true) = losgelassen, ended(false) = abgebrochen
 @available(iOS 18, *)
 struct HoldDragRecognizer: UIGestureRecognizerRepresentable {
-    var duration: Double = 0.6
+    var duration: Double = 0.45
     let began: (CGPoint) -> Void
     let changed: (CGPoint) -> Void
     let ended: (Bool) -> Void
@@ -1464,7 +1478,7 @@ struct HoldDragRecognizer: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    func swipeReveal(_ actions: [SwipeAction], cornerRadius: CGFloat = 18) -> some View {
+    func swipeReveal(_ actions: [SwipeAction], cornerRadius: CGFloat = HomeTile.inner) -> some View {
         modifier(SwipeReveal(actions: actions, cornerRadius: cornerRadius))
     }
 }
@@ -1564,13 +1578,13 @@ struct VariantPicker: View {
                 }
                 .padding(16)
                 Text("Der Wechsel gilt für heute. Übungen aus deinem Plan kannst du danach dauerhaft ändern.")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 24)
+                    .font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 20).padding(.bottom, 24)
             }
             .background(Glow.bg.ignoresSafeArea())
             .navigationTitle(node.str("label") ?? "Variante")
             .inlineBar()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
+                SheetClose { dismiss() }
             }
         }
         .presentationDetents([.medium, .large])
@@ -1623,10 +1637,10 @@ struct InfoLine: View {
 
     private func row(_ sf: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 22)
+            Image(systemName: sf).symbolA11y(sf).font(.body.weight(.semibold)).foregroundStyle(Glow.sub).frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
-                Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(text).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1663,7 +1677,7 @@ struct WatchDetectBanner: View {
                             .font(.subheadline.weight(.semibold))
                         Text(Self.detail(it))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Glow.sub)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
@@ -1693,7 +1707,7 @@ struct WatchDetectBanner: View {
                 }
             }
             .padding(14)
-            .glassCard(cornerRadius: 24)
+            .glassCard(cornerRadius: HomeTile.radius)
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .transition(.move(edge: .top).combined(with: .opacity))
@@ -1733,7 +1747,7 @@ private struct DetectCountdown: View {
                     .frame(height: 4)
                     Text("Wird in \(Int(left.rounded(.up))) s eingetragen")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Glow.sub)
                         .monospacedDigit()
                 }
             }
@@ -1741,7 +1755,7 @@ private struct DetectCountdown: View {
         } else {
             Text("Wird auf der Uhr gerade geändert")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Glow.sub)
         }
     }
 }
