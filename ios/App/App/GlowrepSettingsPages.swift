@@ -839,6 +839,13 @@ struct ProfileEditor: View {
         return "Für \(Self.fmt(to))\u{00A0}kg in diesem Zeitraum wären etwa \(Self.fmt(need))\u{00A0}kg pro Woche nötig. Dein Tempo bringt etwa \(Self.fmt(pace))\u{00A0}kg."
     }
 
+    // Muskelaufbau mit niedrigerem Zielgewicht: nachfragen statt still beides stehen lassen (Test neuer Nutzer 2026-12-26)
+    private var mixHint: String? {
+        guard goal == "muscle", let now = Self.num(weight), let to = Self.num(goalWeight), to < now - 0.4 else { return nil }
+        let name: String = (opts["goal"] ?? []).first { $0.first == "recomp" }?.last ?? "Fett verlieren und Muskeln aufbauen"
+        return "Dein Zielgewicht liegt unter deinem Gewicht. Dazu passt das Ziel „\(name)“."
+    }
+
     @ViewBuilder private var goals: some View {
         LineCard {
             PickRow(title: "Ziel", symbol: "target", pick: $goal, options: opts["goal"] ?? [])
@@ -858,6 +865,7 @@ struct ProfileEditor: View {
             }
         }
         if let paceHint, goal == "fat" || goal == "recomp" { NoteTile(title: "Das passt noch nicht zusammen", text: paceHint) }
+        if let mixHint { NoteTile(title: "Willst du auch Fett verlieren?", text: mixHint) }
     }
 
     static func num(_ s: String) -> Double? { Double(s.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) }
