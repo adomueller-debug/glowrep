@@ -7773,6 +7773,11 @@ window.GW_SPORTS = {
     const old = sportStart(), sp = {}; (keys || []).forEach(k => { if (SPORT_PICK.includes(k)) sp[k] = old[k] || SPORT_NEW(k); });
     sportSave(sp, sportStop(actList(), a => a.sp !== 'andere' && !sp[a.sp])); return true;
   },
+  // „Fußball am Mittwoch und Sonntag, Ski“ (Home am ersten Tag)
+  line() {
+    const and = L => L.length > 1 ? L.slice(0, -1).join(', ') + ' und ' + L[L.length - 1] : L[0] || '';
+    return Object.keys(S.profile.sports || {}).filter(k => SPORT[k]).map(k => { const D = sportDays(k).map(a => a.wd).sort((a, b) => WD_ORDER.indexOf(a) - WD_ORDER.indexOf(b)).map(w => WD[w]); return SPORT[k][1] + (D.length ? ' am ' + and([...new Set(D)]) : ''); }).join(', ');
+  },
   add(k) { if (!SPORT_PICK.includes(k)) return false; const sp = sportStart(); sp[k] = sp[k] || SPORT_NEW(k); sportSave(sp); return true; },
   remove(k) { const sp = sportStart(); delete sp[k]; sportSave(sp, sportStop(actList(), a => a.sp === k)); return true; },
   day(k, wd) {

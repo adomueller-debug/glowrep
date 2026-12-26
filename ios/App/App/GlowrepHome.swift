@@ -199,7 +199,7 @@ struct HomeScreen: View {
                     // Supplemente stehen als Zeile unter den Kacheln und werden dort abgehakt (Jonas 2026-12-15: keine doppelte Karte)
                     if !coach.available {
                         HomeCard { Text("Apple Health gibt es auf diesem Gerät nicht.").foregroundStyle(.secondary) }
-                    } else if coach.today == nil && !coach.loading && !primerLater {
+                    } else if coach.today == nil && !coach.loading && !primerLater && (train.trained || !train.loaded) {
                         HealthPrimer()
                     }
                 }
@@ -294,7 +294,7 @@ struct HomeScreen: View {
                     DateChevron(text: dateLine, font: .headline, tint: .primary) { calendar = true }.fixedSize()
                     DateChevron(text: dateShort, font: .headline, tint: .primary) { calendar = true }.fixedSize()
                 }
-                if let sub = train.phase?.active == true ? train.phase?.badge : now.weekLine {
+                if let sub = train.phase?.active == true ? train.phase?.badge : train.dayOne ? "Dein erster Tag" : now.weekLine {
                     Text(sub).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -441,6 +441,9 @@ final class HomeTraining: ObservableObject {
     // „Ganzkörper“ statt „Ganzkörper ohne Geräte“ (Jonas 2026-12-25)
     var name: String? { title.map { $0.replacingOccurrences(of: " ohne Geräte", with: "") + (adj == 4 ? ", kurz" : "") } }
     @Published var mini = false         // „Nur 10 Minuten“ geht heute (GlowrepMini.swift)
+    @Published var dayOne = false       // heute beginnt der Plan, noch kein Training gemacht
+    @Published var sportLine = ""       // „Fußball am Mittwoch und Sonntag“ für den ersten Tag
+    @Published var loaded = false
     @Published var trained = false      // schon einmal trainiert: erst danach fragt Home nach dem Studio
     var part: HomeTodayInfo.Picture { HomeSculpture.pick(muscles).training(gear: gear) }
     func picture(_ sex: String) -> String {
@@ -473,7 +476,7 @@ final class HomeTraining: ObservableObject {
             started:s&&s.started||0,finished:s&&s.finished||0,adj:da?da.lvl:null,
             next:tD?{key:tk,title:dayName(tk,td),time:(window.calT&&calT('k:'+tk))||((twd===0||twd===6)?c.we:c.wk)}:null,
             yoga:!d&&k==='Y'?{done:Object.values(S.sessions).some(function(x){return x&&x.date===cd&&x.yoga;})}:null,
-            trained:trSessions('2000-01-01',cd).length>0,nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
+            trained:trSessions('2000-01-01',cd).length>0,dayOne:planFrom()===cd,sportLine:GW_SPORTS.line(),nextActs:(!tD&&tk==='Y'?['Yoga']:[]).concat(actsFor(td).map(actName)),
             acts:actsFor(cd).map(function(a){return {n:actName(a),sp:a.sp,min:+a.min||60,int:+a.int||1,done:actDone(cd,a.id),t:calT('a:'+a.id)};})});
         }catch(e){return '';}})()
         """
@@ -506,6 +509,9 @@ final class HomeTraining: ObservableObject {
         adj = (o["adj"] as? NSNumber)?.intValue
         mini = o["mini"] as? Bool ?? false
         trained = o["trained"] as? Bool ?? false
+        dayOne = !trained && (o["dayOne"] as? Bool ?? false)
+        sportLine = o["sportLine"] as? String ?? ""
+        loaded = true
         minutes = (o["min"] as? NSNumber)?.intValue
         let raw = (o["mus"] as? [String: NSNumber] ?? [:]).mapValues(\.doubleValue)
         var groups: [String: Double] = [:]
