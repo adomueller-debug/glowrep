@@ -630,7 +630,9 @@ struct WeekReviewSheet: View {
     @ObservedObject var week: HomeWeek
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
+    @ObservedObject private var sport = SportStore.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var trained: Bool { week.cur.t > 0 }
     private var full: Bool { trained && week.cur.t >= week.perWeek }
@@ -654,6 +656,18 @@ struct WeekReviewSheet: View {
         return most ? "\(n) und so viel bewegt wie seit vier Wochen nicht." : "\(n)."
     }
 
+    // Über dem Fächer: Die Zahl der Trainings steht schon auf dem Glas
+    private var fanMeaning: String {
+        guard trained else { return meaning }
+        return most ? "So viel bewegt wie seit vier Wochen nicht." : full ? "Alles Geplante ist geschafft." : "\(CountWord.of(week.cur.t, start: true)) von \(CountWord.of(max(week.perWeek, week.cur.t))) Trainings."
+    }
+
+    // Sport der Woche aus Apple Health, ohne Spaziergänge und abgewählte Sportarten
+    private var sessions: [SportSession] {
+        let end: String = CoachMath.addDays(week.reviewWeek, 6)
+        return sport.recent.filter { $0.day >= week.reviewWeek && $0.day <= end && $0.minutes >= 10 && $0.name != "Gehen" && SportPrefs.shared.on($0.sport) }
+    }
+
     // Schlaf der Rückblick-Woche, Montag bis Sonntag
     private var nights: [DayBars.Bar] {
         let by = Dictionary((coach.today?.sleep.long ?? []).map { ($0.day, Double($0.value)) }, uniquingKeysWith: { _, b in b })
@@ -673,8 +687,17 @@ struct WeekReviewSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    if !span.isEmpty { Text(span).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                    PageSay(fact: fact, meaning: meaning)
+                    if typeSize >= .xxxLarge {
+                        if !span.isEmpty { Text(span).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        PageSay(fact: fact, meaning: meaning)
+                    } else {
+                        FanSay(fact: fact, meaning: fanMeaning)
+                        WeekFan(week: week, span: span, sessions: sessions, raw: coach.raw)
+                            .padding(.horizontal, -16)      // bis an den Rand
+                    }
+                    Button("Nächste Woche ansehen", action: ahead).buttonStyle(NowPrimaryStyle())
+                    ShareLink(item: shareText) { Text("Teilen") }.buttonStyle(PlainLinkStyle())
+                        .accessibilityLabel("Rückblick teilen").padding(.bottom, 14)
                     if week.cur.v > 0 { moved }
                     HomeTileRow { trainings; weight }
                     HomeTileRow { best; sleep }
@@ -684,16 +707,19 @@ struct WeekReviewSheet: View {
                 .padding(.horizontal, 16).padding(.bottom, 30)
                 .readableWidth()
             }
-            .background(Glow.bg.ignoresSafeArea())
-            .calmBar()
-            .toolbar {
-                SheetClose { dismiss() }
-                ToolbarItem(placement: .confirmationAction) {
-                    ShareLink(item: shareText) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Rückblick teilen")
-                }
-            }
+            .fanSheet()
+            .inlineBar()
+            .toolbar { SheetClose { dismiss() } }
+            .task { await sport.load() }
         }
         .presentationDetents([.large])
+    }
+
+    // Sonntags liegt die nächste Woche noch vor uns, montags ist es schon die laufende
+    private func ahead() {
+        PlanFocus.shared.openWeek = CoachMath.addDays(week.reviewWeek, 7) == FitAgeModel.monday(Date()) ? 0 : 1
+        dismiss()
+        engine.show("setup")
     }
 
     // Nur Trainings, keine Gesundheitswerte
@@ -770,5 +796,179 @@ struct WeekReviewSheet: View {
                 DayBars(bars: nights, on: nights.last(where: { $0.value != nil })?.id, color: ScoreTile.color(.sleep), height: 60, top: 100)
             }
         }
+    }
+}
+
+// Fächer des Wochenrückblicks: die sieben Tage auf Glas, darum die Werte der Woche. Ohne Wert fehlt die Kachel.
+private struct WeekFan: View {
+    @ObservedObject var week: HomeWeek
+    let span: String
+    let sessions: [SportSession]
+    let raw: CoachRaw?
+
+    private static let spots: [FanPlace: (x: CGFloat, y: CGFloat, tilt: Double)] = [
+        .topLeft: (-122, -150, -8), .top: (4, -168, 3), .topRight: (128, -132, 8), .left: (-130, -14, -6), .right: (138, 10, 7),
+        .bottomLeft: (-108, 136, -6), .bottom: (28, 162, 4), .bottomRight: (140, 130, 9),
+    ]
+
+    var body: some View {
+        FanStage(front: glass, items: items, spots: Self.spots, center: CGPoint(x: -4, y: -4), label: label)
+    }
+
+    private var days: [String] { (0..<7).map { CoachMath.addDays(week.reviewWeek, $0) } }
+    private var nights: [CoachNight?] { days.map { raw?.nights[$0] } }
+
+    private var items: [FanItem] {
+        var out: [FanItem] = []
+        if week.cur.v > 0 { out.append(volume) }
+        if let s = sleep { out.append(s) }
+        for (i, s) in SportSum.of(sessions).prefix(2).enumerated() { out.append(sport(i, s)) }
+        if let t = week.top { out.append(record(t)) }
+        if let d = week.kgDelta, let now = week.kgs.last { out.append(weight(now, d)) }
+        if let a = FitAgeModel.value(week: week.reviewWeek) { out.append(age(a)) }
+        if let b = bed { out.append(b) }
+        if out.count < 6, week.cur.s > 0 { out.append(sets) }
+        return out
+    }
+
+    private var volume: FanItem {
+        let v = VolumeText.parts(week.cur.v)
+        let text: String = "\(v.0)\u{00A0}\(v.1)"
+        let view = FanText(value: text, lines: ["bewegt"], size: 22)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottomTrailing) { FanForm(name: "geraet_bank", width: 84, deep: true).offset(x: -4, y: -4) }
+        return FanItem(id: 1, look: .deep, home: .topLeft, w: 116, h: 114, key: text, view: AnyView(view))
+    }
+
+    private var sleep: FanItem? {
+        let v: [Double?] = nights.map { $0?.asleep }
+        let got: [Double] = v.compactMap { $0 }
+        guard got.count >= 2 else { return nil }
+        let mean: Int = Int((got.reduce(0, +) / Double(got.count)).rounded())
+        let text: String = String(format: "%d:%02d", mean / 60, mean % 60) + "\u{00A0}h"
+        let view = VStack(alignment: .leading, spacing: 10) {
+            FanText(value: text, lines: ["Schlaf im Schnitt"])
+            FanBars(values: v).padding(.horizontal, 12)
+        }
+        return FanItem(id: 2, look: .white, home: .top, w: 122, h: 108, key: text + "\(got.count)", view: AnyView(view))
+    }
+
+    private func sport(_ i: Int, _ s: SportSum) -> FanItem {
+        let key: String = sessions.first { $0.name == s.id }?.sport ?? "andere"
+        let t = SportMath.time(s.minutes)
+        let sub: String = s.meters >= 1000 ? "\(SportMath.km(s.meters))\u{00A0}km" : "\(t.0)\u{00A0}\(t.1)"
+        let name: String = HomeTodayInfo.image(key)
+        let view = FanText(value: s.id, lines: [sub], size: 15)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) { FanForm(name: name, width: 84, fps: 11).offset(y: -4) }
+        return FanItem(id: 3 + i, look: i == 0 ? .warm : .blue, home: i == 0 ? .topRight : .left, w: 108, h: 124, key: s.id + sub, view: AnyView(view))
+    }
+
+    private func record(_ t: (String, Double, String)) -> FanItem {
+        let v: String = "+\(ProfileEditor.fmt(t.1))\u{00A0}\(t.2)"
+        let name: String = SummaryFan.short(t.0)
+        return FanItem(id: 5, look: .warm, home: .right, w: 118, h: 100, key: v + name, view: AnyView(FanText(value: v, lines: [name, "Rekord"], trailing: true)))
+    }
+
+    private func weight(_ now: Double, _ d: Double) -> FanItem {
+        let v: String = "\(NowState.num(now))\u{00A0}kg"
+        let sub: String = abs(d) < 0.05 ? "Gleich geblieben" : "\(NowState.num(abs(d)))\u{00A0}kg \(d < 0 ? "weniger" : "mehr")"
+        let view = VStack(alignment: .leading, spacing: 8) {
+            FanText(value: v, lines: [sub])
+            MiniLine(values: week.kgs, color: FanTone.line).frame(height: 30).padding(.horizontal, 12)
+        }
+        return FanItem(id: 6, look: .white, home: .bottomLeft, w: 126, h: 102, key: v + sub, view: AnyView(view))
+    }
+
+    private func age(_ a: Int) -> FanItem {
+        let view = FanText(value: "\(a)", lines: ["Fitnessalter"])
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottomTrailing) {
+                Image(HomeSculpture.schulter.image(MuscleFigure.female ? "w" : "m")).resizable().scaledToFit().frame(width: 60, height: 62).padding(.trailing, 8).padding(.bottom, 4)
+            }
+        return FanItem(id: 7, look: .blue, home: .bottom, w: 112, h: 122, key: "\(a)", view: AnyView(view))
+    }
+
+    // Mittlere Zeit im Bett ab 3 Nächten, ohne Schlaf am Tag. Gerechnet ab Mittag, damit 23:30 und 0:30 zusammenpassen
+    private var bed: FanItem? {
+        let m: [Int] = nights.compactMap { n in
+            guard let n, n.bed > .distantPast, !n.byDay else { return nil }
+            let c = Calendar.current.dateComponents([.hour, .minute], from: n.bed)
+            return ((c.hour ?? 0) * 60 + (c.minute ?? 0) + 720) % 1440
+        }
+        guard m.count >= 3 else { return nil }
+        let mean: Int = (m.reduce(0, +) / m.count + 720) % 1440
+        let text: String = String(format: "%d:%02d", mean / 60, mean % 60)
+        let view = FanText(value: text, lines: ["Im Schnitt ins Bett"], size: 18)
+            .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 10)
+            .overlay(alignment: .top) { FanForm(name: "nacht", width: 56, fps: 8, deep: true).offset(y: 6) }
+        return FanItem(id: 8, look: .deep, home: .bottomRight, w: 104, h: 122, key: text, view: AnyView(view))
+    }
+
+    private var sets: FanItem {
+        let v: String = "\(week.cur.s)\u{00A0}\(week.cur.s == 1 ? "Satz" : "Sätze")"
+        let view = FanText(value: v, lines: ["geschafft"])
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) { FanForm(name: "geraet_kurzhanteln", width: 76, fps: 9).offset(y: -2) }
+        return FanItem(id: 9, look: .blue, home: .bottom, w: 112, h: 118, key: v, view: AnyView(view))
+    }
+
+    private var title: String {
+        let t: Int = week.cur.t
+        return t > week.perWeek ? "\(t)\u{00A0}\(t == 1 ? "Training" : "Trainings")" : "\(t) von \(week.perWeek) \(week.perWeek == 1 ? "Training" : "Trainings")"
+    }
+
+    private var marks: [WeekFanDays.Day] {
+        let moved: Set<String> = Set(sessions.map(\.day))
+        return days.enumerated().map { i, d in
+            let act: Bool = moved.contains(d) || (i < week.acts.count && week.acts[i])
+            return WeekFanDays.Day(id: i, train: i < week.dots.count && week.dots[i], sport: act)
+        }
+    }
+
+    private var glass: FanItem {
+        let m: [WeekFanDays.Day] = marks
+        let view = VStack(alignment: .leading, spacing: 0) {
+            Text(span).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(title).font(.system(size: 22, weight: .semibold)).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 6)
+            WeekFanDays(days: m)
+        }
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 14)
+        return FanItem(id: 0, look: .glass, home: .top, w: 226, h: 150, key: span + title + m.map { "\($0.train)\($0.sport)" }.joined(), view: AnyView(view))
+    }
+
+    private var label: String {
+        let s: String = SportSum.line(sessions)
+        return "\(span): \(title)" + (s.isEmpty ? "" : ", dazu \(s)") + "."
+    }
+}
+
+// Hoch und dunkel = Training, kurz und orange = Sport, beides = orange unten im dunklen Balken, leer = frei
+private struct WeekFanDays: View {
+    struct Day: Identifiable { let id: Int; let train: Bool; let sport: Bool }
+    let days: [Day]
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var up = false
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(days) { d in
+                VStack(spacing: 4) {
+                    ZStack(alignment: .bottom) {
+                        Capsule().fill(FanTone.faint)
+                        Group {
+                            if d.train { Capsule().fill(FanTone.line).frame(height: 38) }
+                            if d.sport { Capsule().fill(FanTone.sport).frame(height: d.train ? 14 : 26).padding(d.train ? 3 : 0) }
+                        }
+                        .scaleEffect(y: up || still ? 1 : 0, anchor: .bottom)
+                        .animation(still ? nil : .smooth(duration: 0.5).delay(0.9 + Double(d.id) * 0.1), value: up)
+                    }
+                    .frame(width: 20, height: 38)
+                    Text(["M", "D", "M", "D", "F", "S", "S"][min(d.id, 6)]).font(.system(size: 12)).fixedSize()
+                }
+                if d.id < 6 { Spacer(minLength: 0) }
+            }
+        }
+        .onAppear { up = true }
     }
 }

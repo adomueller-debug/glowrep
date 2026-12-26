@@ -983,6 +983,7 @@ final class HomeWeek: ObservableObject {
     @Published var topEx = ""                                  // Übung des größten Sprungs, für ihr Bild
     @Published var vols: [Double] = []                         // bewegtes Gewicht: drei Wochen davor und die Rückblick-Woche
     @Published var dots: [Bool] = []                           // Rückblick-Woche: an welchen Tagen trainiert wurde
+    @Published var acts: [Bool] = []                           // Rückblick-Woche: Tage mit abgehaktem Sport
     @Published var kgs: [Double] = []                          // Körpergewicht der letzten vier Wochen
     @Published var kgDelta: Double?                            // letzte Messung der Woche gegen die letzte davor
     @Published var avg4: (t: Double, s: Double, v: Double)?   // Schnitt der 4 Wochen vor der Rückblick-Woche
@@ -998,7 +999,7 @@ final class HomeWeek: ObservableObject {
           var a4=rangeStats(addDays(rw,-28),rw),n4=sessionsSorted().some(function(x){return x[1].date<addDays(rw,-21);});
           return {wd:wd,wk:wk,c:c||null,reha:rehaOn(),groin:hasGroin(),bw:bwNow(),rw:rw,hid:hid,label:weekLabel(rw),
             cur:[cur.trainings,cur.sets,cur.vol],prev:[prev.trainings,prev.sets,prev.vol],pw:perWeek(),st:streak(),
-            vols:[-21,-14,-7,0].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+7)).vol;}),dots:[0,1,2,3,4,5,6].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+1)).trainings>0;}),
+            vols:[-21,-14,-7,0].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+7)).vol;}),dots:[0,1,2,3,4,5,6].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+1)).trainings>0;}),acts:[0,1,2,3,4,5,6].map(function(x){return actAny(addDays(rw,x));}),
             bws:(S.profile.bw||[]).filter(function(b){return b.d<addDays(rw,7)&&b.d>=addDays(rw,-28);}).sort(function(a,b){return a.d<b.d?-1:1;}).map(function(b){return [b.d>=rw?1:0,b.kg];}),
             a4:n4?[a4.trainings/4,a4.sets/4,a4.vol/4]:null,days:weekPlanDays(),need:weekNeed(wk),pause:(function(){var p=GW_PHASE.state();return p&&p.rest?{from:p.from,why:p.kind}:null;})(),
             top:top?[EX[top.ex].n,top.d,top.t==='iso'?'s':top.t==='bw'?'Wdh.':'kg',top.ex]:null};})()
@@ -1028,6 +1029,7 @@ final class HomeWeek: ObservableObject {
         topEx = ((o["top"] as? [Any])?.last as? String) ?? ""
         vols = (o["vols"] as? [Any] ?? []).compactMap { n($0) }
         dots = o["dots"] as? [Bool] ?? []
+        acts = o["acts"] as? [Bool] ?? []
         let marks: [(Bool, Double)] = (o["bws"] as? [[Any]] ?? []).compactMap { a in a.count == 2 ? n(a[1]).map { ((n(a[0]) ?? 0) == 1, $0) } : nil }
         kgs = marks.map { $0.1 }
         if let b = marks.last(where: { $0.0 }), let a = marks.last(where: { !$0.0 }) { kgDelta = b.1 - a.1 } else { kgDelta = nil }

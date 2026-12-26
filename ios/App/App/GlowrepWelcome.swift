@@ -27,7 +27,7 @@ struct WelcomeScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background { WelcomeGround() }
+        .background { FanGround() }
     }
 
     private func words(low: Bool) -> some View {
@@ -76,54 +76,17 @@ private struct WelcomeLinkStyle: ButtonStyle {
     }
 }
 
-// MARK: - Farben
-
-private enum WelcomeTone {
-    static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(UIColor { rgb($0.userInterfaceStyle == .dark ? dark : light) })
-    }
-    private static func rgb(_ h: UInt32) -> UIColor {
-        UIColor(red: CGFloat((h >> 16) & 255) / 255, green: CGFloat((h >> 8) & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1)
-    }
-    static let line = pair(0x33506F, 0xC3D5EA)
-    static let faint = pair(0xDCE5F0, 0x3A4C62)
-    static let soft = pair(0x8FB0D6, 0x6F90B8)
-    static let sport = pair(0xF0A77F, 0xE79A72)
-}
-
-private struct WelcomeGround: View {
-    var body: some View {
-        let sky: [Color] = [WelcomeTone.pair(0xD3E1F1, 0x16222F), WelcomeTone.pair(0xE9EEF5, 0x101820), WelcomeTone.pair(0xF1F3F7, 0x0B0F14)]
-        GeometryReader { g in
-            let w: CGFloat = g.size.width, h: CGFloat = g.size.height
-            ZStack {
-                LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom)
-                blob(WelcomeTone.pair(0x8FB3DF, 0x2F4E74), 420).position(x: w * 0.14, y: h * 0.33)
-                blob(WelcomeTone.pair(0x6E93C2, 0x27415F), 380).position(x: w * 0.96, y: h * 0.45)
-                blob(WelcomeTone.pair(0xF6D2BA, 0x4A382E), 320).position(x: w * 0.62, y: h * 0.14)
-            }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-    // Weicher Verlauf statt Weichzeichner: sieht gleich aus und kostet beim Schweben nichts
-    private func blob(_ c: Color, _ size: CGFloat) -> some View {
-        Circle().fill(RadialGradient(colors: [c.opacity(0.95), c.opacity(0.5), c.opacity(0)], center: .center, startRadius: 0, endRadius: size / 2))
-            .frame(width: size, height: size)
-    }
-}
-
 // MARK: - Fächer
 
 // x, y = Mitte der Kachel, z = Tiefe (Schweben und Mitziehen), tilt = Neigung, order = Reihenfolge beim Auffächern
 private struct WelcomeTile: Identifiable {
     enum Kind: Int { case yoga, ball, moon, ski, sleep, rest, run, bike, week, weight, today }
-    enum Look { case white, blue, deep, warm, glass }
     let kind: Kind
-    let look: Look
+    let look: FanLook
     let x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat
     let tilt: Double, z: Double, order: Double
     var id: Int { kind.rawValue }
+    var spot: FanSpot { FanSpot(x: x, y: y, tilt: tilt, z: z, order: order, seed: id, front: kind == .today) }
 
     static let all: [WelcomeTile] = [
         WelcomeTile(kind: .yoga, look: .blue, x: -34, y: -186, w: 108, h: 92, tilt: -6, z: 0.5, order: 2),
@@ -140,36 +103,6 @@ private struct WelcomeTile: Identifiable {
     ]
 }
 
-private struct WelcomePose {
-    var x: CGFloat = 0, y: CGFloat = 0, turn: Double = 0, scale: CGFloat = 1, alpha: Double = 1
-
-    init(_ k: WelcomeTile, t: Double, pull: CGSize, still: Bool) {
-        if still { x = k.x; y = k.y; turn = k.tilt; return }
-        let front: Bool = k.kind == .today
-        let phase: Double = Double(k.id) * 1.7
-        let start: Double = front ? 0.05 : 0.35 + k.order * 0.09 + phase.truncatingRemainder(dividingBy: 1) * 0.06
-        let p: Double = Self.spring(t - start)
-        let fly: Double = Self.ease((t - 1.2) / 1.6)          // Schweben blendet sich erst nach dem Auffächern ein
-        let sway: Double = sin(t * 0.42) * 7 * Self.ease((t - 1.5) / 2)
-        let a: Double = t * (0.75 + 0.13 * phase.truncatingRemainder(dividingBy: 1.3)) + phase
-        let dx: Double = (Double(pull.width) + sway) * k.z + cos(a * 0.8) * 3.5 * fly
-        let dy: Double = Double(pull.height) * k.z + sin(a) * (4 + 1.8 * k.z) * fly
-        let baseY: Double = front ? Double(k.y) + (1 - p) * 40 : Double(k.y) * p - 18 * (1 - p)
-        x = CGFloat(Double(k.x) * p + dx)
-        y = CGFloat(baseY + dy)
-        turn = k.tilt * p + sin(a * 0.7) * 1.3 * fly - (front ? 0 : (1 - p) * k.tilt * 2)
-        scale = CGFloat(front ? 0.7 + 0.3 * p : 0.45 + 0.55 * p)
-        alpha = front ? Self.ease(t / 0.35) : Self.ease((t - 0.3 - k.order * 0.09) / 0.25)
-    }
-
-    static func ease(_ v: Double) -> Double { let t: Double = min(1, max(0, v)); return 1 - pow(1 - t, 3) }
-    private static func spring(_ t: Double) -> Double {
-        guard t > 0 else { return 0 }
-        let wave: Double = cos(6.4 * t) + 0.55 * sin(6.4 * t)
-        return 1 - exp(-5.2 * t) * wave
-    }
-}
-
 struct WelcomeFan: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var start = Date()
@@ -184,7 +117,7 @@ struct WelcomeFan: View {
                     ForEach(WelcomeTile.all) { k in
                         WelcomeCard(tile: k, start: start, still: still)
                             .equatable()
-                            .modifier(WelcomeFloat(pose: WelcomePose(k, t: t, pull: pull, still: still)))
+                            .modifier(FanFloat(pose: FanPose(k.spot, t: t, pull: pull, still: still)))
                     }
                 }
                 .scaleEffect(fit)
@@ -209,17 +142,6 @@ struct WelcomeFan: View {
     }
 }
 
-private struct WelcomeFloat: ViewModifier {
-    let pose: WelcomePose
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(pose.scale)
-            .rotationEffect(.degrees(pose.turn))
-            .offset(x: pose.x, y: pose.y)
-            .opacity(pose.alpha)
-    }
-}
-
 // MARK: - Kacheln
 
 // Equatable: Beim Schweben ändert sich nur die Lage, der Inhalt wird nicht bei jedem Bild neu gerechnet
@@ -232,37 +154,7 @@ private struct WelcomeCard: View, Equatable {
     static func == (a: WelcomeCard, b: WelcomeCard) -> Bool { a.tile.id == b.tile.id && a.start == b.start && a.still == b.still }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: tile.look == .glass ? 30 : 22, style: .continuous)
-        content
-            .frame(width: tile.w, height: tile.h, alignment: .topLeading)
-            .foregroundStyle(tile.look == .deep ? Color.white : Color.primary)
-            .clipShape(shape)
-            .background { ground(shape) }
-    }
-
-    @ViewBuilder private func ground(_ shape: RoundedRectangle) -> some View {
-        let dark: Bool = scheme == .dark
-        let shade: Color = dark ? Color.black.opacity(0.45) : Color(red: 0.12, green: 0.2, blue: 0.34).opacity(tile.look == .glass ? 0.28 : 0.17)
-        let edge: Color = Color.white.opacity(dark ? 0.14 : (tile.look == .deep ? 0.3 : 0.9))
-        if tile.look == .glass {
-            let sheen: [Color] = dark ? [Color.white.opacity(0.16), Color.white.opacity(0.05)] : [Color.white.opacity(0.62), Color.white.opacity(0.3)]
-            shape.fill(.ultraThinMaterial)
-                .overlay { shape.fill(LinearGradient(colors: sheen, startPoint: .topLeading, endPoint: .bottomTrailing)) }
-                .overlay { shape.strokeBorder(edge, lineWidth: 1) }
-                .background { shape.fill(shade).blur(radius: 24).offset(y: 20).padding(10) }
-        } else {
-            shape.fill(LinearGradient(colors: fill, startPoint: .topLeading, endPoint: .bottomTrailing).shadow(.drop(color: shade, radius: 14, y: 12)))
-                .overlay { shape.strokeBorder(LinearGradient(colors: [edge, edge.opacity(0)], startPoint: .top, endPoint: .center), lineWidth: 1) }
-        }
-    }
-
-    private var fill: [Color] {
-        switch tile.look {
-        case .deep: return [WelcomeTone.pair(0x4A6D98, 0x45658C), WelcomeTone.pair(0x24405F, 0x223B57)]
-        case .warm: return [WelcomeTone.pair(0xFCE6D8, 0x7A5341), WelcomeTone.pair(0xF4C6AA, 0x573A2C)]
-        case .blue: return [WelcomeTone.pair(0xE4F0FD, 0x34506F), WelcomeTone.pair(0xAECBEC, 0x23384F)]
-        default: return [WelcomeTone.pair(0xFDFDFE, 0x2A3747), WelcomeTone.pair(0xF6F8FB, 0x212C39)]
-        }
+        content.modifier(FanPlate(look: tile.look, width: tile.w, height: tile.h))
     }
 
     @ViewBuilder private var content: some View {
@@ -311,7 +203,7 @@ private struct WelcomeCard: View, Equatable {
     // Auf dunklen Kacheln die helle Fassung der Form, auf hellen die schieferblaue
     private func form(_ name: String, _ width: CGFloat, _ fps: Double) -> some View {
         let light: Bool = tile.look == .deep || scheme == .dark
-        return WelcomeSprite(name: name + (light ? "_hell" : "_dunkel"), fps: fps, still: still).frame(width: width, height: width * 0.9)
+        return FanSprite(name: name + (light ? "_hell" : "_dunkel"), fps: fps, still: still).frame(width: width, height: width * 0.9)
     }
 }
 
@@ -335,7 +227,7 @@ private struct WelcomeBars: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 2.2) {
             ForEach(Array(Self.v.enumerated()), id: \.offset) { i, b in
-                Capsule().fill(b > 0.8 ? WelcomeTone.line : WelcomeTone.soft)
+                Capsule().fill(b > 0.8 ? FanTone.line : FanTone.soft)
                     .frame(width: 4, height: up || still ? 36 * b : 4)
                     .animation(.smooth(duration: 0.6).delay(0.9 + Double(i) * 0.05), value: up)
             }
@@ -354,9 +246,9 @@ private struct WelcomeRest: View {
             let gone: Int = max(0, Int(line.date.timeIntervalSince(start).rounded()))
             let left: Int = still ? 72 : 90 - (gone + 12) % 90
             ZStack {
-                Circle().stroke(WelcomeTone.faint, lineWidth: 7)
+                Circle().stroke(FanTone.faint, lineWidth: 7)
                 Circle().trim(from: 0, to: full || still ? CGFloat(left) / 90 : 0)
-                    .stroke(WelcomeTone.line, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    .stroke(FanTone.line, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(still ? nil : .linear(duration: 1), value: left)
                 VStack(spacing: 0) {
@@ -382,9 +274,9 @@ private struct WelcomeWeek: View {
             ForEach(Array(Self.days.enumerated()), id: \.offset) { i, d in
                 VStack(spacing: 3) {
                     ZStack(alignment: .bottom) {
-                        Capsule().fill(WelcomeTone.faint)
+                        Capsule().fill(FanTone.faint)
                         if d.1 > 0 {
-                            Capsule().fill(d.1 == 1 ? WelcomeTone.line : WelcomeTone.sport)
+                            Capsule().fill(d.1 == 1 ? FanTone.line : FanTone.sport)
                                 .frame(height: d.1 == 1 ? 27 : 19)
                                 .scaleEffect(y: up || still ? 1 : 0, anchor: .bottom)
                                 .animation(.smooth(duration: 0.5).delay(1.1 + Double(i) * 0.12), value: up)
@@ -404,10 +296,10 @@ private struct WelcomeCurve: View {
     @State private var p: CGFloat = 0
     var body: some View {
         WelcomeLine().trim(from: 0, to: still ? 1 : p)
-            .stroke(WelcomeTone.line, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            .stroke(FanTone.line, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             .frame(width: 96, height: 28)
             .overlay(alignment: .topLeading) {
-                Circle().fill(WelcomeTone.line).frame(width: 11, height: 11)
+                Circle().fill(FanTone.line).frame(width: 11, height: 11)
                     .offset(x: 90.5, y: 18.5)
                     .opacity(still || p == 1 ? 1 : 0)
                     .animation(.smooth(duration: 0.3).delay(2.5), value: p)
@@ -425,64 +317,5 @@ private struct WelcomeLine: Shape {
             if i == 0 { line.move(to: at) } else { line.addLine(to: at) }
         }
         return line
-    }
-}
-
-// MARK: - Bewegte Form mit durchsichtigem Grund
-
-// Bilderbogen aus HomeDreh/start: 8 Spalten, 5 Zeilen. Die Videos in HomeDreh haben einen festen Grund und passen deshalb nicht auf Glas.
-// Core Animation schaltet die Bilder selbst weiter, SwiftUI rechnet dafür nichts.
-private struct WelcomeSprite: UIViewRepresentable {
-    let name: String
-    let fps: Double
-    let still: Bool
-    func makeUIView(context: Context) -> WelcomeSpriteView { WelcomeSpriteView() }
-    func updateUIView(_ view: WelcomeSpriteView, context: Context) { view.show(name, fps: fps, still: still) }
-}
-
-private final class WelcomeSpriteView: UIView {
-    private var key = ""
-    private var turn: CAKeyframeAnimation?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        layer.contentsGravity = .resize
-        layer.contentsRect = Self.cell(0)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) wird nicht benutzt") }
-
-    private static func cell(_ i: Int) -> CGRect { CGRect(x: CGFloat(i % 8) / 8, y: CGFloat(i / 8) / 5, width: 1 / 8, height: 1 / 5) }
-
-    func show(_ name: String, fps: Double, still: Bool) {
-        let next: String = "\(name)|\(still)"
-        guard next != key else { return }
-        key = next
-        if still { turn = nil } else {
-            let a = CAKeyframeAnimation(keyPath: "contentsRect")
-            a.values = (0..<40).map { NSValue(cgRect: Self.cell($0)) }
-            a.calculationMode = .discrete
-            a.duration = 40 / fps
-            a.repeatCount = .infinity
-            a.isRemovedOnCompletion = false   // läuft nach dem Zurückkommen in die App weiter
-            turn = a
-        }
-        play()
-        guard let url = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "HomeDreh/start") else { return }
-        Task { [weak self] in
-            let sheet: UIImage? = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }.value
-            guard let self, self.key == next else { return }
-            self.layer.contents = sheet?.cgImage
-        }
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        play()
-    }
-
-    private func play() {
-        layer.removeAnimation(forKey: "turn")
-        if window != nil, let turn { layer.add(turn, forKey: "turn") }
     }
 }

@@ -1,8 +1,9 @@
 import HealthKit
 import SwiftUI
 
-// MARK: - Nach dem Training (Jonas 2026-12-25, Entwurf C „Großes Bild“)
-// Oben das Bild des Trainings mit den drei Hauptwerten, darunter die Übungen zum Wischen, Muskeln und Werte.
+// MARK: - Nach dem Training (Jonas 2026-12-26, schwebender Fächer wie auf dem Startbildschirm)
+// Oben fliegen die Übungen um das bewegte Gewicht ein, darunter Anstrengung, Werte, Übungen zum Wischen, Muskeln.
+// Sehr große Schrift: statt des Fächers das große Bild des Trainings.
 // Die Daten kommen aus woPage() und openWorkout() in index.html. Dieselbe Seite zeigt auch ältere Trainings.
 
 struct SummaryPage: View {
@@ -14,6 +15,8 @@ struct SummaryPage: View {
     var body: some View {
         // Knopf statt NavigationLink: In einer Listenzeile stellt iOS sonst einen Pfeil daneben und die Kachel wird schmaler
         NodeList(nodes: rest, eyebrow: nil, showModeSwitch: false, head: AnyView(SummaryHead(node: node) { score = .strain }))
+            .scrollContentBackground(.hidden)
+            .fanSheet()
             .navigationDestination(item: $score) { k in
                 ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
             }
@@ -24,24 +27,31 @@ struct SummaryHead: View {
     let node: UINode
     let openStrain: () -> Void
     @ObservedObject private var coach = GlowrepCoach.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let s: (String, String) = say
         let recs: [UINode] = node.list("recs")
+        let big: Bool = typeSize >= .xxxLarge
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(node.str("whenL") ?? node.str("when") ?? "").font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 6)
+            if big {
+                when
                 PageSay(fact: s.0, meaning: s.1)
+                SummaryHero(node: node, picture: true)
+            } else {
+                FanSay(fact: s.0, meaning: s.1)
+                SummaryFan(node: node)
             }
-            SummaryHero(node: node)
-            if !recs.isEmpty { records(recs) }
-            SummaryExercises(list: node.list("exs"))
-            SummaryTiles(node: node, coach: coach, openStrain: openStrain)
             if let sid = node.str("sid"), let day = node.str("date") {
                 EffortPicker(sid: sid, day: day, initial: node.num("rpe").map { Int($0) })
             }
+            if !big {
+                when
+                SummaryHero(node: node, picture: false)
+            }
+            if !recs.isEmpty { records(recs) }
+            SummaryExercises(list: node.list("exs"))
+            SummaryTiles(node: node, coach: coach, openStrain: openStrain)
             if let p = node.num("pain") {
                 NoteTile(title: "Schmerz \(Int(p)) von 10", text: p <= 2 ? "Unauffällig. Beim nächsten Mal darfst du steigern."
                          : p <= 4 ? "Halte beim nächsten Mal das Gewicht." : "Nimm beim nächsten Mal 20 bis 30 Prozent weniger und sprich mit deiner Physio.")
@@ -53,19 +63,32 @@ struct SummaryHead: View {
         .padding(.top, 6)
     }
 
-    // „Zwei Bestleistungen. Und 0,6 t mehr bewegt als beim letzten Mal.“ / „Geschafft. Brust, Bauch und Po haben heute gearbeitet.“
+    private var when: some View {
+        Text(node.str("whenL") ?? node.str("when") ?? "").font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 6)
+    }
+
+    // „Push geschafft. 16 Sätze und eine Bestleistung.“ Der Vergleich zum letzten Mal steht auf der Glas-Karte, bei großer Schrift hier
     private var say: (String, String) {
         let n: Int = node.list("recs").count
         let fresh: Bool = node.bool("fresh")
-        let best: String = n == 1 ? "Eine Bestleistung" : "\(CountWord.of(n, start: true)) Bestleistungen"
-        let fact: String = fresh ? (n > 0 ? best + "." : "Geschafft.") : (node.str("day") ?? "Training") + "."
+        let day: String = node.str("day") ?? "Training"
+        let fact: String = fresh ? day + " geschafft." : day + "."
+        let count: Int = Int(node.num("sets") ?? 0)
+        if typeSize < .xxxLarge, count > 0 {
+            let sets: String = "\(count)\u{00A0}\(count == 1 ? "Satz" : "Sätze")"
+            if n > 0 { return (fact, "\(sets) und \(n == 1 ? "eine Bestleistung" : "\(CountWord.of(n)) Bestleistungen").") }
+            let two: [String] = Array(SummaryMuscles.names(node).main.prefix(2))
+            return (fact, two.isEmpty ? sets + "." : "\(sets) für \(MuscleRecoveryData.list(two)).")
+        }
         let now: Double = node.num("vol") ?? 0
         let before: Double = node.node("cmp")?.num("vol") ?? node.num("pvol") ?? 0
         if now > 0, before > 0 {
             let d: Double = now - before
             if abs(d) < max(20, before * 0.01) { return (fact, "So viel bewegt wie beim letzten Mal.") }
             let v = VolumeText.parts(abs(d))
-            return (fact, "\(fresh && n > 0 && d > 0 ? "Und " : "")\(v.0)\u{00A0}\(v.1) \(d > 0 ? "mehr" : "weniger") bewegt als beim letzten Mal.")
+            return (fact, "\(v.0)\u{00A0}\(v.1) \(d > 0 ? "mehr" : "weniger") bewegt als beim letzten Mal.")
         }
         let main: [String] = Array(SummaryMuscles.names(node).main.prefix(3))
         guard !main.isEmpty else {
@@ -92,10 +115,184 @@ struct SummaryHead: View {
     }
 }
 
-// MARK: - Großes Bild mit Dauer, Sätzen und Puls
+// MARK: - Fächer: bewegtes Gewicht auf Glas, darum Übungen, Bestleistung und Puls
+
+struct SummaryFan: View {
+    let node: UINode
+
+    private static let spots: [FanPlace: (x: CGFloat, y: CGFloat, tilt: Double)] = [
+        .topLeft: (-126, -140, -9), .top: (-6, -158, 3), .topRight: (120, -136, 9), .right: (139, 18, 7),
+        .bottomLeft: (-128, 128, -7), .bottom: (0, 164, 3), .bottomRight: (128, 146, 7),
+    ]
+
+    var body: some View {
+        FanStage(front: glass, items: items, spots: Self.spots, center: CGPoint(x: -24, y: 4), label: label)
+    }
+
+    private var exs: [UINode] { node.list("exs") }
+    private var vol: Double { node.num("vol") ?? 0 }
+    private var before: Double { node.node("cmp")?.num("vol") ?? node.num("pvol") ?? 0 }
+    private var sets: Int { Int(node.num("sets") ?? 0) }
+
+    // Höchstens sieben Kacheln: erst Bestleistung und Puls, dann die Übungen, bei wenigen Übungen dazu Kalorien und Sätze
+    private var items: [FanItem] {
+        var values: [FanItem] = []
+        if let r = node.list("recs").first { values.append(record(r)) }
+        if let hr = node.num("hr"), hr >= 40 { values.append(pulse(Int(hr.rounded()))) }
+        if let k = node.num("kcal"), k >= 20, values.count < 2 || exs.count < 4 { values.append(kcal(Int(k.rounded()))) }
+        let work: [Double] = (node.raw["setv"] as? [NSNumber] ?? []).map(\.doubleValue)
+        if work.count > 2, values.count < 2 || exs.count < 3 { values.append(perSet(work)) }
+        let cards: [FanItem] = exs.prefix(min(5, 7 - values.count)).enumerated().map { exercise($0.offset, $0.element) }
+        return cards + values
+    }
+
+    private func exercise(_ i: Int, _ e: UINode) -> FanItem {
+        let homes: [FanPlace] = [.topLeft, .top, .topRight, .bottomLeft, .right]
+        let name: String = Self.short(e.str("n") ?? "")
+        let sub: String = Self.load(e)
+        let ex: String = e.str("ex") ?? ""
+        let right: Bool = i == 4                     // liegt halb hinter dem Glas, Text deshalb rechts
+        let view = VStack(spacing: 0) {
+            ExerciseShot(ex: ex).aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(FanTone.pair(0xEEF1F6, 0x222D3A))
+            VStack(alignment: right ? .trailing : .leading, spacing: 1) {
+                Text(name).font(.system(size: 13, weight: .semibold)).tracking(-0.2).lineLimit(3).minimumScaleFactor(0.75)
+                if !sub.isEmpty { Text(sub).font(.system(size: 12)).opacity(0.7).lineLimit(2).minimumScaleFactor(0.8) }
+            }
+            .multilineTextAlignment(right ? .trailing : .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
+            .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 9)
+        }
+        return FanItem(id: 1 + i, look: .white, home: homes[min(i, 4)], w: 118, h: 146, key: "\(ex)|\(name)|\(sub)", view: AnyView(view))
+    }
+
+    private func record(_ r: UINode) -> FanItem {
+        // „+2 kg“, wenn es ein letztes Mal gibt, sonst der neue Wert selbst
+        let up: String = exs.first { $0.str("ex") == r.str("ex") }?.str("up") ?? ""
+        let v: String = (up.isEmpty ? r.str("v") ?? "" : up).replacingOccurrences(of: " ", with: "\u{00A0}")
+        let name: String = Self.short(r.str("n") ?? "")
+        return FanItem(id: 10, look: .warm, home: .bottomRight, w: 126, h: 108, key: v + name,
+                       view: AnyView(FanText(value: v, lines: [name, "Bestleistung"], size: 22)))
+    }
+
+    private func pulse(_ hr: Int) -> FanItem {
+        let view = FanText(value: "\(hr)", lines: ["Puls im Schnitt"], size: 22)
+            .overlay(alignment: .bottomLeading) { FanBeat().stroke(FanTone.line, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)).frame(width: 104, height: 24).offset(x: 12, y: 32) }
+        return FanItem(id: 11, look: .white, home: .bottom, w: 128, h: 98, key: "\(hr)", view: AnyView(view))
+    }
+
+    private func kcal(_ k: Int) -> FanItem {
+        let view = ZStack(alignment: .bottomTrailing) {
+            Image(systemName: "flame.fill").font(.system(size: 44)).foregroundStyle(FanTone.line.opacity(0.85)).padding(.trailing, 12).padding(.bottom, 10)
+            FanText(value: "\(k)\u{00A0}kcal", lines: [node.bool("est") ? "geschätzt" : "verbraucht"]).frame(maxHeight: .infinity, alignment: .top)
+        }
+        return FanItem(id: 12, look: .blue, home: .bottom, w: 112, h: 108, key: "\(k)", view: AnyView(view))
+    }
+
+    private func perSet(_ work: [Double]) -> FanItem {
+        let view = VStack(alignment: .leading, spacing: 10) {
+            FanText(value: "\(sets)\u{00A0}Sätze", lines: ["Gewicht je Satz"])
+            FanBars(values: work.map { Optional($0) }).padding(.horizontal, 12)
+        }
+        return FanItem(id: 13, look: .white, home: .bottomRight, w: 126, h: 106, key: "\(sets)|\(work.count)", view: AnyView(view))
+    }
+
+    // „48 min / 5,6 t / bewegt, 0,3 t mehr“, darunter der Balken gegen das letzte Mal. Ohne Gewichte die Wiederholungen
+    private var glass: FanItem {
+        let min: String = HomeDuration.short(SummaryHero.minutes(node))
+        let w = VolumeText.parts(vol)
+        let reps: Int = Int(node.num("reps") ?? 0)
+        let value: String = vol > 0 ? "\(w.0)\u{00A0}\(w.1)" : reps > 0 ? "\(reps)" : "\(sets)"
+        let sub: String = vol > 0 ? moved : reps > 0 ? (reps == 1 ? "Wiederholung" : "Wiederholungen") : sets == 1 ? "Satz" : "Sätze"
+        let compare: Bool = vol > 0 && before > 0
+        let ticks: [(done: Int, total: Int)] = exs.map { e in
+            let n: Int = Swift.max(1, e.strings("sets").count)
+            return (done: n, total: n)
+        }
+        let view = VStack(alignment: .leading, spacing: 0) {
+            Text(min).font(.system(size: 14)).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 36, weight: .semibold)).tracking(-1).lineLimit(1).minimumScaleFactor(0.7)
+            Text(sub).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 6)
+            if compare { FanCompare(now: vol, before: before) } else { SetTicks(groups: ticks, height: 14) }
+        }
+        .padding(.horizontal, 18).padding(.top, 15).padding(.bottom, 16)
+        return FanItem(id: 0, look: .glass, home: .top, w: 188, h: 140, key: min + value + sub, view: AnyView(view))
+    }
+
+    private var moved: String {
+        guard before > 0 else { return "bewegt" }
+        let d: Double = vol - before
+        if abs(d) < Swift.max(20, before * 0.01) { return "bewegt wie zuletzt" }
+        let v = VolumeText.parts(abs(d))
+        return "bewegt, \(v.0)\u{00A0}\(v.1) \(d > 0 ? "mehr" : "weniger")"
+    }
+
+    private var label: String {
+        let v = VolumeText.parts(vol)
+        let what: String = vol > 0 ? ", \(v.0) \(v.1) \(moved)" : ""
+        let names: String = exs.compactMap { $0.str("n") }.joined(separator: ", ")
+        return "\(HomeDuration.text(SummaryHero.minutes(node)))\(what). Übungen: \(names)."
+    }
+
+    // Name ohne Zusatz in Klammern oder nach dem Komma, der ganze steht auf der Karte darunter
+    static func short(_ n: String) -> String {
+        let a: String = n.components(separatedBy: " (").first ?? n
+        return a.components(separatedBy: ", ").first ?? a
+    }
+
+    // „3 mal 30 kg“, sonst „3 Sätze“
+    private static func load(_ e: UINode) -> String {
+        let n: Int = e.strings("sets").count
+        let kg: String = (e.str("kg") ?? "").replacingOccurrences(of: " kg", with: "\u{00A0}kg")
+        if n == 0 { return kg }
+        if kg.isEmpty { return "\(n)\u{00A0}\(n == 1 ? "Satz" : "Sätze")" }
+        return kg.contains("bis") || n == 1 ? kg : "\(n)\u{00A0}mal \(kg)"
+    }
+}
+
+// Heute gegen das letzte Mal: der längere Balken füllt die Breite, der Strich zeigt das letzte Mal
+private struct FanCompare: View {
+    let now: Double
+    let before: Double
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var grown = false
+    var body: some View {
+        let peak: Double = max(now, before, 1)
+        GeometryReader { g in
+            let mine: CGFloat = g.size.width * CGFloat(now / peak)
+            ZStack(alignment: .leading) {
+                Capsule().fill(FanTone.faint)
+                Capsule().fill(FanTone.soft).frame(width: g.size.width * CGFloat(before / peak))
+                Capsule().fill(FanTone.line).frame(width: grown || still ? mine : 0, height: now < before ? 5 : 9)
+                    .animation(still ? nil : .smooth(duration: 1).delay(0.8), value: grown)
+            }
+        }
+        .frame(height: 9)
+        .onAppear { grown = true }
+    }
+}
+
+// Herzschlag als Zeichen, keine Messkurve
+private struct FanBeat: Shape {
+    func path(in r: CGRect) -> Path {
+        let p: [(CGFloat, CGFloat)] = [(0, 0.6), (0.26, 0.6), (0.34, 0.4), (0.42, 0.6), (0.5, 0.05), (0.58, 1), (0.65, 0.6), (0.76, 0.42), (0.84, 0.6), (1, 0.6)]
+        var line = Path()
+        for (i, q) in p.enumerated() {
+            let at = CGPoint(x: r.minX + r.width * q.0, y: r.minY + r.height * q.1)
+            if i == 0 { line.move(to: at) } else { line.addLine(to: at) }
+        }
+        return line
+    }
+}
+
+// MARK: - Dauer, Sätze und Puls, bei sehr großer Schrift mit dem großen Bild
 
 struct SummaryHero: View {
     let node: UINode
+    let picture: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func minutes(_ n: UINode) -> Int { max(1, Int((n.num("min") ?? 0).rounded())) }
@@ -104,10 +301,12 @@ struct SummaryHero: View {
         let big: Bool = typeSize >= .xxxLarge
         let lay: AnyLayout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         VStack(alignment: .leading, spacing: 0) {
-            HomeTray(picture: FitHead.picture(node))
-                .frame(maxWidth: .infinity).frame(height: 250)
-                .background(HomeTile.tray)
-                .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            if picture {
+                HomeTray(picture: FitHead.picture(node))
+                    .frame(maxWidth: .infinity).frame(height: 250)
+                    .background(HomeTile.tray)
+                    .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius - 6, style: .continuous))
+            }
             lay {
                 ForEach(Array(values.enumerated()), id: \.offset) { i, v in
                     if i > 0, !big { Spacer(minLength: 0) }
@@ -119,7 +318,7 @@ struct SummaryHero: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 10)
+            .padding(.horizontal, 10).padding(.top, picture ? 14 : 8).padding(.bottom, picture ? 10 : 8)
         }
         .modifier(TileBack(inset: 6))
     }
@@ -257,6 +456,8 @@ struct ExerciseShot: View {
     @EnvironmentObject private var engine: GlowrepEngine
     @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
+    // Dieselbe Übung steht im Fächer und auf der Karte darunter
+    @MainActor private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 24; return c }()
 
     var body: some View {
         GeometryReader { g in
@@ -267,12 +468,14 @@ struct ExerciseShot: View {
         .accessibilityHidden(true)
         .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
             guard !ex.isEmpty, engine.ready else { return }
+            let key = "\(ex)|\(scheme == .dark)" as NSString
+            if let c = Self.cache.object(forKey: key) { image = c; return }
             // Hell/Dunkel gewechselt: Die Webseite dahinter stellt ihre Farben erst kurz danach um
             if image != nil { try? await Task.sleep(nanoseconds: 600_000_000) }
             for _ in 0..<6 {
                 let code: String = "window.glowThumb?{u:glowThumb(\(jsString(ex)),480)}:null"
                 let o: [String: Any]? = await engine.json(code) as? [String: Any]
-                if let u = o?["u"] as? String, let img = GlowrepEngine.image(fromDataURL: u) { image = img; return }
+                if let u = o?["u"] as? String, let img = GlowrepEngine.image(fromDataURL: u) { Self.cache.setObject(img, forKey: key); image = img; return }
                 try? await Task.sleep(nanoseconds: 700_000_000)   // das 3D-Modul lädt noch
                 if Task.isCancelled { return }
             }

@@ -2274,6 +2274,7 @@ final class PlanFocus: ObservableObject {
     nonisolated static let shared = PlanFocus()
     @Published var byKey: [String: DayFocus] = [:]
     @Published var emph: [String: [DayFocus]] = [:]
+    @Published var openWeek: Int?                  // Wochenrückblick: Plan soll diese (0) oder nächste (1) Woche zeigen
     @Published var names: [String: String] = [:]   // dayName(k) aus der Web-App: Art des Trainings, ohne A/B/C (Jonas 2026-12-14)
     private var loadedAt = Date.distantPast
     nonisolated init() {}
