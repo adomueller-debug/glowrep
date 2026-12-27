@@ -120,8 +120,15 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Urlaub hat ein Bild je Jahreszeit (`PhaseKind.image`): November bis März oder mit Ski eine Schneelandschaft (`urlaub_winter`), sonst Palme und Meer (`urlaub_sommer`).
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
 - Verschieben empfiehlt nur Tage ohne Training und ohne Sport und meidet den Tag vor einem Sporttag. Sport neben einem Training steht in der Woche als „Dazu …“.
-- Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
-- Bewegungscheck (`GlowrepTech.swift`): Vision liest Gelenkpunkte aus der Frontkamera, kein Video wird gespeichert. Rechnen in `GlowrepTechMath.swift` (nur Foundation, Test: `bash tests/swift/technik.sh`). Kniebeuge von vorn, die anderen zwei von der Seite. Einen runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts da. Es geht los, wenn man 0,8 Sekunden ruhig ganz im Bild steht und die Ansage fertig ist. Fehlt etwas im Bild, sagt und zeigt die App, was. Ansagen sind auch bei Stummschaltung zu hören.
+- Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
+- Form-Check (Jonas 2026-12-27, ersetzt Bewegungscheck und eingetippte Tests), Einstieg auf Plan, im Live-Training unter „Tauschen, Sätze, Anleitung“ und auf der Übungsseite:
+  - Satz prüfen: Frontkamera, Seitenansicht, Video ohne Ton, Wertung je Wiederholung. Geht nur für `FormKind.catalog` (Kniebeuge, Kreuzheben gestreckt, Liegestütz, Schulterdrücken). Rechnen in `GlowrepFormMath.swift` (nur Foundation, Test: `bash tests/swift/form.sh`), Kamera, Stimme und Ablauf in `GlowrepFormCamera.swift`, Seiten in `GlowrepForm.swift`.
+  - Live zählt `FormCounter` mit geglätteten Bildern. Danach holt `FormCamera.fill` ausgelassene Bilder aus dem Video nach und `FormCounter.all` wertet alles neu, dieses Ergebnis gilt.
+  - Es geht los, wenn man 0,8 Sekunden ganz, seitlich und ruhig im Bild steht (`FormGate`). Verdeckt ein Gestell die Füße, hilft „In acht Sekunden starten“.
+  - Sätze und behaltene Videos liegen in Application Support/FormCheck (`FormStore`), nie in `S.profile`. Nicht behaltene Videos werden beim Schließen gelöscht, Reste beim nächsten Start.
+  - Vier Tests (`GlowrepFormTests.swift`): Liegestütze, Kniebeuge, Einbeinstand, Unterarmstütz, ohne Video. Werte weiter in `S.profile.fc` (`c:1` = mit Kamera, `l`/`r` = Standbein).
+  - Fersen, Zehen und runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts als Wertung da.
+  - Stimme: `FormVoice` nimmt die beste geladene deutsche Stimme. Zahlen unterbrechen, Hinweise nie.
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
