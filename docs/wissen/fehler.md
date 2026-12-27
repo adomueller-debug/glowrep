@@ -74,6 +74,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Zahlentastatur ohne Ausweg** (2026-12-25): Zahlenfelder haben keine Eingabetaste. Jede Seite damit braucht „Fertig“ über der Tastatur (`KeyboardDone`).
 - **Zweitknopf im Dunkeln so hell wie der Hauptknopf** (2026-12-25): Farbe `HomeTile.button` nehmen und jede neue Fläche auch dunkel prüfen.
 - **Alte Teile blieben stehen** (157, 181, 201): zwei Trainingssichten, doppelte Karten. Beim Umbau alle Einstiege suchen und das Alte löschen.
+- **Nach dem Ansehen verschwunden** (Jonas 2026-12-27, Wochenrückblick): Die Zeile auf Home blendete sich beim Schließen aus, und Trends fragte denselben Schalter ab, also war er überall weg. Ansehen ist kein Erledigen: Was man nur liest, bleibt für seinen Zeitraum stehen.
 - **Versprochen und gezeigt passten nicht zusammen** (2026-12-25, schneller Start): „je 60 Minuten“, Home zeigte 38. Zahlen immer aus derselben Rechnung holen (`dayDur`), nie die Eingabe wiederholen. Gewähltes nicht noch einmal fragen („Fitnessstudio“, danach „Trainierst du in einem Studio?“).
 
 ## Inhalt und Zahlen

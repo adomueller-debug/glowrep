@@ -627,12 +627,7 @@ struct WeekReviewRow: View {
     @State private var open = false
     var body: some View {
         LineCard { OpenRow(title: "Deine Woche im Rückblick", sub: week.label, symbol: "calendar") { open = true } }
-            .sheet(isPresented: $open, onDismiss: hide) { WeekReviewSheet(week: week).environmentObject(engine) }
-    }
-    // Einmal gelesen reicht für Home, in Trends bleibt der Rückblick
-    private func hide() {
-        engine.js("(function(){try{localStorage.setItem('glowrep.rev',\(jsString(week.reviewWeek)));}catch(e){S.revHidden=\(jsString(week.reviewWeek));}})()")
-        withAnimation(GlowMotion.swap) { week.reviewHidden = true }
+            .sheet(isPresented: $open) { WeekReviewSheet(week: week).environmentObject(engine) }
     }
 }
 

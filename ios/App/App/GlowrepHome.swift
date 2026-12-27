@@ -972,7 +972,6 @@ final class HomeWeek: ObservableObject {
     @Published var groin = false
     @Published var bw: Double?
     @Published var reviewWeek = ""
-    @Published var reviewHidden = true
     @Published var label = ""
     @Published var cur: (t: Int, s: Int, v: Double) = (0, 0, 0)
     @Published var prev: (t: Int, s: Int, v: Double) = (0, 0, 0)
@@ -993,11 +992,10 @@ final class HomeWeek: ObservableObject {
 
     func load(_ engine: GlowrepEngine) async {
         let expr = """
-        (function(){var td=today(),wd=parseISO(td).getDay(),wk=monday(td),c=checkFor(wk),dp=weekPlanDays().filter(function(x){return (x.train||x.yoga||x.act)&&!x.pause;}),rw=wd===0||(dp.length&&dp.every(function(x){return x.done;}))?wk:addDays(wk,-7),hid=false;
-          try{hid=localStorage.getItem('glowrep.rev')===rw;}catch(e){hid=S.revHidden===rw;}
+        (function(){var td=today(),wd=parseISO(td).getDay(),wk=monday(td),c=checkFor(wk),dp=weekPlanDays().filter(function(x){return (x.train||x.yoga||x.act)&&!x.pause;}),rw=wd===0||(dp.length&&dp.every(function(x){return x.done;}))?wk:addDays(wk,-7);
           var cur=rangeStats(rw,addDays(rw,7)),prev=rangeStats(addDays(rw,-7),rw),top=cur.rec.slice().sort(function(a,b){return b.d-a.d;})[0];
           var a4=rangeStats(addDays(rw,-28),rw),n4=sessionsSorted().some(function(x){return x[1].date<addDays(rw,-21);});
-          return {wd:wd,wk:wk,c:c||null,reha:rehaOn(),groin:hasGroin(),bw:bwNow(),rw:rw,hid:hid,label:weekLabel(rw),
+          return {wd:wd,wk:wk,c:c||null,reha:rehaOn(),groin:hasGroin(),bw:bwNow(),rw:rw,label:weekLabel(rw),
             cur:[cur.trainings,cur.sets,cur.vol],prev:[prev.trainings,prev.sets,prev.vol],pw:perWeek(),st:streak(),
             vols:[-21,-14,-7,0].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+7)).vol;}),dots:[0,1,2,3,4,5,6].map(function(x){return rangeStats(addDays(rw,x),addDays(rw,x+1)).trainings>0;}),acts:[0,1,2,3,4,5,6].map(function(x){return actAny(addDays(rw,x));}),
             bws:(S.profile.bw||[]).filter(function(b){return b.d<addDays(rw,7)&&b.d>=addDays(rw,-28);}).sort(function(a,b){return a.d<b.d?-1:1;}).map(function(b){return [b.d>=rw?1:0,b.kg];}),
@@ -1020,7 +1018,6 @@ final class HomeWeek: ObservableObject {
         groin = o["groin"] as? Bool ?? false
         bw = n(o["bw"])
         reviewWeek = o["rw"] as? String ?? ""
-        reviewHidden = o["hid"] as? Bool ?? true
         label = o["label"] as? String ?? ""
         cur = triple(o["cur"]); prev = triple(o["prev"])
         perWeek = Int(n(o["pw"]) ?? 1)
@@ -1052,7 +1049,10 @@ final class HomeWeek: ObservableObject {
     }
 
     var showCheck: Bool { weekday == 0 }
-    var showReview: Bool { (weekday == 0 || weekday == 1) && !reviewHidden && (cur.t > 0 || prev.t > 0) }
+    // Der Rückblick lässt sich beliebig oft öffnen: Ansehen blendet ihn nie aus (Jonas 2026-12-27)
+    var hasReview: Bool { cur.t > 0 || prev.t > 0 }
+    // Home: sonntags, montags und sobald die Woche geschafft ist. Trends zeigt ihn immer
+    var showReview: Bool { hasReview && (weekday == 0 || weekday == 1 || reviewWeek == week) }
 }
 
 struct SundayCheckCard: View {

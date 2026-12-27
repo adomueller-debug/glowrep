@@ -108,7 +108,7 @@ struct TrendsPage: View {
     @StateObject private var data = TrendsPageData()
     @StateObject private var muscles = MuscleRecoveryData()
     @StateObject private var balance = BalanceData()
-    @StateObject private var week = HomeWeek()          // Wochenrückblick (Sonntag und Montag)
+    @StateObject private var week = HomeWeek()          // Wochenrückblick, hier an jedem Tag
     @State private var sport: [SportSession] = []       // Sport aus Apple Health im Zeitraum
     @State private var addWeight = false
     @State private var review = false
@@ -337,7 +337,7 @@ struct TrendsPage: View {
         let rows: [CoachKind] = [.recovery, .strain].filter { !scores($0).isEmpty }
         let vs = VitalsSummary.count()
         return VStack(spacing: 0) {
-            if week.showReview {
+            if week.hasReview {
                 line("Deine Woche im Rückblick", week.label, "calendar") { review = true }
                 Divider()
             }
