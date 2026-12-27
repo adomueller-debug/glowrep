@@ -71,8 +71,7 @@ struct PlanBoard: View {
             PhaseCard(place: .entry, rev: phaseRev) { phaseRev += 1; await reload() }
             plan
             more
-            FormCheckCard()
-            TechCard()
+            FormCard()
         }
         .task(id: "\(engine.app?.str("title") ?? "")|\(engine.dataRev)") { await reload() }
         .onChange(of: rehaOn) { _, v in

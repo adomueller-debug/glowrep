@@ -733,6 +733,7 @@ struct ExerciseProgressDetail: View {
     @State private var poster: UIImage?          // größeres Bild derselben Übung
     @State private var sel: Date?
     @State private var plates: PlateTarget?
+    @State private var film: FormTarget?
 
     private var weighted: Bool { data.type == "w" || data.type == "carry" }
     private var unit: String { data.type == "iso" ? "s" : data.type == "bw" ? "Wdh." : "kg" }
@@ -821,6 +822,15 @@ struct ExerciseProgressDetail: View {
                         }
                     }
                     .modifier(PlateHost(target: $plates))
+                }
+                if FormTarget.can(ex) {
+                    let kg: Double? = data.sessions.last?.sets.compactMap(\.kg).max()
+                    LineCard {
+                        OpenRow(title: "Satz filmen und prüfen", sub: "Wertung je Wiederholung, nur auf dem iPhone", symbol: "video") {
+                            film = FormTarget(ex: ex, name: data.name.isEmpty ? name : data.name, kg: kg)
+                        }
+                    }
+                    .formCheck($film)
                 }
                 if !data.sessions.isEmpty {
                     HomeSectionTitle(text: "Letzte Male")
