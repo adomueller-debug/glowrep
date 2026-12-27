@@ -5438,7 +5438,7 @@ function openWorkout(sid, fresh) {
   if (s.pain != null && !window.GLOWREP_SWIFTUI) { const pc = s.pain <= 2 ? ['good', 'Grün: nächstes Mal steigern erlaubt.'] : s.pain <= 4 ? ['warn', 'Gelb: Gewichte nächstes Mal halten.'] : ['bad', 'Rot: nächstes Mal 20–30 % leichter, Physio informieren.']; h += `<ul class="ins card pad"><li class="${pc[0]}"><i></i>Schmerz ${s.pain}/10. ${pc[1]}</li></ul>`; }
   $('#sheetIn').innerHTML = h;
   $('#shBotIn').innerHTML = fresh ? `<span></span><button class="btn pri" id="shClose2">Fertig</button>` : ''; $('#shBotIn').style.gridTemplateColumns = fresh ? '0 1fr' : '';
-  SH.woImg = null; if (order.length) setTimeout(() => { if (SH.wo === sid) woShareImg(sid).then(u => { if (SH.wo === sid) SH.woImg = { sid, u }; }).catch(() => { }); }, 400);
+  SH.woImg = null; if (order.length && !window.GLOWREP_SWIFTUI) setTimeout(() => { if (SH.wo === sid) woShareImg(sid).then(u => { if (SH.wo === sid) SH.woImg = { sid, u }; }).catch(() => { }); }, 400);
 }
 /* ---------- v40: Abschluss-Seite: Muskeln, Vergleich, Teilen-Bild ---------- */
 const SHARE_IC = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
@@ -5486,7 +5486,7 @@ async function woShareImg(sid) {
   const glow = g.createRadialGradient(W * .8, 120, 20, W * .8, 120, 700); glow.addColorStop(0, 'rgba(255,106,42,.28)'); glow.addColorStop(1, 'rgba(255,106,42,0)'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
   const font = (sz, wt) => { g.font = `${wt} ${sz}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`; };
   g.textBaseline = 'alphabetic';
-  font(34, 700); g.fillStyle = '#FF7A3D'; g.fillText('GLOWREP', 80, 120);
+  font(34, 700); g.fillStyle = '#FF7A3D'; g.fillText('celado', 80, 120);
   const dd = parseISO(s.date); font(34, 500); g.fillStyle = 'rgba(255,255,255,.6)'; g.textAlign = 'right'; g.fillText(`${WD[dd.getDay()]}, ${dd.getDate()}. ${MON[dd.getMonth()]}`, W - 80, 120); g.textAlign = 'left';
   font(76, 800); g.fillStyle = '#fff'; const ttl = DAYS[s.day] ? dayName(s.day, s.date) : 'Training'; g.fillText(ttl.length > 22 ? ttl.slice(0, 21) + '…' : ttl, 80, 220);
   font(36, 500); g.fillStyle = 'rgba(255,255,255,.65)'; g.fillText(rec.length ? `🏆 ${rec.length === 1 ? 'Neuer Rekord' : rec.length + ' neue Rekorde'}` : 'Training geschafft', 80, 276);
@@ -5500,10 +5500,23 @@ async function woShareImg(sid) {
   return c.toDataURL('image/jpeg', .9);
 }
 function dataURLFile(u, name) { const b = atob(u.split(',')[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], name, { type: 'image/jpeg' }); }
+// Daten fürs Teilen-Bild der iPhone-App: nur diese Felder gehen hinüber, kein Puls, keine Kalorien, kein Schmerz, keine Notiz
+function woShareData() {
+  const el = $('#sheetIn [data-nat="summary"]'); if (!el) return null;
+  const n = JSON.parse(el.dataset.json), nat = {};
+  ['day', 'date', 'min', 'sets', 'reps', 'vol', 'pvol', 'recs', 'exs'].forEach(k => { if (n[k] != null) nat[k] = n[k]; });
+  if (n.cmp) nat.cmp = { vol: n.cmp.vol };
+  return { nat, pics: window.glowSharePics ? glowSharePics((n.exs || []).slice(0, 6).map(x => x.ex)) : {} };
+}
 async function woShare(sid) {
   let u = SH.woImg && SH.woImg.sid === sid ? SH.woImg.u : null;
   const W = window.webkit && webkit.messageHandlers;
-  if (W && W.glowrepAsk) { if (!u) u = await woShareImg(sid); try { if (await W.glowrepAsk.postMessage({ type: 'extra', action: 'shareImage', src: u, text: 'Mein Training mit celado' })) return; } catch (e) { } }
+  if (W && W.glowrepAsk) { // iPhone-App: Das Bild zeichnet GlowrepShareCard.swift
+    const o = woShareData(); let ok = false;
+    try { ok = !!o && await W.glowrepAsk.postMessage(Object.assign({ type: 'extra', action: 'shareTraining' }, o)); } catch (e) { }
+    if (!ok) toast('Das Bild ließ sich nicht erstellen');
+    return;
+  }
   if (!u) { toast('Bild wird erstellt …'); u = await woShareImg(sid); SH.woImg = { sid, u }; toast('Bild fertig, nochmal auf Teilen tippen'); return; }
   const f = dataURLFile(u, 'glowrep-training.jpg');
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Mein Training' }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
@@ -6471,7 +6484,7 @@ html.native-btns #shBotIn{visibility:hidden}
   const N = window.glowrepNative = { selectTab(t) { if (t === 'setup') S.setupSec = null; if (S.tab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (t !== 'setup') return; } webSetTab(t); } };
   // Neue iPhone-App (SwiftUI): iOS zeichnet alles selbst, die Web-App läuft unsichtbar dahinter und liefert Inhalt und Logik
   if (window.GLOWREP_SWIFTUI) { R.classList.remove('native-btns'); N.ui = nativeUIStart(post); }
-  // App-Einführung zeigt iOS nativ (GlowrepTour.swift), die Web-Folien bleiben für den Browser
+  // App-Einführung zeigt iOS nativ (GlowrepIntro.swift), die Web-Folien bleiben für den Browser
   if (window.GLOWREP_SWIFTUI) {
     openTour = function (short) { TR.open = 1; post({ type: 'tour', short: !!short }); };
     N.tourDone = () => { TR.open = 0; try { localStorage.setItem('glowrep.tour.' + DB.uid, '1'); } catch (e) { } if (!S.profile.tour) { S.profile.tour = today(); persist('profile'); } };
@@ -10787,7 +10800,8 @@ const LOOKS = {
   dark: { bg: 0x232326, skin: 0xc9d1dc, metal: 0x8a93a0, dark: 0x565c66, pad: 0x3a3d44, plate: 0x33363c, wall: 0x2e2e32, emi: 0xff5a20, floor: .4, sky: 0xdfe6ff, gnd: 0x1a1c22, hemi: .8 },
 };
 const DARKQ = matchMedia('(prefers-color-scheme: dark)');
-const lookName = () => window.GLOWREP_SWIFTUI || document.body.classList.contains('stage-only') ? (DARKQ.matches ? 'dark' : 'light') : 'web';
+let SHARE_PICS = false; // Teilen-Bild ist immer hell, auch wenn das iPhone dunkel ist
+const lookName = () => SHARE_PICS ? 'light' : window.GLOWREP_SWIFTUI || document.body.classList.contains('stage-only') ? (DARKQ.matches ? 'dark' : 'light') : 'web';
 let LOOK = 'web';
 function applyLook(W) {
   const n = lookName(), L = LOOKS[n];
@@ -12445,6 +12459,11 @@ function thumb(id, px = 160) {
   const url = TR.domElement.toDataURL('image/jpeg', .86); TCACHE.set(ck, url); return url;
 }
 window.glowThumb = thumb; // für GW.thumbs und GW.poster (iPhone-App)
+window.glowSharePics = ids => {
+  const o = {}; SHARE_PICS = true;
+  try { ids.forEach(id => { const u = thumb(id, 480); if (u) o[id] = u; }); } catch (e) { } finally { SHARE_PICS = false; if (TW) applyLook(TW); } // Farben zurück, die sichtbare Figur teilt sie
+  return o;
+};
 let thumbQ = false;
 function fillThumbs() {
   if (thumbQ) return; thumbQ = true;

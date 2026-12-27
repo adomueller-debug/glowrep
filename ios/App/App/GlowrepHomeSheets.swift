@@ -638,6 +638,7 @@ struct WeekReviewSheet: View {
     @ObservedObject private var sport = SportStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var sharing = false
 
     private var trained: Bool { week.cur.t > 0 }
     private var full: Bool { trained && week.cur.t >= week.goal }
@@ -702,8 +703,10 @@ struct WeekReviewSheet: View {
                             .padding(.horizontal, -16)      // bis an den Rand
                     }
                     Button("Nächste Woche ansehen", action: ahead).buttonStyle(NowPrimaryStyle())
-                    ShareLink(item: shareText) { Text("Teilen") }.buttonStyle(PlainLinkStyle())
-                        .accessibilityLabel("Rückblick teilen").padding(.bottom, 14)
+                    if trained {
+                        Button("Teilen") { sharing = true }.buttonStyle(PlainLinkStyle())
+                            .accessibilityLabel("Rückblick teilen").padding(.bottom, 14)
+                    }
                     if week.cur.v > 0 { moved }
                     HomeTileRow { trainings; weight }
                     HomeTileRow { best; sleep }
@@ -719,6 +722,7 @@ struct WeekReviewSheet: View {
             .task { await sport.load() }
         }
         .presentationDetents([.large])
+        .sheet(isPresented: $sharing) { WeekShareSheet(week: shareWeek) }
     }
 
     // Sonntags liegt die nächste Woche noch vor uns, montags ist es schon die laufende
@@ -728,11 +732,19 @@ struct WeekReviewSheet: View {
         engine.show("setup")
     }
 
-    // Nur Trainings, keine Gesundheitswerte
-    private var shareText: String {
-        var s = "Meine Woche (\(week.label)): \(week.cur.t) \(week.cur.t == 1 ? "Training" : "Trainings"), \(week.cur.s) Sätze, \(tons(week.cur.v)) t bewegt."
-        if let t = week.top { s += " Rekord: \(t.0)." }
-        return s
+    // Fürs Teilen-Bild nur Trainings. Sport zeigt es erst, wenn man ihn dort einschaltet
+    private var shareWeek: ShareWeek {
+        let list: [SportSession] = sessions
+        let moved: Set<String> = Set(list.map(\.day))
+        let sports: [(name: String, sub: String, picture: String)] = SportSum.of(list).prefix(2).map { s in
+            let key: String = list.first { $0.name == s.id }?.sport ?? "andere"
+            let t = SportMath.time(s.minutes)
+            let sub: String = s.meters >= 1000 ? "\(SportMath.km(s.meters))\u{00A0}km" : "\(t.0)\u{00A0}\(t.1)"
+            return (name: s.id, sub: sub, picture: HomeTodayInfo.image(key))
+        }
+        let days: [Bool] = (0..<7).map { moved.contains(CoachMath.addDays(week.reviewWeek, $0)) }
+        return ShareWeek(title: fact, span: span, trainings: week.cur.t, full: full, sets: week.cur.s, volume: week.cur.v,
+                         streak: week.streak, record: week.top, dots: week.dots, sports: sports, sportDays: days)
     }
 
     private static func number(_ day: String) -> Int {

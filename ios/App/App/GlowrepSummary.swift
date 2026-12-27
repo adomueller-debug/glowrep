@@ -228,7 +228,7 @@ struct SummaryFan: View {
         return FanItem(id: 0, look: .glass, home: .top, w: 188, h: 140, key: min + value + sub, view: AnyView(view))
     }
 
-    private var moved: String {
+    var moved: String {
         guard before > 0 else { return "bewegt" }
         let d: Double = vol - before
         if abs(d) < Swift.max(20, before * 0.01) { return "bewegt wie zuletzt" }
@@ -250,7 +250,7 @@ struct SummaryFan: View {
     }
 
     // „3 mal 30 kg“, sonst „3 Sätze“
-    private static func load(_ e: UINode) -> String {
+    static func load(_ e: UINode) -> String {
         let n: Int = e.strings("sets").count
         let kg: String = (e.str("kg") ?? "").replacingOccurrences(of: " kg", with: "\u{00A0}kg")
         if n == 0 { return kg }

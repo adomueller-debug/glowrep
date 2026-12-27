@@ -64,16 +64,11 @@ enum GlowrepExtras {
         case "kcal": return try await GlowrepHeart.shared.activeEnergy(from: ms("start"), to: ms("end"))
         case "resting": return try await GlowrepHeart.shared.restingHeartRate(days: days(num("days")))
         case "daily": return try await GlowrepHeart.shared.daily(days: days(num("days")))
-        // Teilen-Bild der Abschluss-Seite: normales iOS-Teilen-Menü
-        case "shareImage":
-            guard let src = body["src"] as? String, let comma = src.firstIndex(of: ","),
-                  let data = Data(base64Encoded: String(src[src.index(after: comma)...])),
-                  let image = UIImage(data: data), let top = topController() else { return false }
-            let vc = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-            vc.popoverPresentationController?.sourceView = top.view
-            vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: 60, width: 1, height: 1)
-            top.present(vc, animated: true)
-            return true
+        // Teilen-Bild nach dem Training (GlowrepShareCard.swift)
+        case "shareTraining":
+            guard let nat = body["nat"] as? [String: Any] else { return false }
+            guard let image = ShareTraining.image(UINode(nat), pics: body["pics"] as? [String: String] ?? [:]) else { return false }
+            return ShareShot.present(image)
         // Backup als Datei teilen (Dateien, AirDrop, Mail). Der Download-Link der Web-App tat in der App nichts (KI-Tester 2026-12-24)
         case "shareFile":
             guard let name = body["name"] as? String, let text = body["data"] as? String, let top = topController() else { return false }
