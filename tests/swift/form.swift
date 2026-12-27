@@ -33,19 +33,22 @@ func hinge(_ t: Double, knee kn: Double = 160) -> [FormJoint: V] {
     let hip = V(x: knee.x - 0.42 * sin(b * 0.6), y: knee.y + 0.42 * cos(b * 0.6)), sho = V(x: hip.x + 0.5 * sin(rad(t)), y: hip.y + 0.5 * cos(rad(t)))
     return both([(.lAnk, .rAnk, ank, 0.12), (.lKnee, .rKnee, knee, 0.12), (.lHip, .rHip, hip, 0.1), (.lSho, .rSho, sho, 0.18), (.lElb, .rElb, V(x: sho.x, y: sho.y - 0.28), 0.2), (.lWri, .rWri, V(x: sho.x, y: sho.y - 0.53), 0.2)])
 }
-// Liegestütz: Winkel im Ellenbogen, sag senkt (minus) oder hebt die Hüfte in Metern
+// Liegestütz: Winkel im Ellenbogen, Unterarm senkrecht. sag senkt (minus) oder hebt die Hüfte in Metern
 func push(_ e: Double, sag: Double = 0) -> [FormJoint: V] {
-    let reach = sqrt(0.28 * 0.28 + 0.25 * 0.25 - 2 * 0.28 * 0.25 * cos(rad(e))), sho = V(x: 1.35, y: reach), ank = V(y: 0.08), k = 0.31, h = 0.64
+    let u = rad(180 - e), sho = V(x: 1.35, y: 0.25 + 0.28 * cos(u)), ank = V(y: 0.08), k = 0.31, h = 0.64
     func on(_ f: Double, _ d: Double) -> V { V(x: ank.x + (sho.x - ank.x) * f, y: ank.y + (sho.y - ank.y) * f + d) }
-    let a = acos(max(-1, min(1, (0.28 * 0.28 + reach * reach - 0.25 * 0.25) / (2 * 0.28 * reach))))
-    return both([(.lAnk, .rAnk, ank, 0.1), (.lKnee, .rKnee, on(k, sag * 0.4), 0.1), (.lHip, .rHip, on(h, sag), 0.1), (.lSho, .rSho, sho, 0.18), (.lElb, .rElb, V(x: sho.x - 0.28 * sin(a), y: sho.y - 0.28 * cos(a)), 0.22), (.lWri, .rWri, V(x: sho.x, y: 0), 0.2)])
+    let elb = V(x: sho.x - 0.28 * sin(u), y: 0.25)
+    return both([(.lAnk, .rAnk, ank, 0.1), (.lKnee, .rKnee, on(k, sag * 0.4), 0.1), (.lHip, .rHip, on(h, sag), 0.1), (.lSho, .rSho, sho, 0.18), (.lElb, .rElb, elb, 0.22), (.lWri, .rWri, V(x: elb.x, y: 0), 0.2)])
 }
-// Schulterdrücken: 0 Hände an der Schulter, 1 ganz oben; el = Ellenbogen am höchsten Punkt
+// Schulterdrücken von vorn: 0 Hände neben der Schulter, 1 ganz oben; el = Ellenbogen am höchsten Punkt, lean = seitlich geneigt. z ist die Breite
 func press(_ s: Double, el: Double = 172, lean: Double = 0) -> [FormJoint: V] {
-    let hip = V(y: 0.93), sho = V(x: -0.5 * sin(rad(lean * s)), y: 0.93 + 0.5 * cos(rad(lean * s))), e = 50 + (el - 50) * s
-    let up = rad(25 + 140 * s), elb = V(x: sho.x + 0.28 * sin(up), y: sho.y - 0.28 * cos(up))
-    let f = up + rad(180 - e), wri = V(x: elb.x + 0.25 * sin(f), y: elb.y - 0.25 * cos(f))
-    return both([(.lAnk, .rAnk, V(y: 0.08), 0.12), (.lKnee, .rKnee, V(x: 0.02, y: 0.5), 0.12), (.lHip, .rHip, hip, 0.1), (.lSho, .rSho, sho, 0.18), (.lElb, .rElb, elb, 0.2), (.lWri, .rWri, wri, 0.2)])
+    var o = both([(.lAnk, .rAnk, V(y: 0.08), 0.12), (.lKnee, .rKnee, V(x: 0.02, y: 0.5), 0.12), (.lHip, .rHip, V(y: 0.93), 0.1)])
+    let t = rad(lean * s), e = 50 + (el - 50) * s, up = rad(20 + (150 - 20) * s)
+    for (sho, elb, wri, w) in [(FormJoint.lSho, FormJoint.lElb, FormJoint.lWri, 1.0), (.rSho, .rElb, .rWri, -1.0)] {
+        let a = V(y: 0.93 + 0.5 * cos(t), z: 0.18 * w + 0.5 * sin(t)), b = V(y: a.y - 0.28 * cos(up), z: a.z + w * 0.28 * sin(up)), f = up + rad(180 - e)
+        o[sho] = a; o[elb] = b; o[wri] = V(y: b.y - 0.25 * cos(f), z: b.z + w * 0.25 * sin(f))
+    }
+    return o
 }
 
 // 30 Bilder je Sekunde wie in der App
@@ -110,7 +113,7 @@ for s in [0.004, 0.007] {
 }
 
 // MARK: Kreuzheben, Liegestütz, Drücken
-func three(_ k: FormKind, _ f: @escaping (Double) -> [FormJoint: V]) -> FormSet { var x = Film(k, Cam(c: k == .push ? 0.3 : 0.8, noise: 0.002)); x.show(f(0), 1); for _ in 0..<3 { x.rep(1.8, 1.0, f) }; return x.set(k) }
+func three(_ k: FormKind, _ f: @escaping (Double) -> [FormJoint: V]) -> FormSet { var x = Film(k, Cam(c: k == .push ? 0.3 : 0.8, yaw: k == .press ? 90 : 0, noise: 0.002)); x.show(f(0), 1); for _ in 0..<3 { x.rep(1.8, 1.0, f) }; return x.set(k) }
 let h1 = three(.hinge) { hinge(2 + 72 * $0) }, h2 = three(.hinge) { hinge(2 + 42 * $0) }, h3 = three(.hinge) { hinge(2 + 72 * $0, knee: 112) }
 check("Kreuzheben sauber", h1.reps.count == 3 && h1.ok == 3, "\(h1.reps.map { ($0.share, $0.faults) })")
 check("Kreuzheben zu aufrecht", h2.reps.count == 3 && h2.main == .depth, "\(h2.reps.map { ($0.share, $0.faults) })")
@@ -120,10 +123,10 @@ check("Liegestütz sauber", p1.reps.count == 3 && p1.ok == 3, "\(p1.reps.map { (
 check("Halber Liegestütz", p2.reps.count == 3 && p2.main == .depth, "\(p2.reps.map { ($0.share, $0.faults) })")
 check("Hüfte hängt", p3.main == .sag, "\(p3.reps.map(\.faults))")
 check("Hüfte zu hoch", p4.main == .pike, "\(p4.reps.map(\.faults))")
-let o1 = three(.press) { press($0) }, o2 = three(.press) { press($0, el: 135) }, o3 = three(.press) { press($0, lean: 24) }
+let o1 = three(.press) { press($0) }, o2 = three(.press) { press($0, el: 135) }, o3 = three(.press) { press($0, lean: 18) }
 check("Drücken sauber", o1.reps.count == 3 && o1.ok == 3, "\(o1.reps.map { ($0.share, $0.faults) })")
 check("Arme nicht gestreckt", o2.reps.count == 3 && o2.main == .depth, "\(o2.reps.map { ($0.share, $0.faults) })")
-check("Rücklage", o3.reps.count == 3 && o3.main == .lean, "\(o3.reps.map(\.faults))")
+check("Rumpf weicht zur Seite aus", o3.reps.count == 3 && o3.main == .lean, "\(o3.reps.map(\.faults))")
 
 // MARK: Aufstellen
 func gate(_ v: FormView, _ l: [(Double, FormPose)]) -> [FormSetup] {
@@ -140,11 +143,15 @@ for i in 0..<60 { if w.add(shoot(squat(3), Cam(D: 1.9 + 0.02 * Double(i))), at: 
 check("Wer noch zurückgeht, startet nichts", !started)
 check("Langhantel schräg von vorn", gate(.slant, [(0.5, shoot(squat(3), Cam())), (1.2, shoot(squat(3), Cam(yaw: 30)))]) == [.front, .hold, .ready], "\(gate(.slant, [(0.5, shoot(squat(3), Cam())), (1.2, shoot(squat(3), Cam(yaw: 30)))]))")
 for y in [25.0, 35] {
-    var g = Film(.squat, Cam(yaw: y, noise: 0.003)), h = Film(.hinge, Cam(yaw: y, noise: 0.003)), o = Film(.press, Cam(yaw: y, noise: 0.003))
-    g.show(squat(3), 1); h.show(hinge(2), 1); o.show(press(0), 1)
-    for _ in 0..<3 { g.rep { squat(3 + 85 * $0) }; h.rep { hinge(2 + 72 * $0) }; o.rep { press($0) } }
-    check("Schräg \(Int(y)) Grad: Kniebeuge, Kreuzheben, Drücken sauber", g.set(.squat).ok == 3 && h.set(.hinge).ok == 3 && o.set(.press).ok == 3, "\(g.set(.squat).reps.map(\.faults)) \(h.set(.hinge).reps.map { ($0.share, $0.faults) }) \(o.set(.press).reps.map { ($0.share, $0.faults) })")
+    var g = Film(.squat, Cam(yaw: y, noise: 0.003)), h = Film(.hinge, Cam(yaw: y, noise: 0.003))
+    g.show(squat(3), 1); h.show(hinge(2), 1)
+    for _ in 0..<3 { g.rep { squat(3 + 85 * $0) }; h.rep { hinge(2 + 72 * $0) } }
+    check("Schräg \(Int(y)) Grad: Kniebeuge und Kreuzheben sauber", g.set(.squat).ok == 3 && h.set(.hinge).ok == 3, "\(g.set(.squat).reps.map(\.faults)) \(h.set(.hinge).reps.map { ($0.share, $0.faults) })")
 }
+// Wie im Probevideo: eine Hand springt oben zum Kopf
+var jump = Film(.push, Cam(c: 0.3)); func hop(_ s: Double) -> [FormJoint: V] { var j = push(172 - 87 * s); if s < 0.15 { j[.rWri] = V(x: 1.45, y: 0.45, z: -0.2) }; return j }
+jump.show(hop(0), 1); for _ in 0..<3 { jump.rep { hop($0) } }
+check("Falsche Hand im Liegestütz stört nicht", jump.set(.push).ok == 3 && jump.set(.push).reps.count == 3, "\(jump.set(.push).reps.map { ($0.share, $0.faults) })")
 check("Von vorn für das Gleichgewicht", gate(.front, [(0.2, shoot(squat(3), Cam())), (1.2, shoot(squat(3), Cam(yaw: 90)))]).last == .ready)
 check("Im Liegen", gate(.lying, [(1.2, shoot(push(172), Cam(c: 0.3)))]).last == .ready && gate(.lying, [(0.2, shoot(squat(3), Cam()))]) == [.pose])
 

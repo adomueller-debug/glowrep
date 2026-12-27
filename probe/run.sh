@@ -13,11 +13,9 @@ swiftc -O -o probe/t/cli ios/App/App/GlowrepFormMath.swift probe/t/vision.swift 
 f1 squat side
 f2 push lying
 f3 hinge slant
-f4 squat slant
 f5 hinge side
-f6 press side
-f7 press slant
-f8 squat slant
+f6 press front
+f7 press front
 L
 } 2>&1 | tee probe/out/cli.txt
 bash tests/swift/form.sh 2>&1 | tail -3 | tee -a probe/out/cli.txt

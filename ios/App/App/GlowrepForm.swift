@@ -479,7 +479,7 @@ struct FormLive: View {
         case .denied: return ("Die Kamera ist aus.", "Erlaube sie in den iPhone-Einstellungen, dann kann celado deine Bewegung ansehen.")
         case .missing: return ("Keine Kamera gefunden.", "Der Form-Check braucht die Frontkamera.")
         case .setup:
-            if let w = run.wait { return ("Los in \(w).", run.job.view == .slant ? "Stell dich schräg und ganz ins Bild." : "Stell dich seitlich und ganz ins Bild.") }
+            if let w = run.wait { return ("Los in \(w).", run.job.view == .slant ? "Stell dich schräg und ganz ins Bild." : run.job.view == .front ? "Stell dich von vorn und ganz ins Bild." : "Stell dich seitlich und ganz ins Bild.") }
             return (FormRun.words(run.step, run.job), run.step == .turn || run.step == .front ? run.job.why : run.step == .person ? "Zwei bis drei Meter vor das iPhone." : "")
         case .running:
             if let h = run.hint { return (h, "") }
@@ -552,6 +552,7 @@ struct FormLive: View {
 // Gelenklinien der Seite, die zur Kamera zeigt, dazu die Ziellinie und ein Ring am auffälligen Gelenk
 enum FormDraw {
     static func body(_ ctx: GraphicsContext, _ q: FormPose, _ left: Bool?, _ kind: FormKind, _ fault: FormFault?, guide: Bool, width: CGFloat, line: Color = .white, dark: Color = .black, at: (FormPoint) -> CGPoint) {
+        let left: Bool? = kind == .press ? nil : left       // von vorn beide Seiten
         var bones: [(FormJoint, FormJoint)] = []
         if left != false { bones += [(.lSho, .lHip), (.lHip, .lKnee), (.lKnee, .lAnk), (.lSho, .lElb), (.lElb, .lWri)] }
         if left != true { bones += [(.rSho, .rHip), (.rHip, .rKnee), (.rKnee, .rAnk), (.rSho, .rElb), (.rElb, .rWri)] }
@@ -731,7 +732,7 @@ struct FormResultPage: View {
     }
 
     @ViewBuilder private var empty: some View {
-        NoteTile(title: "So klappt es", text: "Stell das iPhone zwei bis drei Meter weg, dreh dich zur Seite, mit Langhantel schräg zur Kamera, und bleib vom Kopf bis zu den Füßen im Bild. Gutes Licht und enge Kleidung helfen.")
+        NoteTile(title: "So klappt es", text: "Stell das iPhone zwei bis drei Meter weg, stell dich so hin, wie celado es ansagt, und bleib vom Kopf bis zu den Füßen im Bild. Gutes Licht und enge Kleidung helfen.")
         if let again { Button("Noch einmal", action: again).buttonStyle(NowPrimaryStyle()) }
     }
 

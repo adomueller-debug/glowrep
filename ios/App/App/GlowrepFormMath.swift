@@ -123,25 +123,26 @@ struct FormSmooth {
 enum FormKind: String, Codable, CaseIterable {
     case squat, hinge, push, press
 
-    // Schlüssel aus dem Übungskatalog (index.html). Nur Übungen, bei denen kein Gerät den Körper verdeckt
+    // Schlüssel aus dem Übungskatalog (index.html). Nur Übungen, bei denen kein Gerät den Körper verdeckt.
+    // Langhantel auf oder vor den Schultern fehlt bewusst: Im Probevideo verdeckte die Scheibe so viel, dass Apple niemanden fand (2026-12-28)
     static let catalog: [(ex: String, kind: FormKind)] = [
-        ("gobletsq", .squat), ("lbsquat", .squat), ("frontsquat", .squat), ("airsquat", .squat), ("kbgoblet", .squat), ("boxsquat", .squat), ("smithsquat", .squat),
-        ("rdl", .hinge), ("dbrdl", .hinge), ("stiffdl", .hinge), ("goodmorning", .hinge),
+        ("gobletsq", .squat), ("airsquat", .squat), ("kbgoblet", .squat),
+        ("rdl", .hinge), ("dbrdl", .hinge), ("stiffdl", .hinge),
         ("pushup", .push), ("diamondpush", .push), ("declinepush", .push), ("inclinepush", .push), ("kneepush", .push),
-        ("dbohp", .press), ("bbohp", .press), ("kbpress", .press),
+        ("dbohp", .press), ("kbpress", .press),
     ]
     static func of(_ ex: String) -> FormKind? { catalog.first { $0.ex == ex }?.kind }
-    // Langhantel: Von der reinen Seite verdeckt die Scheibe Hüfte oder Schultern, schräg von vorn ist der Körper frei
-    static let bars: Set<String> = ["lbsquat", "frontsquat", "smithsquat", "rdl", "stiffdl", "goodmorning", "bbohp"]
-    static func view(_ ex: String) -> FormView { of(ex)?.lying == true ? .lying : bars.contains(ex) ? .slant : .side }
+    // Langhantel vor den Beinen: Von der reinen Seite verdeckt die Scheibe die Hüfte, schräg von vorn ist der Körper frei
+    static let bars: Set<String> = ["rdl", "stiffdl"]
+    static func view(_ ex: String) -> FormView { of(ex) == .push ? .lying : of(ex) == .press ? .front : bars.contains(ex) ? .slant : .side }
 
     var lying: Bool { self == .push }
     var measure: String { self == .hinge ? "Neigung" : self == .press ? "Streckung" : "Tiefe" }
-    var why: String {      // warum von der Seite
+    var why: String {      // warum so stehen
         switch self {
         case .squat, .push: return "So sehe ich, wie tief du gehst."
         case .hinge: return "So sehe ich, wie weit du dich vorbeugst."
-        case .press: return "So sehe ich, ob die Arme ganz oben ankommen."
+        case .press: return "So sehe ich beide Arme."
         }
     }
 }
@@ -149,13 +150,27 @@ enum FormKind: String, Codable, CaseIterable {
 // Die Seite, die zur Kamera zeigt
 struct FormSide {
     let sho: FormPoint, hip: FormPoint, knee: FormPoint?, ank: FormPoint?, elb: FormPoint?, wri: FormPoint?
-    init?(_ q: FormPose, left: Bool) {
+    let hand: FormPoint?              // die tiefere Hand. Im Liegestütz springt eine manchmal zum Kopf, am Boden ist die andere
+    let lift: Double?                 // Ellenbogen plus Hände über der Schulter, Anteil des Rumpfs, beide Arme gemittelt
+    let stretch: Double?              // Winkel im Ellenbogen, beide Arme gemittelt
+    // front: von vorn zählt die Mitte zwischen beiden Seiten
+    init?(_ q: FormPose, left: Bool, front: Bool = false) {
         // Fehlt ein Punkt auf der nahen Seite, hilft der von der anderen: Von der Seite liegen beide fast aufeinander
         func at(_ l: FormJoint, _ r: FormJoint) -> FormPoint? { left ? q.p[l] ?? q.p[r] : q.p[r] ?? q.p[l] }
-        guard let s = at(.lSho, .rSho), let h = at(.lHip, .rHip) else { return nil }
+        guard let s = front ? q.sho : at(.lSho, .rSho), let h = front ? q.hip : at(.lHip, .rHip) else { return nil }
         sho = s; hip = h; knee = at(.lKnee, .rKnee); ank = at(.lAnk, .rAnk)
         elb = left ? q.p[.lElb] : q.p[.rElb]
         wri = left ? q.p[.lWri] : q.p[.rWri]
+        hand = [q.p[.lWri], q.p[.rWri]].compactMap { $0 }.min { $0.y < $1.y }
+        let t: Double = max(0.01, FormMath.dist(s, h))
+        func over(_ a: FormJoint, _ b: FormJoint) -> Double? {
+            let l: [Double] = [q.p[a], q.p[b]].compactMap { $0.map { ($0.y - s.y) / t } }
+            return l.isEmpty ? nil : l.reduce(0, +) / Double(l.count)
+        }
+        lift = over(.lElb, .rElb).flatMap { e in over(.lWri, .rWri).map { e + $0 } }
+        let arms: [(FormJoint, FormJoint, FormJoint)] = [(.lSho, .lElb, .lWri), (.rSho, .rElb, .rWri)]
+        let bent: [Double] = arms.compactMap { a in q.p[a.0].flatMap { x in q.p[a.1].flatMap { y in q.p[a.2].map { FormMath.angle(x, y, $0) } } } }
+        stretch = bent.isEmpty ? nil : bent.reduce(0, +) / Double(bent.count)
     }
     // Welche Seite über viele Bilder sicherer zu sehen ist
     static func left(_ l: [FormPose]) -> Bool {
@@ -166,7 +181,6 @@ struct FormSide {
     var lean: Double { FormMath.tilt(hip, sho) }
     var thigh: Double? { knee.map { FormMath.tilt($0, hip) } }                       // 0 steht, 90 waagerecht
     var kneeAngle: Double? { knee.flatMap { k in ank.map { FormMath.angle(hip, k, $0) } } }
-    var elbow: Double? { elb.flatMap { e in wri.map { FormMath.angle(sho, e, $0) } } }
     // Gerade Linie Schulter, Hüfte, Knie. Minus: Hüfte hängt, plus: Hüfte zu hoch
     var line: Double? {
         guard let k = knee else { return nil }
@@ -275,16 +289,17 @@ struct FormCounter {
         switch k {
         case .squat: return s.thigh
         case .hinge: return s.lean
-        case .push: return s.lean > 50 && s.lean < 130 ? s.elbow.map { 180 - $0 } : nil
-        case .press: return s.trunk > 0.03 ? s.wri.map { ($0.y - s.sho.y) / s.trunk * 100 } : nil
+        // Wie weit die Schulter über den Händen steht. Der Ellenbogen selbst ist im Liegen zu oft falsch erkannt
+        case .push: return s.lean > 50 && s.lean < 130 && s.trunk > 0.03 ? s.hand.map { (1 - (s.sho.y - $0.y) / s.trunk) * 100 } : nil
+        case .press: return s.lift.map { $0 * 100 }
         }
     }
-    private var enter: Double { kind == .squat ? 34 : kind == .hinge ? 30 : kind == .push ? 55 : 70 }
-    private var leave: Double { kind == .squat ? 24 : kind == .hinge ? 18 : kind == .push ? 33 : 45 }
+    private var enter: Double { kind == .squat ? 34 : kind == .hinge ? 30 : kind == .push ? 20 : 85 }
+    private var leave: Double { kind == .squat ? 24 : kind == .hinge ? 18 : kind == .push ? 11 : 60 }
 
     // Die fertige Wiederholung, wenn mit diesem Bild eine zu Ende ging. q ist schon geglättet
     mutating func add(_ q: FormPose, at t: Double) -> FormRep? {
-        guard let s = FormSide(q, left: left), let v = Self.value(s, kind) else { return nil }
+        guard let s = FormSide(q, left: left, front: kind == .press), let v = Self.value(s, kind) else { return nil }
         if t - lastSeen > Self.gap { line = []; top = nil }
         lastSeen = t
         line.append(FormSample(t: t, q: q))
@@ -309,7 +324,7 @@ struct FormCounter {
 
     private struct Frame { let t: Double, s: FormSide }
     private func judge(_ l: [FormSample], at top: Int) -> FormRep? {
-        let s: [Frame] = l.compactMap { x in FormSide(x.q, left: left).map { Frame(t: x.t, s: $0) } }
+        let s: [Frame] = l.compactMap { x in FormSide(x.q, left: left, front: kind == .press).map { Frame(t: x.t, s: $0) } }
         guard s.count == l.count, s.indices.contains(top), let end = s.last?.t else { return nil }
         let turn: Frame = s[top]
         // Beginn: das letzte ruhige Bild vor der Bewegung
@@ -321,7 +336,7 @@ struct FormCounter {
         let near: Double = peak - (peak - vals[a]) * 0.08
         let low: Int = (a...top).first { vals[$0] >= near } ?? top
         // Wer sich zur Kamera dreht, um das iPhone zu holen, macht keine Wiederholung
-        if !kind.lying, let l0 = l[a].q.p[.lSho], let r0 = l[a].q.p[.rSho], abs(l0.x - r0.x) > s[a].s.trunk * 0.64 { return nil }
+        if kind == .squat || kind == .hinge, let l0 = l[a].q.p[.lSho], let r0 = l[a].q.p[.rSho], abs(l0.x - r0.x) > s[a].s.trunk * 0.64 { return nil }
         var out: [FormFault] = []
         var share: Double = 1
         var lower: Double = s[low].t - s[a].t
@@ -340,16 +355,16 @@ struct FormCounter {
             if peak < 54 { out.append(.depth) }
             if let k = turn.s.kneeAngle, k < 128 { out.append(.knee) }
         case .push:
-            share = peak / 85                       // Ellenbogen 95 Grad
-            if peak < 80 { out.append(.depth) }
+            share = peak / 42                       // Oberarm waagerecht: Schulter eine Unterarmlänge über der Hand
+            if peak < 38 { out.append(.depth) }
             let b: Double = FormMath.median(s[a...].compactMap(\.s.line))
             if b < -18 { out.append(.sag) } else if b > 22 { out.append(.pike) }
         case .press:
-            let e: Double = s[max(0, top - 4)...min(s.count - 1, top + 4)].compactMap(\.s.elbow).max() ?? 180
+            let e: Double = s[max(0, top - 4)...min(s.count - 1, top + 4)].compactMap(\.s.stretch).max() ?? 180
             share = e / 160
             if e < 152 { out.append(.depth) }
-            // Rücklage: Schulter hinter der Hüfte. Vorn ist, wo die Hände unten sind, deshalb zählt nur eine deutliche Neigung
-            if turn.s.lean > 16 { out.append(.lean) }
+            // Von vorn: Der Rumpf weicht zur Seite aus
+            if turn.s.lean > 12 { out.append(.lean) }
             let fall: Int = s.indices[top...].last { vals[$0] >= near } ?? top
             lower = end - s[fall].t
         }
@@ -396,7 +411,7 @@ struct FormSet: Codable, Equatable, Identifiable {
     // „Sechs von acht waren sauber. Zum Schluss fehlte dir die Tiefe.“
     var say: (String, String) {
         let n = reps.count
-        guard n > 0 else { return ("Keine Wiederholung erkannt.", "Stell dich seitlich und ganz ins Bild, dann klappt es.") }
+        guard n > 0 else { return ("Keine Wiederholung erkannt.", "Bleib ganz im Bild, dann klappt es.") }
         guard let f = main else {
             let quick: Bool = reps.filter { $0.faults.contains(.fast) }.count * 2 > n
             return (n == 1 ? "Die war sauber." : "Alle \(FormWord.n(n)) waren sauber.", quick ? "Lass dir beim Ablassen etwas mehr Zeit." : "Genau so weiter.")
@@ -426,7 +441,7 @@ struct FormSet: Codable, Equatable, Identifiable {
         case .push:
             return [row("depth", "Tiefe", [.depth], "Tief genug") { _ in "nur halb" }, row("line", "Körperlinie", [.sag, .pike], "Bleibt gerade") { $0 == .sag ? "hängt die Hüfte" : "Hüfte zu hoch" }, tempo]
         case .press:
-            return [row("depth", "Streckung", [.depth], "Arme ganz oben") { _ in "nicht ganz gestreckt" }, row("lean", "Rumpf", [.lean], "Bleibt aufrecht") { _ in "weit geneigt" }, tempo]
+            return [row("depth", "Streckung", [.depth], "Arme ganz oben") { _ in "nicht ganz gestreckt" }, row("lean", "Rumpf", [.lean], "Bleibt aufrecht") { _ in "zur Seite geneigt" }, tempo]
         }
     }
 
@@ -525,7 +540,7 @@ enum FormWord {
         case .knee: return "Beug die Knie nur leicht und lass die Hüfte die Arbeit machen."
         case .sag: return "Spann Bauch und Po an, bevor du runtergehst."
         case .pike: return "Senk die Hüfte, bis Schultern, Hüfte und Knie eine Linie bilden."
-        case .lean: return "Spann Bauch und Po an. Lehnst du dich trotzdem zurück, nimm etwas weniger Gewicht."
+        case .lean: return "Spann Bauch und Po an. Weichst du trotzdem zur Seite aus, nimm etwas weniger Gewicht."
         case .fast: return "Zähl beim Ablassen bis zwei."
         }
     }
