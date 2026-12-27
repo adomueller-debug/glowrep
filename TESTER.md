@@ -62,7 +62,9 @@ Oder sag Claude Code im Repo-Ordner einfach „Starte die Celado-Tester“ oder 
 Wenn GitHub keine macOS-Rechner frei hat: `bash scripts/local/run.sh lena,marco` (oder `all`).
 Baut die App mit dem Xcode des Macs, testet eine Persona nach der anderen mit dem angemeldeten
 `claude` und legt die Ergebnisse unverschlüsselt in `runs/local-<Zeit>/` samt `SUMMARY.md`.
-Der Mac bleibt dabei wach (caffeinate). Pro Persona etwa 20 bis 40 Minuten, gleiches Claude-Limit wie auf GitHub.
+Der Mac bleibt dabei wach (caffeinate). Beim Claude-Limit wartet das Skript je 30 Minuten und startet
+dieselbe Persona neu; `RUN_ID=<alter Lauf> bash scripts/local/run.sh all` setzt einen abgebrochenen Lauf fort.
+Vor Nachtläufen das Netzteil anschließen. Pro Persona etwa 20 bis 40 Minuten, gleiches Claude-Limit wie auf GitHub.
 
 **Live zusehen:** `python3 scripts/local/dashboard.py`, dann `http://localhost:8787` öffnen. Zeigt, wer gerade
 testet, das aktuelle Bild mit der Tippstelle, alle Aktionen, Funde und die Warteschlange. Liest nur mit und ist

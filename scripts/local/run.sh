@@ -54,11 +54,17 @@ EOF
 
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 # Trennzeichen \x1f statt Tab: read verschluckt sonst leere Felder (color_filter) und die Spalten rutschen
+# Erreicht ein Tester das Claude-Limit: 30 Minuten warten, dann dieselbe Persona neu (höchstens 12-mal, also 6 Stunden).
+# Mit RUN_ID=<alter Lauf> geht ein abgebrochener Lauf weiter: Personas mit findings.json werden übersprungen.
+WAITS=0
 while IFS=$'\x1f' read -r PERSONA SIM IOSV TEXT_SIZE THEME INCREASE_CONTRAST REDUCE_MOTION COLOR_FILTER LOCALE GEO; do
   export PERSONA TEXT_SIZE THEME INCREASE_CONTRAST REDUCE_MOTION COLOR_FILTER LOCALE GEO
+  if [ -s "$OUT/$PERSONA/results/$PERSONA/findings.json" ]; then echo "== $PERSONA schon fertig"; continue; fi
+  while :; do
+  export GITHUB_RUN_ID="$RUN$([ "$WAITS" -gt 0 ] && echo "-$WAITS")"   # nach einer Wartezeit ein frisches Konto
   echo "== $PERSONA ($SIM) $(date +%H:%M)"
   # Xcode 27 hat oft nur iOS-27-Simulatoren: create_sim.py nimmt dann den neuesten
-  python3 scripts/ios/create_sim.py "$SIM" "$IOSV" > "$RUNNER_TEMP/sim.env" || continue
+  python3 scripts/ios/create_sim.py "$SIM" "$IOSV" > "$RUNNER_TEMP/sim.env" || break
   UDID=$(grep '^UDID=' "$RUNNER_TEMP/sim.env" | cut -d= -f2); DEVICE=$(grep '^DEVICE=' "$RUNNER_TEMP/sim.env" | cut -d= -f2-)
   export UDID DEVICE
   xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b >/dev/null
@@ -74,8 +80,13 @@ while IFS=$'\x1f' read -r PERSONA SIM IOSV TEXT_SIZE THEME INCREASE_CONTRAST RED
   rm -rf results; mkdir -p results
   # stdin zu, sonst liest claude -p die restliche Personenliste mit und die Schleife endet nach Persona 1
   bash scripts/ios/run_agent.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/agent.log"
-  mkdir -p "$OUT/$PERSONA"; mv results "$OUT/$PERSONA/results"; cp "$RUNNER_TEMP/agent.log" "$OUT/$PERSONA/"
+  mkdir -p "$OUT/$PERSONA"; rm -rf "$OUT/$PERSONA/results"; mv results "$OUT/$PERSONA/results"; cp "$RUNNER_TEMP/agent.log" "$OUT/$PERSONA/"
   xcrun simctl shutdown "$UDID" >/dev/null 2>&1; xcrun simctl delete "$UDID" >/dev/null 2>&1
+  if grep -q "stopped on a Claude usage limit" "$RUNNER_TEMP/agent.log" && [ ! -s "$OUT/$PERSONA/results/$PERSONA/findings.json" ] && [ "$WAITS" -lt 12 ]; then
+    WAITS=$((WAITS + 1)); echo "== Claude-Limit erreicht, $PERSONA startet in 30 Minuten neu ($WAITS von 12)"; sleep 1800; continue
+  fi
+  break
+  done
 done <<< "$LIST"
 
 python3 scripts/summarize.py "$OUT" > "$OUT/SUMMARY.md" && echo "Fertig: $OUT/SUMMARY.md"
