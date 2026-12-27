@@ -223,8 +223,11 @@ struct FormPoster: View {
     @State private var image: UIImage?
     // Der Schatten der Figur läuft am Bildrand aus, statt hart zu enden
     private static let soft = LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.86), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
+    // Liegende Figuren reichen bis an den Rand, dort würde das Auslaufen den Kopf treffen
+    private static let wide: Set<String> = ["pushup", "plank", "diamondpush", "declinepush", "inclinepush", "kneepush"]
+    private static let full = LinearGradient(colors: [.black, .black], startPoint: .leading, endPoint: .trailing)
     var body: some View {
-        ZStack { if let i = image { Image(uiImage: i).resizable().scaledToFit().mask(Self.soft) } else { Color.clear } }
+        ZStack { if let i = image { Image(uiImage: i).resizable().scaledToFit().mask(Self.wide.contains(ex) ? Self.full : Self.soft) } else { Color.clear } }
             .accessibilityHidden(true)
             .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
                 guard engine.ready else { return }
@@ -954,7 +957,7 @@ struct FormComparePage: View {
             return (b > a + 0.05 ? "Es wird sauberer." : b < a - 0.05 ? "Letztes Mal war es sauberer." : "Etwa gleich sauber.", d)
         }
         guard let f = shot.main, let w = shot.worst else { return ("Kaum ein Unterschied.", "Alle Wiederholungen waren sauber.") }
-        return ("Das ist der Unterschied.", FormWord.told(w.main == .fast ? f : w.main ?? f, shot.kind, end: false))
+        return ("Das ist der Unterschied.", FormWord.told(w.main == .fast ? f : w.main ?? f, shot.kind, FormWord.place([w.n], shot.reps.count)))
     }
     private func share(_ s: FormSet) -> Double { Double(s.ok) / Double(max(1, s.reps.count)) }
 

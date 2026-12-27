@@ -173,6 +173,8 @@ check("Wiederholung streichen", A2.reps.map(\.n) == Array(1...7) && A2.say.0 == 
 
 // MARK: Worte
 check("Stelle im Satz", FormWord.place([7, 8], 8) == "Ab der siebten" && FormWord.place([3], 8) == "Bei der dritten" && FormWord.place([2, 5], 8) == "Bei 2 und 5" && FormWord.place([1, 2], 2) == "Jedes Mal" && FormWord.place([8], 8) == "Bei der letzten")
+var few = A; few.reps = Array(A.reps[4...6]); for i in few.reps.indices { few.reps[i].n = i + 1 }
+check("„Meist“ nur bei der Mehrheit", few.say.1 == "Bei der letzten fehlte dir die Tiefe.", "\(few.say)")
 check("Leerer Satz", FormSet(id: "", ex: "", name: "", kind: .squat, reps: [], left: true).say.0 == "Keine Wiederholung erkannt.")
 check("Jede Art hat Ansage und Tipp", FormKind.allCases.allSatisfy { k in FormFault.allCases.allSatisfy { !FormWord.cue($0, k).isEmpty && !FormWord.tip($0, k).isEmpty } })
 print(bad == 0 ? "alles ok" : "\(bad) Fehler"); exit(bad == 0 ? 0 : 1)

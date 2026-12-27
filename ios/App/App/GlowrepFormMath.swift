@@ -398,7 +398,9 @@ struct FormSet: Codable, Equatable, Identifiable {
             : ok == 1 ? "Eine von \(FormWord.dat(n)) war sauber." : "\(FormWord.n(ok, start: true)) von \(FormWord.dat(n)) waren sauber."
         let hit: [Int] = reps.filter { $0.faults.contains(f) }.map(\.n)
         let end: Bool = n >= 4 && hit.count <= n / 2 && hit == Array((n - hit.count + 1)...n)
-        return (head, FormWord.told(f, kind, end: end))
+        // „Meist“ nur, wenn es wirklich die Mehrheit war, sonst sagen, wo
+        let place: String = end ? "Zum Schluss" : hit.count * 2 > n ? "Meist" : FormWord.place(hit, n)
+        return (head, FormWord.told(f, kind, place))
     }
 
     var items: [FormItem] {
@@ -476,8 +478,7 @@ enum FormWord {
         if hit.count <= 3 { return "Bei " + hit.dropLast().map(String.init).joined(separator: ", ") + " und \(hit[hit.count - 1])" }
         return "Bei \(n(hit.count)) von \(dat(all))"
     }
-    static func told(_ f: FormFault, _ k: FormKind, end: Bool) -> String {
-        let a: String = end ? "Zum Schluss" : "Meist"
+    static func told(_ f: FormFault, _ k: FormKind, _ a: String) -> String {
         switch f {
         case .depth: return k == .hinge ? "\(a) hast du dich zu wenig vorgebeugt." : "\(a) fehlte dir die Tiefe."
         case .trunk: return "\(a) ging der Oberkörper weit nach vorn."
