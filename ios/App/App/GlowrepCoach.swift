@@ -525,7 +525,7 @@ final class GlowrepCoach: ObservableObject {
         case .highIntensityIntervalTraining: return ("HIIT", "figure.highintensity.intervaltraining")
         case .pickleball, .racquetball, .squash, .badminton, .paddleSports: return ("Schläger", "figure.racquetball")
         case .coreTraining: return ("Core", "figure.core.training")
-        case .downhillSkiing: return ("Ski", "figure.skiing.downhill")
+        case .downhillSkiing: return ("Ski fahren", "figure.skiing.downhill")
         case .snowboarding: return ("Snowboard", "figure.snowboarding")
         case .crossCountrySkiing: return ("Langlauf", "figure.skiing.crosscountry")
         case .rowing: return ("Rudern", "figure.rower")

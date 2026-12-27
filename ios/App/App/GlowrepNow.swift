@@ -526,7 +526,7 @@ enum NowEngine {
         return m
     }
 
-    // Steht die Aufzeichnung schon als Haken in der Reihenfolge, sagt der nächste Satz „Ski geschafft“
+    // Steht die Aufzeichnung schon als Haken in der Reihenfolge, sagt der nächste Satz „Ski fahren geschafft“
     private static func inFlow(_ s: SportSession, _ train: HomeTraining) -> Bool {
         guard let f = train.flow, f.items.contains(where: { $0.kind == .act && $0.sport == s.sport && $0.done }) else { return false }
         return f.next != nil || (train.finished ?? .distantPast) > s.end

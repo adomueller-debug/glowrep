@@ -167,7 +167,7 @@ private struct WelcomeCard: View, Equatable {
                 VStack(alignment: .leading, spacing: 1) { title("22:45"); small("Ins Bett") }
                     .padding(.leading, 13).padding(.bottom, 11).frame(maxHeight: .infinity, alignment: .bottom)
             }
-        case .ski: head("Ski").overlay(alignment: .topLeading) { form("sport_ski", 92, 10).offset(x: -4, y: 24) }
+        case .ski: head("Ski fahren").overlay(alignment: .topLeading) { form("sport_ski", 92, 10).offset(x: -4, y: 24) }
         case .sleep: head("Schlaf", "7:40\u{00A0}Std").overlay(alignment: .bottomLeading) { WelcomeBars(still: still).padding(.leading, 13).padding(.bottom, 12) }
         case .rest: WelcomeRest(start: start, still: still)
         case .run: head("Laufen", "5,2\u{00A0}km").overlay(alignment: .topLeading) { form("sport_joggen", 80, 12).offset(x: 18, y: 30) }

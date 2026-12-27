@@ -124,6 +124,7 @@ test('Frag celado: Uhren, Apps und Sportarten führen auf die passende Seite', a
   const r = await p.evaluate(() => ['Wie verbinde ich Whoop?', 'Kann ich Strava nutzen', 'Wie plane ich Fußball ein, wo eintragen?', 'Wann war ich zuletzt Joggen', 'Wie stark ist mein Bankdrücken'].map(q => (askHelp(q) || {}).page || null));
   assert.deepStrictEqual(r, ['apps', 'apps', 'sports', null, null]);
   assert.deepStrictEqual(await p.evaluate(() => ['Wie verbinde ich meine Uhr?', 'Armband koppeln', 'Training um 18 Uhr'].map(q => (askHelp(q) || {}).page || null)), ['apps', 'apps', null]);
+  assert.deepStrictEqual(await p.evaluate(() => ['Wo kann ich Ski eintragen?', 'Skifahren einplanen'].map(q => (askHelp(q) || {}).say.split(' trägst')[0])), ['Ski fahren', 'Ski fahren']);
   assert.ok(!/whoop|strava/i.test(await p.evaluate(() => askHelp('Whoop verbinden').say)), 'keine fremden Namen');
 });
 test('Plan zeigt nur gewählte Uhrzeiten, Sport bekommt eine eigene', async p => {

@@ -43,7 +43,6 @@ struct FlowItem: Identifiable, Equatable {
         begun = o["started"] as? Bool ?? false
     }
 
-    var title: String { sport == "ski" ? "Ski fahren" : name }
     // „Morgens“ / „19 Uhr“
     var when: String { time.map(FlowSay.clock) ?? FlowSay.word(slot) }
     // Zeile auf Home. In der Ausnahme hat eine Sportart keine geplante Dauer, im Alltag ohne Uhrzeit steht nur die Dauer
@@ -221,7 +220,7 @@ enum FlowSay {
         return (p[1] == "00" ? "\(h)" : "\(h):\(p[1])") + "\u{00A0}Uhr"
     }
 
-    // „40 Minuten Ganzkörper“ / „Ski“
+    // „40 Minuten Ganzkörper“ / „Ski fahren“
     static func what(_ x: FlowItem) -> String { x.kind == .act || x.minutes <= 0 ? x.name : HomeDuration.text(x.minutes) + " " + x.name }
 
     // „spielst du Padel“

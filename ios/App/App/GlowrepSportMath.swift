@@ -220,7 +220,7 @@ enum SportMath {
         case "Gehen": return ("Spaziergang", "Spaziergänge")
         case "Wandern": return ("Wanderung", "Wanderungen")
         case "Rad": return ("Radfahrt", "Radfahrten")
-        case "Ski": return ("Ski", "Skitage")
+        case "Ski fahren": return ("Ski fahren", "Skitage")
         case "Snowboard": return ("Snowboard", "Snowboard-Tage")
         case "Kraft": return ("Krafttraining", "Krafttrainings")
         case "Training": return ("Training", "Trainings")
@@ -231,6 +231,6 @@ enum SportMath {
     static func count(_ n: Int, _ name: String) -> String {
         let w = noun(name)
         if w.many.hasPrefix("Einheiten") { return "\(n)-mal \(name)" }
-        return n == 1 ? "1 " + (name == "Ski" ? "Skitag" : name == "Snowboard" ? "Snowboard-Tag" : w.one) : "\(n) \(w.many)"
+        return n == 1 ? "1 " + (name == "Ski fahren" ? "Skitag" : name == "Snowboard" ? "Snowboard-Tag" : w.one) : "\(n) \(w.many)"
     }
 }
