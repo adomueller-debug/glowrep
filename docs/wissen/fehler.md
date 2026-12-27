@@ -77,6 +77,11 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Nach dem Ansehen verschwunden** (Jonas 2026-12-27, Wochenrückblick): Die Zeile auf Home blendete sich beim Schließen aus, und Trends fragte denselben Schalter ab, also war er überall weg. Ansehen ist kein Erledigen: Was man nur liest, bleibt für seinen Zeitraum stehen.
 - **Versprochen und gezeigt passten nicht zusammen** (2026-12-25, schneller Start): „je 60 Minuten“, Home zeigte 38. Zahlen immer aus derselben Rechnung holen (`dayDur`), nie die Eingabe wiederholen. Gewähltes nicht noch einmal fragen („Fitnessstudio“, danach „Trainierst du in einem Studio?“).
 
+## Kamera und Körpererkennung
+- **Bewegungscheck zählt nicht oder von selbst** (Jonas 2026-12-27): Das Maß im Stehen war der größte je gesehene Wert. Wer beim Start noch nah stand und zurückging, kam nie wieder auf „steht“. Ein einziges Fehlbild zählte dagegen als Wiederholung. Regeln: erst messen, wenn jemand ruhig steht; nur Verhältnisse im selben Bild (Hüfte zu Fuß in Schulterbreiten); Punkte über fünf Bilder glätten; nie Maximum oder Minimum einzelner Bilder als Maß.
+- **Tiefe der Kniebeuge von vorn falsch** (2026-12-27): Das Knie liegt näher an der Kamera als die Hüfte. Hüfte gegen Knie verschob sich je nach Kamerahöhe um mehr als die halbe Bewegung. Genaue Winkel nur in der Ebene quer zur Kamera messen, sonst grob bleiben. Neue Messungen in `tests/swift/technik.swift` mit der räumlichen Figur `cam()` bei 0,1 bis 1,2 m Kamerahöhe prüfen.
+- **Kamerabild gedreht** (2026-12-27): `videoRotationAngle = 90` stimmt nicht für die Frontkamera der iPhone-17-Reihe (dort 0). Immer `AVCaptureDevice.RotationCoordinator` nehmen, für Vorschau und Bilder.
+
 ## Inhalt und Zahlen
 - **Satz neben einem leichten Satz ließ sich nicht löschen** (2026-12-27): `nset` zählt nur Arbeitssätze, leichte Sätze (`w`) kommen in `setN()` dazu. Wer `nset` schreibt, zieht sie vorher ab.
 
