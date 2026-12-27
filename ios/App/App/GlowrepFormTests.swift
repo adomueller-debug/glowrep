@@ -46,7 +46,7 @@ enum FormCheckTest: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var name: String { ["Liegestütze", "Kniebeuge", "Einbeinstand", "Unterarmstütz"][rawValue] }
     var time: String { ["2 Minuten", "1 Minute", "3 Minuten", "3 Minuten"][rawValue] }
-    var picture: String { ["pushup", "airsquat", "slrdl", "plank"][rawValue] }
+    var picture: String { ["pushup", "airsquat", "balance", "plank"][rawValue] }
     var how: String {
         switch self {
         case .push: return "So viele saubere wie möglich am Stück. Halbe zählen nicht."

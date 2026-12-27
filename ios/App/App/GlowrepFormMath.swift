@@ -88,7 +88,7 @@ enum FormPick {
     }
 }
 
-// Ausschnitt, der den Körper groß zeigt. Das Bild füllt die Fläche immer ganz
+// Ausschnitt, der den Körper groß zeigt, immer von Kopf bis Fuß. Ist er höher als breit, bleibt an den Seiten Platz
 struct FormCrop: Equatable {
     var scale: Double                 // Punkte je Bildhöhe
     var x: Double, y: Double          // linke obere Ecke des Bildes in der Fläche
@@ -100,9 +100,11 @@ struct FormCrop: Equatable {
         }
         // Platz für Kopf und Füße, dort gibt es keine Punkte
         let w: Double = x1 - x0 + 0.16, h: Double = y1 - y0 + 0.2
-        let s: Double = min(max(fill, min(width / w, height / h)), fill * 2)
+        let whole: Double = min(width / max(0.1, ratio), height)
+        let s: Double = min(max(whole, min(width / w, height / h)), fill * 2)
         let cx: Double = (x0 + x1) / 2, cy: Double = 1 - ((y0 + y1) / 2 + 0.03)
-        return FormCrop(scale: s, x: min(0, max(width - s * ratio, width / 2 - cx * s)), y: min(0, max(height - s, height / 2 - cy * s)))
+        func place(_ size: Double, _ room: Double, _ c: Double) -> Double { size <= room ? (room - size) / 2 : min(0, max(room - size, room / 2 - c * s)) }
+        return FormCrop(scale: s, x: place(s * ratio, width, cx), y: place(s, height, cy))
     }
 }
 
@@ -129,6 +131,9 @@ enum FormKind: String, Codable, CaseIterable {
         ("dbohp", .press), ("bbohp", .press), ("kbpress", .press),
     ]
     static func of(_ ex: String) -> FormKind? { catalog.first { $0.ex == ex }?.kind }
+    // Langhantel: Von der reinen Seite verdeckt die Scheibe Hüfte oder Schultern, schräg von vorn ist der Körper frei
+    static let bars: Set<String> = ["lbsquat", "frontsquat", "smithsquat", "rdl", "stiffdl", "goodmorning", "bbohp"]
+    static func view(_ ex: String) -> FormView { of(ex)?.lying == true ? .lying : bars.contains(ex) ? .slant : .side }
 
     var lying: Bool { self == .push }
     var measure: String { self == .hinge ? "Neigung" : self == .press ? "Streckung" : "Tiefe" }
@@ -189,7 +194,7 @@ enum FormSetup: Equatable {
     }
 }
 
-enum FormView { case side, front, lying }
+enum FormView { case side, slant, front, lying }
 
 struct FormGate {
     let view: FormView
@@ -221,11 +226,13 @@ struct FormGate {
         case .lying:
             if trunk < 0.1 { return .closer }
             return lean > 55 && lean < 125 ? .hold : .pose
-        case .side, .front:
+        case .side, .slant, .front:
             if trunk < 0.11 { return .closer }
             var wide: Double = 0                                            // Schultern nebeneinander: von vorn etwa 0,7, von der Seite unter 0,3
             if let l = q.p[.lSho], let r = q.p[.rSho] { wide = abs(l.x - r.x) / trunk }
             if view == .side, wide > 0.4 { return .turn }
+            if view == .slant, wide > 0.62 { return .turn }
+            if view == .slant, wide < 0.14, q.p[.lSho] != nil, q.p[.rSho] != nil { return .front }
             if view == .front, wide < 0.45 { return .front }
             guard lean < 25, let k = q.mid(.lKnee, .rKnee), FormMath.tilt(k, h) < 28 else { return .pose }
             return .hold
@@ -314,7 +321,7 @@ struct FormCounter {
         let near: Double = peak - (peak - vals[a]) * 0.08
         let low: Int = (a...top).first { vals[$0] >= near } ?? top
         // Wer sich zur Kamera dreht, um das iPhone zu holen, macht keine Wiederholung
-        if !kind.lying, let l0 = l[a].q.p[.lSho], let r0 = l[a].q.p[.rSho], abs(l0.x - r0.x) > s[a].s.trunk * 0.5 { return nil }
+        if !kind.lying, let l0 = l[a].q.p[.lSho], let r0 = l[a].q.p[.rSho], abs(l0.x - r0.x) > s[a].s.trunk * 0.64 { return nil }
         var out: [FormFault] = []
         var share: Double = 1
         var lower: Double = s[low].t - s[a].t
@@ -328,8 +335,9 @@ struct FormCounter {
             let up = s[top...].prefix { (Self.value($0.s, kind) ?? 0) > peak * 0.62 }
             if (up.map(\.s.lean).max() ?? 0) - turn.s.lean > 11 { out.append(.rise) }
         case .hinge:
-            share = peak / 60
-            if peak < 57 { out.append(.depth) }
+            // Schräg gesehen wirkt die Neigung bis 4 Grad kleiner
+            share = peak / 58
+            if peak < 54 { out.append(.depth) }
             if let k = turn.s.kneeAngle, k < 128 { out.append(.knee) }
         case .push:
             share = peak / 85                       // Ellenbogen 95 Grad

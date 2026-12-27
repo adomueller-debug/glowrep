@@ -138,6 +138,13 @@ check("Zu weit weg", gate(.side, [(0.3, shoot(squat(3), Cam(D: 6)))]) == [.close
 var w = FormGate(.side), started = false
 for i in 0..<60 { if w.add(shoot(squat(3), Cam(D: 1.9 + 0.02 * Double(i))), at: Double(i) / 30) == .ready { started = true } }
 check("Wer noch zurückgeht, startet nichts", !started)
+check("Langhantel schräg von vorn", gate(.slant, [(0.5, shoot(squat(3), Cam())), (1.2, shoot(squat(3), Cam(yaw: 30)))]) == [.front, .hold, .ready], "\(gate(.slant, [(0.5, shoot(squat(3), Cam())), (1.2, shoot(squat(3), Cam(yaw: 30)))]))")
+for y in [25.0, 35] {
+    var g = Film(.squat, Cam(yaw: y, noise: 0.003)), h = Film(.hinge, Cam(yaw: y, noise: 0.003)), o = Film(.press, Cam(yaw: y, noise: 0.003))
+    g.show(squat(3), 1); h.show(hinge(2), 1); o.show(press(0), 1)
+    for _ in 0..<3 { g.rep { squat(3 + 85 * $0) }; h.rep { hinge(2 + 72 * $0) }; o.rep { press($0) } }
+    check("Schräg \(Int(y)) Grad: Kniebeuge, Kreuzheben, Drücken sauber", g.set(.squat).ok == 3 && h.set(.hinge).ok == 3 && o.set(.press).ok == 3, "\(g.set(.squat).reps.map(\.faults)) \(h.set(.hinge).reps.map { ($0.share, $0.faults) }) \(o.set(.press).reps.map { ($0.share, $0.faults) })")
+}
 check("Von vorn für das Gleichgewicht", gate(.front, [(0.2, shoot(squat(3), Cam())), (1.2, shoot(squat(3), Cam(yaw: 90)))]).last == .ready)
 check("Im Liegen", gate(.lying, [(1.2, shoot(push(172), Cam(c: 0.3)))]).last == .ready && gate(.lying, [(0.2, shoot(squat(3), Cam()))]) == [.pose])
 
@@ -161,7 +168,10 @@ let me = shoot(squat(3), Cam(D: 3)); var other = shoot(squat(3), Cam(D: 1.6)); f
 check("Größte Person, solange niemand feststeht", FormPick.choose([me, other], near: nil) == other)
 check("Danach bleibt es dieselbe", FormPick.choose([other, me], near: shoot(squat(12), Cam(D: 3))) == me && FormPick.choose([other], near: me) == nil)
 let cr = FormCrop.make([me], ratio: 0.5625, width: 330, height: 400), mx = me.hip!.x * cr.scale + cr.x
-check("Ausschnitt füllt die Fläche, Mensch in der Mitte", cr.x <= 0 && cr.y <= 0 && cr.x + cr.scale * 0.5625 >= 329.9 && cr.y + cr.scale >= 399.9 && abs(mx - 165) < 60, "\(cr) \(mx)")
+func inside(_ c: FormCrop, _ q: FormPose, _ w: Double, _ h: Double) -> Bool { q.p.values.allSatisfy { let x = $0.x * c.scale + c.x, y = (1 - $0.y) * c.scale + c.y; return x > 0 && x < w && y > 0 && y < h } }
+check("Ausschnitt zeigt den ganzen Körper, Mensch in der Mitte", inside(cr, me, 330, 400) && abs(mx - 165) < 60, "\(cr) \(mx)")
+let big = shoot(squat(3), Cam(D: 1.75))
+check("Auch wer nah steht, behält die Füße", inside(FormCrop.make([big], ratio: 0.5625, width: 330, height: 400), big, 330, 400))
 let tr = FormTrack(l: a.track, ratio: 0.5625)
 check("Haltung zum Zeitpunkt", tr.at(5.01) == a.track.min { abs($0.t - 5.01) < abs($1.t - 5.01) }?.q && tr.at(9999) == nil)
 var walk = a; walk.cam.yaw = 90; walk.show(squat(3), 0.5); walk.rep { squat(3 + 85 * $0) }

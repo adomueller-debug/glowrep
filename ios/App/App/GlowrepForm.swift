@@ -221,8 +221,10 @@ struct FormPoster: View {
     @EnvironmentObject private var engine: GlowrepEngine
     @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
+    // Der Schatten der Figur läuft am Bildrand aus, statt hart zu enden
+    private static let soft = LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.86), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
     var body: some View {
-        ZStack { if let i = image { Image(uiImage: i).resizable().scaledToFit() } else { Color.clear } }
+        ZStack { if let i = image { Image(uiImage: i).resizable().scaledToFit().mask(Self.soft) } else { Color.clear } }
             .accessibilityHidden(true)
             .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
                 guard engine.ready else { return }
@@ -246,7 +248,7 @@ struct FormChoose: View {
 
     var body: some View {
         SettingsPage {
-            PageSay(fact: "Welche Übung?", meaning: "Diese erkennt die Kamera von der Seite zuverlässig.")
+            PageSay(fact: "Welche Übung?", meaning: "Bei diesen sieht die Kamera genug, um sie zu bewerten.")
             if !mine.isEmpty { HomeSectionTitle(text: "Aus deinem Plan"); rows(mine) }
             if !more.isEmpty { HomeSectionTitle(text: mine.isEmpty ? "Übungen" : "Weitere"); rows(more) }
         }
@@ -331,7 +333,7 @@ struct FormFlow: View {
         self.target = target
         self.close = close
         let k: FormKind = FormKind.of(target.ex) ?? .squat
-        _run = StateObject(wrappedValue: FormRun(FormJob(title: target.name, view: k.lying ? .lying : .side, kind: k, goal: target.goal, video: true)))
+        _run = StateObject(wrappedValue: FormRun(FormJob(title: target.name, view: FormKind.view(target.ex), kind: k, goal: target.goal, video: true)))
     }
 
     var body: some View {
@@ -384,7 +386,7 @@ struct FormIntro: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    FormPoster(ex: ex).padding(20).frame(maxWidth: .infinity).frame(height: 230)
+                    FormPoster(ex: ex).padding(20).frame(maxWidth: .infinity).frame(height: 200)
                         .overlay { FormCorners().stroke(Glow.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round)).padding(26) }
                         .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                         .accessibilityHidden(true)
@@ -397,7 +399,7 @@ struct FormIntro: View {
                 .padding(.horizontal, 16).padding(.bottom, 20)
                 .readableWidth()
             }
-            Button("Weiter", action: go).buttonStyle(NowPrimaryStyle()).padding(.horizontal, 16).padding(.bottom, 12)
+            Button("Weiter", action: go).buttonStyle(NowPrimaryStyle()).padding(.horizontal, 16).padding(.bottom, 12).background { ButtonGround() }
         }
         .background(Glow.bg.ignoresSafeArea())
         .navigationTitle("Gut zu wissen").inlineBar()
@@ -477,7 +479,7 @@ struct FormLive: View {
         case .denied: return ("Die Kamera ist aus.", "Erlaube sie in den iPhone-Einstellungen, dann kann celado deine Bewegung ansehen.")
         case .missing: return ("Keine Kamera gefunden.", "Der Form-Check braucht die Frontkamera.")
         case .setup:
-            if let w = run.wait { return ("Los in \(w).", "Stell dich seitlich und ganz ins Bild.") }
+            if let w = run.wait { return ("Los in \(w).", run.job.view == .slant ? "Stell dich schräg und ganz ins Bild." : "Stell dich seitlich und ganz ins Bild.") }
             return (FormRun.words(run.step, run.job), run.step == .turn || run.step == .front ? run.job.why : run.step == .person ? "Zwei bis drei Meter vor das iPhone." : "")
         case .running:
             if let h = run.hint { return (h, "") }
@@ -558,6 +560,7 @@ enum FormDraw {
             var l = Path()
             let y: CGFloat = at(k).y
             l.move(to: CGPoint(x: 12, y: y)); l.addLine(to: CGPoint(x: width - 12, y: y))
+            ctx.stroke(l, with: .color(dark.opacity(0.45)), style: StrokeStyle(lineWidth: 5.5, lineCap: .round, dash: [2, 8]))
             ctx.stroke(l, with: .color(line), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 8]))
         }
         var p = Path()
@@ -728,7 +731,7 @@ struct FormResultPage: View {
     }
 
     @ViewBuilder private var empty: some View {
-        NoteTile(title: "So klappt es", text: "Stell das iPhone zwei bis drei Meter weg, dreh dich zur Seite und bleib vom Kopf bis zu den Füßen im Bild. Gutes Licht und enge Kleidung helfen.")
+        NoteTile(title: "So klappt es", text: "Stell das iPhone zwei bis drei Meter weg, dreh dich zur Seite, mit Langhantel schräg zur Kamera, und bleib vom Kopf bis zu den Füßen im Bild. Gutes Licht und enge Kleidung helfen.")
         if let again { Button("Noch einmal", action: again).buttonStyle(NowPrimaryStyle()) }
     }
 
@@ -743,7 +746,7 @@ struct FormResultPage: View {
             LineCard { PageRow(title: "Vergleich", sub: "Beste und schwächste Wiederholung, Verlauf", symbol: "square.split.2x1") { FormComparePage(shot: shot, clip: clip) } }
         }
         NoteTile(title: "Fürs nächste Mal", text: shot.next)
-        SmallPrint("Gemessen von der Seite. Einen runden Rücken oder angehobene Fersen erkennt die Kamera nicht, das zeigt dir nur das Video.")
+        SmallPrint("Gemessen aus dem Kamerabild. Einen runden Rücken oder angehobene Fersen erkennt die Kamera nicht, das zeigt dir nur das Video.")
         actions
     }
 
@@ -844,7 +847,9 @@ struct FormPlayerCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            picture.frame(height: 400)
+            picture
+                // Auf dem kleinen iPhone müssen Leiste und Knöpfe noch auf den Bildschirm passen
+                .containerRelativeFrame(.vertical) { h, _ in min(400, max(250, h * 0.47)) }
                 .clipShape(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 .onTapGesture { player.toggle() }
                 .accessibilityElement().accessibilityLabel("Video deines Satzes").accessibilityAddTraits(.isButton)
@@ -897,7 +902,7 @@ struct FormPlayerCard: View {
     private var scrub: some View {
         GeometryReader { g in
             let w: CGFloat = g.size.width - 12
-            func x(_ t: Double) -> CGFloat { 6 + w * CGFloat(min(1, max(0, t / player.length))) }
+            let x: (Double) -> CGFloat = { t in 6 + w * CGFloat(min(1, max(0, t / player.length))) }
             ZStack(alignment: .topLeading) {
                 Capsule().fill(HomeTile.track).frame(width: w + 12, height: 4).offset(y: 14)
                 Capsule().fill(Glow.ink).frame(width: x(player.t), height: 4).offset(y: 14)
@@ -949,7 +954,7 @@ struct FormComparePage: View {
             return (b > a + 0.05 ? "Es wird sauberer." : b < a - 0.05 ? "Letztes Mal war es sauberer." : "Etwa gleich sauber.", d)
         }
         guard let f = shot.main, let w = shot.worst else { return ("Kaum ein Unterschied.", "Alle Wiederholungen waren sauber.") }
-        return ("Das ist der Unterschied.", FormWord.cue(w.main == .fast ? f : w.main ?? f, shot.kind))
+        return ("Das ist der Unterschied.", FormWord.told(w.main == .fast ? f : w.main ?? f, shot.kind, end: false))
     }
     private func share(_ s: FormSet) -> Double { Double(s.ok) / Double(max(1, s.reps.count)) }
 

@@ -13,19 +13,56 @@ enum FormVision {
     ]
     static func ratio(_ px: CVPixelBuffer) -> Double { Double(CVPixelBufferGetWidth(px)) / Double(max(1, CVPixelBufferGetHeight(px))) }
 
-    // Alle Menschen im Bild
-    static func read(_ px: CVPixelBuffer, _ request: VNDetectHumanBodyPoseRequest) -> [FormPose] {
+    // Alle Menschen im Bild. turn dreht das Bild vor der Erkennung, die Punkte gelten immer für das ungedrehte
+    static func read(_ px: CVPixelBuffer, _ request: VNDetectHumanBodyPoseRequest, turn: CGImagePropertyOrientation = .up) -> [FormPose] {
         let k: Double = ratio(px)
-        try? VNImageRequestHandler(cvPixelBuffer: px, orientation: .up).perform([request])
+        try? VNImageRequestHandler(cvPixelBuffer: px, orientation: turn).perform([request])
         return (request.results ?? []).compactMap { o in
             guard let p = try? o.recognizedPoints(.all) else { return nil }
             var q = FormPose()
             for (n, j) in map {
                 guard let v = p[n], v.confidence > 0.25 else { continue }
-                q.p[j] = FormPoint(x: Double(v.location.x) * k, y: Double(v.location.y), c: Double(v.confidence))
+                let u = Double(v.location.x), w = Double(v.location.y)
+                let x: Double = turn == .right ? 1 - w : turn == .left ? w : u
+                let y: Double = turn == .right ? u : turn == .left ? 1 - u : w
+                q.p[j] = FormPoint(x: x * k, y: y, c: Double(v.confidence))
             }
             return q.p.count >= 3 ? q : nil
         }
+    }
+}
+
+// Apples Erkennung kennt vor allem stehende Menschen. Liegende findet sie fast nur, wenn das Bild gedreht ist, sodass der Kopf oben ist
+struct FormEye {
+    let lying: Bool
+    init(lying: Bool = false) { self.lying = lying }
+    private var turn: CGImagePropertyOrientation?
+    private var lost = 0
+    private var votes: [UInt32: Double] = [:]
+    private var tried = 0
+
+    mutating func read(_ px: CVPixelBuffer, _ request: VNDetectHumanBodyPoseRequest) -> [FormPose] {
+        guard lying else { return FormVision.read(px, request) }
+        if let t = turn {
+            let l: [FormPose] = FormVision.read(px, request, turn: t)
+            lost = l.isEmpty ? lost + 1 : 0
+            if lost > 12 { turn = nil; votes = [:]; tried = 0; lost = 0 }
+            return l
+        }
+        var best: [FormPose] = [], top: Double = 0
+        for t in [CGImagePropertyOrientation.up, .left, .right] {
+            let l: [FormPose] = FormVision.read(px, request, turn: t)
+            let v: Double = l.map { $0.p.values.reduce(0) { $0 + $1.c } }.max() ?? 0
+            votes[t.rawValue, default: 0] += v
+            if v > top { top = v; best = l }
+        }
+        tried += 1
+        // Erst festlegen, wenn wirklich jemand liegt, sonst bleibt es beim Stehenden „oben“
+        if tried >= 12, let q = best.first, let s = q.sho, let h = q.hip, FormMath.tilt(h, s) > 50, let w = votes.max(by: { $0.value < $1.value }) {
+            turn = CGImagePropertyOrientation(rawValue: w.key)
+        }
+        if tried >= 12 { votes = [:]; tried = 0 }
+        return best
     }
 }
 
@@ -54,6 +91,7 @@ final class FormCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private var near: FormPose?
     private var nearAt: Double = 0
     private var locked = false
+    private var eye = FormEye()
 
     init(onPose: @escaping @Sendable (FormPose, Double, Double) -> Void) {
         self.onPose = onPose
@@ -74,6 +112,8 @@ final class FormCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     // Ab jetzt bleibt es dieselbe Person
     func lock(_ on: Bool) { finder.async { self.locked = on } }
+
+    func look(lying: Bool) { finder.async { self.eye = FormEye(lying: lying) } }
 
     func record(to url: URL) { queue.async { self.target = url } }
 
@@ -131,7 +171,7 @@ final class FormCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         busy = true
         let t: Double = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buffer))
         finder.async {
-            let all: [FormPose] = FormVision.read(px, self.request)
+            let all: [FormPose] = self.eye.read(px, self.request)
             if t - self.nearAt > 2 { self.near = nil }
             let q: FormPose? = FormPick.choose(all, near: self.locked ? self.near : nil)
             if let q { self.near = q; self.nearAt = t }
@@ -161,7 +201,7 @@ final class FormCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     }
 
     // Zweiter Durchgang nach dem Satz: Bilder, für die live keine Zeit war, werden nachgeholt
-    static func fill(_ url: URL, _ live: [FormSample], ratio: Double, progress: @escaping @Sendable (Double) -> Void) async -> [FormSample] {
+    static func fill(_ url: URL, _ live: [FormSample], ratio: Double, lying: Bool, progress: @escaping @Sendable (Double) -> Void) async -> [FormSample] {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first, let len = try? await asset.load(.duration),
               let reader = try? AVAssetReader(asset: asset) else { return live }
@@ -175,7 +215,7 @@ final class FormCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         let before = FormTrack(l: live, ratio: ratio)
         let known: Set<Int> = Set(live.filter { $0.q.p.count >= 6 }.map { Int(($0.t * 100).rounded()) })
         var extra: [FormSample] = []
-        var step = 0
+        var step = 0, eye = FormEye(lying: lying)
         while let b = out.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); return live }
             let t: Double = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), k: Int = Int((t * 100).rounded())
@@ -183,7 +223,7 @@ final class FormCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             if step % 15 == 0 { progress(min(1, t / all)) }
             guard !known.contains(k), !known.contains(k - 1), !known.contains(k + 1), let px = CMSampleBufferGetImageBuffer(b) else { continue }
             autoreleasepool {
-                if let q = FormPick.choose(FormVision.read(px, request), near: before.at(t)) { extra.append(FormSample(t: t, q: q)) }
+                if let q = FormPick.choose(eye.read(px, request), near: before.at(t)) { extra.append(FormSample(t: t, q: q)) }
             }
         }
         progress(1)
@@ -307,11 +347,12 @@ struct FormJob: Equatable {
     var strict = false                // Test: halbe Wiederholungen zählen nicht
 
     var why: String {
+        if view == .slant { return "So verdeckt dich die Hantelscheibe nicht." }
         if hold == .balance { return "So sehe ich beide Füße." }
         if hold == .plank { return "So sehe ich, ob dein Körper gerade bleibt." }
         return kind?.why ?? ""
     }
-    var placeName: String { view == .side ? "Von der Seite" : view == .front ? "Von vorn" : "Am Boden, von der Seite" }
+    var placeName: String { view == .side ? "Von der Seite" : view == .slant ? "Schräg von vorn" : view == .front ? "Von vorn" : "Am Boden, von der Seite" }
 }
 
 struct FormOutcome {
@@ -377,6 +418,7 @@ final class FormRun: ObservableObject {
         guard await c.start() else { phase = .missing; return }
         guard !Task.isCancelled else { c.stop(); return }
         camera = c
+        c.look(lying: job.view == .lying)
         voice.open()
         UIApplication.shared.isIdleTimerDisabled = true
         phase = .setup
@@ -390,6 +432,7 @@ final class FormRun: ObservableObject {
         count = 0; clean = 0; fault = nil; seconds = 0; hint = nil; wait = nil; step = .person; progress = 0
         told = nil; cued = -9; spokenTen = 0
         camera?.lock(false)
+        camera?.look(lying: j.view == .lying)
         phase = camera != nil ? .setup : .ask
     }
 
@@ -459,8 +502,8 @@ final class FormRun: ObservableObject {
         case .person: return "Stell dich ins Bild."
         case .closer: return "Komm etwas näher."
         case .back: return j.view == .lying ? "Geh etwas weiter weg." : "Geh einen Schritt zurück."
-        case .turn: return "Dreh dich zur Seite."
-        case .front: return "Dreh dich zu mir."
+        case .turn: return j.view == .slant ? "Dreh dich schräg zur Seite." : "Dreh dich zur Seite."
+        case .front: return j.view == .slant ? "Dreh dich etwas zu mir." : "Dreh dich zu mir."
         case .pose: return j.view != .lying ? "Stell dich aufrecht hin." : j.hold == .plank ? "Geh in den Unterarmstütz." : "Geh in den Liegestütz."
         case .hold, .ready: return j.view == .lying ? "Gut so." : "Gut so, bleib kurz stehen."
         }
@@ -579,7 +622,7 @@ final class FormRun: ObservableObject {
             let shift: Double = start ?? began
             var l: [FormSample] = live.map { FormSample(t: $0.t - shift, q: $0.q) }.filter { $0.t >= 0 }
             if start != nil, let u = video {
-                l = await FormCamera.fill(u, l, ratio: ratio) { p in Task { @MainActor [weak self] in self?.progress = p } }
+                l = await FormCamera.fill(u, l, ratio: ratio, lying: job.view == .lying) { [weak self] p in Task { @MainActor in self?.progress = p } }
             }
             guard let k = job.kind else { return }
             let track = l

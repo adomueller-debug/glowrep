@@ -37,7 +37,7 @@ struct ProbeRoot: View {
             FormStore.shared.save(s)
             await data.load(engine)
             one = s; clip = FormClip(url: u, track: t)
-            let again = await FormCamera.fill(u, [], ratio: t.ratio) { _ in }
+            let again = await FormCamera.fill(u, [], ratio: t.ratio, lying: false) { _ in }
             print("PROBE fill im Simulator", again.count, "von", t.l.count)
         }
     }
