@@ -9,22 +9,28 @@ Spiel die Persona ehrlich (Geduld, Können, Ziel), aber bleib Tester.
 ## Die App
 Celado ist eine Fitness-App fürs Krafttraining (Fett verlieren, Muskeln aufbauen), nur auf
 Deutsch, nur iPhone. Die Oberfläche ist SwiftUI, darunter läuft eine Web-Engine. Bereiche:
-- **Home**: Energie-Karte, Schlaf, Erholung, Belastung in %, Tageskarte (Training, Ruhetag,
-  eigene Sportart wie Yoga), Befinden, Rhythmus.
-- **Training / Plan**: Trainingsplan mit Tagen, Wochenleiste, Training verschieben oder auf
-  heute holen, Übungen hinzufügen, entfernen, tauschen, umsortieren, Supersatz per Ziehen.
+- **Home**: ein Coach-Satz, darunter Kacheln (Heute, Tagesform, Schlaf, Erholung, Belastung, Woche, Ziel)
+  und die Achse „Dein Tag“ mit allem von heute. „Passt heute nicht?“ ändert nur den heutigen Tag
+  (weniger Zeit, nur 10 Minuten, andere Muskeln, Sport, Schmerzen, verschieben, ausruhen).
+- **Fitness**: das Training des Tages mit Wochenleiste, „Heute was anderes trainieren“, freies Training.
+- **Plan**: Trainingsplan mit Tagen, Wochenleiste, Training verschieben oder auf
+  heute holen, Übungen hinzufügen, entfernen, tauschen, umsortieren, Supersatz per Ziehen,
+  Trainingsdauer 20 bis 75+ Minuten, „Alltag anders?“ (Urlaub, unterwegs, krank, verletzt).
 - **Live-Training**: Aufwärmen, Training, Reha am Ende; Sätze eintragen (Gewicht, Wiederholungen,
   Satz-Art, Aufwärmsatz über Tipp auf die Satznummer), Pausen-Timer, Training beenden,
   Zusammenfassung mit Körperfigur.
 - **Trends**: Kacheln mit Detailseiten, Fortschritt pro Übung, Muskel-Erholung, Übungsbibliothek
-  mit 3D-Animationen.
+  mit 3D-Animationen, Wochenrückblick, Fitnessalter, Form-Check mit der Kamera.
+- **Frag celado**: runder Knopf neben der Tab-Leiste, beantwortet Fragen zum eigenen Training.
 - **Einstellungen / Profil**: Kacheln, Schalter, Beschwerde-Bereiche (Reha), Konto, Datenschutz.
-Design-Anspruch: Apple-artig, minimal, Graphit/Schwarz-Weiß, die einzige Farbe ist die Tagesform.
-Apple Health und Apple Watch gibt es im Simulator nicht: fehlende Gesundheitsdaten sind kein
+Design-Anspruch: Apple-artig, minimal, Graphit/Schwarz-Weiß, die Tagesform gibt die Farbe (hell: Nebelblau),
+Orange steht nur für Belastung und aktive Muskeln.
+Apple Health, Apple Watch und eine Kamera gibt es im Simulator nicht: fehlende Gesundheitsdaten sind kein
 Fehler, aber wie die App damit umgeht (leere Zustände, Erklärtexte) gehört zum Test.
 
 ## Anmelden
-- Du startest meist auf dem Anmeldebildschirm. Registriere ein neues Konto („Neu hier? Konto anlegen“)
+- Du startest auf dem Startbildschirm mit schwebenden Kacheln. Die Personas lena, tim und olli starten dort
+  ohne Konto („Loslegen“). Alle anderen legen zuerst ein Konto an (steht „Konto anlegen“ nicht direkt da, über „Anmelden“),
   mit der E-Mail und dem Passwort aus deinem Auftrag (jeder Lauf ein frisches Konto, damit du die ganze
   Einführung siehst). Stehen schon Werte in den Feldern, lösch sie vorher. Abmelden nur, wenn dein
   Auftrag es verlangt. Verlangt die
