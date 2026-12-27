@@ -159,7 +159,7 @@ struct HomeTodayInfo: Equatable {
             let len: String = HomeDuration.short(cut?.minutes ?? x.minutes) + (x.plus ? " mit Reha" : "")
             switch x.kind {
             case .act:
-                return HomeTodayInfo(picture: .object(image(x.sport)), title: x.title, info: x.info(phase: f.phase), goto: .training)
+                return HomeTodayInfo(picture: .object(image(x.sport)), title: x.name, info: x.info(phase: f.phase), goto: .training)
             case .reha:
                 return HomeTodayInfo(picture: .object("sport_yoga"), title: x.name, info: len, goto: .training)
             case .train:
@@ -181,7 +181,7 @@ struct HomeTodayInfo: Equatable {
             let a = train.acts[i]
             let rec = a.done ? sports.first { $0.sport == a.sport && $0.day == GlowrepShared.day(now) } : nil
             let plan = a.time.map { "\($0)\u{00A0}Uhr, \(HomeDuration.text(a.minutes))" } ?? "\(HomeDuration.text(a.minutes)) geplant"
-            return HomeTodayInfo(picture: .object(image(a.sport)), title: a.name == "Ski" ? "Ski fahren" : a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
+            return HomeTodayInfo(picture: .object(image(a.sport)), title: a.name, info: rec?.line ?? (a.done ? "Erledigt" : plan), done: a.done,
                                  goto: rec.map { HomeTodayInfo.Goto.sport($0) } ?? HomeTodayInfo.Goto.training)
         }
         let next = train.nextTitle ?? train.nextActs.first

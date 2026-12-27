@@ -48,7 +48,7 @@ struct PhaseDay: Identifiable, Equatable {
         sport = o["spn"] as? String ?? ""
     }
 
-    // „Ski, 30 Min Training, Reha“ / „Frei“
+    // „Ski fahren, 30 Min Training, Reha“ / „Frei“
     var text: String {
         var p: [String] = []
         if !sport.isEmpty { p.append(sport) }
@@ -99,7 +99,7 @@ struct PhaseState: Equatable {
 
     // „Urlaub, noch 4 Tage“
     var badge: String { left <= 1 ? "\(label), letzter Tag" : "\(label), noch \(left) Tage" }
-    // „Ganzkörper, Reha und Ski“
+    // „Ganzkörper, Reha und Ski fahren“
     var program: String {
         var p: [String] = []
         if days.contains(where: { $0.what == "train" }) { p.append("Ganzkörper") }
@@ -308,7 +308,7 @@ struct PhaseSheet: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        label(sport.isEmpty ? "figure.run" : HomeAct.icon(sport), "Sportart", sport.isEmpty ? "Zum Beispiel Ski oder Wandern" : "\(sportName), jeden Tag")
+                        label(sport.isEmpty ? "figure.run" : HomeAct.icon(sport), "Sportart", sport.isEmpty ? "Zum Beispiel Ski fahren oder Wandern" : "\(sportName), jeden Tag")
                         Spacer(minLength: 4)
                         Text("Ändern").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize()
                     }
