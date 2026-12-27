@@ -10,7 +10,7 @@ func rnd() -> Double { var a = 0.0; for _ in 0..<12 { seed ^= seed << 13; seed ^
 
 func shoot(_ j: [FormJoint: V], _ k: Cam) -> FormPose {
     var q = FormPose()
-    for (n, v) in j {
+    for (n, v) in j.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {     // feste Reihenfolge, sonst schwankt das Rauschen
         let a = rad(k.yaw), x = v.x * cos(a) - v.z * sin(a), z = v.x * sin(a) + v.z * cos(a), d = k.D + z
         q.p[n] = FormPoint(x: 0.3 + 0.75 * x / d + rnd() * k.noise, y: 0.5 + 0.75 * (v.y - k.c) / d + rnd() * k.noise, c: n.rawValue.hasPrefix("r") ? 0.9 : 0.6)
     }
@@ -40,17 +40,6 @@ func push(_ e: Double, sag: Double = 0) -> [FormJoint: V] {
     let elb = V(x: sho.x - 0.28 * sin(u), y: 0.25)
     return both([(.lAnk, .rAnk, ank, 0.1), (.lKnee, .rKnee, on(k, sag * 0.4), 0.1), (.lHip, .rHip, on(h, sag), 0.1), (.lSho, .rSho, sho, 0.18), (.lElb, .rElb, elb, 0.22), (.lWri, .rWri, V(x: elb.x, y: 0), 0.2)])
 }
-// Schulterdrücken von vorn: 0 Hände neben der Schulter, 1 ganz oben; el = Ellenbogen am höchsten Punkt, lean = seitlich geneigt. z ist die Breite
-func press(_ s: Double, el: Double = 172, lean: Double = 0) -> [FormJoint: V] {
-    var o = both([(.lAnk, .rAnk, V(y: 0.08), 0.12), (.lKnee, .rKnee, V(x: 0.02, y: 0.5), 0.12), (.lHip, .rHip, V(y: 0.93), 0.1)])
-    let t = rad(lean * s), e = 50 + (el - 50) * s, up = rad(20 + (150 - 20) * s)
-    for (sho, elb, wri, w) in [(FormJoint.lSho, FormJoint.lElb, FormJoint.lWri, 1.0), (.rSho, .rElb, .rWri, -1.0)] {
-        let a = V(y: 0.93 + 0.5 * cos(t), z: 0.18 * w + 0.5 * sin(t)), b = V(y: a.y - 0.28 * cos(up), z: a.z + w * 0.28 * sin(up)), f = up + rad(180 - e)
-        o[sho] = a; o[elb] = b; o[wri] = V(y: b.y - 0.25 * cos(f), z: b.z + w * 0.25 * sin(f))
-    }
-    return o
-}
-
 // 30 Bilder je Sekunde wie in der App
 struct Film {
     var track: [FormSample] = [], t = 0.0, cam = Cam(), smooth = FormSmooth(), live: FormCounter
@@ -112,8 +101,8 @@ for s in [0.004, 0.007] {
     check("Verrauschte Punkte (\(s)): acht sauber", n.set(.squat).reps.count == 8 && n.set(.squat).ok >= 7, "\(n.set(.squat).reps.map(\.faults))")
 }
 
-// MARK: Kreuzheben, Liegestütz, Drücken
-func three(_ k: FormKind, _ f: @escaping (Double) -> [FormJoint: V]) -> FormSet { var x = Film(k, Cam(c: k == .push ? 0.3 : 0.8, yaw: k == .press ? 90 : 0, noise: 0.002)); x.show(f(0), 1); for _ in 0..<3 { x.rep(1.8, 1.0, f) }; return x.set(k) }
+// MARK: Kreuzheben, Liegestütz
+func three(_ k: FormKind, _ f: @escaping (Double) -> [FormJoint: V]) -> FormSet { var x = Film(k, Cam(c: k == .push ? 0.3 : 0.8, noise: 0.002)); x.show(f(0), 1); for _ in 0..<3 { x.rep(1.8, 1.0, f) }; return x.set(k) }
 let h1 = three(.hinge) { hinge(2 + 72 * $0) }, h2 = three(.hinge) { hinge(2 + 42 * $0) }, h3 = three(.hinge) { hinge(2 + 72 * $0, knee: 112) }
 check("Kreuzheben sauber", h1.reps.count == 3 && h1.ok == 3, "\(h1.reps.map { ($0.share, $0.faults) })")
 check("Kreuzheben zu aufrecht", h2.reps.count == 3 && h2.main == .depth, "\(h2.reps.map { ($0.share, $0.faults) })")
@@ -123,10 +112,6 @@ check("Liegestütz sauber", p1.reps.count == 3 && p1.ok == 3, "\(p1.reps.map { (
 check("Halber Liegestütz", p2.reps.count == 3 && p2.main == .depth, "\(p2.reps.map { ($0.share, $0.faults) })")
 check("Hüfte hängt", p3.main == .sag, "\(p3.reps.map(\.faults))")
 check("Hüfte zu hoch", p4.main == .pike, "\(p4.reps.map(\.faults))")
-let o1 = three(.press) { press($0) }, o2 = three(.press) { press($0, el: 135) }, o3 = three(.press) { press($0, lean: 18) }
-check("Drücken sauber", o1.reps.count == 3 && o1.ok == 3, "\(o1.reps.map { ($0.share, $0.faults) })")
-check("Arme nicht gestreckt", o2.reps.count == 3 && o2.main == .depth, "\(o2.reps.map { ($0.share, $0.faults) })")
-check("Rumpf weicht zur Seite aus", o3.reps.count == 3 && o3.main == .lean, "\(o3.reps.map(\.faults))")
 
 // MARK: Aufstellen
 func gate(_ v: FormView, _ l: [(Double, FormPose)]) -> [FormSetup] {

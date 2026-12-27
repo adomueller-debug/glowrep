@@ -518,8 +518,8 @@ struct FormLive: View {
                 if let s = run.session { FormPreview(session: s) }
                 Canvas { ctx, size in
                     // Die Vorschau ist gespiegelt wie ein Spiegel, die Punkte sind es nicht
-                    let kind: FormKind = run.job.kind ?? .press
-                    FormDraw.body(ctx, run.pose, run.phase == .running ? run.left : nil, kind, run.phase == .running ? run.fault : nil, guide: run.phase == .running && run.job.kind != nil, width: size.width) {
+                    let kind: FormKind = run.job.kind ?? .push
+                    FormDraw.body(ctx, run.pose, run.phase == .running && run.job.kind != nil ? run.left : nil, kind, run.phase == .running ? run.fault : nil, guide: run.phase == .running && run.job.kind != nil, width: size.width) {
                         CGPoint(x: size.width - $0.x * size.height, y: size.height * (1 - $0.y))
                     }
                 }
@@ -552,7 +552,6 @@ struct FormLive: View {
 // Gelenklinien der Seite, die zur Kamera zeigt, dazu die Ziellinie und ein Ring am auffälligen Gelenk
 enum FormDraw {
     static func body(_ ctx: GraphicsContext, _ q: FormPose, _ left: Bool?, _ kind: FormKind, _ fault: FormFault?, guide: Bool, width: CGFloat, line: Color = .white, dark: Color = .black, at: (FormPoint) -> CGPoint) {
-        let left: Bool? = kind == .press ? nil : left       // von vorn beide Seiten
         var bones: [(FormJoint, FormJoint)] = []
         if left != false { bones += [(.lSho, .lHip), (.lHip, .lKnee), (.lKnee, .lAnk), (.lSho, .lElb), (.lElb, .lWri)] }
         if left != true { bones += [(.rSho, .rHip), (.rHip, .rKnee), (.rKnee, .rAnk), (.rSho, .rElb), (.rElb, .rWri)] }
@@ -588,7 +587,7 @@ enum FormDraw {
     private static func joint(_ f: FormFault, _ k: FormKind, _ l: Bool) -> FormJoint? {
         switch f {
         case .depth: return k == .squat ? (l ? .lHip : .rHip) : k == .hinge ? (l ? .lSho : .rSho) : (l ? .lElb : .rElb)
-        case .trunk, .lean: return l ? .lSho : .rSho
+        case .trunk: return l ? .lSho : .rSho
         case .knee: return l ? .lKnee : .rKnee
         case .rise, .sag, .pike: return l ? .lHip : .rHip
         case .fast: return nil

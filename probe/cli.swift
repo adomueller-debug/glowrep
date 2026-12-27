@@ -22,8 +22,7 @@ Task {
     for s in l { let e = g.add(s.q, at: s.t); if states.last != e { states.append(e) } }
     let w: [Double] = l.compactMap { x in guard let a = x.q.p[.lSho], let b = x.q.p[.rSho], let t = x.q.trunk, t > 0 else { return nil }; return abs(a.x - b.x) / t }
     print("Schulterbreite", w.count, String(format: "%.2f", FormMath.median(w)), "Neigung", l.stride(20).compactMap { x in x.q.sho.flatMap { s in x.q.hip.map { Int(FormMath.tilt($0, s)) } } })
-    let sm0 = FormMath.polish(l); print("Werte", sm0.stride(8).compactMap { x in FormSide(x.q, left: true, front: kind == .press).flatMap { FormCounter.value($0, kind).map { Int($0) } } })
-    if kind == .press { print("Streckung", sm0.stride(8).compactMap { x in FormSide(x.q, left: true, front: true)?.stretch.map { Int($0) } }) }
+    let sm0 = FormMath.polish(l); print("Werte", sm0.stride(8).compactMap { x in FormSide(x.q, left: true).flatMap { FormCounter.value($0, kind).map { Int($0) } } })
     print("Aufstellen", states.prefix(10))
     let left = FormSide.left(l.map(\.q)), s = FormSet(id: "2026-12-27T18:00:00", ex: "gobletsq", name: "Goblet Squat", kind: kind, kg: 24, reps: FormCounter.all(l, kind, left: left), left: left)
     var live = FormCounter(kind, left: left), sm = FormSmooth(); for x in l { _ = live.add(sm.add(x.q), at: x.t) }
