@@ -41,6 +41,35 @@ enum TechMove: String, CaseIterable, Identifiable, Codable {
         case .reach: return l([.lSho, .lHip, .lElb, .lWri]) || l([.rSho, .rHip, .rElb, .rWri])
         }
     }
+    // Was gerade nicht zu sehen ist, als Satz. nil: alles da
+    func missing(_ q: TechPose) -> String? {
+        if sees(q) { return nil }
+        if q.p.count < 4 { return "Ich sehe dich noch nicht ganz." }
+        func has(_ a: TechJoint, _ b: TechJoint) -> Bool { self == .squat ? q.p[a] != nil && q.p[b] != nil : q.p[a] != nil || q.p[b] != nil }
+        if self != .reach {
+            if !has(.lAnk, .rAnk) { return "Deine Füße fehlen im Bild." }
+            if !has(.lKnee, .rKnee) { return "Deine Knie fehlen im Bild." }
+        }
+        if !has(.lSho, .rSho) { return "Deine Schultern fehlen im Bild." }
+        if self == .reach, !has(.lWri, .rWri) { return "Deine Hände fehlen im Bild." }
+        return side ? "Stell dich ganz seitlich hin." : "Stell dich gerade von vorn hin."
+    }
+}
+
+// Ein einzelnes Fehlbild der Erkennung (Punkt springt oder fehlt) darf nichts auslösen: Mitte aus den letzten fünf Bildern
+struct TechSmooth {
+    private var last: [TechPose] = []
+    mutating func add(_ q: TechPose) -> TechPose {
+        last.append(q)
+        if last.count > 5 { last.removeFirst() }
+        var out = TechPose()
+        for j in TechJoint.allCases {
+            let v: [TechPoint] = last.compactMap { $0.p[j] }
+            guard v.count * 2 > last.count else { continue }
+            out.p[j] = TechPoint(x: TechMath.median(v.map(\.x)), y: TechMath.median(v.map(\.y)))
+        }
+        return out
+    }
 }
 
 enum TechMath {
@@ -61,48 +90,102 @@ enum TechMath {
     }
 }
 
-// Zählt Wiederholungen und merkt sich je Wiederholung den Umkehrpunkt
+enum TechEvent: Equatable { case none, ready, rep }
+
+// Wartet, bis man ruhig steht, zählt dann Wiederholungen und merkt sich je Wiederholung den Umkehrpunkt
 struct TechCounter {
     let move: TechMove
     static let goal = 3
+    static let still = 0.8                       // so lange ruhig stehen, bevor es losgeht (Sekunden)
+    static let shortest = 0.4                    // schneller bewegt sich niemand, das ist ein Fehlbild
+    static let gap = 1.0                         // so lange nicht im Bild: angefangene Wiederholung verfällt
     private(set) var reps: [TechPose] = []       // Haltung am Umkehrpunkt
-    private var standing: TechPose?              // aufrecht, für die Maße
-    private var thigh: Double = 0                // Oberschenkel aufrecht (senkrechter Abstand Hüfte zu Knie)
+    private(set) var ready = false
+    private var smooth = TechSmooth()
+    private var calm: [(t: Double, q: TechPose)] = []
+    private var stand: Double = 0                // Hüfte über den Füßen im Stehen, gemessen in Schulterbreiten: So ist der Abstand zur Kamera egal
     private var best: (v: Double, q: TechPose)?
-    private var inside = false
+    private var since: Double?                   // Beginn der laufenden Wiederholung
+    private var lastSeen: Double = 0
 
     init(_ m: TechMove) { move = m }
     var done: Bool { reps.count >= Self.goal }
 
-    // true, wenn mit diesem Bild eine Wiederholung fertig wurde
-    mutating func add(_ q: TechPose) -> Bool {
-        guard !done, move.sees(q), let v = value(q) else { return false }
-        let enter: Double, leave: Double
-        switch move {
-        case .squat: enter = 0.65; leave = 0.85      // Hüfthöhe über dem Knie, 1 = steht
-        case .hinge: enter = -30; leave = -18        // Neigung des Rumpfs, negativ gerechnet
-        case .reach: enter = 60; leave = 100         // Grad, die bis ganz oben fehlen
-        }
-        if !inside {
-            if v > leave { standing = q }
-            if v < enter, standing != nil { inside = true; best = (v, q) }
-            return false
+    // t: Zeit des Bildes in Sekunden
+    mutating func add(_ raw: TechPose, at t: Double) -> TechEvent {
+        let q: TechPose = smooth.add(raw)
+        guard !done, move.sees(q) else { return .none }
+        if t - lastSeen > Self.gap { since = nil; best = nil; calm = [] }
+        lastSeen = t
+        guard ready else { return settle(q, t) ? .ready : .none }
+        guard let v = value(q) else { return .none }
+        let enter: Double = limits.enter, leave: Double = limits.leave
+        guard let from = since else {
+            if v < enter { since = t; best = (v, q) }
+            return .none
         }
         if let b = best, v < b.v { best = (v, q) }
-        guard v > leave, let b = best else { return false }
-        inside = false
+        guard v > leave, let b = best else { return .none }
+        since = nil
         best = nil
+        guard t - from >= Self.shortest else { return .none }
         reps.append(b.q)
+        return .rep
+    }
+
+    private var limits: (enter: Double, leave: Double) {
+        switch move {
+        case .squat: return (0.84, 0.92)         // Höhe der Hüfte, 1 = steht, 0,49 = Oberschenkel waagerecht
+        case .hinge: return (-30, -18)           // Neigung des Rumpfs, negativ gerechnet
+        case .reach: return (60, 100)            // Grad, die bis ganz oben fehlen
+        }
+    }
+
+    // Aufrecht und ruhig: Größe und Ort im Bild ändern sich kaum. Wer noch zurückgeht, startet nichts
+    private mutating func settle(_ q: TechPose, _ t: Double) -> Bool {
+        calm.append((t, q))
+        while calm.count > 1, t - calm[1].t >= Self.still { calm.removeFirst() }
+        guard let first = calm.first, t - first.t >= Self.still, calm.count >= 5 else { return false }
+        let mid: [(h: TechPoint, s: TechPoint)] = calm.compactMap { c in
+            guard let h = c.q.mid(.lHip, .rHip), let s = c.q.mid(.lSho, .rSho) else { return nil }
+            return (h, s)
+        }
+        let size: [Double] = mid.map { TechMath.dist($0.h, $0.s) }
+        let unit: Double = TechMath.median(size)
+        guard unit > 0.03, mid.count == calm.count else { return false }
+        func span(_ v: [Double]) -> Double { ((v.max() ?? 0) - (v.min() ?? 0)) / unit }
+        guard span(size) < 0.08, span(mid.map(\.h.x)) < 0.12, span(mid.map(\.h.y)) < 0.08 else { return false }
+        if move == .squat {
+            let r: Double = TechMath.median(calm.compactMap { Self.ratio($0.q) })
+            // Sitzt oder hockt noch: Der Oberschenkel zeigt im Bild kaum nach oben
+            guard r > 0, let h = q.mid(.lHip, .rHip), let k = q.mid(.lKnee, .rKnee), let a = q.mid(.lAnk, .rAnk), h.y - k.y > 0.6 * (k.y - a.y) else { return false }
+            stand = r
+        } else {
+            guard let v = value(q), v > limits.leave else { return false }
+        }
+        ready = true
+        calm = []
         return true
     }
 
+    // Hüfte über den Füßen, gemessen in Schulterbreiten. Hüfte gegen Knie taugt von vorn nicht: Das Knie liegt näher an der Kamera,
+    // je nach Höhe der Kamera verschiebt sich das um mehr als die halbe Bewegung
+    private static func ratio(_ q: TechPose) -> Double? {
+        guard let h = q.mid(.lHip, .rHip), let a = q.mid(.lAnk, .rAnk), let l = q.p[.lSho], let r = q.p[.rSho], TechMath.dist(l, r) > 0.03 else { return nil }
+        return (h.y - a.y) / TechMath.dist(l, r)
+    }
+    private func depth(_ q: TechPose) -> Double? { stand > 0 ? Self.ratio(q).map { $0 / stand } : nil }
+    // Oberschenkel in Bildhöhen, passend zum Abstand in genau diesem Bild
+    private func thigh(_ q: TechPose) -> Double? {
+        guard let l = q.p[.lSho], let r = q.p[.rSho] else { return nil }
+        return max(TechMath.dist(l, r) * stand * 0.49, 0.03)
+    }
+
     // Je kleiner, desto weiter in der Bewegung
-    private mutating func value(_ q: TechPose) -> Double? {
+    private func value(_ q: TechPose) -> Double? {
         switch move {
         case .squat:
-            guard let h = q.mid(.lHip, .rHip), let k = q.mid(.lKnee, .rKnee) else { return nil }
-            thigh = max(thigh, h.y - k.y)
-            return thigh > 0.03 ? (h.y - k.y) / thigh : nil
+            return depth(q)
         case .hinge:
             guard let s = Self.side(q) else { return nil }
             return -TechMath.tilt(s.hip, s.sho)
@@ -138,18 +221,15 @@ struct TechCounter {
     }
 
     private var squat: [TechItem] {
-        let d: [Double] = reps.compactMap { q in
-            guard let h = q.mid(.lHip, .rHip), let k = q.mid(.lKnee, .rKnee) else { return nil }
-            return (h.y - k.y) / max(thigh, 0.03)
-        }
-        let deep: Double = TechMath.median(d)
-        var out: [TechItem] = [TechItem(id: "depth", name: "Tiefe", text: deep <= 0.15 ? "Oberschenkel waagerecht" : deep <= 0.38 ? "Fast waagerecht" : "Noch recht hoch",
-                                        grade: deep <= 0.15 ? .good : deep <= 0.38 ? .almost : .train)]
+        // Wie weit die Hüfte zu den Füßen sinkt. Von vorn auf etwa ein Zehntel genau, deshalb kein „waagerecht“
+        let deep: Double = TechMath.median(reps.compactMap { depth($0) })
+        var out: [TechItem] = [TechItem(id: "depth", name: "Tiefe", text: deep <= 0.57 ? "Schön tief" : deep <= 0.67 ? "Fast tief genug" : "Noch recht hoch",
+                                        grade: deep <= 0.57 ? .good : deep <= 0.67 ? .almost : .train)]
         for left in [true, false] {
             // Abstand des Knies von der Linie über dem Fuß, zur Körpermitte hin positiv
             let v: [Double] = reps.compactMap { q in
-                guard let k = q.p[left ? .lKnee : .rKnee], let a = q.p[left ? .lAnk : .rAnk], let o = q.p[left ? .rAnk : .lAnk] else { return nil }
-                return (k.x - a.x) * (o.x > a.x ? 1 : -1) / max(thigh, 0.03)
+                guard let k = q.p[left ? .lKnee : .rKnee], let a = q.p[left ? .lAnk : .rAnk], let o = q.p[left ? .rAnk : .lAnk], let u = thigh(q) else { return nil }
+                return (k.x - a.x) * (o.x > a.x ? 1 : -1) / u
             }
             let m: Double = TechMath.median(v)
             out.append(TechItem(id: left ? "kneeL" : "kneeR", name: left ? "Knie links" : "Knie rechts",

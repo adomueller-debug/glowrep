@@ -233,10 +233,13 @@ final class TechCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "celado.technik")
     private let request = VNDetectHumanBodyPoseRequest()
-    private let onPose: @Sendable (TechPose) -> Void
+    // Punkte, Zeit des Bildes in Sekunden, Breite zu Höhe des Bildes
+    private let onPose: @Sendable (TechPose, Double, Double) -> Void
     private var skip = false
+    private var turn: AVCaptureDevice.RotationCoordinator?
+    private var turning: NSKeyValueObservation?
 
-    init(onPose: @escaping @Sendable (TechPose) -> Void) {
+    init(onPose: @escaping @Sendable (TechPose, Double, Double) -> Void) {
         self.onPose = onPose
         super.init()
     }
@@ -270,9 +273,18 @@ final class TechCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         guard session.canAddOutput(out) else { return false }
         session.addOutput(out)
         if let c = out.connection(with: .video) {
-            if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
             // Nicht spiegeln, sonst vertauscht die Erkennung links und rechts
             if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = false }
+        }
+        // Den Winkel nie fest vorgeben: Beim iPhone 17 sitzt der vordere Sensor anders (0 statt 90 Grad), sonst liegt der Mensch im Bild
+        let r = AVCaptureDevice.RotationCoordinator(device: cam, previewLayer: nil)
+        turn = r
+        turning = r.observe(\.videoRotationAngleForHorizonLevelCapture, options: [.initial, .new]) { [weak self] r, _ in
+            let a: CGFloat = r.videoRotationAngleForHorizonLevelCapture
+            self?.queue.async {
+                guard let c = self?.session.outputs.first?.connection(with: .video), c.isVideoRotationAngleSupported(a) else { return }
+                c.videoRotationAngle = a
+            }
         }
         return true
     }
@@ -297,7 +309,7 @@ final class TechCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         if let p = all.max(by: { height($0) < height($1) }) {
             for (n, j) in Self.map { if let v = p[n], v.confidence > 0.3 { q.p[j] = TechPoint(x: Double(v.location.x) * ratio, y: Double(v.location.y)) } }
         }
-        onPose(q)
+        onPose(q, CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buffer)), ratio)
     }
 }
 
@@ -306,19 +318,29 @@ struct TechPreview: UIViewRepresentable {
     final class Box: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var video: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            // Die App läuft hier hochkant, das Bild bleibt es auch
-            if let c = video?.connection, c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
+        private var turn: AVCaptureDevice.RotationCoordinator?
+        private var turning: NSKeyValueObservation?
+        func follow(_ s: AVCaptureSession) {
+            guard turn == nil, let l = video, let d = (s.inputs.first as? AVCaptureDeviceInput)?.device else { return }
+            let r = AVCaptureDevice.RotationCoordinator(device: d, previewLayer: l)
+            turn = r
+            turning = r.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] r, _ in
+                let a: CGFloat = r.videoRotationAngleForHorizonLevelPreview
+                DispatchQueue.main.async {
+                    guard let c = self?.video?.connection, c.isVideoRotationAngleSupported(a) else { return }
+                    c.videoRotationAngle = a
+                }
+            }
         }
     }
     func makeUIView(context: Context) -> Box {
         let v = Box()
         v.video?.session = session
         v.video?.videoGravity = .resizeAspectFill
+        v.follow(session)
         return v
     }
-    func updateUIView(_ v: Box, context: Context) { v.setNeedsLayout() }
+    func updateUIView(_ v: Box, context: Context) { v.follow(session) }
 }
 
 @MainActor
@@ -329,7 +351,10 @@ final class TechRun: ObservableObject {
     @Published var reps = 0
     let move: TechMove
     private var counter: TechCounter
-    private var seen = 0
+    @Published var ratio: Double = 9.0 / 16
+    @Published var hint: String?                 // was im Bild fehlt, nil: alles gut
+    private var good: Double?                    // zuletzt ganz im Bild
+    private var warned: Double = 0
     private var camera: TechCamera?
     private let speaker = AVSpeechSynthesizer()
     var session: AVCaptureSession? { camera?.session }
@@ -344,41 +369,61 @@ final class TechRun: ObservableObject {
         case .notDetermined: if !(await AVCaptureDevice.requestAccess(for: .video)) { phase = .denied; return }
         default: phase = .denied; return
         }
-        let c = TechCamera { [weak self] q in Task { @MainActor in self?.take(q) } }
+        let c = TechCamera { [weak self] q, t, r in Task { @MainActor in self?.take(q, t, r) } }
         guard await c.start() else { phase = .missing; return }
         camera = c
+        // Das iPhone steht weit weg: Ansagen sollen auch bei Stummschaltung zu hören sein, Musik wird nur leiser
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
         phase = .looking
         UIApplication.shared.isIdleTimerDisabled = true
         say(move.how)
     }
 
     func end() {
-        camera?.stop()
+        guard let c = camera else { return }
+        c.stop()
         camera = nil
         UIApplication.shared.isIdleTimerDisabled = false
         speaker.stopSpeaking(at: .immediate)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func take(_ q: TechPose) {
-        guard camera != nil else { return }
+    private func take(_ q: TechPose, _ t: Double, _ r: Double) {
+        guard camera != nil, !counter.done else { return }
         pose = q
-        if phase == .looking {
-            // Knapp eine Sekunde ruhig ganz im Bild, dann geht es los
-            seen = move.sees(q) ? seen + 1 : 0
-            if seen >= 12 {
-                phase = .moving
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                say("Ich sehe dich. Los.")
-            }
+        if abs(r - ratio) > 0.01 { ratio = r }
+        watch(q, t)
+        // Erst die Anleitung zu Ende sprechen, dann loslegen
+        if phase == .looking, speaker.isSpeaking { return }
+        switch counter.add(q, at: t) {
+        case .none: return
+        case .ready:
+            phase = .moving
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            say("Ich sehe dich. Los.")
             return
+        case .rep: break
         }
-        guard phase == .moving, counter.add(q) else { return }
         reps = counter.reps.count
         say(["Eins", "Zwei", "Drei"][min(2, reps - 1)])
         guard counter.done else { return }
         let r = TechResult(move: move, day: GlowrepShared.day(Date()), items: counter.items, pose: counter.reps.last)
         let go = finished
         Task { try? await Task.sleep(for: .milliseconds(900)); end(); go(r) }
+    }
+
+    // Fehlt länger als 1,5 Sekunden etwas im Bild, steht da, was. Gesagt wird es höchstens alle 6 Sekunden
+    private func watch(_ q: TechPose, _ t: Double) {
+        guard let m = move.missing(q) else {
+            good = t
+            if hint != nil { hint = nil }
+            return
+        }
+        guard let g = good else { good = t; return }
+        guard t - g > 1.5 else { return }
+        if hint != m { hint = m }
+        if !speaker.isSpeaking, t - warned > 6 { warned = t; say(m) }
     }
 
     private func say(_ t: String) {
@@ -435,10 +480,15 @@ struct TechLive: View {
         }
     }
 
+    private var status: String {
+        if let h = run.hint { return h }
+        return run.phase == .looking ? (run.pose.p.isEmpty ? "Geh zurück, bis du von Kopf bis Fuß im Bild bist." : "Bleib kurz ruhig stehen.") : "\(run.reps) von \(TechCounter.goal)"
+    }
+
     private var live: some View {
         GeometryReader { g in
-            // Bild in 9 zu 16 einpassen, damit die Punkte genau auf dem Körper liegen
-            let h: CGFloat = min(g.size.height, g.size.width * 16 / 9), w: CGFloat = h * 9 / 16
+            // Bild in seinem Seitenverhältnis einpassen, damit die Punkte genau auf dem Körper liegen
+            let k = CGFloat(max(0.3, run.ratio)), h: CGFloat = min(g.size.height, g.size.width / k), w: CGFloat = h * k
             ZStack(alignment: .bottom) {
                 if let s = run.session { TechPreview(session: s) }
                 Canvas { ctx, size in
@@ -451,8 +501,8 @@ struct TechLive: View {
                         ctx.stroke(l, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     }
                 }
-                Text(run.phase == .looking ? "Geh zurück, bis du von Kopf bis Fuß im Bild bist." : "\(run.reps) von \(TechCounter.goal)")
-                    .font(run.phase == .looking ? .body.weight(.semibold) : .title.weight(.semibold)).monospacedDigit()
+                Text(status)
+                    .font(run.phase == .looking || run.hint != nil ? .body.weight(.semibold) : .title.weight(.semibold)).monospacedDigit()
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))

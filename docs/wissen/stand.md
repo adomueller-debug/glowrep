@@ -121,7 +121,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Woche ist die Hauptsache (129); Training direkt bearbeiten und verschieben (169). Erledigte Tage zeigen das echte Training (213).
 - Verschieben empfiehlt nur Tage ohne Training und ohne Sport und meidet den Tag vor einem Sporttag. Sport neben einem Training steht in der Woche als „Dazu …“.
 - Form-Check alle vier Wochen (190), Import aus Foto, Datei oder Text (87); Text darf Komma-Listen enthalten („Montag: Kniebeuge 3x8, Bankdrücken 3x10“), Test `node tests/import.test.js`.
-- Bewegungscheck (`GlowrepTech.swift`): Vision liest Gelenkpunkte aus der Frontkamera, kein Video wird gespeichert. Rechnen in `GlowrepTechMath.swift` (nur Foundation, Test: `bash tests/swift/technik.sh`). Kniebeuge von vorn, die anderen zwei von der Seite. Einen runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts da.
+- Bewegungscheck (`GlowrepTech.swift`): Vision liest Gelenkpunkte aus der Frontkamera, kein Video wird gespeichert. Rechnen in `GlowrepTechMath.swift` (nur Foundation, Test: `bash tests/swift/technik.sh`). Kniebeuge von vorn, die anderen zwei von der Seite. Einen runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts da. Es geht los, wenn man 0,8 Sekunden ruhig ganz im Bild steht und die Ansage fertig ist. Fehlt etwas im Bild, sagt und zeigt die App, was. Ansagen sind auch bei Stummschaltung zu hören.
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
