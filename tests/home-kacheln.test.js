@@ -65,7 +65,7 @@ test('Urlaub und Ganzkörper: jedes Bild in hell und dunkel, Ganzkörper vor Bei
   assert.ok(src.indexOf('"ganzkörper"') > 0 && src.indexOf('"ganzkörper"') < src.indexOf('"bein"'));
 });
 test('jedes Dreh-Video gibt es hell und dunkel und gehört zu einem Bild', async () => {
-  const app = path.resolve(__dirname, '../ios/App/App'), files = fs.readdirSync(`${app}/HomeDreh`).filter(f => f !== 'start');   // start = Bilderbögen, eigener Test unten
+  const app = path.resolve(__dirname, '../ios/App/App'), files = fs.readdirSync(`${app}/HomeDreh`).filter(f => !['start', 'tour'].includes(f));   // Bilderbögen: start hat unten einen eigenen Test, tour gehört zur Einführung
   const names = [...new Set(files.map(f => f.replace(/_[ld]\.mp4$/, '')))];
   assert.ok(names.length > 0);
   assert.deepStrictEqual(files.slice().sort(), names.flatMap(n => [`${n}_d.mp4`, `${n}_l.mp4`]).sort());

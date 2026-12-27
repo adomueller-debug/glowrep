@@ -76,6 +76,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Alte Teile blieben stehen** (157, 181, 201): zwei Trainingssichten, doppelte Karten. Beim Umbau alle Einstiege suchen und das Alte löschen.
 - **Nach dem Ansehen verschwunden** (Jonas 2026-12-27, Wochenrückblick): Die Zeile auf Home blendete sich beim Schließen aus, und Trends fragte denselben Schalter ab, also war er überall weg. Ansehen ist kein Erledigen: Was man nur liest, bleibt für seinen Zeitraum stehen.
 - **Versprochen und gezeigt passten nicht zusammen** (2026-12-25, schneller Start): „je 60 Minuten“, Home zeigte 38. Zahlen immer aus derselben Rechnung holen (`dayDur`), nie die Eingabe wiederholen. Gewähltes nicht noch einmal fragen („Fitnessstudio“, danach „Trainierst du in einem Studio?“).
+- **Geteiltes Bild ist leer oder unvollständig** (2026-12-28): `ImageRenderer` zeichnet kein Glas (`Material`), keine UIKit-Ansicht (`FanSprite`) und nichts, was erst mit `task`/`onAppear` lädt (`ExerciseShot`). Fürs Teilen eigene, fertige Ansicht mit vorher geladenen Bildern (`ShareCard`), feste Schriftgröße und `colorScheme` hell.
+- **„Teilen“ verschickt nur Text** (2026-12-28): `ShareLink(item: String)` gibt nur den Satz weiter. Für Bilder `UIActivityViewController` über `ShareShot.present`.
 
 ## Kamera und Körpererkennung
 - **Bewegungscheck zählt nicht oder von selbst** (Jonas 2026-12-27): Das Maß im Stehen war der größte je gesehene Wert. Wer beim Start noch nah stand und zurückging, kam nie wieder auf „steht“. Ein einziges Fehlbild zählte dagegen als Wiederholung. Regeln: erst messen, wenn jemand ruhig steht; nur Verhältnisse im selben Bild (Hüfte zu Fuß in Schulterbreiten); Punkte über fünf Bilder glätten; nie Maximum oder Minimum einzelner Bilder als Maß.

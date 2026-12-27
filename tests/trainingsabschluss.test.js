@@ -41,6 +41,21 @@ test('älteres Training: keine Erholung und keine Wochenpunkte', async p => {
   const o = await read(p); assert.ok(!o.ready && !o.week); assert.strictEqual(o.exs[0].what, 'Wiederholungen'); assert.strictEqual(o.fresh, false);
 });
 
+test('Teilen-Bild: nur Trainingsdaten gehen an die iPhone-App, kein Puls, keine Kalorien, keine Notiz', async p => {
+  const o = await p.evaluate(async () => {
+    const sid = sidFor(today(), dayKeyFor(today())), t = Date.now(); let sent = null;
+    S.sessions = { [sid]: { date: today(), day: dayKeyFor(today()), started: t - 30 * 60000, finished: t, hr: { avg: 131, max: 160 }, pain: 3, note: 'geheim', kcal: 300, ex: { pushup: [{ d: 1, reps: 10, ts: t }] } } };
+    hcClear(); openWorkout(sid, false);
+    window.glowSharePics = ids => Object.fromEntries(ids.map(i => [i, 'data:,']));   // die 3D-Figur lädt im Test nicht
+    window.webkit = { messageHandlers: { glowrepAsk: { postMessage: async m => { sent = m; return true; } } } };
+    await woShare(sid); return sent;
+  });
+  assert.strictEqual(o.action, 'shareTraining'); assert.deepStrictEqual(Object.keys(o.pics), ['pushup']); assert.strictEqual(o.nat.sets, 1);
+  const erlaubt = ['day', 'date', 'min', 'sets', 'reps', 'vol', 'pvol', 'recs', 'exs', 'cmp'];
+  assert.deepStrictEqual(Object.keys(o.nat).filter(k => !erlaubt.includes(k)), []);
+  assert.ok(!/131|160|geheim/.test(JSON.stringify(o.nat)));
+});
+
 (async () => {
   const b = await chromium.launch(); let fail = 0;
   for (const [name, fn] of T) {
