@@ -180,6 +180,7 @@ struct LiveWorkout: View {
     @ObservedObject private var voice = VoiceLog.shared
     @State private var painOpen = false
     @State private var plates: PlateTarget?
+    @State private var film: FormTarget?    // Satz filmen und prüfen
     @State private var pad: PadTarget?      // Ziffernblock für den aktuellen Satz
     @State private var restFact: Fact?     // „Gut zu wissen“ in der langen Satzpause (GlowrepFacts.swift)
     @State private var heldRest = false
@@ -547,6 +548,7 @@ struct LiveWorkout: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Mehr zu \(it.name)")
             .modifier(PlateHost(target: $plates))
+            .formCheck($film)
         }
     }
 
@@ -575,12 +577,21 @@ struct LiveWorkout: View {
         return Double(r.values[k].replacingOccurrences(of: ",", with: "."))
     }
 
+    // Wiederholungen des Satzes, der gerade dran ist
+    private static func planned(_ it: LWItem) -> Int? {
+        guard let k = it.fields.firstIndex(of: "reps"), let r = it.rows.first(where: { !$0.done }) ?? it.rows.last, r.values.indices.contains(k) else { return nil }
+        return Int(r.values[k]).flatMap { $0 > 0 ? $0 : nil }
+    }
+
     @ViewBuilder private func nowMenu(_ it: LWItem, _ m: LWModel) -> some View {
         Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
         if it.kind == "ex" {
             Button { act("GW.add(\(it.index))") } label: { Label("Satz hinzufügen", systemImage: "plus") }
             if it.rows.count > 1 { Button { act("GW.fewer(\(it.index))") } label: { Label("Einen Satz weniger", systemImage: "minus") } }
             if let b = it.bar { Button { plates = PlateTarget(kg: Self.weight(it) ?? b, bar: b) } label: { Label("Hantelscheiben ansehen", systemImage: "circle.circle") } }
+            if FormTarget.can(it.ex) {
+                Button { film = FormTarget(ex: it.ex, name: it.name, kg: Self.weight(it), goal: Self.planned(it)) } label: { Label("Satz filmen und prüfen", systemImage: "video") }
+            }
             supersetMenu(it, m)
             Button { withAnimation(GlowMotion.swap) { if allSets.contains(it.id) { allSets.remove(it.id) } else { allSets.insert(it.id) } } } label: {
                 Label(allSets.contains(it.id) ? "Nur aktuellen Satz zeigen" : "Alle Sätze bearbeiten", systemImage: "list.number")
