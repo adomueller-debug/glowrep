@@ -536,7 +536,7 @@ struct QuickWeightPage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button("Übernehmen") { Task { await save() } }.buttonStyle(NowPrimaryStyle())
                 .disabled(!ok).opacity(ok ? 1 : 0.5)
-                .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }
+                .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }.modifier(HideWhileTyping())
         }
         .modifier(KeyboardDone())
         .task { await load() }
@@ -687,7 +687,7 @@ struct FirstStartSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button("Training starten") { start("GW_QUICK.first(\(known ? 0 : level),\(kg),\(fromHealth))") }.buttonStyle(NowPrimaryStyle())
                     .disabled(typed == nil).opacity(typed == nil ? 0.5 : 1)
-                    .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }
+                    .padding(.horizontal, 16).padding(.vertical, 8).background { ButtonGround() }.modifier(HideWhileTyping())
             }
             .toolbar { SheetClose { dismiss() } }
             .modifier(KeyboardDone())

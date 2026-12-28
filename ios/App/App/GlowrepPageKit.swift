@@ -207,7 +207,21 @@ struct LineRow<Trailing: View>: View {
     var symbol = ""
     var chevron = false
     @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var size
+    // Sehr große Schrift: Wert oder Knopf unter den Text, sonst bleibt für beide zu wenig Platz („Tau-schen“)
+    private var stacked: Bool { size.isAccessibilitySize && Trailing.self != EmptyView.self }
     var body: some View {
+        if stacked {
+            VStack(alignment: .leading, spacing: 0) {
+                line(inner: false)
+                trailing().padding(.leading, symbol.isEmpty ? 0 : 37).padding(.bottom, 13)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        } else { line(inner: true) }
+    }
+
+    private func line(inner: Bool) -> some View {
         HStack(spacing: 13) {
             if !symbol.isEmpty {
                 Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Glow.sub)
@@ -220,7 +234,7 @@ struct LineRow<Trailing: View>: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
+            if inner { trailing() }
             if chevron {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
@@ -476,7 +490,7 @@ struct SpanPicker: View {
         Picker("Zeitraum", selection: $days) {
             ForEach(spans, id: \.0) { Text($0.1).tag($0.0) }
         }
-        .pickerStyle(.segmented)
+        .modifier(SegmentStyle())
         .sensoryFeedback(.selection, trigger: days)
         .padding(.vertical, 2)
     }
@@ -521,6 +535,15 @@ struct WholeWords: ViewModifier {
     }
 }
 
+// „Abbrechen“ in Rückfragen: iOS 26 blendet Knöpfe mit der Rolle .cancel in confirmationDialog aus (KI-Tester 2026-12-28)
+struct DialogCancel: View {
+    var title = "Abbrechen"
+    var action: () -> Void = {}
+    var body: some View {
+        if #available(iOS 26, *) { Button(title, action: action) } else { Button(title, role: .cancel, action: action) }
+    }
+}
+
 // Leiser Fließtext unter Kacheln
 struct SmallPrint: View {
     let text: String
@@ -547,6 +570,7 @@ struct WeightCurve: View {
     let goal: Double?
     var from: Date = .distantPast
     var height: CGFloat = 130
+    var scale = false        // Werte am Rand, auf der großen Kurve der Detailseite
 
     // Wann das Ziel bei gleichem Tempo erreicht ist, höchstens anderthalb Jahre voraus
     static func arrival(_ all: [(Date, Double)], goal: Double?) -> Date? {
@@ -587,7 +611,15 @@ struct WeightCurve: View {
                     }
                     PointMark(x: .value("Tag", last.0), y: .value("kg", last.1)).foregroundStyle(Glow.ink).symbolSize(60)
                 }
-                .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
+                .chartXAxis(.hidden).chartLegend(.hidden)
+                .chartYAxis {
+                    if scale {
+                        AxisMarks(position: .trailing, values: hi - lo < 0.5 ? [hi] : [lo, (lo + hi) / 2, hi]) { v in
+                            AxisGridLine().foregroundStyle(HomeTile.track)
+                            AxisValueLabel { if let n = v.as(Double.self) { Text(ProfileEditor.fmt(n)).font(.caption).foregroundStyle(Glow.sub) } }
+                        }
+                    }
+                }
                 .chartYScale(domain: (lo - pad)...(hi + pad))
                 .chartXScale(domain: first.0...(end ?? last.0.addingTimeInterval(86400)))
                 .frame(height: height)
@@ -729,14 +761,16 @@ struct ChoicePill: View {
     let title: String
     var on = false
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         Button(action: action) {
             Text(title).font(.subheadline.weight(on ? .semibold : .regular))
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
-                .fixedSize()
-                .padding(.horizontal, 16).frame(height: 44)
-                .background(on ? Glow.ink : HomeTile.card, in: Capsule())
-                .contentShape(Capsule())
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
+                .padding(.horizontal, 16).padding(.vertical, size.isAccessibilitySize ? 8 : 0).frame(minHeight: 44)
+                .background(on ? Glow.ink : HomeTile.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(TilePress())
         .accessibilityAddTraits(on ? .isSelected : [])

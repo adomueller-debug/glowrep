@@ -1257,7 +1257,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       return;
     }
     const reg = mode === 'register', forgot = mode === 'forgot';
-    g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training festzuhalten.'}</p>
+    g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten siehst nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training festzuhalten.'}</p>
       <input class="inp" id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="E-Mail" required value="${(window.__gbMail || '').replace(/"/g, '')}">
       ${forgot ? '' : `<input class="inp" id="gPw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Passwort${reg ? ' (mind. 6 Zeichen)' : ''}" required minlength="6">`}
       ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
@@ -1778,7 +1778,7 @@ const EX = {
     frames: walk({ hip: [82, 90], t: 50, w: [150, 74], w2: [148, 76], sa: true }).map((f, i) => Object.assign(f, { a: add(f.a, [-14, 0]), a2: add(f.a2, [-14, 0]) })),
     back: () => `<rect x="150" y="112" width="40" height="30" rx="4" class="pf"/><line x1="146" y1="146" x2="192" y2="146" class="pr" stroke-width="5"/><line x1="152" y1="112" x2="150" y2="70" class="pr" stroke-width="5"/>`, focus: ['th'] },
 };
-EX.gobletslow = Object.assign({}, EX.gobletsq, { n: 'Goblet Squat, 3 s ablassen', cues: ['3 Sekunden nach unten', 'Bewusst leicht, Montag folgt', 'Fersen am Boden'], dur: 1.8 });
+EX.gobletslow = Object.assign({}, EX.gobletsq, { n: 'Goblet Squat, 3\u00a0s ablassen', cues: ['3 Sekunden nach unten', 'Bewusst leicht, Montag folgt', 'Fersen am Boden'], dur: 1.8 });
 EX.cablerow = Object.assign({}, EX.cablerow1, { n: 'Rudern (Kabel oder brustgestützt)', cues: ['Aufrecht sitzen oder Brust ans Polster', 'Ellbogen eng nach hinten ziehen', 'Schulter nicht hochziehen'] });
 
 /* ---------- animation ---------- */
@@ -2597,12 +2597,24 @@ function painResolve(text, ai) {
 window.GW_PAINPLAN = {
   _old: {},
   list(keys) {
-    keys = (keys || []).filter(k => PAIN_MUS[k] && REHA[k]); const by = {}, out = [], taken = {};
+    keys = (keys || []).filter(k => PAIN_MUS[k] && REHA[k]);
+    return this._list(ex => painHits(ex, keys), (ex, taken) => painSoft(ex, keys, taken));
+  },
+  // Dasselbe für Geräte, die es im Studio nicht gibt: die ähnlichste Übung mit einem vorhandenen Gerät
+  gear(id) {
+    const bk = S.profile.bk || {}, type = x => VT[x] || (TRACK[x] || {}).type || 'w', timed = x => ['iso', 'cardio', 'carry'].includes(type(x)) ? type(x) : 'w';
+    const knee = rehaOn() && rehaAreas().some(isKnee);
+    return this._list(ex => !studioHas(ex, id), (ex, taken) => Object.keys(EX).filter(x => TRACK[x] && x !== ex && x !== 'copen' && !taken.has(x) && !PREP_IDS.has(x) && !custOf(x) && timed(x) === timed(ex) &&
+      simScore(ex, x) >= 2 && studioHas(x, id) && !(bk.place && bk.place !== 'gym' && !bkOk(x, bk)) && !(knee && kneeHeavy(x)) && !swapHard(x))
+      .sort((a, b) => musLike(ex, b) - musLike(ex, a) || simScore(ex, b) - simScore(ex, a) || EX[a].n.localeCompare(EX[b].n, 'de'))[0] || null);
+  },
+  _list(hits, find) {
+    const by = {}, out = [], taken = {};
     const D = Object.keys(DAYS).filter(k => !isFree(k) && DAYS[k].items); D.forEach(k => { taken[k] = new Set(DAYS[k].items.map(x => x.ex)); DAYS[k].items.forEach(x => { if (EX[x.ex] && TRACK[x.ex]) (by[x.ex] = by[x.ex] || []).push(k); }); });
     let hit = 0;
     Object.keys(by).forEach(ex => {
-      if (!painHits(ex, keys)) return; hit++;
-      const days = [...new Set(by[ex])], alt = painSoft(ex, keys, new Set([].concat(...days.map(k => [...taken[k]])))); if (!alt) return;
+      if (!hits(ex)) return; hit++;
+      const days = [...new Set(by[ex])], alt = find(ex, new Set([].concat(...days.map(k => [...taken[k]])))); if (!alt) return;
       days.forEach(k => taken[k].add(alt));
       out.push({ ex, n: EX[ex].n, alt, altN: EX[alt].n, days: days.map(k => WD[DAYS[k].wd]).join(', ').replace(/, ([^,]*)$/, ' und $1') });
     });
@@ -2611,7 +2623,8 @@ window.GW_PAINPLAN = {
   swap(from, to) {
     if (!EX[from] || !EX[to] || !TRACK[to]) return false;
     const D = Object.keys(DAYS).filter(k => !isFree(k) && DAYS[k].items && DAYS[k].items.some(x => x.ex === from) && !DAYS[k].items.some(x => x.ex === to)); if (!D.length) return false;
-    const Q = ensureMyPlan(), est = swapKg(from, to), old = this._old[to] = { from, days: {} };
+    const Q = ensureMyPlan(), est = swapKg(from, to), old = this._old[to] = { from, days: {} }, lv = D.find(k => this._live(k)), ls = lv && S.sessions[sidFor(today(), lv)];
+    if (ls) old.nset = (ls.nset || {})[from];   // Satzzahl von heute, für „Zurück“
     D.forEach(k => {
       const i = DAYS[k].items.findIndex(x => x.ex === from); old.days[k] = Object.assign({}, Q.days[k].items[GW_EDIT._ix(Q, k, i)]);
       if (this._live(k) && doSwap(k, today(), i, to, true)) return;   // läuft gerade: erledigte Sätze bleiben stehen
@@ -2624,7 +2637,17 @@ window.GW_PAINPLAN = {
     const o = this._old[to]; if (!o) return false; delete this._old[to];
     Object.keys(o.days).forEach(k => {
       const i = DAYS[k] ? DAYS[k].items.findIndex(x => x.ex === to) : -1; if (i < 0) return;
-      if (this._live(k)) doSwap(k, today(), i, o.from, true);
+      if (this._live(k)) {
+        doSwap(k, today(), i, o.from, true);
+        // Waren schon Sätze gemacht, steht die neue Übung zusätzlich im Training: wieder weg, solange dort nichts abgehakt ist
+        const s = S.sessions[sidFor(today(), k)];
+        if ((s.add || []).includes(to) && !doneSets(s, to).length) {
+          s.add = s.add.filter(x => x !== to); if (Array.isArray(s.ord)) s.ord = s.ord.filter(x => x !== '+' + to);
+          s.nset = Object.assign({}, s.nset); delete s.nset['+' + to]; if (o.nset > 0) s.nset[o.from] = o.nset; else delete s.nset[o.from];
+          if (s.addAs) { s.addAs = Object.assign({}, s.addAs); delete s.addAs[to]; } if (s.ex) delete s.ex[to];
+          s.updated = Date.now(); hcClear(); persist('session', sidFor(today(), k)); liveSig = ''; try { liveTick(); } catch (e) { }
+        }
+      }
       peEdit(P => { const L = P.days[k].items, j = L.findIndex(x => x.ex === o.from || x.ex === to); if (j >= 0) L[j] = o.days[k]; });
     });
     return true;
@@ -2708,7 +2731,7 @@ function musLike(a, b) {
   return hi ? Math.round(lo / hi * 100) : 0;
 }
 // Schwere Übungen mit dem eigenen Gewicht nicht zuerst vorschlagen, solange man sie nie gemacht hat und neu dabei ist
-const swapHard = id => /^(pullup|chinup|neutralpull|dips)$/.test(id) && !exHistory(id).length && String(S.profile.exp || '1') === '1';
+const swapHard = id => /^(pullup|chinup|neutralpull|dips|frontsquat)$/.test(id) && !exHistory(id).length && String(S.profile.exp || '1') === '1';
 // Blatt „Bank besetzt?“ der iPhone-App: die ähnlichsten Übungen, zuerst andere Geräte als das besetzte
 window.GW_SWAP = {
   data() {
@@ -3010,7 +3033,7 @@ const FAMS = [
   ['Trizeps über Kopf', 'Gerät', [['ohext', 'Kabel'], ['dbohext', 'Kurzhantel'], ['trimach', 'Maschine']]],
   ['French Press', 'Gerät', [['skull', 'SZ-Stange'], ['dbskull', 'Kurzhantel']]],
   ['Trizeps-Kickbacks', 'Gerät', [['trikick', 'Kurzhantel'], ['cablekick', 'Kabel']]],
-  ['Kniebeuge', 'Art', [['lbsquat', 'Langhantel'], ['frontsquat', 'Langhantel vorne (Front)'], ['gobletsq', 'Kurzhantel (Goblet)'], ['gobletslow', 'Goblet, 3 s ablassen'], ['kbgoblet', 'Kettlebell (Goblet)'], ['kbsumo', 'Sumo, Kettlebell'], ['sumosq', 'Sumo, Kurzhantel'], ['boxsquat', 'Auf Box'], ['smithsquat', 'Multipresse'], ['hacksquat', 'Hackenschmidt-Maschine'], ['pendulumsq', 'Pendel-Maschine'], ['beltsquat', 'Belt Squat'], ['hackslide', 'Multipresse, Füße weit vorne'], ['airsquat', 'Ohne Gewicht']]],
+  ['Kniebeuge', 'Art', [['lbsquat', 'Langhantel'], ['frontsquat', 'Langhantel vorne (Front)'], ['gobletsq', 'Kurzhantel (Goblet)'], ['gobletslow', 'Goblet, 3\u00a0s ablassen'], ['kbgoblet', 'Kettlebell (Goblet)'], ['kbsumo', 'Sumo, Kettlebell'], ['sumosq', 'Sumo, Kurzhantel'], ['boxsquat', 'Auf Box'], ['smithsquat', 'Multipresse'], ['hacksquat', 'Hackenschmidt-Maschine'], ['pendulumsq', 'Pendel-Maschine'], ['beltsquat', 'Belt Squat'], ['hackslide', 'Multipresse, Füße weit vorne'], ['airsquat', 'Ohne Gewicht']]],
   ['Beinpresse', 'Art', [['legpress', 'Beidbeinig'], ['legpress1', 'Einbeinig']]],
   ['Beinstrecker', 'Art', [['legext', 'Beidbeinig'], ['legext1', 'Einbeinig']]],
   ['Ausfallschritte', 'Art', [['lunge', 'Rückwärts'], ['fwdlunge', 'Vorwärts'], ['walklunge', 'Gehend'], ['bblunge', 'Langhantel'], ['latlunge', 'Seitlich'], ['curtsy', 'Über Kreuz (Curtsy)'], ['kblunge', 'Kettlebell']]],
@@ -3690,6 +3713,29 @@ function goalFrac(ex) {
   if (g <= base) return 1;
   return clamp((cur - base) / (g - base));
 }
+// Gewichtsmessungen ändern und löschen (KI-Tester 2026-12-28). Gelöschte Tage merkt sich nur das iPhone,
+// sonst käme die Messung aus Apple Health beim nächsten Abgleich zurück. Eine spätere Messung am selben Tag zählt wieder.
+window.GW_BW = {
+  _off() { try { return JSON.parse(localStorage.getItem('celado.bw.off') || '{}') || {}; } catch (e) { return {}; } },
+  _keep(o) { try { localStorage.setItem('celado.bw.off', JSON.stringify(o)); } catch (e) { } },
+  hidden(x) { const t = this._off()[x.d]; return !!t && !(x.t > t); },
+  del(d) {
+    const L = S.profile.bw || [], x = L.find(e => e && e.d === d); if (!x) return false;
+    this._keep(Object.assign(this._off(), { [d]: Date.now() }));
+    // War es die Messung, aus der das Startgewicht kam (Tippfehler am ersten Tag), rückt die nächste nach
+    const first = L.slice().sort((a, b) => a.d < b.d ? -1 : 1)[0]; S.profile.bw = L.filter(e => e !== x);
+    if (first === x && num(S.profile.bwStart) === num(x.kg)) { const n = S.profile.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1)[0]; if (n) S.profile.bwStart = n.kg; }
+    persist('profile'); return true;
+  },
+  set(old, d, kg) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !(kg >= 30 && kg <= 250)) return false;
+    const L = (S.profile.bw || []).slice().sort((a, b) => a.d < b.d ? -1 : 1), x = L.find(e => e.d === old), start = x && L[0] === x && num(S.profile.bwStart) === num(x.kg);
+    if (old && old !== d) this._keep(Object.assign(this._off(), { [old]: Date.now() }));
+    S.profile.bw = L.filter(e => e.d !== d && e.d !== old).concat([{ d, kg, t: Date.now() }]);
+    if (start || S.profile.bwStart == null) S.profile.bwStart = kg;
+    persist('profile'); return true;
+  }
+};
 function bwNow() { const b = (S.profile.bw || []).slice().sort((a, b) => a.d < b.d ? -1 : 1); return b.length ? b[b.length - 1].kg : null; }
 function bwGoalVal() { const g = num(S.profile.bwGoal); if (g != null) return g; return S.profile.plan ? bwGoalFrom(Object.assign({}, S.profile.plan, { bw: S.profile.bwStart })) : null; }
 function bwFrac() {
@@ -3841,7 +3887,7 @@ window.GW_FIT = function (dt) {
     if (D) {
       const its = items(key, dt, s), work = its.filter(i => i.type !== 'cardio' && i.ex !== 'copen');
       // Striche: jeder gemachte Satz zählt, auch zusätzliche und die von inzwischen getauschten oder entfernten Übungen
-      const seen = new Set(work.map(i => i.ex)), ticks = work.map(i => { const d = s ? roundSets(s, i.ex) : 0; return { d, n: Math.max(d, +i.sets || 1) }; });
+      const seen = new Set(work.map(i => i.ex)), ticks = work.map(i => { const d = s ? roundSets(s, i.ex) : 0; return { d, n: Math.max(d, (+i.sets || 1) + (+i.aw || 0)) }; });   // Aufwärmsätze zählen mit wie im Live-Training
       Object.keys((s || {}).ex || {}).forEach(x => { const d = seen.has(x) ? 0 : roundSets(s, x); if (d) ticks.push({ d, n: d }); });
       Object.assign(o, look(its), { key, title: dayName(key, dt), free: isFree(key), n: work.length, min: min5(mins(dayDur(key, dt).total)), time: clock(key, dt),
         groups: ticks, live: liveSid() === sidFor(dt, key), fin: !!(s && s.finished) });
@@ -4149,7 +4195,7 @@ function hintFor(it, sid) {
     if (!all && painOk && rirs.length && rirs.length >= Math.min(2, last.sets.length) && Math.min(...rirs) >= 3) return `<div class="hint good"><div><b>Zeit zu steigern:</b> Letztes Mal hattest du noch ${Math.min(...rirs)} oder mehr Wiederholungen in Reserve. Versuch heute <b class="num">${fmt(last.best.kg + it.inc)} kg</b>.${goal}</div></div>`;
     if (all && painOk) return `<div class="hint good"><div><b>Zeit zu steigern:</b> Letztes Mal alle Sätze mit ${top} Wdh. Versuch heute <b class="num">${fmt(last.best.kg + it.inc)} kg</b>.${goal}</div></div>`;
     if (s && s.pain != null && s.pain >= 5) return `<div class="hint" style="background:var(--bad-soft)"><div><b style="color:var(--bad)">Rote Ampel letztes Mal (${s.pain}/10).</b> Heute 20–30 % leichter oder eine Variante wählen.</div></div>`;
-    if (s && s.pain != null && s.pain >= 3) return `<div class="hint" style="background:var(--warn-soft)"><div><b style="color:var(--warn)">Gelbe Ampel letztes Mal (${s.pain}/10).</b> Gewicht halten, nicht steigern.</div></div>`;
+    if (s && s.pain != null && s.pain >= 3) return `<div class="hint" style="background:var(--warn-soft)"><div><b style="color:var(--warn)">Schmerz letztes Mal ${s.pain} von 10.</b> Gewicht halten, nicht steigern.</div></div>`;
   }
   const bt = t === 'w' ? `${fmt(b.kg)} kg × ${fmt(b.reps, 0)}` : t === 'carry' ? `${fmt(b.kg)} kg` : t === 'iso' ? `${fmt(b.sec, 0)} s` : `${fmt(b.reps, 0)} Wdh`;
   return `<div class="hint"><div>Startwert <b class="num">${esc(bt)}</b>${b.src === 'first' ? ' (1. Training)' : ''}${goal}.${last ? ' Werte vom letzten Mal sind vorausgefüllt: bestätigen, senken oder steigern.' : ''}</div></div>`;
@@ -4415,7 +4461,7 @@ function painBanner(d, key) {
   const sid = sidFor(d, key), st = painState(sid), s = S.sessions[sid]; if (!st || (s && s.finished)) return '';
   const P = painPoints(), lp = P.filter(p => p.d <= d).pop();
   return st === 'red' ? `<div class="hint" style="background:var(--bad-soft)"><div><b style="color:var(--bad)">Rote Ampel zuletzt (${lp.v}/10).</b> Die App schlägt heute alle Gewichte 20 % leichter vor. Bei Schmerz lieber eine Variante wählen und die Physios informieren.</div></div><button class="btn ghost" id="painAdjOff">Normale Gewichte vorschlagen</button>`
-    : `<div class="hint" style="background:var(--warn-soft)"><div><b style="color:var(--warn)">Gelbe Ampel zuletzt (${lp.v}/10).</b> Heute Gewichte halten, nicht steigern.</div></div>`;
+    : `<div class="hint" style="background:var(--warn-soft)"><div><b style="color:var(--warn)">Schmerz zuletzt ${lp.v} von 10.</b> Heute Gewichte halten, nicht steigern.</div></div>`;
 }
 function painChart() {
   const P = painPoints().slice(-20); if (P.length < 2) return '';
@@ -4674,7 +4720,7 @@ function renderSetup() {
   hcClear();
   let h = `<div class="view"><div class="hdr"><div class="hdr-txt"><div class="eyebrow">Trainingsplan, Ziele und Einstellungen</div><h1>Plan</h1></div></div>`;
   const pl = S.profile.plan;
-  h += pl ? `<div class="card pad ga-card on"><div class="ga-top"><span class="row-name" style="font-size:18px">Ziel-Assistent</span><span class="ga-badge">Aktiv</span></div><div class="ga-goal">${{ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' }[pl.goal]}</div><div class="cap" style="font-size:14px;margin:2px 0 12px">${pl.span === '7' ? (legacy() ? 'Bis Mitte Januar' : '7 Wochen') : pl.span === '13' ? '3 Monate' : '6 Monate'} · Leere Zielfelder unten füllt der Assistent automatisch.</div><button class="btn pri" id="gaOpen">Fragen neu beantworten</button></div>` : `<div class="card pad ga-card"><div class="row-name" style="font-size:18px">Ziel-Assistent</div><div class="cap" style="font-size:14px;margin:4px 0 12px">${(rehaOn() ? '6 kurze Fragen zu Ziel, Zeitraum und Beschwerden.' : '5 kurze Fragen zu Ziel und Zeitraum.') + ' Danach schlägt dir die App für jede Übung ein Zielgewicht vor.'}</div><button class="btn pri" id="gaOpen">${pl ? 'Fragen neu beantworten' : 'Ziele vorschlagen lassen'}</button></div>`;
+  h += pl ? `<div class="card pad ga-card on"><div class="ga-top"><span class="row-name" style="font-size:18px">Ziel-Assistent</span><span class="ga-badge">Aktiv</span></div><div class="ga-goal">${{ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' }[pl.goal]}</div><div class="cap" style="font-size:14px;margin:2px 0 12px">${pl.span === '7' ? (legacy() ? 'Bis Mitte Januar' : '7 Wochen') : pgSpan(pl)} · Leere Zielfelder unten füllt der Assistent automatisch.</div><button class="btn pri" id="gaOpen">Fragen neu beantworten</button></div>` : `<div class="card pad ga-card"><div class="row-name" style="font-size:18px">Ziel-Assistent</div><div class="cap" style="font-size:14px;margin:4px 0 12px">${(rehaOn() ? '6 kurze Fragen zu Ziel, Zeitraum und Beschwerden.' : '5 kurze Fragen zu Ziel und Zeitraum.') + ' Danach schlägt dir die App für jede Übung ein Zielgewicht vor.'}</div><button class="btn pri" id="gaOpen">${pl ? 'Fragen neu beantworten' : 'Ziele vorschlagen lassen'}</button></div>`;
   h += `<h2>Abwechslung</h2><div class="card pad"><label class="tgl"><span><span class="row-name">Übungen wöchentlich variieren</span><span class="cap" style="display:block;margin-top:2px">Die erste Übung jedes Tages bleibt gleich, damit du deinen Fortschritt messen kannst. Alle anderen wechseln jede Woche zu einer ähnlichen Übung. Einzelne Übungen tauschst du jederzeit im Training.</span></span><input type="checkbox" id="rotate" ${S.profile.rotate ? 'checked' : ''}><i></i></label></div>`;
   h += `<h2>Körpergewicht</h2><div class="card pad"><div class="setup-grid two" style="margin-top:0"><div class="field"><label for="bwStart">Start (kg)</label><input class="inp" id="bwStart" data-p="bwStart" inputmode="decimal" value="${S.profile.bwStart != null ? esc(fmt(num(S.profile.bwStart))) : ''}" placeholder="z. B. 82"></div><div class="field"><label for="bwGoal">Ziel (kg)</label><input class="inp" id="bwGoal" data-p="bwGoal" inputmode="decimal" value="${S.profile.bwGoal != null ? esc(fmt(num(S.profile.bwGoal))) : ''}" placeholder="${bwGoalVal() != null ? esc(fmt(bwGoalVal())) : 'z. B. 79,5'}"></div></div><div class="cap" style="margin-top:8px">${legacy() ? 'Realistisch bis Mitte Januar: 2–3 kg weniger bei gleichen oder steigenden Gewichten.' : 'Realistisch: etwa 0,5 % des Körpergewichts pro Woche, bei gleichen oder steigenden Gewichten.'}</div></div>`;
   h += planEditorHTML();
@@ -4903,7 +4949,7 @@ function renderGA() {
   } else {
     const a = GA.a, bwg = bwGoalFrom(a);
     const names = { recomp: 'Rekomposition', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' };
-    h += `<h1 class="ex-name">Deine Ziele für ${a.span === '7' ? 'die nächsten 7 Wochen' : a.span === '13' ? '3 Monate' : '6 Monate'}</h1>`;
+    h += `<h1 class="ex-name">Deine Ziele für ${+a.span === 13 || +a.span === 26 ? pgSpan(a) : 'die nächsten ' + pgSpan(a)}</h1>`;
     h += `<div class="hint"><div><b>${names[a.goal]}.</b> ${a.pain === '5' ? `Bei Schmerz 5+ bleiben die Beinziele auf dem Startwert, bis ${rehaLegacy() ? 'die Leiste' : rehaPlace()} ruhiger ist.` : a.pain === '3' ? 'Bei Schmerz 3–4 steigen die Beinziele nur halb so schnell.' : 'Kaum Beschwerden, also normale Steigerung.'} Grundlage: ca. ${a.goal === 'strength' ? '1–2' : '0,5–1,5'} % mehr Gewicht pro Woche, je nach Übung.</div></div>`;
     h += `<div class="card">`;
     if (bwg != null) h += `<div class="prow"><span class="thumb" style="display:grid;place-items:center;font-size:20px">⚖︎</span><div><div class="row-name" style="font-size:15px">Körpergewicht</div><div class="pv">Jetzt <b>${fmt(num(a.bw))} kg</b></div></div><div class="delta up">${fmt(bwg)} kg</div></div>`;
@@ -6024,7 +6070,10 @@ const GW = window.GW = {
     const sid = sidFor(d, key), s = sess(sid, key, d, true); s.ex = s.ex || {}; const arr = s.ex[it.ex] = s.ex[it.ex] || [];
     for (let q = 0; q <= j; q++) if (!arr[q]) { const p = Object.assign({}, prefill(it, sid, q), { d: 0 }); delete p.pre; arr[q] = p; }
     if (k === 'w' && j > 0) return;
-    const x = arr[j] = Object.assign({}, arr[j]); delete x.w; delete x.k; if (k === 'w') x.w = 1; else if (k === 'd' || k === 'f') x.k = k;
+    const x = arr[j] = Object.assign({}, arr[j]); if (k !== 'w' && x.wk && !x.d) { x.kg = x.wk; delete SH.draft[it.ex + ':' + j]; } delete x.wk; delete x.w; delete x.k; if (k === 'w') {
+      // Aufwärmsatz: gut die Hälfte vom Arbeitsgewicht, vorher blieb das volle stehen (KI-Tester 2026-12-28)
+      const inc = incOf(it.ex, it.inc) || 2.5, kg = num(x.kg); x.w = 1; if (it.type === 'w' && !x.d && kg) { x.wk = kg; x.kg = Math.min(kg, Math.max(startMin(it.ex, inc), Math.round(kg * .55 / inc) * inc)); delete SH.draft[it.ex + ':' + j]; }
+    } else if (k === 'd' || k === 'f') x.k = k;
     s.updated = Date.now(); hcClear(); persist('session', sid); if (i == null) renderSheet(); try { renderToday(); } catch (e) { } liveSig = ''; try { liveTick(); } catch (e) { }
   },
 };
@@ -6644,7 +6693,7 @@ html.native-btns #shBotIn{visibility:hidden}
       const cut = PRV.cutH(S.profile), back = cut && !PRV.h.bw.length && S.profile.hkFrom ? clamp(Math.round((parseISO(today()) - parseISO(S.profile.hkFrom)) / 864e5) + 1, 60, 3650) : 60;
       const got = await hk('readWeights', { days: back }); let add = 0;
       const have = new Set((S.profile.bw || []).map(x => x.d));
-      (got || []).forEach(x => { if (x && x.d && x.kg && !have.has(x.d) && x.d <= today()) { S.profile.bw = (S.profile.bw || []).concat([{ d: x.d, kg: Math.round(x.kg * 10) / 10, src: 'health' }]); add++; } });
+      (got || []).forEach(x => { if (x && x.d && x.kg && !have.has(x.d) && x.d <= today() && !GW_BW.hidden(x)) { S.profile.bw = (S.profile.bw || []).concat([{ d: x.d, kg: Math.round(x.kg * 10) / 10, src: 'health' }]); add++; } });
       if (add) { if (S.profile.bwStart == null) { const at = S.profile.hkStart && S.profile.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1).find(x => x.d >= S.profile.hkStart); S.profile.bwStart = at ? at.kg : bwNow(); } webPersist('profile'); rerender(); }
       const own = (S.profile.bw || []).filter(x => x && x.src !== 'health' && x.d >= addDays(today(), -60));
       const sent = JSON.parse(lsGet('glowrep.health.bw') || '{}'), next = {};
@@ -7043,18 +7092,27 @@ const BK_PLACE = { gym: () => true, homedb: (g, e) => g === 'bw' || g === 'kb' |
 function bkGrp(id) { return BK_GRP[eqOf(id)] || 'other'; }
 // Was im Studio fehlt (Entwurf F11, „Geräte in deinem Studio“): „eq:Trap Bar“ für eine Geräteart, „ex:hacksquat“ für eine einzelne Maschine.
 // Nichts ausgeschaltet heißt alles da. Gilt für Vorschläge (Tauschen, Heute anders, neuer Plan), nicht für den vorhandenen Plan.
-function studioHas(id) { const L = S.profile.noEq; return !Array.isArray(L) || !L.length || !(L.includes('eq:' + eqOf(id)) || L.includes('ex:' + id)); }
+// Mehrere Studios (KI-Tester 2026-12-28): jedes hat seine eigene Liste (`noEqAt`), `noEq` gilt ohne Studio und solange für eines nichts geändert wurde.
+// Das iPhone meldet, welches Studio gerade zählt (GW_STUDIO.at): das, in dem du bist, sonst das zuletzt besuchte.
+let STUDIO_AT = '';
+function gearOff(id) { const at = S.profile.noEqAt || {}, k = id == null ? STUDIO_AT : id, L = k && Array.isArray(at[k]) ? at[k] : S.profile.noEq; return Array.isArray(L) ? L : []; }
+function studioHas(id, at) { const L = gearOff(at); return !L.length || !(L.includes('eq:' + eqOf(id)) || L.includes('ex:' + id)); }
 window.GW_STUDIO = {
-  list() {
-    const off = new Set(S.profile.noEq || []), row = (k, name) => ({ k, name, on: !off.has(k) }), ids = Object.keys(EX).filter(id => TRACK[id] && !PREP_IDS.has(id) && !custOf(id));
-    const eqs = ['Langhantel', 'Kurzhantel', 'Kettlebell', 'SZ-Stange', 'Trap Bar', 'Landmine', 'Multipresse', 'Kabel'].filter(e => ids.some(id => eqOf(id) === e));
+  at(id) { STUDIO_AT = String(id || ''); return true; },
+  list(id) {
+    const off = new Set(gearOff(id)), row = (k, name) => ({ k, name, on: !off.has(k) }), ids = Object.keys(EX).filter(x => TRACK[x] && !PREP_IDS.has(x) && !custOf(x));
+    const eqs = ['Langhantel', 'Kurzhantel', 'Kettlebell', 'SZ-Stange', 'Trap Bar', 'Landmine', 'Multipresse', 'Kabel'].filter(e => ids.some(x => eqOf(x) === e));
     return { eq: eqs.map(e => row('eq:' + e, e === 'Kabel' ? 'Kabelzug' : e)),
-      mach: ids.filter(id => eqOf(id) === 'Maschine').sort((a, b) => EX[a].n.localeCompare(EX[b].n, 'de')).map(id => Object.assign(row('ex:' + id, EX[id].n), { ex: id })),
-      miss: [...new Set(Object.values(DAYS).flatMap(d => d.items || []).map(it => it.ex))].filter(id => EX[id] && !studioHas(id)).map(id => EX[id].n) };
+      mach: ids.filter(x => eqOf(x) === 'Maschine').sort((a, b) => EX[a].n.localeCompare(EX[b].n, 'de')).map(x => Object.assign(row('ex:' + x, EX[x].n), { ex: x })),
+      miss: [...new Set(Object.values(DAYS).flatMap(d => d.items || []).map(it => it.ex))].filter(x => EX[x] && !studioHas(x, id)).map(x => EX[x].n) };
   },
-  set(k, on) {
-    if (!/^(eq|ex):/.test(k)) return false; const L = new Set(S.profile.noEq || []); if (on) L.delete(k); else L.add(k);
-    if (L.size) S.profile.noEq = [...L]; else delete S.profile.noEq; persist('profile'); return true;
+  // only: Es gibt nur dieses eine Studio (oder gar keins), dann gilt die Liste allgemein
+  set(k, on, id, only) {
+    if (!/^(eq|ex):/.test(k)) return false; const L = new Set(gearOff(id)); if (on) L.delete(k); else L.add(k);
+    const at = Object.assign({}, S.profile.noEqAt);
+    if (id && !only) at[id] = [...L]; else { if (id) delete at[id]; if (L.size) S.profile.noEq = [...L]; else delete S.profile.noEq; }
+    if (Object.keys(at).length) S.profile.noEqAt = at; else delete S.profile.noEqAt;
+    persist('profile'); return true;
   }
 };
 // Wo geht es nicht voran (Entwurf G9): gleiches bestes Gewicht über mindestens 3 Trainings und 3 Wochen, dazu ein Vorschlag für den Plan.
@@ -7496,7 +7554,9 @@ window.GW_QUICK = {
   suggest(n) { return GW_QUICK.explain(aroundDays(n)); },
   explain(ds) { ds = WD_ORDER.filter(w => ds.includes(w)); return Object.assign({ days: ds }, aroundSay(ds)); },
   // Gewicht und Zielgewicht direkt nach der Einrichtung
-  weight(kg, to, health) { bwSet(kg, health); const g = num(to); if (g != null && g >= 30 && g <= 250) { S.profile.bwGoal = g; GW_QUICK.mine = g !== bwGoalFrom(Object.assign({}, S.profile.plan, { bw: kg })) ? g : null; } persist('profile'); dataChanged(); return GW_QUICK.goal(); },
+  weight(kg, to, health) { bwSet(kg, health); const g = num(to); if (g != null && g >= 30 && g <= 250) { S.profile.bwGoal = g; GW_QUICK.mine = g !== bwGoalFrom(Object.assign({}, S.profile.plan, { bw: kg, span: '13' })) ? g : null; } GW_QUICK.fit(); persist('profile'); dataChanged(); return GW_QUICK.goal(); },
+  // Eine Dauer für alles: Einrichtung („rund 21 Wochen“), Plan („Woche 1 von …“) und Profil rechneten verschieden (KI-Tester 2026-12-28)
+  fit() { const P = S.profile, g = P.plan && GW_QUICK.goal(); if (!g || !g.weeks) return; const w = Math.min(104, Math.max(4, g.weeks)); P.plan = Object.assign({}, P.plan, { span: String(Math.abs(w - 13) <= 1 ? 13 : Math.abs(w - 26) <= 1 ? 26 : w) }); },
   goal() {
     const P = S.profile, p = P.plan || {}, kg = num(bwNow()), to = bwGoalVal(), lose = p.goal === 'fat' || p.goal === 'recomp'; if (!lose) return null;
     const w = kg != null && to != null && to < kg ? Math.max(1, Math.round((kg - to) / (kg * (+p.rate || .5) / 100))) : null; return { kg, to, weeks: w, rate: +p.rate || .5 };
@@ -7506,7 +7566,7 @@ window.GW_QUICK = {
     const both = a.goal === 'both', P = S.profile, xp = +a.exp >= 1 && +a.exp <= 4 ? +a.exp : 0, e = GW_QUICK.xp(xp || 1); GW_QUICK.use(both ? Object.assign({}, a, { goal: 'muscle' }) : a, xp);
     P.myPlan = wizPlan(); P.setup = 1; P.bk = wzAnswers(); const sp = bkSplit(P.bk); P.focus = sp === 'mix' ? 'ppl' : sp; P.exp = e; P.warm = WZ.warm; P.mob = WZ.mob;
     P.plan = { goal: both ? 'recomp' : a.goal === 'fat' ? 'fat' : BK2GA[WZ.goal], span: '13', exp: e, rate: both ? '0.25' : '0.5', date: today() }; P.quick = Object.assign({ d: JSON.stringify(P.myPlan.days) }, xp ? { xp } : {});
-    if (bwNow() != null) { P.bwStart = num(bwNow()); const g = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); P.bwGoal = g != null && GW_QUICK.mine != null ? GW_QUICK.mine : g; }   // selbst gewähltes Ziel bleibt bei „Etwas ändern“
+    if (bwNow() != null) { P.bwStart = num(bwNow()); const g = bwGoalFrom(Object.assign({}, P.plan, { bw: bwNow() })); P.bwGoal = g != null && GW_QUICK.mine != null ? GW_QUICK.mine : g; GW_QUICK.fit(); }   // selbst gewähltes Ziel bleibt bei „Etwas ändern“
     applyPlan(); persist('profile'); rerender(); dataChanged();
     // Echte Dauer wie auf Home und im Plan, nicht die Wunschzeit: am Anfang sind es weniger Sätze
     const td = today(), dow = parseISO(td).getDay(), L = Object.entries(P.myPlan.days).map(([k, d]) => dayDur(k, addDays(td, (d.wd - dow + 7) % 7)).total / 60), real = L.length ? Math.max(5, Math.round(L.reduce((x, y) => x + y, 0) / L.length / 5) * 5) : WZ.min;
@@ -7690,7 +7750,7 @@ function renderSG() {
   if (inf) {
     const unit = u === 'kg' && inf.reps ? ` kg × ${inf.reps}` : ' ' + u, d = u === 'kg' ? 1 : 0;
     const lo = inf.lo, hi = Math.max(inf.hi, own || 0, inf.g), span = Math.max(1e-6, hi - lo), pos = x => Math.max(0, Math.min(100, (x - lo) / span * 100));
-    h += `<div class="sg-top"><b>In ${plan.span === '26' ? '6 Monaten' : plan.span === '7' ? '7 Wochen' : '3 Monaten'}</b><b class="num sg-v">${esc(fmt(own != null ? own : inf.g, d))}${unit}</b></div>`;
+    h += `<div class="sg-top"><b>In ${(pgSpanIn(plan) || 'in 3 Monaten').slice(3)}</b><b class="num sg-v">${esc(fmt(own != null ? own : inf.g, d))}${unit}</b></div>`;
     h += `<div class="sg-bar"><i style="left:0;right:${100 - pos(inf.hi)}%"></i><u style="left:${pos(own != null ? own : inf.g)}%"></u></div><div class="sg-lh cap"><span>vorsichtig ${esc(fmt(inf.lo, d))}</span><span>ehrgeizig ${esc(fmt(inf.hi, d))}</span></div>`;
     h += `<div class="cap" style="font-size:13px;margin-top:10px">${own != null ? 'Eigenes Ziel. Vorschlag der App: ' + esc(fmt(inf.g, d)) + unit + '. ' : ''}Berechnet aus: ${esc({ 1: 'unter 1 Jahr', 2: '1–3 Jahre', 3: 'über 3 Jahre' }[String(plan.exp)] || '1–3 Jahre')} Training · ${esc({ recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskelaufbau', fat: 'Fettabbau', strength: 'Kraft', fit: 'Fitness', health: 'Gesundheit' }[plan.goal] || '')}${S.profile.plan ? '' : ' (Standard, solange der Ziel-Assistent nicht ausgefüllt ist)'}. Ändern sich deine Ziele, rechnet die App neu.</div>`;
   } else h += `<div class="cap" style="font-size:14px">Sobald ein Startwert da ist, schlägt die App ein realistisches Ziel vor.</div>`;
@@ -8356,19 +8416,21 @@ window.GW_PLAN = {
   // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
   week(off) {
     const L = weekDates(off), td = today();
-    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt), lg = loggedDay(dt);
+    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt), lg = this._run(dt) ? null : loggedDay(dt);
       if (lg && tr && k !== 'Y') return Object.assign(this._day(dt, k, td, p), lg);
       return this._day(dt, k, td, p); });
   },
+  // Läuft an diesem Tag gerade ein Training? Dann ist er noch nicht erledigt (KI-Tester 2026-12-28)
+  _run(dt) { const id = liveSid(), s = id && S.sessions[id]; return !!(s && s.date === dt); },
   _day(dt, k, td, p) { const tr = isTrainKey(k);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k, dt) : '', n: tr && k !== 'Y' ? dayItems(k, dt).length : 0,
-        min: tr ? dayMin(k, dt) : 0, time: tr ? (S.profile.ovt || {})[dt] || ownTime(k, parseISO(dt).getDay()) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actLabel), sp: (actsFor(dt)[0] || {}).sp || null };
+        min: tr && (k === 'Y' || dayItems(k, dt).length) ? dayMin(k, dt) : 0, time: tr ? (S.profile.ovt || {})[dt] || ownTime(k, parseISO(dt).getDay()) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt) && !this._run(dt), live: this._run(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actLabel), sp: (actsFor(dt)[0] || {}).sp || null };
   },
   // fester Wochenplan (jede Woche)
   base() {
     return WD_ORDER.map(wd => { const k = WD_MAP[wd], tr = k && isTrainKey(k);
       const ac = actList().filter(a => actWeekly(a) && a.wd === wd && sportPlanned(a.sp, today()) && (!a.to || a.to >= today()));
-      return { wd, acts: ac.map(actLabel), sp: (ac[0] || {}).sp || null, key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr ? dayMin(k) : 0, time: tr ? ownTime(k, wd) : null }; });
+      return { wd, acts: ac.map(actLabel), sp: (ac[0] || {}).sp || null, key: tr ? k : null, title: tr ? dayName(k) : '', n: tr && k !== 'Y' ? (DAYS[k].items || []).length : 0, min: tr && (k === 'Y' || (DAYS[k].items || []).length) ? dayMin(k) : 0, time: tr ? ownTime(k, wd) : null }; });
   },
   // nur diese Woche: a -> b. mode 'swap' (Ziel-Training rückt auf a) oder 'replace' (Ziel-Training fällt aus)
   move(a, b, mode, quiet) {
@@ -9420,8 +9482,8 @@ const PG = { on: 0, done: 0, skipGA: 0, raf: 0 };
 const pgFirstRun = () => !WZ.sw && !S.profile.plan;
 const PG_STAGES = [[0, 'Ziele analysieren'], [.2, 'Übungen auswählen'], [.46, 'Trainingstage verteilen'], [.7, 'Startwerte berechnen'], [.9, 'Plan fertigstellen']];
 const PG_GOAL = { recomp: 'Fett verlieren und Muskeln aufbauen', muscle: 'Muskeln aufbauen', fat: 'Fett verlieren', strength: 'Stärker werden', fit: 'Fitter werden', health: 'Gesund bleiben' };
-const pgSpan = a => a.span === '7' ? '7 Wochen' : a.span === '13' ? '3 Monate' : a.span === '26' ? '6 Monate' : '';
-const pgSpanIn = a => a.span === '7' ? 'in 7 Wochen' : a.span === '13' ? 'in 3 Monaten' : a.span === '26' ? 'in 6 Monaten' : '';
+const pgSpan = a => +a.span === 13 ? '3 Monate' : +a.span === 26 ? '6 Monate' : +a.span ? +a.span + ' Wochen' : '';
+const pgSpanIn = a => +a.span === 13 ? 'in 3 Monaten' : +a.span === 26 ? 'in 6 Monaten' : +a.span ? `in ${+a.span} Wochen` : '';
 function pgFacts() { // the user's answers, shown as chips around the orb; stage = which step lights them up
   const a = GA.a, ds = Object.values(DAYS).map(d => d.wd).sort((x, y) => WD_ORDER.indexOf(x) - WD_ORDER.indexOf(y)), F = [];
   const focus = (FOCUS.find(f => f[0] === S.profile.focus) || [])[1], lvl = (LVL.find(l => l[0] === (a.exp || S.profile.exp)) || [])[1];
@@ -12522,7 +12584,7 @@ const G3D = {
       initLive(); this.unmount();
       if (!setupWorld(LIVE, id)) return false;
       el.classList.add('g3on');
-      el.insertBefore(CANVAS, el.firstChild);
+      el.insertBefore(CANVAS, el.firstChild); CANVAS.setAttribute('role', 'img'); CANVAS.setAttribute('aria-label', '3D-Figur: ' + ((EX[id] || {}).n || 'Übung') + '. Mit einem Finger drehen, doppelt tippen vergrößert.');
       const ui = buildUI(el); el.appendChild(ui);
       MOUNT = { el, id, ui, phEl: ui.querySelector('.g3-ph i'), cueEl: ui.querySelector('.g3-ph span'), tag: el.querySelector('#ztag'), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches };
       Object.assign(ST8, { t: 0, tc: 0, last: 0, camInit: false, ph: null, cue: null, w: 0, h: 0, yawU: 0, pitchU: 0, zoomU: 0, auto: true });

@@ -205,6 +205,10 @@ extension View {
     func tapArea(_ inset: CGFloat = 8) -> some View {
         padding(inset).contentShape(Rectangle()).padding(-inset)
     }
+    /// Name für VoiceOver im Label eines Menüs. Außen am `Menu` angehängt ging er verloren, das Menü blieb namenlos (KI-Tester 2026-12-28).
+    func menuName(_ name: String, value: String = "") -> some View {
+        accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value)
+    }
     // Nur nach oben und unten größer: für flache Knöpfe, die eng nebeneinander stehen
     func tapTall(_ inset: CGFloat = 8) -> some View {
         padding(.vertical, inset).contentShape(Rectangle()).padding(.vertical, -inset)
@@ -218,6 +222,20 @@ extension Glow {
     @MainActor static var largeText: Bool { UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory }
     @MainActor static func columns(_ n: Int, spacing: CGFloat) -> [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: spacing), count: largeText ? max(1, n / 2) : n)
+    }
+}
+
+// Auswahl nebeneinander. Die Segmente des Systems wachsen nicht mit der Schrift: bei sehr großer Schrift ein Menü daraus machen.
+struct SegmentStyle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+    func body(content: Content) -> some View {
+        if size.isAccessibilitySize {
+            content.pickerStyle(.menu).labelsHidden().tint(Glow.ink)
+                .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+        } else {
+            content.pickerStyle(.segmented)
+        }
     }
 }
 

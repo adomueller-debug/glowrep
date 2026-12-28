@@ -370,6 +370,8 @@ struct AskSheet: View {
                         .onSubmit { Task { await ask() } }
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                        // Weiß auf fast Weiß: ohne Rand war das Feld kaum zu sehen (KI-Tester 2026-12-28)
+                        .overlay { RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous).strokeBorder(Color(uiColor: .separator), lineWidth: 1).allowsHitTesting(false) }
                     Button { Task { await ask() } } label: {
                         Image(systemName: "arrow.up").font(.headline).frame(width: 30, height: 30)
                     }

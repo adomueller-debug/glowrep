@@ -264,7 +264,8 @@ struct PlanDay: Identifiable, Equatable {
     let lt: String?        // erledigter Tag: was wirklich trainiert wurde (Web loggedDay)
     let sport: String?     // Sportart am Ruhetag, für das Bild
     let phase: Bool        // gehört zu „Alltag anders?“: geändert wird im Blatt, nicht durch Ziehen
-    var locked: Bool { past || logged || phase }
+    let live: Bool         // Training läuft gerade: noch nicht erledigt, aber auch nicht mehr zu verschieben
+    var locked: Bool { past || logged || phase || live }
 
     init(_ o: [String: Any], base: Bool) {
         wd = (o["wd"] as? NSNumber)?.intValue ?? 0
@@ -280,6 +281,7 @@ struct PlanDay: Identifiable, Equatable {
         today = o["today"] as? Bool ?? false
         logged = o["logged"] as? Bool ?? false
         phase = o["phase"] as? Bool ?? false
+        live = o["live"] as? Bool ?? false
         moved = o["moved"] as? String
         sport = o["sp"] as? String
         acts = o["acts"] as? [String] ?? []
@@ -433,7 +435,7 @@ struct PlanWeekBoard: View {
                 Picker("Woche", selection: $mode) {
                     Text("Diese Woche").tag(0); Text("Nächste").tag(1); Text("Jede Woche").tag(2)
                 }
-                .pickerStyle(.segmented)
+                .modifier(SegmentStyle())
             }
             VStack(spacing: 0) {
                 ForEach(days) { day in
@@ -460,7 +462,7 @@ struct PlanWeekBoard: View {
             if let a = ask {
                 Button("Tauschen") { run(a.from, a.to, "swap") }
                 if !base { Button("Ersetzen (\(label(a.to)) fällt aus)", role: .destructive) { run(a.from, a.to, "replace") } }
-                Button("Abbrechen", role: .cancel) {}
+                DialogCancel()
             }
         } message: {
             if let a = ask { Text(base ? "\(label(a.from)) und \(label(a.to)) tauschen jede Woche die Tage." : "Tauschen: \(label(a.to)) rückt auf \(dayName(a.from)). Ersetzen: \(label(a.to)) fällt in dieser Woche aus.") }
@@ -606,6 +608,8 @@ struct PlanWeekBoard: View {
             Spacer(minLength: 4)
             if day.logged {
                 Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink).accessibilityLabel("Erledigt")
+            } else if day.live {
+                Text("Läuft").font(.footnote.weight(.semibold)).foregroundStyle(Glow.sub).fixedSize()
             } else if !large {
                 timeButton(day)
             }
@@ -700,7 +704,7 @@ struct PlanWeekBoard: View {
             let parts = lt.components(separatedBy: " · ")
             if parts.count > 1 { p.append(parts.dropFirst().joined(separator: ", ")) }
         } else if let s = sub(d.key) { p.append(s) }
-        p.append(HomeDuration.short(d.min))
+        p.append(d.min > 0 ? HomeDuration.short(d.min) : "noch ohne Übungen")
         if let m = d.moved { p.append("verschoben von \(m)") }
         return p.joined(separator: ", ")
     }
@@ -715,9 +719,9 @@ struct PlanWeekBoard: View {
                     if v { Task { _ = await cal.enable(); await load() } } else { cal.on = false; Task { await load() } }
                 })) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Kalender beachten").font(.subheadline.weight(.semibold))
+                        Text("Kalender beachten").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         Text("Zeigt, wenn ein Termin mit einem Training kollidiert, und schlägt freie Zeiten vor. Nichts verlässt dein iPhone.")
-                            .font(.caption).foregroundStyle(Glow.sub)
+                            .font(.caption).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .tint(Glow.toggle)
@@ -997,7 +1001,7 @@ struct TrainingSheet: View {
                 if let c = card {
                     Section {
                         VStack(alignment: .leading, spacing: 12) {
-                            PageSay(fact: editing ? "\(c.title) bearbeiten." : "\(c.title) am \(CalendarSettings.dayName(c.wd)).", meaning: editing ? "Ziehen sortiert, Antippen ändert die Sätze." : about(c))
+                            PageSay(fact: editing ? "\(c.title) bearbeiten." : c.title == CalendarSettings.dayName(c.wd) ? "\(c.title)." : "\(c.title) am \(CalendarSettings.dayName(c.wd)).", meaning: editing ? "Ziehen sortiert, Antippen ändert die Sätze." : about(c))
                             if !editing { when(c) }
                         }
                         .listRowBackground(Color.clear)
@@ -1071,7 +1075,7 @@ struct TrainingSheet: View {
                 Button("Löschen", role: .destructive) {
                     Task { _ = await engine.json("GW_EDIT.del(\(jsString(key)))"); dismiss() }
                 }
-                Button("Abbrechen", role: .cancel) {}
+                DialogCancel()
             } message: {
                 Text("Das Training verschwindet aus dem Plan. Bisherige Trainings bleiben in Trends erhalten.")
             }
@@ -1126,6 +1130,7 @@ struct TrainingSheet: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(v.name).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 Text(v.plan).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
+                if v.pair, let n = v.next { Text("Im Wechsel mit \(n)").font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             if !editing, let st = v.start {

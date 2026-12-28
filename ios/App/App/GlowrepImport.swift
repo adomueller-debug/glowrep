@@ -170,7 +170,11 @@ struct PlanImportSheet: View {
                                 .fontWeight(.semibold).disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                         ToolbarItem(placement: .bottomBar) {
-                            Button { if let s = UIPasteboard.general.string, !s.isEmpty { pasted = s } else { engine.receive(["type": "toast", "text": "In der Zwischenablage ist kein Text"]) } } label: { Label("Aus Zwischenablage", systemImage: "doc.on.clipboard") }
+                            // Der Knopf von Apple fügt ohne Rückfrage ein und ist grau, wenn kein Text da ist
+                            PasteButton(payloadType: String.self) { list in
+                                let text: String = list.joined(separator: "\n")
+                                Task { @MainActor in pasted = text }
+                            }
                         }
                     }
             }
@@ -185,7 +189,7 @@ struct PlanImportSheet: View {
         }
         .confirmationDialog("Deinen bisherigen Plan ersetzen?", isPresented: $askReplace, titleVisibility: .visible) {
             Button("Plan ersetzen", role: .destructive) { apply("replace") }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Deine Trainingstage werden durch die \(days.count) erkannten Tage ersetzt. Schon eingetragene Trainings bleiben erhalten.")
         }

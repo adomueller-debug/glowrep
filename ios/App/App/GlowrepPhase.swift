@@ -289,9 +289,9 @@ struct PhaseSheet: View {
                     Picker("Trainings pro Woche", selection: Binding(get: { perWeek }, set: { perWeek = $0; edits = [:] })) {
                         ForEach(1...4, id: \.self) { n in Text("\(n)×").tag(n).accessibilityLabel("\(n)-mal pro Woche") }
                     }
-                    .pickerStyle(.segmented)
+                    .modifier(SegmentStyle())
                     Picker("Dauer", selection: $min) { Text("20 Min").tag(20); Text("30 Min").tag(30); Text("45 Min").tag(45) }
-                        .pickerStyle(.segmented)
+                        .modifier(SegmentStyle())
                 }
                 Divider()
                 if hasReha {
@@ -501,7 +501,7 @@ struct PhaseEndDialog: ViewModifier {
     func body(content: Content) -> some View {
         content.confirmationDialog("Ausnahme beenden?", isPresented: $open, titleVisibility: .visible) {
             Button("Beenden") { Task { await end() } }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Dein Plan läuft sofort weiter. Was du schon trainiert hast, bleibt.")
         }

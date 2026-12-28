@@ -202,7 +202,7 @@ struct LiveWorkout: View {
                         VStack(spacing: 0) {
                             if m.free, m.current != nil { Button("Nächste Übung hinzufügen") { act("GW.addEx()") } }
                             if m.skipped > 0 {
-                                Button(m.skipped == 1 ? "1 entfernte Übung wiederherstellen" : "\(m.skipped) entfernte Übungen wiederherstellen") { act("GW.unskip()") }
+                                Button(m.skipped == 1 ? "1 ausgelassene Übung zurückholen" : "\(m.skipped) ausgelassene Übungen zurückholen") { act("GW.unskip()") }
                             }
                             // Sichtbar statt nur im …-Menü (Jonas 2026-12-14)
                             if m.any, m.current != nil { Button("Training abschließen") { askFinish = true } }
@@ -271,9 +271,8 @@ struct LiveWorkout: View {
                             Button(role: .destructive) { askEnd = true } label: { Label("Training beenden", systemImage: "stop.fill") }
                         }
                     } label: {
-                        Image(systemName: "ellipsis").symbolA11y("ellipsis").fontWeight(.semibold)
+                        Image(systemName: "ellipsis").fontWeight(.semibold).menuName("Weitere Aktionen")
                     }
-                    .accessibilityLabel("Weitere Aktionen")
                 }
             }
             .confirmationDialog("Training schon abschließen?", isPresented: $askFinish, titleVisibility: .visible) {
@@ -513,8 +512,11 @@ struct LiveWorkout: View {
     // Werte mit − und +, bei Aufwärmen und Reha Dosis und Restzeit. Darunter der Hauptknopf und eine Zeile für alles Weitere.
     @ViewBuilder private func stage(_ it: LWItem, _ m: LWModel) -> some View {
         let s = stageSay(it, m)
+        let big: Bool = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            PageSay(fact: s.0, meaning: s.1, size: saySize)
+            PageSay(fact: s.0, meaning: s.1, size: big ? 22 : saySize).dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            // Sehr große Schrift: erst die Werte, dann die Figur, sonst liegen die Wiederholungen unter dem Hauptknopf (KI-Tester 2026-12-28)
+            if big, it.kind == "ex" { setWork(it) }
             VStack(alignment: .leading, spacing: 0) {
                 ExerciseStage(exercise: it.ex)
                     .frame(maxWidth: .infinity)
@@ -534,7 +536,7 @@ struct LiveWorkout: View {
             if let g = it.group, let others = Optional(m.all.filter { $0.group == g && $0.id != it.id }), !others.isEmpty {
                 SmallPrint("Im Wechsel mit: \(others.map(\.name).joined(separator: ", ")). Nach jedem Satz wechselst du die Übung, das spart Zeit.")
             }
-            if it.kind == "ex" { setWork(it) } else if it.sec >= 60, let a = it.at { PrepClock(start: a, total: it.sec) }
+            if it.kind == "ex" { if !big { setWork(it) } } else if it.sec >= 60, let a = it.at { PrepClock(start: a, total: it.sec) }
             // Ist die Pausenzeit um, geht es ohne Umweg über „Weiter“ mit dem Satz weiter (Test neuer Nutzer 2026-12-26)
             if !floatMain, !calm { mainButton(it) }
             if it.phase == "w", m.phase == "w" {
@@ -544,9 +546,9 @@ struct LiveWorkout: View {
                 LineRow(title: it.kind == "ex" ? "Tauschen, Sätze, Anleitung" : "Tauschen, Anleitung", symbol: "ellipsis")
                     .padding(.horizontal, 16)
                     .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    .menuName("Mehr zu \(it.name)")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Mehr zu \(it.name)")
             .modifier(PlateHost(target: $plates))
             .formCheck($film)
         }
@@ -632,6 +634,7 @@ struct LiveWorkout: View {
                 ticks += 1
             } label: {
                 Label(it.kind == "ex" ? "Satz fertig" : "Erledigt", systemImage: "checkmark")
+                    .lineLimit(1).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
             .buttonStyle(NowPrimaryStyle())
             .modifier(VoiceMicBeside())
@@ -777,10 +780,10 @@ struct LiveWorkout: View {
                     Button { open(it) } label: { Label("Anleitung ansehen", systemImage: "play.circle") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.body.weight(.semibold)).foregroundStyle(Glow.sub)
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(Glow.sub)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .menuName("Aktionen für \(it.name)")
                 }
-                .accessibilityLabel("Aktionen für \(it.name)")
             }
             if expanded && it.kind == "ex" { sets(it) }
         }
@@ -866,7 +869,7 @@ struct LiveWorkout: View {
                 .accessibilityRemoveTraits(it.kind == "ex" ? [] : .isButton)
                 if it.kind == "warm" {
                     Button { act("GW.warm(\(it.index))") } label: {
-                        Image(systemName: "arrow.uturn.backward").symbolA11y("arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).frame(width: 36, height: 36)
+                        Image(systemName: "arrow.uturn.backward").symbolA11y("arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).frame(width: 36, height: 36).tapArea(4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Wieder öffnen")
@@ -917,9 +920,10 @@ struct LiveWorkout: View {
 
     // Sätze direkt in der Karte: Nummer, Werte, Haken
     @ViewBuilder private func sets(_ it: LWItem) -> some View {
+        let big: Bool = typeSize.isAccessibilitySize
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text("Satz").frame(width: 38)
+                Text("Satz").fixedSize().frame(width: 38)
                 ForEach(Array(it.fields.enumerated()), id: \.offset) { _, f in Text(f).frame(maxWidth: .infinity) }
                 Image(systemName: "checkmark").symbolA11y("checkmark").frame(width: 40)
             }
@@ -930,7 +934,7 @@ struct LiveWorkout: View {
                         SetKindTile(label: r.lab, done: r.done, side: 38)
                     }
                     ForEach(Array(r.values.enumerated()), id: \.offset) { k, v in
-                        SetCell(value: v, done: r.done) { text in
+                        SetCell(value: v, done: r.done, name: "Satz \(j + 1), \(it.fields.indices.contains(k) ? Self.unitName(it.fields[k]) : "Wert")") { text in
                             engine.js("GW.val(\(it.index),\(j),\(k),\(jsString(text)))")
                         }
                     }
@@ -940,19 +944,21 @@ struct LiveWorkout: View {
                     } label: {
                         Image(systemName: "checkmark").symbolA11y("checkmark").font(.headline)
                             .frame(width: 40, height: 38)
+                            .tapArea(3)
                             .foregroundStyle(r.done ? Glow.onInk : Glow.sub)
                             .background(r.done ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
                                         in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(r.done ? "Haken entfernen" : "Satz abhaken")
+                    .accessibilityLabel(r.done ? "Satz \(j + 1): Haken entfernen" : "Satz \(j + 1) abhaken")
                 }
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .swipeReveal([
                     SwipeAction(label: "Löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
                 ], cornerRadius: HomeTile.small)
             }
-            HStack(spacing: 10) {
+            let row: AnyLayout = big ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            row {
                 Button { act("GW.add(\(it.index))") } label: {
                     Label("Satz", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
@@ -965,15 +971,16 @@ struct LiveWorkout: View {
                     Button { act("GW.swap(\(it.index))") } label: { Label("Übung tauschen", systemImage: "arrow.triangle.2.circlepath") }
                     Button(role: .destructive) { remove(it) } label: { Label("Für heute entfernen", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").symbolA11y("ellipsis").font(.subheadline.weight(.semibold)).frame(width: 28)
+                    Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).frame(width: 28, height: 18).menuName("Weitere Aktionen zu \(it.name)")
                 }
                 .glowStyle(prominent: false)
-                .accessibilityLabel("Weitere Aktionen")
             }
             .buttonBorderShape(.capsule)
             .controlSize(.small)
             .padding(.top, 2)
         }
+        // Eine Tabelle mit festen Spalten: noch größer passen Zahlen und Haken nicht mehr in ihre Felder
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func remove(_ it: LWItem) {
@@ -1163,6 +1170,7 @@ struct ProgressCheck: View {
 struct SetCell: View {
     let value: String
     let done: Bool
+    var name = "Wert"
     let onChange: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -1176,6 +1184,7 @@ struct SetCell: View {
             .frame(maxWidth: .infinity, minHeight: 38)
             .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
             .focused($focused)
+            .accessibilityLabel(name)
             .onAppear { text = value }
             .onChange(of: value) { _, v in if !focused { text = v } }
             .onChange(of: text) { _, v in if focused, v != value { onChange(v) } }
@@ -1335,7 +1344,7 @@ struct SwipeReveal: ViewModifier {
                         } label: {
                             VStack(spacing: 3) {
                                 Image(systemName: a.symbol).symbolA11y(a.symbol).font(.body.weight(.semibold))
-                                Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1)
+                                Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6).dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, 3)
                             }
                             .foregroundStyle(.white)
                             .frame(width: width)
@@ -1550,9 +1559,10 @@ struct SetKindMenu<Tile: View>: View {
                     }
                 }
             }
-        } label: { tile() }
+        } label: {
+            tile().menuName("Satz \(label), Art wählen", value: SetKind.all.first { $0.code == cur }?.title ?? "Normaler Satz")
+        }
         .menuOrder(.fixed)
-        .accessibilityLabel("Satz-Art wählen, jetzt \(SetKind.all.first { $0.code == cur }?.title ?? "Normaler Satz")")
     }
 }
 

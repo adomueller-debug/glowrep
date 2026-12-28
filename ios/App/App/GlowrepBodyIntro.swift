@@ -47,7 +47,7 @@ struct BodyIntro: View {
                     Text("Frau").tag("w")
                     Text("Neutral").tag("auto")
                 }
-                .pickerStyle(.segmented)
+                .modifier(SegmentStyle())
                 Button(busy ? "Einen Moment" : "Aus Apple Health übernehmen") { Task { await fromHealth() } }
                     .buttonStyle(PlainLinkStyle()).disabled(busy)
                 if !note.isEmpty { SmallPrint(note) }

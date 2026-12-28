@@ -225,7 +225,7 @@ struct TodayAltSheet: View {
                 Text(m == 75 ? "75+" : "\(m)").tag(m).accessibilityLabel(m == 75 ? "75 Minuten oder mehr" : "\(m) Minuten")
             }
         }
-        .pickerStyle(.segmented)
+        .modifier(SegmentStyle())
         SmallPrint("Minuten")
         if let p = preview {
             TodayPreviewList(p: p, thumbs: thumbs)

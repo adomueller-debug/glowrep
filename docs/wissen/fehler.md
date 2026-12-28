@@ -175,6 +175,12 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Dauer passte nicht zur Wahl:** Aufwärmen gehört in jede Minutenangabe (`shortenDay`, `bkFit`).
 - **Bildnamen im Vorlesen („geraet_rack“):** Schmuckbilder mit `Image(decorative:)` laden.
 - **Home am ersten Tag ohne Supplemente, Gewicht ohne Kurve:** Der Zustand für neue Nutzer hing nur an Trainings. Im leeren Zustand jeden Wert einzeln prüfen.
+- **Menü ohne Namen im Vorlesen:** `.accessibilityLabel` außen an einem `Menu` geht verloren. Name an den Inhalt im Etikett, also `menuName`.
+- **„Abbrechen“ fehlte in Rückfragen:** iOS 26 zeigt Knöpfe mit `role: .cancel` in `confirmationDialog` nicht. `DialogCancel()` benutzen.
+- **Segment-Auswahl wächst nicht mit der Schrift:** `SegmentStyle()` nehmen, nie `.pickerStyle(.segmented)`.
+- **„Fertig“ über der Tastatur lag auf Knöpfen:** `KeyboardDone` hält jetzt selbst Platz frei.
+- **Sperrbildschirm-Anzeige schwarz (Absturz in `WidgetRenderer_Activities`):** der Absturz kam wohl von `ProgressView(timerInterval:)`, die leere Anzeige danach vermutlich von `.fixedSize()` an einer laufenden Zeit (`Text(timerInterval:)`). Laufende Zeiten bekommen eine feste Breite, z. B. über eine unsichtbare Vorlage.
+- **Derselbe Schalter doppelt gespeichert (Schlafenszeit):** Mitteilung kam zweimal. Vor einem neuen Schalter nach einem vorhandenen Schlüssel suchen.
 - **Satz mit 0 Wiederholungen galt als geschafft**, Plus rundete aufs Raster statt vom Wert aus zu zählen.
 
 ## Datenverlust

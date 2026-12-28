@@ -105,7 +105,7 @@ struct PlanBackRow: View {
                     await load()
                 }
             }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Die beiden Pläne tauschen den Platz. Deine Trainings bleiben erhalten.")
         }

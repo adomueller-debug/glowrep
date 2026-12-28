@@ -222,7 +222,7 @@ struct SportDetailSettings: View {
                     dismiss()
                 }
             }
-            Button("Abbrechen", role: .cancel) { }
+            DialogCancel()
         } message: { Text("Feste Tage entfallen ab jetzt. Was du schon gemacht hast, bleibt gespeichert.") }
     }
 
@@ -277,7 +277,7 @@ struct SportDetailSettings: View {
                 Text("Intensiv").tag(2)
                 Text("Sehr hart").tag(3)
             }
-            .pickerStyle(.segmented)
+            .modifier(SegmentStyle())
             if play {
                 SwitchRow(title: "Ist ein Spiel", sub: "Am Tag davor keine schweren Beine", on: Binding(get: { d.game }, set: { run("game(\(jsString(d.id)),\($0))") }))
             }

@@ -228,7 +228,7 @@ struct PhysioSheet: View {
                     Text("4 Wochen").tag(28)
                     Text("3 Monate").tag(91)
                 }
-                .pickerStyle(.segmented)
+                .modifier(SegmentStyle())
                 if let d = data { choices(d) }
                 HomeSectionTitle(text: "Willst du etwas fragen?").padding(.top, 8)
                 TextField("Zum Beispiel: Darf ich wieder tief in die Kniebeuge?", text: $pick.question, axis: .vertical)

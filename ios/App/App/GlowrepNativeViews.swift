@@ -20,7 +20,8 @@ struct NativeRootView: View {
             } else if engine.gated {
                 LoginScreen()
             } else {
-                MainTabs()
+                // Hinter Einführung und Einrichtung soll VoiceOver Home und Leiste nicht vorlesen (KI-Tester 2026-12-28)
+                MainTabs().accessibilityHidden(engine.quickOpen || engine.tourShort != nil)
             }
         }
         .overlay(alignment: .bottom) { ToastView(edge: .bottom).padding(.bottom, engine.gated ? 24 : 96) }
@@ -49,6 +50,8 @@ struct NativeRootView: View {
         .modifier(QuickStartHost(engine: engine))
         .modifier(PlanInboxHost(engine: engine))
         .environmentObject(engine)
+        // Die App spricht Deutsch: Datum und Uhrzeit auch auf einem englischen iPhone so zeigen (KI-Tester 2026-12-28)
+        .environment(\.locale, TrendFmt.de)
         .modifier(WholeWords())
         .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
     }
@@ -2698,7 +2701,7 @@ struct LiveCard: View {
         .padding(.vertical, 4)
         .confirmationDialog("Training beenden?", isPresented: $ask, titleVisibility: .visible) {
             Button("Training beenden", role: .destructive) { engine.tap(node.str("end")) }
-            Button("Weiter trainieren", role: .cancel) { }
+            DialogCancel(title: "Weiter trainieren")
         } message: {
             Text("Hast du schon Sätze gemacht, werden sie gespeichert.")
         }
@@ -2983,7 +2986,7 @@ struct SegView: View {
                                           })) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, s in Text(s.str("label") ?? "").tag(i) }
             }
-            .pickerStyle(.segmented)
+            .modifier(SegmentStyle())
             .onChange(of: current) { _, _ in picked = nil }
             .task(id: picked) {
                 // falls die Web-App nicht umschaltet: nach kurzer Zeit wieder den echten Stand zeigen
@@ -3226,7 +3229,7 @@ struct SetRow: View {
             .disabled(node.str("wact") == nil)
             .accessibilityHint("Tippen, um den Satz als Aufwärmsatz zu markieren")
             ForEach(Array(node.list("fields").enumerated()), id: \.offset) { _, f in
-                SetField(node: f)
+                SetField(node: f, name: f.str("ph") ?? "Wert")
             }
             Button { engine.tap(node.str("ok")) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")
@@ -3249,6 +3252,7 @@ struct SetRow: View {
 
 struct SetField: View {
     let node: UINode
+    var name = "Wert"
     @EnvironmentObject var engine: GlowrepEngine
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -3260,6 +3264,7 @@ struct SetField: View {
             .padding(.vertical, 8)
             .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
             .focused($focused)
+            .accessibilityLabel(name)
             .frame(maxWidth: .infinity)
             .onAppear { text = node.str("v") ?? "" }
             .onChange(of: node.str("v") ?? "") { _, v in if !focused && v != text { text = v } }
@@ -3344,7 +3349,7 @@ struct TimerBar: View {
                             .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
                             .contentTransition(.numericText(countsDown: true))
                             .lineLimit(1).fixedSize()   // nie „1:3/5“
-                        if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
+                        if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -3500,11 +3505,19 @@ extension Color {
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
+    // Ein Teil, das allein breiter ist als die Zeile (sehr große Schrift), bricht um statt hinauszulaufen
+    private func fit(_ v: LayoutSubview, _ width: CGFloat) -> CGSize {
+        let s: CGSize = v.sizeThatFits(.unspecified)
+        guard s.width > width, width > 0 else { return s }
+        let t: CGSize = v.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(width, t.width), height: t.height)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, lineH: CGFloat = 0, maxX: CGFloat = 0
         for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
+            let s = fit(v, width)
             if x > 0 && x + s.width > width { x = 0; y += lineH + spacing; lineH = 0 }
             x += s.width + spacing
             lineH = max(lineH, s.height)
@@ -3516,7 +3529,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, lineH: CGFloat = 0
         for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
+            let s = fit(v, bounds.width)
             if x > bounds.minX && x + s.width > bounds.maxX { x = bounds.minX; y += lineH + spacing; lineH = 0 }
             v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
             x += s.width + spacing
@@ -3730,13 +3743,14 @@ struct CompactField: View {
     var body: some View {
         let kb = node.str("kb") ?? "text"
         VStack(alignment: .leading, spacing: 4) {
-            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
+            if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
             TextField(node.str("ph") ?? "", text: $text)
                 .keyboardType(kb == "decimal" ? .decimalPad : kb == "number" ? .numberPad : .default)
                 .font(.body.weight(.semibold).monospacedDigit())
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .focused($focused)
+                .accessibilityLabel(node.str("label") ?? node.str("ph") ?? "Wert")
         }
         .frame(maxWidth: .infinity)
         .onAppear { text = node.str("value") ?? "" }
@@ -4286,7 +4300,7 @@ struct LiveBar: View {
                             RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(Glow.sub).lineLimit(2)
                         } else {
                             // große Schrift: Name in zwei Zeilen, darunter die Zeit statt des nächsten Satzes
-                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(big ? 2 : 1)
+                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                             if big { LiveElapsed(node: node).font(.title3.weight(.bold)).lineLimit(1) }
                             else { Text(node.str("sub") ?? "").font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
                         }
@@ -4544,8 +4558,7 @@ struct ExerciseLog: View {
                         Button(role: .destructive) { engine.js("(function(){var i=SH.idx;hideSheet();GW.rm('ex',i);})()") } label: {
                             Label("Für heute entfernen", systemImage: "trash")
                         }
-                    } label: { Image(systemName: "ellipsis").symbolA11y("ellipsis") }
-                    .accessibilityLabel("Mehr")
+                    } label: { Image(systemName: "ellipsis").menuName("Mehr") }
                 }
             }
             .sensoryFeedback(.success, trigger: checked)
@@ -4556,7 +4569,7 @@ struct ExerciseLog: View {
                 ForEach(SetKind.all, id: \.code) { k in
                     Button(k.title) { if let j = kindAsk { engine.js("GW.setKind(\(j),'\(k.code)')") } }
                 }
-                Button("Abbrechen", role: .cancel) { }
+                DialogCancel()
             } message: {
                 Text(SetKind.all.dropFirst().map { "\($0.short): \($0.info)" }.joined(separator: "\n"))
             }
@@ -4841,6 +4854,7 @@ struct BigValue: View {
                 TextField("", text: $text)
                     .keyboardType(.decimalPad)
                     .focused($focused)
+                    .accessibilityLabel(unit)
                     .opacity(focused ? 1 : 0)
                     .multilineTextAlignment(.center)
                     .scaledFont(size: 38, weight: .semibold).monospacedDigit()
@@ -5326,7 +5340,7 @@ private struct EndWorkoutDialog: ViewModifier {
                 Button(sets ? "Beenden und speichern" : "Training beenden", role: sets ? ButtonRole?.none : ButtonRole.destructive) {
                     let a = engine.askEnd?.action ?? "live:end"; engine.askEnd = nil; engine.tap(a)
                 }
-                Button("Weiter trainieren", role: .cancel) { engine.askEnd = nil }
+                DialogCancel(title: "Weiter trainieren") { engine.askEnd = nil }
             } message: {
                 Text((engine.askEnd?.sets ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
             }
