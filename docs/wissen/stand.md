@@ -17,6 +17,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - „Bewegung reduzieren“, VoiceOver und große Schrift immer mitbauen (114, 117).
 - **Bewegung** (Jonas 2026-12-27): vier gemeinsame Bewegungen in `GlowMotion` (GlowrepTheme.swift): `press`, `swap`, `card`, `party`, „Bewegung reduzieren“ ist eingerechnet. Knöpfe geben überall gleich nach (`GlowPress`). Abläufe mit Schritten nehmen `.glowStep(step)`: Weiter von rechts, Zurück von links. Eigene Zeiten haben nur Diagramme, die sich aufbauen, Home beim Öffnen und der schwebende Fächer.
 - **Schriftfarben** (Jonas 2026-12-27): Erklärtexte `Glow.sub` (Blaugrau `#5E6672` im Hellen, im Dunkeln Apples Grau), nie `.secondary`. Tagesfarbe als Schrift, Symbol und gewählter Tab: `dayText`, Flächen und Ringe: `day`. Auf Bernstein steht dunkle Schrift (`onColor`).
+- **Status ohne Ampelfarben:** Satz-Art (AW, D, V) sagt das Kürzel, `Glow.ink` heißt erledigt, sonst `Glow.sub`. Eine abgelaufene Pause wird nicht rot. Rot nur für Löschen, Beenden und Fehler.
 - **Rundungen** (Jonas 2026-12-27): `HomeTile.radius` 26, `inner` 20, `small` 12, `mini` 8. Knöpfe sind Kapseln. Keine Schrift in der App unter 11 pt.
 - **Blätter** (Jonas 2026-12-27): X oben links schließt (`SheetClose`), „Fertig“ steht dort nur, wo es etwas bestätigt. Von „Passt heute nicht?“ und der Tagesform geht es im selben Blatt weiter (`PageStack(pushed:)`, `navigationDestination`), kein zweites Blatt darüber.
 - Hinweise (`ToastView`) kommen und gehen am Rand, an dem sie stehen, und lassen sich dorthin wegwischen. VoiceOver liest sie vor, dann bleiben sie 9 Sekunden.
@@ -224,4 +225,4 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Konto löschen entfernt auch Gerätedaten; Datenschutz-Dateien für App, Widget und Uhr (61, 217).
 - `datenschutz.html` nennt jede iPhone-Erlaubnis (Standort, Kalender, Kalender-Abo, Mikrofon, Siri, Kamera, Apple Intelligence). Neue Erlaubnis = neuer Punkt in Abschnitt 3a.
 - Backup-Export in der App über das iOS-Teilen-Blatt (`shareFile` in GlowrepExtras), der Download-Link wirkt nur im Browser.
-- Offene Schritte: `ios/APP-STORE-VORBEREITUNG.md`.
+- Was für den Start fertig ist und was fehlt: `ios/APP-STORE-VORBEREITUNG.md` (Stand 2026-12-29). Neue Datenart auf dem Server oder neue „Required Reason“-API: `PrivacyInfo.xcprivacy` ergänzen.

@@ -136,14 +136,6 @@ struct CoachWorkout: Identifiable {
     var id: Date { start }
 }
 
-struct CoachTip: Identifiable {
-    let id = UUID()
-    let symbol: String
-    let color: Color
-    let title: String
-    let text: String
-}
-
 struct CoachChip: Identifiable {
     let id = UUID()
     let text: String
@@ -186,7 +178,6 @@ struct CoachToday {
     var symbol = "sun.max.fill"
     var chips: [CoachChip] = []
     var vitals: [CoachVital] = []
-    var tips: [CoachTip] = []
     var hasWatchData = false
     var energy: CoachEnergy?
     var workouts: [CoachWorkout] = []     // heute erledigte Trainings (Apple Health)
@@ -673,7 +664,7 @@ enum CoachMath {
 
     static func hm(_ min: Double) -> String {
         let m = Int(min.rounded())
-        return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
+        return m % 60 == 0 ? "\(m / 60)\u{00A0}h" : "\(m / 60)\u{00A0}h \(m % 60)\u{00A0}min"   // Einheit fest bei der Zahl
     }
     static func clock(_ d: Date) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: d)
@@ -1231,7 +1222,6 @@ enum CoachMath {
         var c = today(raw: raw, need: need, day: y, live: true)
         c.carryDay = y
         c.vitals = t.vitals
-        c.tips = t.tips
         c.steps = t.steps
         c.workouts = t.workouts
         c.chips = []
@@ -1498,62 +1488,7 @@ enum CoachMath {
         t.workouts = raw.workouts.filter { $0.end > startToday }
         t.updated = raw.loadedAt
 
-        t.tips = tips(raw: raw, day: day, t: t)
         t.energy = energy(raw: raw, day: day, t: t)
         return t
-    }
-
-    // MARK: Insights & Biohacks: nur, wenn deine Daten einen Anlass geben
-
-    static func tips(raw: CoachRaw, day: String, t: CoachToday) -> [CoachTip] {
-        var out: [CoachTip] = []
-        let week = (0..<7).compactMap { raw.nights[addDays(day, -$0)] }
-        func rel(_ d: Date) -> Double { // Minuten nach 18 Uhr
-            let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-            let m = Double((c.hour ?? 0) * 60 + (c.minute ?? 0))
-            return m >= 18 * 60 ? m - 18 * 60 : m + 6 * 60
-        }
-        if week.count >= 4 {
-            let beds = week.map { rel($0.bed) }
-            if let lo = beds.min(), let hi = beds.max(), hi - lo >= 75,
-               let early = week.min(by: { rel($0.bed) < rel($1.bed) }), let late = week.max(by: { rel($0.bed) < rel($1.bed) }) {
-                out.append(CoachTip(symbol: "moon.fill", color: .indigo, title: "Feste Schlafenszeit",
-                                    text: "Du bist diese Woche zwischen \(clock(early.bed)) und \(clock(late.bed)) eingeschlafen. Ein fester Rhythmus (±30 min) verbessert Tiefschlaf und HRV."))
-            }
-            // Spätes Einschlafen und Tiefschlaf im Vergleich (30 Tage)
-            let month = (0..<30).compactMap { raw.nights[addDays(day, -$0)] }.filter { $0.hasStages }
-            let lateN = month.filter { rel($0.bed) > 5.5 * 60 }, earlyN = month.filter { rel($0.bed) <= 5.5 * 60 }
-            if lateN.count >= 3 && earlyN.count >= 3 {
-                let dl = mean(lateN.map { $0.deep }), de = mean(earlyN.map { $0.deep })
-                if de - dl >= 8 {
-                    out.append(CoachTip(symbol: "bed.double.fill", color: .purple, title: "Früher schlafen, mehr Tiefschlaf",
-                                        text: "In Nächten nach 23:30 hattest du im Schnitt \(Int((de - dl).rounded())) min weniger Tiefschlaf als in früheren Nächten."))
-                }
-            }
-        }
-        if let n = t.night, n.asleep < t.sleepNeed - 45 {
-            // auf volle halbe Stunden gerundet (22:30 statt 22:29)
-            let secs = (Calendar.current.date(byAdding: .minute, value: -Int(t.sleepNeed + 15), to: n.wake.addingTimeInterval(86400)) ?? n.wake).timeIntervalSince1970
-            let bedtime = Date(timeIntervalSince1970: (secs / 1800).rounded() * 1800)
-            out.append(CoachTip(symbol: "cup.and.saucer.fill", color: .brown, title: "Koffein bis \(clock(bedtime.addingTimeInterval(-9 * 3600)))",
-                                text: "Koffein wirkt 6–9 Stunden nach. Für \(clock(bedtime)) Schlafenszeit ist das die letzte Tasse."))
-        }
-        if let st = raw.steps[addDays(day, -1)], st < 7000 {
-            out.append(CoachTip(symbol: "figure.walk", color: .green, title: "10 Minuten gehen nach dem Essen",
-                                text: "Senkt den Blutzucker-Anstieg und hilft beim Fettabbau. Gestern \(Int(st).formatted(.number.locale(Locale(identifier: "de_DE")))) Schritte, gut sind 8.000 und mehr."))
-        }
-        if let rv = t.recovery.value, rv < 34 {
-            out.append(CoachTip(symbol: "wind", color: .teal, title: "Langsam atmen",
-                                text: "5 Minuten ruhig atmen (4 s ein, 6 s aus) aktiviert den Ruhenerv und hebt die HRV kurzfristig."))
-        }
-        if let tg = t.strainTarget, let rv = t.recovery.value, rv >= 67 {
-            out.append(CoachTip(symbol: "flame.fill", color: .orange, title: "Belastung nach Erholung",
-                                text: "Gut erholt verträgst du mehr. Heute sind \(tg.lowerBound)–\(tg.upperBound) % Belastung ein gutes Ziel."))
-        }
-        if out.count < 2 {
-            out.append(CoachTip(symbol: "sun.horizon.fill", color: .yellow, title: "Morgenlicht",
-                                text: "10 Minuten Tageslicht kurz nach dem Aufstehen stellen die innere Uhr und machen abends früher müde."))
-        }
-        return Array(out.prefix(4))
     }
 }

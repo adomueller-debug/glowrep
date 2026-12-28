@@ -1,40 +1,53 @@
 # celado: Vorbereitung für den App Store
 
-Diese Schritte machst du einmal selbst. Alles andere ist im Code erledigt.
+Stand 2026-12-29. Oben steht, was fertig ist, darunter, was noch fehlt. Einreichen macht Jonas selbst.
+Quelle für Apples Regeln: App Store Connect Help und „Upcoming Requirements“ (developer.apple.com), gelesen am 2026-12-29.
 
-## 1. Supabase (im Browser, supabase.com → dein Projekt)
+## Fertig
 
-1. **SQL Editor** öffnen und nacheinander ausführen (Inhalt der Datei reinkopieren, dann "Run"):
-   - `supabase/konto-loeschen.sql`: damit funktioniert "Konto löschen" in App und Web.
-   - `supabase/offen-fuer-alle.sql`: damit braucht niemand mehr einen Einladungscode.
-2. **Region nachsehen**: Project Settings → General. Die Region (z. B. "Central EU (Frankfurt)") gehört in die Datenschutzerklärung.
-3. **Upgrade auf Pro** (25 $ im Monat, Organization → Billing): Sehr zu empfehlen. Sonst wird das Projekt nach einer Woche ohne Nutzung pausiert, und es gibt keine automatischen Backups.
-4. **Eigener E-Mail-Versand** (Authentication → Emails → SMTP Settings): Ist nötig, damit fremde Nutzer Bestätigungs- und Passwort-Mails bekommen. Zum Beispiel mit Resend oder Brevo (beide für den Anfang kostenlos). Claude richtet das gern mit dir ein.
+- **App:** Version 1.0, nur iPhone (mit Apple Watch und Widget), Symbole 1024 × 1024 ohne Transparenz, Begründung für jede Erlaubnis, `ITSAppUsesNonExemptEncryption` = nein.
+- **Datenschutz-Dateien** (`PrivacyInfo.xcprivacy`) für App, Widget und Uhr, passend zu den Angaben unten.
+- **Server (Supabase, geprüft 2026-12-29):** „Konto löschen“, Anmeldung ohne Einladungscode und Zugriff nur auf eigene Daten sind eingerichtet. Region Irland (eu-west-1).
+- **Datenschutzerklärung:** https://adomueller-debug.github.io/glowrep/datenschutz.html (gehört in „Datenschutzrichtlinie-URL“).
+- **Texte** für Name, Untertitel, Suchbegriffe, Werbetext, Beschreibung und Prüfhinweis liegen im Projekt „Gym“ („Texte zum Start von celado“). Alle Längen passen. „Neu in dieser Version“ gibt es bei der ersten Version noch nicht.
 
-## 2. Datenschutzerklärung
+## Fehlt noch, Entscheidung oder Angabe von Jonas
 
-Die Datenschutzerklärung ist ausgefüllt (`datenschutz.html`). Nach dem Merge ist sie erreichbar unter
-https://adomueller-debug.github.io/glowrep/datenschutz.html
+1. **Apple Developer Program** (99 US-Dollar im Jahr), falls noch nicht aktiv. Danach in App Store Connect die App mit der Bundle-ID `com.adomueller.glowrep` anlegen. Die Bundle-ID lässt sich nach dem ersten Upload nicht mehr ändern.
+2. **Händlerstatus (EU, Digital Services Act):** Ohne Angabe keine App in der EU. Händler müssen Adresse, Telefonnummer und E-Mail angeben, Apple zeigt sie öffentlich im Store. Ob das zutrifft, muss Jonas selbst beurteilen, im Zweifel mit Rechtsberatung.
+3. **Medizinprodukt, ja oder nein:** Pflichtangabe für „Gesundheit und Fitness“ (App Store Connect → App Compliance). celado nennt sich Fitness-App und ersetzt keine ärztliche Beratung. Wegen der Reha-Übungen und Beschwerden vor der Antwort prüfen.
+4. **Altersfreigabe:** Fragebogen ausfüllen. Die Datenschutzerklärung nennt 16 Jahre.
+5. **Support-Seite mit Kontakt:** Pflicht. Sie muss eine echte Kontaktmöglichkeit zeigen. Wartet auf Domain und Kontaktadresse.
+6. **E-Mail-Versand:** In Supabase unter Authentication → Emails → SMTP nachsehen, ob ein eigener Versand eingetragen ist. Der eingebaute Versand schickt laut Supabase nur an Mitglieder der eigenen Organisation und nur 2 Mails pro Stunde, fremde Nutzer bekämen also keine Bestätigungs- und Passwort-Mails.
+7. **Supabase Pro** (kostet monatlich): Das Projekt läuft im kostenlosen Tarif. Der pausiert bei längerer Nichtnutzung und hat keine automatischen Backups.
 
-Diese Adresse trägst du in App Store Connect bei "Datenschutzrichtlinie-URL" ein.
+## Fehlt noch, macht der nächste Durchgang
 
-## 3. Test-Konto für den Apple-Prüfer
+- **Echte Bildschirmaufnahmen**, sobald das Aussehen feststeht, nur mit Beispielwerten, ohne Transparenz:
 
-1. In der App ein neues Konto anlegen, zum Beispiel `review.glowrep@…` mit einem eigenen Passwort.
-2. Ein, zwei Trainings eintragen, damit der Prüfer etwas sieht.
-3. In App Store Connect bei der Version unter "App-Prüfungsinformationen" → "Anmeldung erforderlich" E-Mail und Passwort eintragen.
-4. Dieses Konto nicht löschen, solange die Prüfung läuft.
+| Gerät | Größe in Pixeln (hochkant) | Pflicht |
+| --- | --- | --- |
+| iPhone 6,3 Zoll (z. B. iPhone 18 Pro) | 1206 × 2622 oder 1179 × 2556 | ja |
+| iPhone 6,9 Zoll (z. B. iPhone 18 Pro Max) | 1320 × 2868, 1290 × 2796 oder 1260 × 2736 | empfohlen |
+| iPhone Duo, außen und innen | 1398 × 2034 und 2007 × 2853 | ab April 2027 mit iOS-27.1-SDK oder neuer |
+| Apple Watch (eine Größe für alle) | z. B. 416 × 496 (Series 12) | ja, wegen der Watch-App |
 
-## 4. Datenschutz-Angaben in App Store Connect ("App-Datenschutz")
+  Der Start ist am 13.04.2027 geplant. Die Duo-Bilder gehören deshalb dazu, siehe `ios/IPHONE-DUO.md`.
+- **TestFlight:** Archive in Xcode, hochladen, zuerst intern testen, dann die Testgruppe.
+- **Vor dem Einreichen:** Build-Nummer erhöhen, jeden Satz der Beschreibung einmal in der App nachprüfen.
 
-Gesammelt und mit dem Nutzer verknüpft, nur für "App-Funktionalität", kein Tracking:
+## Datenschutz-Angaben in App Store Connect („App-Datenschutz“)
+
+Gesammelt (nur mit Konto) und mit dem Nutzer verknüpft, nur für „App-Funktionalität“, kein Tracking:
 
 - Kontaktinformationen: E-Mail-Adresse
 - Gesundheit und Fitness: Gesundheit, Fitness
 - Nutzerinhalte: andere Nutzerinhalte (Notizen)
 - Kennungen: Nutzer-ID
 
-## 5. Wo "Konto löschen" zu finden ist (falls Apple fragt)
+Ändert sich hier etwas, auch `ios/App/App/PrivacyInfo.xcprivacy` und `datenschutz.html` anpassen.
 
-- iPhone-App: Einstellungen (Initialen-Button oben rechts) → Konto → Konto löschen
-- Web-App: Plan → Daten & Backup → Konto löschen
+## Für die Prüfung durch Apple
+
+- celado läuft ohne Konto. Ein Testkonto zeigt nur den Abgleich: neues Konto mit eigenem Passwort anlegen, ein, zwei Trainings eintragen, Zugang in „App-Prüfungsinformationen“ eintragen (nie ins Repo) und während der Prüfung nicht löschen.
+- Konto löschen: iPhone-App → Initialen-Knopf oben rechts → Profil → ganz unten „Konto löschen“ (nur sichtbar, wenn man angemeldet ist).

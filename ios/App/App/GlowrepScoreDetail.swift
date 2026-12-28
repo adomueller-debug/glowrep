@@ -262,13 +262,13 @@ struct ScoreDetail: View {
 
     private func needTile(_ n: CoachNight, _ need: Double) -> some View {
         let gap = Int((need - n.asleep).rounded())
-        let f: (String, String) = gap >= 60 ? (CoachMath.hm(Double(gap)).replacingOccurrences(of: " min", with: ""), "") : ("\(abs(gap))", "min")
-        let over: String = -gap >= 60 ? CoachMath.hm(Double(-gap)).replacingOccurrences(of: " min", with: "") : "\(-gap)"
+        let f: (String, String) = gap >= 60 ? (CoachMath.hm(Double(gap)).replacingOccurrences(of: "\u{00A0}min", with: ""), "") : ("\(abs(gap))", "min")
+        let over: String = -gap >= 60 ? CoachMath.hm(Double(-gap)).replacingOccurrences(of: "\u{00A0}min", with: "") : "\(-gap)"
         return ValueTile(value: gap > 0 ? f.0 : over, unit: gap > 0 ? f.1 : -gap >= 60 ? "" : "min",
                          label: gap > 0 ? "fehlen zum Bedarf" : "über deinem Bedarf") {
             VStack(spacing: 0) {
                 MeterBar(share: need > 0 ? n.asleep / need : 0, color: ScoreTile.color(.sleep))
-                AxisLabels("0", CoachMath.hm(need).replacingOccurrences(of: " min", with: ""))
+                AxisLabels("0", CoachMath.hm(need).replacingOccurrences(of: "\u{00A0}min", with: ""))
             }
         }
     }
@@ -585,7 +585,7 @@ struct NightStages: View {
 
     private func item(_ name: String, _ min: Double, _ k: CoachStage.Kind) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(min < 60 ? "\(Int(min.rounded()))\u{00A0}min" : CoachMath.hm(min).replacingOccurrences(of: " min", with: "").replacingOccurrences(of: " ", with: "\u{00A0}"))
+            Text(min < 60 ? "\(Int(min.rounded()))\u{00A0}min" : CoachMath.hm(min).replacingOccurrences(of: "\u{00A0}min", with: "").replacingOccurrences(of: " ", with: "\u{00A0}"))
                 .font(.body.weight(.semibold)).monospacedDigit()
             HStack(spacing: 5) {
                 Circle().fill(Self.color(k)).frame(width: 7, height: 7).accessibilityHidden(true)
