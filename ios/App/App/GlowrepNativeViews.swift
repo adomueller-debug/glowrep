@@ -2353,9 +2353,10 @@ private struct BandDay: Identifiable, Equatable {
 // Merkt, ob der Nutzer selbst wischt (iOS 18+: Scroll-Phase, iOS 17: Wisch-Geste)
 struct ScrollTouch: ViewModifier {
     let on: () -> Void
+    var rest: () -> Void = {}   // Band steht still (ab iOS 18)
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.onScrollPhaseChange { _, p in if p == .interacting { on() } }
+            content.onScrollPhaseChange { _, p in if p == .interacting { on() } else if p == .idle { rest() } }
         } else {
             content.simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in on() })
         }
@@ -2377,6 +2378,7 @@ struct WeekView: View {
     // erscheint, Breite ändert sich) rastete es teils auf einen Nachbartag und wählte ihn: die beiden Leisten
     // wählten sich dann gegenseitig um, Fitness wurde leer/verschwommen und hing (KI-Tester 2026-12-14)
     @State private var touched = false
+    @State private var moving = false   // Finger auf dem Band oder Schwung
 
     private let pillW: CGFloat = 46
     private let gap: CGFloat = 6
@@ -2465,7 +2467,7 @@ struct WeekView: View {
         // frei mit Schwung, am Ende rastet genau ein Tag in der Mitte ein
         .scrollTargetBehavior(DaySnap(step: pillW + gap))
         .scrollPosition(id: $center, anchor: .center)
-        .modifier(ScrollTouch { touched = true })
+        .modifier(ScrollTouch(on: { touched = true; moving = true }, rest: { moving = false; choose() }))
         .mask {
             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: arrowLeft ? 0.11 : 0), .init(color: .black, location: arrowLeft ? 0.2 : 0.12),
                                    .init(color: .black, location: arrowRight ? 0.8 : 0.88), .init(color: .clear, location: arrowRight ? 0.89 : 1), .init(color: .clear, location: 1)],
@@ -2482,15 +2484,20 @@ struct WeekView: View {
         // nur die Leiste, die du gerade bewegst: die Ebene im Kopf gleitet still mit
         .sensoryFeedback(.selection, trigger: center) { old, new in touched && old != nil && new != nil }
         .onChange(of: center) { _, c in
-            guard let c else { return }
-            // erst wenn das Band ruht, wird der Tag gewählt
-            settle?.cancel()
-            settle = Task {
-                try? await Task.sleep(nanoseconds: 260_000_000)
-                guard !Task.isCancelled, center == c else { return }
-                if c != selDay && touched { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
-                touched = false
-            }
+            if c != nil { choose() }
+        }
+    }
+
+    // Erst wenn das Band ruht, wird der Tag gewählt. Hielt man mitten im Wischen an, war die Berührung schon verbraucht:
+    // Der Rahmen stand dann auf einem anderen Tag als der Inhalt (KI-Tester 2026-12-28)
+    private func choose() {
+        settle?.cancel()
+        guard let c = center else { return }
+        settle = Task {
+            try? await Task.sleep(nanoseconds: 260_000_000)
+            guard !Task.isCancelled, !moving, center == c else { return }
+            if c != selDay && touched { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
+            touched = false
         }
     }
 

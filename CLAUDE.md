@@ -29,6 +29,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 - Tests Tauschen, Startgewicht, Studio, Stillstand: `node tests/entwurf-details.test.js`
 - Tests Seite nach dem Training: `node tests/trainingsabschluss.test.js`
 - Tests erste Woche, krank vor Urlaub, „Lieber Sport“, Frag celado zu Tagen: `node tests/neuer-nutzer.test.js`
+- Tests Befunde der KI-Tester 2026-12-28: `node tests/nachtlauf.test.js`
 - KI-Tester: siehe `TESTER.md`
 
 ## Regeln für die Oberfläche

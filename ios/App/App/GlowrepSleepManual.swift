@@ -227,6 +227,12 @@ struct NightAskFlow: View {
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     .modifier(TileBack())
             }
+            // Lange Nächte gibt es, meist ist aber eine Zeit vertippt (KI-Tester 2026-12-28: 15 Stunden ohne Rückfrage)
+            if valid, span > 11 * 60 {
+                Text("Das sind \(CoachMath.hm(span)). Stimmen beide Zeiten?")
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .modifier(TileBack())
+            }
             if !touched {
                 Text(source + ".").font(.footnote).foregroundStyle(Glow.sub)
                     .fixedSize(horizontal: false, vertical: true)

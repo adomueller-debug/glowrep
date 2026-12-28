@@ -15,7 +15,7 @@ const assert = require('assert'), path = require('path'), { chromium } = require
   await check('Vier Wochen: Verlauf, Reha, Training fürs Knie, Sätze', async p => {
     const r = await p.evaluate(() => GW_PHYSIO.data(28));
     assert.deepStrictEqual(r.pains.map(x => x.v), [5, 3, 1]); assert.strictEqual(r.lead, 'Der Schmerz ging von 5 auf 1 zurück.'); assert.ok(/stieg in der Zeit von 60 auf 75\u00a0kg\.$/.test(r.gain), r.gain);
-    assert.strictEqual(r.of, 3); assert.strictEqual(r.reha[0].done, 1); assert.strictEqual(r.load.length, 1); assert.deepStrictEqual([r.load[0].a, r.load[0].b], ['3 mal 10, 60\u00a0kg', '3 mal 10, 75\u00a0kg']); assert.deepStrictEqual(r.notes.map(x => x.t), ['Sitz auf 4']);
+    assert.strictEqual(r.of, 3); assert.strictEqual(r.reha[0].done, 1); assert.strictEqual(r.load.length, 1); assert.deepStrictEqual([r.load[0].a, r.load[0].b], ['3 Sätze bis 10 × 60\u00a0kg', '3 Sätze bis 10 × 75\u00a0kg']); assert.deepStrictEqual(r.notes.map(x => x.t), ['Sitz auf 4']);
   });
   await check('Drei Monate nehmen ältere Werte dazu, Anstieg wird nicht beschönigt', async p => {
     const r = await p.evaluate(() => { const n = GW_PHYSIO.data(91).pains.length; S.sessions['s-2026-12-14-A'].pain = 7; hcClear(); return [n, GW_PHYSIO.data(28).lead]; });

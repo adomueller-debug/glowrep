@@ -308,7 +308,7 @@ struct NowAdjustSheet: View {
                 Spacer(minLength: 0)
             }
             Text(time == 10 ? "Zwei Übungen im Wechsel, der erste Satz ist zum Aufwärmen. Zählt voll für deine Woche."
-                 : "Die wichtigsten Übungen bleiben, dazu kurze Pausen. Aufwärmen kommt noch dazu.").font(.footnote).foregroundStyle(Glow.sub)
+                 : "Die wichtigsten Übungen bleiben, dazu kurze Pausen und kurzes Aufwärmen.").font(.footnote).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
             Button(time == 10 ? "10\u{00A0}Minuten starten" : "Auf \(time)\u{00A0}Minuten kürzen") {
                 if time == 10 { page = .mini } else { let m = time; apply { engine.js("setDayAdj(3,\(m))") } }

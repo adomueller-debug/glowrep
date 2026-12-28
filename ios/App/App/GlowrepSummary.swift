@@ -819,7 +819,7 @@ struct TrainingNote: View {
         let done: Int = days.isEmpty ? Int(n.num("wd") ?? 0) : plan.filter { $0.done || $0.act }.count
         let wr: Int = Int(n.num("wr") ?? 0), st: Int = Int(n.num("st") ?? 0)
         let word: String = need == 1 ? "Training" : "Trainings"
-        let count: String = need == 0 ? "Kein Training geplant" : need == 1 && done >= 1 ? "Dein Training ist geschafft" : done >= need ? "Alle \(CountWord.of(need)) \(word) geschafft" : "\(CountWord.of(done, start: true)) von \(CountWord.of(need)) \(word) geschafft"
+        let count: String = need == 0 ? "Kein Training geplant" : need == 1 && done >= 1 ? "Dein Training ist geschafft" : done >= need ? "Alle \(CountWord.of(need)) \(word) geschafft" : "\(done == 1 ? "Eins" : done == 0 ? "Noch keins" : CountWord.of(done, start: true)) von \(CountWord.of(need)) \(word) geschafft"
         let extra: String = wr > 1 ? ", \(wr)\u{00A0}Bestwerte" : !days.isEmpty && st > 1 ? ", \(st)\u{00A0}Wochen am Stück" : ""
         return VStack(alignment: .leading, spacing: 4) {
             Text(days.isEmpty ? "Die Woche" : "Deine Woche").font(.body.weight(.semibold))

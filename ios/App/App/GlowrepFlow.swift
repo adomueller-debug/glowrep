@@ -314,8 +314,10 @@ struct DayStop: Identifiable, Equatable {
     // Ende des Tages. Nach Mitternacht steht der Schlaf gleich nach jetzt, der Rest gehört zum neuen Tag
     @MainActor
     private static func bed(_ now: Date, _ minute: Int) -> DayStop {
-        let b = NowEngine.bed(now)
         let night: Bool = minute < 300
+        var b = NowEngine.bed(now)
+        // Früh auf: Der Tag hat begonnen, gemeint ist der kommende Abend (KI-Tester 2026-12-28: „Ins Bett, noch 9 Minuten“ nach dem Training)
+        if !night, minute < 12 * 60, now >= b.bed { b = NowEngine.bed(b.wake.addingTimeInterval(60)) }
         let late: Bool = now >= b.bed   // über der Zeit: zeigen, was noch bleibt
         let left: Double = late ? b.wake.timeIntervalSince(now) / 60 : b.need
         let asleep: String = HomeDuration.text(Int(left.rounded()))

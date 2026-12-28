@@ -162,6 +162,17 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Langes Wort in einer Kachel mit fester Breite bricht mitten im Wort, trotz `minimumScaleFactor`** (2026-12-26): iOS bricht lieber um, als zu verkleinern. Schriftgröße (`FanWord.size`) oder Kartenbreite (`NameValueRow.word`) nach dem längsten Wort rechnen.
 - **„1 von vier“** (2026-12-26): `CountWord.of(1)` liefert die Ziffer, weil „ein“ vom Fall abhängt. Den Fall 1 in jedem Satz selbst ausschreiben.
 
+### Aus dem Lauf der 20 KI-Tester (2026-12-28)
+
+- **Kalender ohne Tage 1 bis 6:** Mehrere `ForEach` im selben `LazyVGrid` hatten dieselben ids (Kopf 0 bis 6, Tage ab 1), doppelte Zellen fallen still weg. Regel: ids im Raster immer eindeutig, z. B. das volle Datum.
+- **Vollbild zeigte die laufende Übung statt der angesehenen:** Zwei Flächen hörten auf denselben Schalter (`GlowrepStage.full`). Nur die Ebene `fullLevel` öffnet.
+- **Rahmen auf einem anderen Tag als der Inhalt (Wochenleiste):** Die Berührung war nach einem kurzen Halt verbraucht. Gewählt wird erst, wenn das Band wirklich steht (`choose()`).
+- **„Ins Bett“ am Morgen:** Bettzeit der vergangenen Nacht galt bis zum Aufwachen. Ab 5 Uhr zählt der kommende Abend.
+- **Volumen zählte bei „kg je Hand“ nur eine Hantel:** Volumen immer über `volKg(ex, x)`, nie selbst `kg × reps` rechnen.
+- **Wochenschnitt teilte durch Wochen vor dem ersten Training:** durch `BalanceData.weeks()` teilen; in der ersten Woche kein Urteil „zu kurz“.
+- **Dauer passte nicht zur Wahl:** Aufwärmen gehört in jede Minutenangabe (`shortenDay`, `bkFit`).
+- **Satz mit 0 Wiederholungen galt als geschafft**, Plus rundete aufs Raster statt vom Wert aus zu zählen.
+
 ## Datenverlust
 
 - **Eigenes Zielgewicht nach „Etwas ändern“ weg** (2026-12-26): `GW_QUICK.save` rechnete es immer neu. Selbst gewählte Werte merken (`GW_QUICK.mine`), nur Vorschläge neu rechnen.
@@ -191,5 +202,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Start-Absturz im Simulator** (106): ad-hoc signieren, sonst fehlen Health und Schlüsselbund.
 - **Kein Tippen im Simulator** (108): AXe auf v2.2.0 festgelegt.
 - **Lokaler Lauf: „claude fehlt“** (2026-12-24): `scripts/local/run.sh` nimmt jetzt selbst `runs/bin` in den PATH, auch aus einer Warteschlange.
+- **Lokaler Bau: „no Info.plist at Capacitor.xcframework“** (2026-12-28): alter Bau-Ordner war beschädigt. Ordner umbenennen und neu bauen.
+- **Lokaler Lauf steht still:** Ein zugeklapptes MacBook schläft trotz Wachhalte-Befehl. Vor dem Lauf: aufgeklappt und am Strom.
 - **Befunde können falsch oder schon behoben sein:** erst Screenshot und aktuellen Code ansehen.
 - **Test nur im Gesamtlauf rot** (2026-12-26, `touren`, `reihenfolge`): Laufen vier Browser gleichzeitig, kann die Seite nach dem Aufbau des Tests noch einmal ihren Plan laden. Erst die rote Datei allein dreimal laufen lassen, dann suchen.
