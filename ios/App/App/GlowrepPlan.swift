@@ -193,7 +193,7 @@ struct PlanBoard: View {
             ForEach(trainings) { t in
                 Button { openTrain = t } label: {
                     PictureTile(title: t.title, sub: "\(CalendarSettings.dayName(t.wd)), \(HomeDuration.short(t.min))") {
-                        Image(t.picture).resizable().scaledToFit().padding(12)
+                        Image(decorative: t.picture).resizable().scaledToFit().padding(12)
                     }
                 }
                 .buttonStyle(TilePress())
@@ -757,7 +757,10 @@ struct TemplateSheet: View {
         }
         .task(id: "\(step)|\(pick)|\(days.sorted())") { await loadPreview() }
         .sensoryFeedback(.selection, trigger: pick)
-        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
+        .sheet(isPresented: $importing, onDismiss: {
+            PlanImportTrigger.shared.done += 1
+            if PlanImportTrigger.shared.applied { PlanImportTrigger.shared.applied = false; dismiss() }
+        }) {
             PlanImportSheet().environmentObject(engine)
         }
     }

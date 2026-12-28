@@ -137,6 +137,7 @@ struct PainSheet: View {
                 }
             }
         }
+        if !r.areas.isEmpty && !r.red { PainPlanCard(keys: r.areas.map(\.id)) }
         ForEach(r.areas) { a in
             HomeSectionTitle(text: "Gut für \(a.title)")
             if !a.reha.isEmpty {
@@ -191,6 +192,78 @@ struct PainSheet: View {
         engine.js("painSwap(\(i),\(jsString(id)))")
         withAnimation(GlowMotion.swap) { _ = swapped.insert(i) }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        engine.dataRev += 1
+    }
+}
+
+// Was celado im Trainingsplan tauschen würde (Jonas 2026-12-28: „Vorschlagen, ich entscheide“).
+// Der Plan ändert sich erst mit dem Tipp auf „Tauschen“, „Zurück“ stellt die alte Übung wieder her. Rechnet GW_PAINPLAN in index.html.
+struct PainPlanCard: View {
+    let keys: [String]
+    @EnvironmentObject var engine: GlowrepEngine
+    @State private var rows: [Tip] = []
+    @State private var hit = 0          // Übungen im Plan, die eine der Stellen belasten
+    @State private var plan = false
+    @State private var done: Set<String> = []
+
+    struct Tip: Identifiable { let id: String; let name: String; let alt: String; let altName: String; let days: String }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: HomeTile.gap) {
+            if plan {
+                HomeSectionTitle(text: "In deinem Trainingsplan")
+                if !rows.isEmpty { RowCard(rows) { t in row(t) } }
+                SmallPrint(note)
+            }
+        }
+        .task(id: keys) { await load() }
+    }
+
+    private func row(_ t: Tip) -> some View {
+        let on: Bool = done.contains(t.id)
+        return HStack(spacing: 12) {
+            ExercisePicture(ex: on ? t.alt : t.id)
+            LineRow(title: on ? t.altName : t.name, sub: on ? "Ersetzt: \(t.name)" : "Sanfter: \(t.altName)\n\(t.days)") {
+                Button { on ? back(t) : swap(t) } label: {
+                    Text(on ? "Zurück" : "Tauschen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize().tapTall()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(on ? "\(t.altName) wieder durch \(t.name) ersetzen" : "\(t.name) im Trainingsplan tauschen")
+            }
+        }
+    }
+
+    private var note: String {
+        if hit == 0 { return "Keine Übung in deinem Plan belastet das stark." }
+        let rest: Int = hit - rows.count
+        if rows.isEmpty { return hit == 1 ? "Eine Übung belastet das, eine sanftere kenne ich dafür nicht. Nimm weniger Gewicht oder lass sie aus." : "\(CountWord.of(hit, start: true)) Übungen belasten das, sanftere kenne ich dafür nicht. Nimm weniger Gewicht oder lass sie aus." }
+        let base = "celado ändert deinen Plan erst, wenn du auf „Tauschen“ tippst. Es gilt dann ab jetzt."
+        if rest == 0 { return base }
+        return base + (rest == 1 ? " Eine weitere Übung belastet das auch, dafür kenne ich keine sanftere." : " \(CountWord.of(rest, start: true)) weitere Übungen belasten das auch, dafür kenne ich keine sanfteren.")
+    }
+
+    private func load() async {
+        let list: String = keys.sorted().map { jsString($0) }.joined(separator: ",")
+        guard let o = await engine.json("GW_PAINPLAN.list([\(list)])") as? [String: Any], !Task.isCancelled else { return }
+        let items: [[String: Any]] = o["items"] as? [[String: Any]] ?? []
+        rows = items.map { i in
+            Tip(id: i["ex"] as? String ?? "", name: i["n"] as? String ?? "", alt: i["alt"] as? String ?? "", altName: i["altN"] as? String ?? "", days: i["days"] as? String ?? "")
+        }
+        hit = (o["hit"] as? NSNumber)?.intValue ?? 0
+        plan = o["plan"] as? Bool ?? false
+        done = []
+    }
+
+    private func swap(_ t: Tip) {
+        engine.js("GW_PAINPLAN.swap(\(jsString(t.id)),\(jsString(t.alt)))")
+        withAnimation(GlowMotion.swap) { _ = done.insert(t.id) }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        engine.dataRev += 1
+    }
+
+    private func back(_ t: Tip) {
+        engine.js("GW_PAINPLAN.undo(\(jsString(t.alt)))")
+        withAnimation(GlowMotion.swap) { _ = done.remove(t.id) }
         engine.dataRev += 1
     }
 }

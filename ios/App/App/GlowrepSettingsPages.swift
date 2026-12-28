@@ -595,7 +595,7 @@ struct DataSettings: View {
     private var say: (String, String) {
         if guest { return ("Alles auf diesem iPhone.", savedText) }
         switch state {
-        case "synced": return ("Alles gesichert.", "Deine Daten liegen in deinem Konto.")
+        case "synced": return ("Alles gesichert.", "Plan, Trainings und Gewicht liegen in deinem Konto. Fotos, Schlaf und Werte aus Apple Health bleiben auf diesem iPhone.")
         case "nodb": return ("Gerade nicht verbunden.", "Eingaben bleiben auf diesem iPhone.")
         case "local": return ("Gerade keine Verbindung.", "celado überträgt alles, sobald du wieder online bist.")
         default: return ("Verbindung läuft.", "Eingaben sind auf dem iPhone gesichert.")
@@ -1019,6 +1019,7 @@ struct RehaSettings: View {
             if on, !hints.isEmpty { SmallPrint(hints.joined(separator: "\n")) }
             if on, !areas.isEmpty {
                 LineCard { PickRow(title: "Wann spürst du es?", pick: $level, options: levels) }.padding(.top, 6)
+                PainPlanCard(keys: areas.sorted()).padding(.top, 8)
             }
         }
         .sensoryFeedback(.selection, trigger: areas)

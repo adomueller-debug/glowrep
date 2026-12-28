@@ -17,6 +17,7 @@ struct ImpItem: Identifiable, Hashable {
     var conf: Double
     var sets: Int
     var reps: String
+    var kg: Double? = nil
     var unsure: Bool { ex == nil || conf < 0.72 }
 }
 
@@ -163,16 +164,17 @@ struct PlanImportSheet: View {
                     }
                     .navigationTitle("Text einfügen").inlineBar()
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { showText = false } }
+                        ToolbarItem(placement: .cancellationAction) { Button { showText = false } label: { Image(systemName: "xmark") }.accessibilityLabel("Schließen") }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Erkennen") { showText = false; Task { busy = true; await parse(pasted, from: "Text") } }
                                 .fontWeight(.semibold).disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                         ToolbarItem(placement: .bottomBar) {
-                            Button { if let s = UIPasteboard.general.string { pasted = s } } label: { Label("Aus Zwischenablage", systemImage: "doc.on.clipboard") }
+                            Button { if let s = UIPasteboard.general.string, !s.isEmpty { pasted = s } else { engine.receive(["type": "toast", "text": "In der Zwischenablage ist kein Text"]) } } label: { Label("Aus Zwischenablage", systemImage: "doc.on.clipboard") }
                         }
                     }
             }
+            .overlay(alignment: .top) { ToastView().padding(.top, 56) }
         }
         .sheet(item: Binding(get: { picking.map { PickRef(day: $0.day, item: $0.item) } }, set: { picking = $0.map { ($0.day, $0.item) } })) { ref in
             ExercisePickSheet(query: days[ref.day].items[ref.item].raw) { id, name in
@@ -259,7 +261,7 @@ struct PlanImportSheet: View {
                 if let ex = it.ex { ExercisePicture(ex: ex, size: 48) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(it.name ?? "„\(it.raw)“").font(.body.weight(.semibold)).foregroundStyle(it.ex == nil ? Glow.sub : Color.primary)
-                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)").font(.footnote).foregroundStyle(Glow.sub)
+                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)" + (it.kg.map { ", \(ProfileEditor.fmt($0))\u{00A0}kg" } ?? "")).font(.footnote).foregroundStyle(Glow.sub)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -297,7 +299,7 @@ struct PlanImportSheet: View {
                    items: (d["items"] as? [[String: Any]] ?? []).map { i in
                        ImpItem(raw: i["raw"] as? String ?? "", ex: i["ex"] as? String, name: i["n"] as? String,
                                conf: (i["conf"] as? NSNumber)?.doubleValue ?? 0, sets: (i["sets"] as? NSNumber)?.intValue ?? 3,
-                               reps: i["reps"] as? String ?? "8–12")
+                               reps: i["reps"] as? String ?? "8–12", kg: (i["kg"] as? NSNumber)?.doubleValue)
                    })
         }
         failed = list.isEmpty
@@ -306,12 +308,19 @@ struct PlanImportSheet: View {
 
     private func apply(_ mode: String) {
         let payload: [[String: Any]] = days.map { d in
-            ["title": d.title, "wd": d.wd, "items": d.items.filter { $0.ex != nil }.map { ["ex": $0.ex ?? "", "sets": $0.sets, "reps": $0.reps] }]
+            let items: [[String: Any]] = d.items.filter { $0.ex != nil }.map { i in
+                var o: [String: Any] = ["ex": i.ex ?? "", "sets": i.sets, "reps": i.reps]
+                if let kg = i.kg { o["kg"] = kg }
+                return o
+            }
+            return ["title": d.title, "wd": d.wd, "items": items]
         }
         guard let data = safeJSONData(payload), let json = String(data: data, encoding: .utf8) else { return }
         Task {
             _ = await engine.json("GW_IMPORT.apply(\(json),\(jsString(mode)))")
+            PlanImportTrigger.shared.applied = true
             dismiss()
+            engine.receive(["type": "toast", "text": mode == "replace" ? "Dein neuer Plan steht" : "Zu deinem Plan hinzugefügt"])
         }
     }
 }

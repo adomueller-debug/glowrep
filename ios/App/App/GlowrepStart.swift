@@ -56,7 +56,7 @@ struct LoginScreen: View {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 // Beim Tippen auf kleinen Geräten ohne Bild: sonst liegen Passwort und Knopf unter der Tastatur
                 if !(small && typing >= 0) {
-                    Image("geraet_kurzhanteln").resizable().scaledToFit()
+                    Image(decorative: "geraet_kurzhanteln").resizable().scaledToFit()
                         .frame(maxWidth: .infinity).frame(height: small ? 96 : 190)
                         .padding(.top, small ? 8 : 40)
                         .accessibilityHidden(true)

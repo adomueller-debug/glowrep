@@ -131,6 +131,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
   - Fersen, Zehen und runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts als Wertung da.
   - Stimme: `FormVoice` nimmt die beste geladene deutsche Stimme. Zahlen unterbrechen, Hinweise nie.
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
+- **Beschwerden und Plan** (Jonas 2026-12-28: „Vorschlagen, ich entscheide“): `PainPlanCard` (Beschwerden-Blatt und Auswahl der Stellen) zeigt, welche Übungen celado im Trainingsplan tauschen würde. `GW_PAINPLAN` list/swap/undo in index.html, geändert wird erst mit dem Tipp, für alle Tage mit dieser Übung. Was sanfter ist, sagt nur `painSoft()`, auch für „nur heute“.
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
 ## Reihenfolge des Tages (Jonas 2026-12-25, Entwurf 2A)
@@ -176,6 +177,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Fragen zu Tagen („Was steht morgen an?“, „Was habe ich am Mittwoch gemacht?“) beantwortet `askDays()` in index.html fest aus Plan und Tagebuch, ohne Modell.
 - Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur, wenn danach ein Großbuchstabe oder ein Anführungszeichen kommt, sonst bricht es bei „ca. 5“.
 
+- **Kalender-Link** (2026-12-28): vor dem Erstellen steht, was geteilt wird; „Link zurückziehen“ (`calRevoke`) macht den alten Link auf dem Server leer.
+- **Plan-Import** übernimmt Gewichte als Startwert (`kgNext`), danach schließt sich auch die Vorlagenwahl. Studios lassen sich umbenennen.
+
 ## Apple-KI, Siri, Kamera
 
 - Eine Stelle für die Modellwahl: `CeladoAI.session` (174). Nichts mit Kosten einschalten.
@@ -199,6 +203,8 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 
 - **Das Konto ist freiwillig.** Die iPhone-App startet mit „Loslegen“, darunter „Konto anlegen oder anmelden“. Ein neues Konto geht danach durch dieselbe Einrichtung. Die Web-App braucht weiter eine Anmeldung.
 - **Startbildschirm** (Jonas 2026-12-26): `WelcomeScreen` in `GlowrepWelcome.swift`. Kacheln fächern sich hinter dem heutigen Training auf und schweben (`FanPose` rechnet die Lage, `WelcomeCard` bleibt dabei unverändert). Keine nackten Skulpturen auf Startbildschirm und Anmeldung, dort stehen die Kurzhanteln. Die Formen darauf sind Bilderbögen mit durchsichtigem Grund (`HomeDreh/start`, 8 mal 5 Bilder, `_hell` für dunkle und `_dunkel` für helle Kacheln). Mit „Bewegung reduzieren“ steht alles still.
+- **Hauptsatz** (Jonas 2026-12-28): „Dein Plan richtet sich nach dir.“ steht auf dem Startbildschirm und in der Werbung. Nicht versprechen: „alles in einem“ (Ernährung fehlt), „jedes Wearable“ (HRV liefert fast nur die Apple Watch).
+- **Bewertungsfrage** (2026-12-28, `GlowrepReview.swift`, Daten aus `woAsk()`): Apples Fenster nach dem Schließen der Seite nach dem Training, frühestens nach dem dritten Training, nie bei Schmerz über 2 oder ausgelassener Übung, höchstens alle 120 Tage. In TestFlight erscheint es nie. Tests: `node tests/trainingsabschluss.test.js`, `bash tests/swift/bewertung.sh` (Mac).
 - **Schwebender Fächer** (`GlowrepFan.swift`): gemeinsame Teile für Startbildschirm, Seite nach dem Training und Wochenrückblick, sonst nirgends (Jonas: Home, Fitness, Muskeln und Plan bleiben ruhig). `FanStage` verteilt die Kacheln (`FanPlace.assign`: fehlt eine, bleibt kein Loch), holt eine per Tipp nach vorn und steht, wenn sie weggescrollt ist. Kein Ziehen auf den beiden Seiten, das hielte in der Liste das Scrollen an.
 - **Teilen-Bilder** (Jonas 2026-12-28, `GlowrepShareCard.swift`): Fächer als Bild mit 1080 mal 1350 Pixeln, immer hell, gezeichnet mit `ImageRenderer`. Nach dem Training: Übungen, Bestleistung, bewegtes Gewicht (Daten aus `woShareData()`, Übungsbilder hell aus `glowSharePics()`). Wochenrückblick: „Teilen“ öffnet `WeekShareSheet` mit Vorschau; Sport aus Apple Health ist erst nach „Sport mitzeigen“ dabei. Nie dabei: Puls, Kalorien, Körpergewicht, Schlaf, Fitnessalter. Kein Film in der App.
 - Speicher: Ohne Konto ist die Kennung `local`, alles liegt in `Application Support/celado/daten.json` (`GlowrepStore.swift`, in index.html `GB.store`), dazu eine Tageskopie `.bak`. localStorage ist nur noch Zwischenspeicher, weil iOS ihn leeren darf.

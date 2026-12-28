@@ -168,11 +168,13 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 - **Kalender ohne Tage 1 bis 6:** Mehrere `ForEach` im selben `LazyVGrid` hatten dieselben ids (Kopf 0 bis 6, Tage ab 1), doppelte Zellen fallen still weg. Regel: ids im Raster immer eindeutig, z. B. das volle Datum.
 - **Vollbild zeigte die laufende Übung statt der angesehenen:** Zwei Flächen hörten auf denselben Schalter (`GlowrepStage.full`). Nur die Ebene `fullLevel` öffnet.
-- **Rahmen auf einem anderen Tag als der Inhalt (Wochenleiste):** Die Berührung war nach einem kurzen Halt verbraucht. Gewählt wird erst, wenn das Band wirklich steht (`choose()`).
+- **Rahmen auf einem anderen Tag als der Inhalt (Wochenleiste):** Die Berührung war nach einem kurzen Halt verbraucht. Verbraucht ist sie erst, wenn das Band steht. Gewählt wird schon, sobald der Finger weg ist und die Mitte kurz gleich bleibt (`choose()`), sonst kommt der Inhalt nach schnellem Wischen rund 3 Sekunden zu spät.
 - **„Ins Bett“ am Morgen:** Bettzeit der vergangenen Nacht galt bis zum Aufwachen. Ab 5 Uhr zählt der kommende Abend.
 - **Volumen zählte bei „kg je Hand“ nur eine Hantel:** Volumen immer über `volKg(ex, x)`, nie selbst `kg × reps` rechnen.
 - **Wochenschnitt teilte durch Wochen vor dem ersten Training:** durch `BalanceData.weeks()` teilen; in der ersten Woche kein Urteil „zu kurz“.
 - **Dauer passte nicht zur Wahl:** Aufwärmen gehört in jede Minutenangabe (`shortenDay`, `bkFit`).
+- **Bildnamen im Vorlesen („geraet_rack“):** Schmuckbilder mit `Image(decorative:)` laden.
+- **Home am ersten Tag ohne Supplemente, Gewicht ohne Kurve:** Der Zustand für neue Nutzer hing nur an Trainings. Im leeren Zustand jeden Wert einzeln prüfen.
 - **Satz mit 0 Wiederholungen galt als geschafft**, Plus rundete aufs Raster statt vom Wert aus zu zählen.
 
 ## Datenverlust

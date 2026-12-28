@@ -327,6 +327,15 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func rename(_ s: SavedStudio, _ name: String) {
+        let n = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        guard !n.isEmpty, let i = studios.firstIndex(where: { $0.id == s.id }) else { return }
+        let was: Bool = insideName == s.name
+        studios[i].name = n
+        store()
+        if inside, was { insideName = n; d.set(n, forKey: K.insideName) }
+    }
+
     func forget(_ s: SavedStudio) {
         for r in manager.monitoredRegions where r.identifier == Self.regionPrefix + s.id { manager.stopMonitoring(for: r) }
         studios.removeAll { $0.id == s.id }
@@ -578,6 +587,9 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
 struct PlacesSettings: View {
     @ObservedObject private var studio = NowStudio.shared
     @State private var confirmAll = false
+    @State private var renaming: SavedStudio?
+    @State private var forgetting: SavedStudio?
+    @State private var newName = ""
 
     private static let since: DateFormatter = {
         let f = DateFormatter()
@@ -612,12 +624,22 @@ struct PlacesSettings: View {
                 RowCard(studio.studios) { s in
                     LineRow(title: s.name, sub: sub(s), symbol: "dumbbell") {
                         Menu {
-                            Button("Studio vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forget(s) } }
+                            Button("Umbenennen") { newName = s.name; renaming = s }
+                            Button("Studio vergessen", role: .destructive) { forgetting = s }
                         } label: {
                             Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel("\(s.name) bearbeiten")
                     }
+                }
+                .alert("Wie heißt dein Studio?", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { s in
+                    TextField("Name", text: $newName)
+                    Button("Sichern") { studio.rename(s, newName) }
+                    Button("Abbrechen", role: .cancel) {}
+                }
+                .confirmationDialog("Studio vergessen?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible, presenting: forgetting) { s in
+                    Button("\(s.name) vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forget(s) } }
+                    Button("Abbrechen", role: .cancel) {}
                 }
             }
             if studio.canAddStudio, !locationOff {
