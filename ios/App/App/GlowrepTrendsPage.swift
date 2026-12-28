@@ -287,7 +287,7 @@ struct TrendsPage: View {
         return Button { openTrend(.volume) } label: {
             ValueTile(value: v.0, unit: v.1, label: "bewegt, diese Woche") {
                 // Ein einzelner Balken sagt nichts, er füllte die Kachel als weißer Block
-                if bars.filter({ $0.value > 0 }).count >= 2 { DayBars(bars: bars, on: bars.last?.id, height: 34) }
+                if bars.filter({ ($0.value ?? 0) > 0 }).count >= 2 { DayBars(bars: bars, on: bars.last?.id, height: 34) }
             }
         }
         .buttonStyle(TilePress())
