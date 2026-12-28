@@ -1,3 +1,4 @@
+import LinkPresentation
 import SwiftUI
 import UIKit
 
@@ -35,7 +36,7 @@ struct ShareCard: View {
 
     var body: some View {
         let r = rows
-        let mid: CGFloat = 244
+        let mid: CGFloat = r.bottom.isEmpty ? 288 : 244          // ohne untere Reihe rückt alles in die Mitte
         let away: CGFloat = frontSize.height / 2 + tileHeight / 2 - 4
         ZStack {
             FanGround()
@@ -48,7 +49,7 @@ struct ShareCard: View {
             .frame(width: 320)
             .position(x: 180, y: 54)
             row(r.top, y: mid - away, tilts: [-5, 1.5, 5])
-            row(r.bottom, y: mid + away, tilts: [-4, 1.5, 4.5])
+            row(r.bottom, y: mid + away + 5, tilts: [-4, 1.5, 4.5])
             front
                 .modifier(FanPlate(look: .white, width: frontSize.width, height: frontSize.height))
                 .rotationEffect(.degrees(-0.7))
@@ -127,11 +128,11 @@ private struct ShareValue: View {
         ZStack(alignment: .bottomTrailing) {
             if !picture.isEmpty {
                 Image(picture).resizable().scaledToFit()
-                    .frame(width: width * 0.62, height: height * 0.46)
+                    .frame(width: width * (width < 120 ? 0.5 : 0.62), height: height * (width < 120 ? 0.4 : 0.46))   // schmal: sonst liegt das Wort auf dem Bild
                     .environment(\.colorScheme, deep ? .dark : .light)
                     .padding(.trailing, 7).padding(.bottom, 7)
             }
-            FanText(value: value, lines: lines, size: 21, room: width - 24)
+            FanText(value: value, lines: lines, size: FanWord.size(value, 21, .semibold, in: width - 24), room: width - 24)
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         .frame(width: width, height: height)
@@ -191,16 +192,17 @@ enum ShareTraining {
     @MainActor private static func exercise(_ e: UINode, _ pic: UIImage?, width: CGFloat, height: CGFloat) -> some View {
         let name: String = SummaryFan.short(e.str("n") ?? "")
         let load: String = SummaryFan.load(e)
+        let size: CGFloat = name.count > 24 && width < 120 ? 10.5 : 12       // lange Namen: drei Zeilen statt „…“
         return VStack(spacing: 0) {
             ZStack {
                 Color(red: 0.933, green: 0.941, blue: 0.953)          // derselbe Grund wie im Übungsbild
-                if let pic { Image(uiImage: pic).resizable().scaledToFit() } else { Image("geraet_kurzhanteln").resizable().scaledToFit().padding(8) }
+                if let pic { Image(uiImage: pic).resizable().scaledToFit().padding(.top, 9) } else { Image("geraet_kurzhanteln").resizable().scaledToFit().padding(8) }
             }
             .frame(width: width)
             .frame(maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 0) {
-                Text(name).font(.system(size: FanWord.size(name, 12, .semibold, in: width - 20), weight: .semibold)).tracking(-0.2)
-                    .lineLimit(2).minimumScaleFactor(0.7)
+                Text(name).font(.system(size: FanWord.size(name, size, .semibold, in: width - 20), weight: .semibold)).tracking(-0.2)
+                    .lineLimit(3).minimumScaleFactor(0.7)
                 if !load.isEmpty { Text(load).font(.system(size: 11)).foregroundStyle(Glow.sub).lineLimit(1).minimumScaleFactor(0.7) }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -314,7 +316,7 @@ struct WeekShareSheet: View {
                     }
                     .aspectRatio(ShareCard.size.width / ShareCard.size.height, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
-                    .frame(maxWidth: 340)
+                    .frame(maxWidth: 290)          // auf dem iPhone SE passt der Hinweis darunter noch ins Bild
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Vorschau des Bilds: \(week.title) \(week.span), \(week.trainings) \(week.trainings == 1 ? "Training" : "Trainings")")
                     .accessibilityAddTraits(.isImage)
@@ -353,7 +355,7 @@ struct WeekShareSheet: View {
     private func send() {
         if image == nil { draw() }
         guard let image else { failed = true; return }
-        failed = !ShareShot.present(image)
+        failed = !ShareShot.present(image, title: "Meine Woche, \(week.span)")
     }
 }
 
@@ -369,12 +371,29 @@ enum ShareShot {
         return r.uiImage
     }
 
-    static func present(_ image: UIImage) -> Bool {
+    static func present(_ image: UIImage, title: String) -> Bool {
         guard let top = GlowrepExtras.topController() else { return false }
-        let vc = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: [ShareItem(image, title)], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = top.view
         vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
         top.present(vc, animated: true)
         return true
+    }
+}
+
+// Bild mit Titel und Vorschau, sonst steht oben im Teilen-Blatt ein leerer Platzhalter
+private final class ShareItem: NSObject, UIActivityItemSource {
+    private let image: UIImage
+    private let title: String
+    init(_ image: UIImage, _ title: String) { self.image = image; self.title = title }
+
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { image }
+    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { image }
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let m = LPLinkMetadata()
+        m.title = title
+        m.imageProvider = NSItemProvider(object: image)
+        m.iconProvider = NSItemProvider(object: image)
+        return m
     }
 }

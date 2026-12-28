@@ -68,7 +68,7 @@ enum GlowrepExtras {
         case "shareTraining":
             guard let nat = body["nat"] as? [String: Any] else { return false }
             guard let image = ShareTraining.image(UINode(nat), pics: body["pics"] as? [String: String] ?? [:]) else { return false }
-            return ShareShot.present(image)
+            return ShareShot.present(image, title: "Mein Training")
         // Backup als Datei teilen (Dateien, AirDrop, Mail). Der Download-Link der Web-App tat in der App nichts (KI-Tester 2026-12-24)
         case "shareFile":
             guard let name = body["name"] as? String, let text = body["data"] as? String, let top = topController() else { return false }

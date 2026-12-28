@@ -10,7 +10,7 @@ struct GlowrepTour: View {
     let done: () -> Void
     @State private var page = 0
     @State private var clock = TourClock()
-    @State private var film: [Image] = []
+    @State private var film = TourFilm()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -135,18 +135,33 @@ struct TourClock {
     }
 }
 
-// Figur mit Langhantel: 40 Bilder auf einem Bogen, 8 mal 5
-enum TourFilm {
-    static func load(light: Bool) async -> [Image] {
+// Figur mit Langhantel: 40 Bilder auf einem Bogen, 8 mal 5. Jedes Bild wird einmal herausgezeichnet und für die Zeilen im Plan
+// verkleinert: Ausschnitte des großen Bogens bremsten die letzte Seite auf rund 23 Bilder je Sekunde (iPhone SE, 2026-12-28).
+struct TourFilm {
+    var large: [Image] = []
+    var small: [Image] = []
+
+    static func load(light: Bool) async -> TourFilm {
         let sex: String = MuscleFigure.resolve(UserDefaults.standard.string(forKey: MuscleFigure.key) ?? "auto")
         let name: String = "ganzkoerper_\(sex)_\(light ? "hell" : "dunkel")"
-        guard let url = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "HomeDreh/tour") else { return [] }
-        let sheet: UIImage? = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }.value
-        guard let cg = sheet?.cgImage else { return [] }
-        let w: Int = cg.width / 8, h: Int = cg.height / 5
-        return (0..<40).compactMap { i in
-            let cell = CGRect(x: i % 8 * w, y: i / 8 * h, width: w, height: h)
-            return cg.cropping(to: cell).map { Image(decorative: $0, scale: 1) }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "HomeDreh/tour") else { return TourFilm() }
+        let cut: (large: [UIImage], small: [UIImage]) = await Task.detached(priority: .userInitiated) {
+            guard let sheet = UIImage(contentsOfFile: url.path)?.preparingForDisplay() else { return ([], []) }
+            return (cells(sheet, tall: sheet.size.height / 5), cells(sheet, tall: 170))
+        }.value
+        return TourFilm(large: cut.large.map { Image(uiImage: $0) }, small: cut.small.map { Image(uiImage: $0) })
+    }
+
+    private static func cells(_ sheet: UIImage, tall: CGFloat) -> [UIImage] {
+        let k: CGFloat = tall * 5 / sheet.size.height
+        let w: CGFloat = sheet.size.width * k / 8
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let r = UIGraphicsImageRenderer(size: CGSize(width: w, height: tall), format: format)
+        let whole = CGSize(width: w * 8, height: tall * 5)
+        return (0..<40).map { i in
+            let at = CGPoint(x: -CGFloat(i % 8) * w, y: -CGFloat(i / 8) * tall)
+            return r.image { _ in sheet.draw(in: CGRect(origin: at, size: whole)) }
         }
     }
 }
@@ -158,14 +173,14 @@ struct TourScene {
     private let c: GraphicsContext
     private let h: CGFloat
     private let t: Double
-    private let film: [Image]
+    private let film: TourFilm
 
     private static let act = Glow.ink
     private static let stacks: [Int] = [3, 4, 4, 5, 6, 6, 8]     // Scheiben je Woche
     private static let taps: [Double] = [4.35, 5.55, 6.75]
     private static let thick: CGFloat = 17
 
-    static func draw(_ context: GraphicsContext, _ size: CGSize, t: Double, film: [Image]) {
+    static func draw(_ context: GraphicsContext, _ size: CGSize, t: Double, film: TourFilm) {
         guard size.width > 10 else { return }
         var c = context
         let k: CGFloat = size.width / 390
@@ -263,7 +278,7 @@ struct TourScene {
         guard a > 0 else { return }
         let tall: CGFloat = Self.mix(min(248, h - 172), min(214, h - 176), b)
         let foot: CGFloat = h - Self.mix(26, 92, b) - lift + CGFloat(1 - Self.out(seg(1.5, 1.95))) * 30
-        sprite(c, Int(t * 13.8), CGPoint(x: Self.mix(268, 248, b), y: foot), tall, alpha: a)
+        sprite(c, film.large, Int(t * 13.8), CGPoint(x: Self.mix(268, 248, b), y: foot), tall, alpha: a)
     }
 
     // 1: Tagesform und Dauer neben der Figur
@@ -398,7 +413,7 @@ struct TourScene {
         card(g, CGRect(x: -153, y: -row / 2 + 5, width: 306, height: row - 10), HomeTile.inner, lift: lift)
         text(g, "Ganzkörper", -128, 0, 18)
         text(g, "45\u{00A0}Minuten", -128, 20, 14, weight: .medium, color: Glow.sub)
-        sprite(g, i * 9 + Int(drag * 20), CGPoint(x: 112, y: row / 2 - 8), row - 18, alpha: 1)
+        sprite(g, film.small, i * 9 + Int(drag * 20), CGPoint(x: 112, y: row / 2 - 8), row - 18, alpha: 1)
     }
 
     // MARK: Bausteine
@@ -425,11 +440,11 @@ struct TourScene {
         one.fill(Path(roundedRect: r, cornerRadius: radius, style: .continuous), with: .color(HomeTile.card))
     }
 
-    private func sprite(_ g: GraphicsContext, _ frame: Int, _ foot: CGPoint, _ tall: CGFloat, alpha: Double) {
-        guard !film.isEmpty, tall > 0 else { return }
+    private func sprite(_ g: GraphicsContext, _ cells: [Image], _ frame: Int, _ foot: CGPoint, _ tall: CGFloat, alpha: Double) {
+        guard !cells.isEmpty, tall > 0 else { return }
         var one = g
         one.opacity = g.opacity * alpha
-        let r = one.resolve(film[frame % film.count])
+        let r = one.resolve(cells[frame % cells.count])
         let w: CGFloat = tall * r.size.width / max(1, r.size.height)
         one.draw(r, in: CGRect(x: foot.x - w / 2, y: foot.y - tall, width: w, height: tall))
     }
