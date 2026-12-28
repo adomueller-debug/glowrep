@@ -176,6 +176,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Fragen zu Tagen („Was steht morgen an?“, „Was habe ich am Mittwoch gemacht?“) beantwortet `askDays()` in index.html fest aus Plan und Tagebuch, ohne Modell.
 - Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur, wenn danach ein Großbuchstabe oder ein Anführungszeichen kommt, sonst bricht es bei „ca. 5“.
 
+- **Kalender-Link** (2026-12-28): vor dem Erstellen steht, was geteilt wird; „Link zurückziehen“ (`calRevoke`) macht den alten Link auf dem Server leer.
+- **Plan-Import** übernimmt Gewichte als Startwert (`kgNext`), danach schließt sich auch die Vorlagenwahl. Studios lassen sich umbenennen.
+
 ## Apple-KI, Siri, Kamera
 
 - Eine Stelle für die Modellwahl: `CeladoAI.session` (174). Nichts mit Kosten einschalten.

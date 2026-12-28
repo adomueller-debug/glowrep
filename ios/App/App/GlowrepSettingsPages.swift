@@ -595,7 +595,7 @@ struct DataSettings: View {
     private var say: (String, String) {
         if guest { return ("Alles auf diesem iPhone.", savedText) }
         switch state {
-        case "synced": return ("Alles gesichert.", "Deine Daten liegen in deinem Konto.")
+        case "synced": return ("Alles gesichert.", "Plan, Trainings und Gewicht liegen in deinem Konto. Fotos, Schlaf und Werte aus Apple Health bleiben auf diesem iPhone.")
         case "nodb": return ("Gerade nicht verbunden.", "Eingaben bleiben auf diesem iPhone.")
         case "local": return ("Gerade keine Verbindung.", "celado überträgt alles, sobald du wieder online bist.")
         default: return ("Verbindung läuft.", "Eingaben sind auf dem iPhone gesichert.")

@@ -116,7 +116,7 @@ struct TourActions: View {
         if !hint.altTitle.isEmpty {
             Button { run("GW_ENDUR.other()") } label: {
                 HStack(spacing: 13) {
-                    Image("geraet_bank").resizable().scaledToFit().padding(6)
+                    Image(decorative: "geraet_bank").resizable().scaledToFit().padding(6)
                         .frame(width: 54, height: 54)
                         .background(HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                         .accessibilityHidden(true)

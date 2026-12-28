@@ -55,5 +55,23 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     const r = await p.evaluate(() => { const a = !!freeGo(); S.sessions[sidFor(today(), FREE)] = { date: today(), day: FREE, started: 1, finished: 2, ex: {} }; return [a, !!freeGo()]; });
     assert.deepStrictEqual(r, [true, false]);
   });
+  await check('Import übernimmt Gewichte als Startwert, unbekannte Namen bekommen ähnliche Vorschläge', async p => {
+    const r = await p.evaluate(() => { S.sessions = {}; const o = GW_IMPORT.parse('Montag:\nKniebeuge 4x8 80kg\nKreuzheben 3x5 102,5 kg\nPlank 3x40 s'), kg = o.days[0].items.map(i => i.kg);
+      GW_IMPORT.apply(o.days, 'replace'); hcClear(); const n = GW_IMPORT.search('Unterarmwalze').length;
+      const c = GW_IMPORT.parse('title;start_time;exercise_title;set_type;weight_kg;reps\nA;2026-12-01;Bench Press;normal;60;8\nA;2026-12-01;Bench Press;normal;62,5;8').days[0].items[0].kg;
+      return { kg, sq: nextKg(o.days[0].items[0].ex), dl: nextKg(o.days[0].items[1].ex), n, c }; });
+    assert.deepStrictEqual(r, { kg: [80, 102.5, null], sq: 80, dl: 102.5, n: 12, c: 62.5 });
+  });
+  await check('Frag celado: Umfang von heute, kein doppelter Punkt nach dem Datum', async p => {
+    const r = await p.evaluate(() => { S.sessions = { x: { date: today(), day: 'A', started: 1, finished: 2, ex: { legpress: [{ d: 1, kg: 100, reps: 10 }] } } }; hcClear(); return [askStats('heute').say, askBw().say]; });
+    assert.match(r[0], /^Heute ein Training/); assert.match(r[0], /1\.?000 kg/); assert.ok(!/\.\./.test(r[1]), r[1]);
+  });
+  await check('Kalender-Link zurückziehen: neue Kennung auf dem Server, keine mehr im Profil, offline ändert sich nichts', async p => {
+    const r = await p.evaluate(async () => {
+      window.GB_CONFIG = { url: 'https://x.test' }; if (window.GB) GB.guest = false; let sent = null; const t = calToken(); S.profile.cal.link = 1; S.profile.cal.wk = '18:00';
+      DB.readonly = false; DB.uid = 'u'; DB.db = { doc: () => ({ set: async () => { throw 1; } }) }; const off = await calRevoke(), keep = S.profile.cal.token === t;
+      DB.db = { doc: q => ({ set: async v => { if (/calendar$/.test(q)) sent = v; } }) }; const ok = await calRevoke(); return { off, keep, ok, neu: sent.token !== t && sent.token.length === 28, leer: !/VEVENT/.test(sent.ics), cal: S.profile.cal }; });
+    assert.deepStrictEqual(r, { off: false, keep: true, ok: true, neu: true, leer: true, cal: { wk: '18:00', on: 0 } });
+  });
   await b.close(); process.exit(fail ? 1 : 0);
 })();

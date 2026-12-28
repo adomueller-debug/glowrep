@@ -17,6 +17,7 @@ struct ImpItem: Identifiable, Hashable {
     var conf: Double
     var sets: Int
     var reps: String
+    var kg: Double? = nil
     var unsure: Bool { ex == nil || conf < 0.72 }
 }
 
@@ -259,7 +260,7 @@ struct PlanImportSheet: View {
                 if let ex = it.ex { ExercisePicture(ex: ex, size: 48) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(it.name ?? "„\(it.raw)“").font(.body.weight(.semibold)).foregroundStyle(it.ex == nil ? Glow.sub : Color.primary)
-                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)").font(.footnote).foregroundStyle(Glow.sub)
+                    Text(it.ex == nil ? "Nicht erkannt" : it.unsure ? "Gelesen: „\(it.raw)“" : "\(it.sets) mal \(it.reps)" + (it.kg.map { ", \(ProfileEditor.fmt($0))\u{00A0}kg" } ?? "")).font(.footnote).foregroundStyle(Glow.sub)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -297,7 +298,7 @@ struct PlanImportSheet: View {
                    items: (d["items"] as? [[String: Any]] ?? []).map { i in
                        ImpItem(raw: i["raw"] as? String ?? "", ex: i["ex"] as? String, name: i["n"] as? String,
                                conf: (i["conf"] as? NSNumber)?.doubleValue ?? 0, sets: (i["sets"] as? NSNumber)?.intValue ?? 3,
-                               reps: i["reps"] as? String ?? "8–12")
+                               reps: i["reps"] as? String ?? "8–12", kg: (i["kg"] as? NSNumber)?.doubleValue)
                    })
         }
         failed = list.isEmpty
@@ -306,12 +307,19 @@ struct PlanImportSheet: View {
 
     private func apply(_ mode: String) {
         let payload: [[String: Any]] = days.map { d in
-            ["title": d.title, "wd": d.wd, "items": d.items.filter { $0.ex != nil }.map { ["ex": $0.ex ?? "", "sets": $0.sets, "reps": $0.reps] }]
+            let items: [[String: Any]] = d.items.filter { $0.ex != nil }.map { i in
+                var o: [String: Any] = ["ex": i.ex ?? "", "sets": i.sets, "reps": i.reps]
+                if let kg = i.kg { o["kg"] = kg }
+                return o
+            }
+            return ["title": d.title, "wd": d.wd, "items": items]
         }
         guard let data = safeJSONData(payload), let json = String(data: data, encoding: .utf8) else { return }
         Task {
             _ = await engine.json("GW_IMPORT.apply(\(json),\(jsString(mode)))")
+            PlanImportTrigger.shared.applied = true
             dismiss()
+            engine.receive(["type": "toast", "text": mode == "replace" ? "Dein neuer Plan steht" : "Zu deinem Plan hinzugefügt"])
         }
     }
 }

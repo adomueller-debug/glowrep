@@ -171,6 +171,8 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Volumen zählte bei „kg je Hand“ nur eine Hantel:** Volumen immer über `volKg(ex, x)`, nie selbst `kg × reps` rechnen.
 - **Wochenschnitt teilte durch Wochen vor dem ersten Training:** durch `BalanceData.weeks()` teilen; in der ersten Woche kein Urteil „zu kurz“.
 - **Dauer passte nicht zur Wahl:** Aufwärmen gehört in jede Minutenangabe (`shortenDay`, `bkFit`).
+- **Bildnamen im Vorlesen („geraet_rack“):** Schmuckbilder mit `Image(decorative:)` laden.
+- **Home am ersten Tag ohne Supplemente, Gewicht ohne Kurve:** Der Zustand für neue Nutzer hing nur an Trainings. Im leeren Zustand jeden Wert einzeln prüfen.
 - **Satz mit 0 Wiederholungen galt als geschafft**, Plus rundete aufs Raster statt vom Wert aus zu zählen.
 
 ## Datenverlust

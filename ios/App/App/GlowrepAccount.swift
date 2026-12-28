@@ -125,7 +125,7 @@ struct AccountSheet: View {
                 RowLine()
                 LineRow(title: "Auf einem zweiten Gerät", sub: "Oder im Browser", symbol: "macbook.and.iphone")
                 RowLine()
-                LineRow(title: "Kalender-Link für andere", sub: "Google Kalender oder Familie", symbol: "calendar")
+                LineRow(title: "Kalender-Link für andere", sub: "Zum Beispiel für die Familie", symbol: "calendar")
             }
         }
         VStack(alignment: .leading, spacing: 8) {
