@@ -622,7 +622,7 @@ final class FormRun: ObservableObject {
             let shift: Double = start ?? began
             var l: [FormSample] = live.map { FormSample(t: $0.t - shift, q: $0.q) }.filter { $0.t >= 0 }
             if start != nil, let u = video {
-                l = await FormCamera.fill(u, l, ratio: ratio, lying: job.view == .lying) { [weak self] p in Task { @MainActor in self?.progress = p } }
+                l = await FormCamera.fill(u, l, ratio: ratio, lying: job.view == .lying) { p in Task { @MainActor in self.progress = p } }
             }
             guard let k = job.kind else { return }
             let track = l
