@@ -20,6 +20,8 @@ struct SummaryPage: View {
             .navigationDestination(item: $score) { k in
                 ScoreDetail(kind: k, day: GlowrepCoach.shared.today?.carryDay).environmentObject(engine)
             }
+            // Beim Öffnen einer Detailseite verschwindet die Seite auch, dann ist sie noch nicht zu
+            .onDisappear { if score == nil { ReviewAsk.afterSummary(node) } }
     }
 }
 

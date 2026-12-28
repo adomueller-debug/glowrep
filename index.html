@@ -5460,6 +5460,7 @@ function openWorkout(sid, fresh) {
     }
     // Trainingsabschluss mit großem Bild (Jonas 2026-12-25): Bild, Übungen mit ihren Sätzen, Verlauf und Woche
     try { Object.assign(nat, woPage(s, nat)); } catch (e) { }
+    if (fresh) try { Object.assign(nat, woAsk(s)); } catch (e) { }
     // Trainingsnotiz (Jonas 2026-12-19): Tipp fürs nächste Mal (alle Sätze voll -> Gewicht +Schritt) und die Woche in drei Zahlen
     try {
       const its = DAYS[s.day] ? dayItems(s.day, s.date) : [];
@@ -5540,6 +5541,12 @@ function woLevels(s) {
   return lv;
 }
 // Werte für die Abschluss-Seite der iPhone-App: jede Übung mit den Zahlen ihrer Sätze, dazu Muskeln und Geräte fürs Bild
+// Darf die iPhone-App nach diesem Training um eine Bewertung bitten? (Regeln: ReviewRule in GlowrepReview.swift)
+// ruhig = kein Schmerz über 2 und keine geplante Übung ausgelassen
+function woAsk(s) {
+  const reha = rehaIn(s), its = DAYS[s.day] ? dayItems(s.day, s.date).map((it, i) => itemFor(s.day, i, s.date) || it).filter(it => it.ex !== 'copen' || reha) : [];
+  return { askN: trSessions('2000-01-01', s.date).length, askCalm: !(num(s.pain) > 2) && its.every(it => doneSets(s, it.ex).length > 0) };
+}
 function woPage(s, nat) {
   const recs = new Set((nat.recs || []).map(x => x.ex)), ups = {}; ((nat.cmp || {}).ups || []).forEach(u => { ups[u.ex] = u.v; });
   const mus = {}; let n = 0, w = 0;

@@ -41,6 +41,18 @@ test('älteres Training: keine Erholung und keine Wochenpunkte', async p => {
   const o = await read(p); assert.ok(!o.ready && !o.week); assert.strictEqual(o.exs[0].what, 'Wiederholungen'); assert.strictEqual(o.fresh, false);
 });
 
+test('Bewertungsfrage: zählt Trainings, nie nach Schmerz oder ausgelassener Übung, nie bei alten Trainings', async p => {
+  const o = await p.evaluate(() => {
+    const k = dayKeyFor(today()), sid = sidFor(today(), k), t = Date.now(), ex = {};
+    dayItems(k, today()).forEach((it, i) => { ex[(itemFor(k, i, today()) || it).ex] = [{ d: 1, reps: 8, kg: 20, sec: 30, min: 5, ts: t }]; });
+    const old = n => ({ date: addDays(today(), -n), day: k, ex: { pushup: [{ d: 1, reps: 10, ts: 1 }] } });
+    const go = (x, fresh = true) => { S.sessions = { a: old(7), b: old(14), [sid]: Object.assign({ date: today(), day: k, started: t - 3e6, finished: t, ex }, x) }; hcClear(); openWorkout(sid, fresh); const n = JSON.parse(document.querySelector('#sheetIn [data-nat="summary"]').dataset.json); return [n.askN ?? null, n.askCalm ?? null]; };
+    const less = Object.assign({}, ex); delete less[Object.keys(less)[0]];
+    return { gut: go({}), leicht: go({ pain: 2 }), schmerz: go({ pain: 3 }), abbruch: go({ ex: less }), alt: go({}, false) };
+  });
+  assert.deepStrictEqual(o, { gut: [3, true], leicht: [3, true], schmerz: [3, false], abbruch: [3, false], alt: [null, null] });
+});
+
 test('Teilen-Bild: nur Trainingsdaten gehen an die iPhone-App, kein Puls, keine Kalorien, keine Notiz', async p => {
   const o = await p.evaluate(async () => {
     const sid = sidFor(today(), dayKeyFor(today())), t = Date.now(); let sent = null;
