@@ -483,14 +483,18 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     weak var engine: GlowrepEngine?
     private func draw(_ exercise: String) {
         guard exercise.hasPrefix("c_"), let engine else {
-            webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)))", completionHandler: nil)
+            stage(jsArg(exercise))
             return
         }
         Task { @MainActor in
             let own = await engine.evaluate("JSON.stringify((S.profile.custom||{})[\(jsArg(exercise))]||null)") ?? "null"
             guard current == exercise else { return }
-            webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(jsArg(exercise)),\(own))", completionHandler: nil)
+            stage("\(jsArg(exercise)),\(own)")
         }
+    }
+
+    private func stage(_ args: String) {
+        webView.evaluateJavaScript("window.GB_STAGE && GB_STAGE(\(args))", completionHandler: nil)
     }
 
     // Vollbild-Knopf in der Figur
