@@ -135,8 +135,8 @@ struct TourClock {
     }
 }
 
-// Figur mit Langhantel: 40 Bilder auf einem Bogen, 8 mal 5. Jedes Bild wird einmal herausgezeichnet und für die Zeilen im Plan
-// verkleinert: Ausschnitte des großen Bogens bremsten die letzte Seite auf rund 23 Bilder je Sekunde (iPhone SE, 2026-12-28).
+// Figur mit Langhantel: 40 Bilder auf einem Bogen, 8 mal 5. Der Bogen wird einmal neu gezeichnet und für die Zeilen im Plan
+// verkleinert: Ausschnitte des rohen Bogens bremsten die letzte Seite auf rund 23 Bilder je Sekunde (iPhone SE, 2026-12-28).
 struct TourFilm {
     var large: [Image] = []
     var small: [Image] = []
@@ -152,16 +152,19 @@ struct TourFilm {
         return TourFilm(large: cut.large.map { Image(uiImage: $0) }, small: cut.small.map { Image(uiImage: $0) })
     }
 
+    // Den Bogen je Größe einmal in Standardfarben zeichnen und dann schneiden: 40 einzelne Bilder zu zeichnen dauerte 1,7 Sekunden
     private static func cells(_ sheet: UIImage, tall: CGFloat) -> [UIImage] {
-        let k: CGFloat = tall * 5 / sheet.size.height
-        let w: CGFloat = sheet.size.width * k / 8
+        let h: CGFloat = tall.rounded()
+        let w: CGFloat = (sheet.size.width / 8 * h * 5 / sheet.size.height).rounded()
+        let whole = CGSize(width: w * 8, height: h * 5)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let r = UIGraphicsImageRenderer(size: CGSize(width: w, height: tall), format: format)
-        let whole = CGSize(width: w * 8, height: tall * 5)
-        return (0..<40).map { i in
-            let at = CGPoint(x: -CGFloat(i % 8) * w, y: -CGFloat(i / 8) * tall)
-            return r.image { _ in sheet.draw(in: CGRect(origin: at, size: whole)) }
+        format.preferredRange = .standard
+        let drawn: UIImage = UIGraphicsImageRenderer(size: whole, format: format).image { _ in sheet.draw(in: CGRect(origin: .zero, size: whole)) }
+        guard let cg = drawn.cgImage else { return [] }
+        return (0..<40).compactMap { i in
+            let cell = CGRect(x: CGFloat(i % 8) * w, y: CGFloat(i / 8) * h, width: w, height: h)
+            return cg.cropping(to: cell).map { UIImage(cgImage: $0) }
         }
     }
 }

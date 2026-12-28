@@ -202,7 +202,7 @@ enum ShareTraining {
             .frame(maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name).font(.system(size: FanWord.size(name, size, .semibold, in: width - 20), weight: .semibold)).tracking(-0.2)
-                    .lineLimit(3).minimumScaleFactor(0.7)
+                    .lineLimit(width < 120 ? 3 : 2).minimumScaleFactor(0.7)
                 if !load.isEmpty { Text(load).font(.system(size: 11)).foregroundStyle(Glow.sub).lineLimit(1).minimumScaleFactor(0.7) }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -355,7 +355,7 @@ struct WeekShareSheet: View {
     private func send() {
         if image == nil { draw() }
         guard let image else { failed = true; return }
-        failed = !ShareShot.present(image, title: "Meine Woche, \(week.span)")
+        failed = !ShareShot.present(image, title: "Meine Woche")
     }
 }
 
