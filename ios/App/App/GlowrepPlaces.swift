@@ -698,6 +698,7 @@ struct PlacesSettings: View {
         }
         .confirmationDialog("Alle Orte löschen?", isPresented: $confirmAll, titleVisibility: .visible) {
             Button("Alle Orte löschen", role: .destructive) { studio.forgetAll() }
+            DialogCancel()
         } message: {
             Text("Studios und Zuhause werden von diesem iPhone entfernt.")
         }
@@ -756,6 +757,7 @@ struct HomePlaceCard: View {
         .animation(GlowMotion.card, value: studio.hasHome)
         .confirmationDialog("Zuhause vergessen?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Zuhause vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forgetHome() } }
+            DialogCancel()
         } message: {
             Text("celado lernt es danach wieder von selbst.")
         }

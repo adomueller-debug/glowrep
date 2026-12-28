@@ -90,9 +90,10 @@ const assert = require('assert'), path = require('path'), { chromium } = require
       const s = sess(sidFor(today(), d), d, today(), true); s.started = 1; s.ex = { hacksquat: [{ d: 1, kg: 50, reps: 8 }] }; hcClear();
       const t = GW_PAINPLAN.list(['knee']).items.find(x => x.ex === 'hacksquat'); GW_PAINPLAN.swap('hacksquat', t.alt);
       const names = dayItems(d, today()).map((_, i) => itemFor(d, i, today()).ex); const plan = DAYS[d].items.some(x => x.ex === t.alt), da = names.includes('hacksquat') && names.includes(t.alt) && s.ex.hacksquat.length === 1;
-      GW_PAINPLAN.undo(t.alt); return { bad, plan, da, back: DAYS[d].items[0].ex };
+      GW_PAINPLAN.undo(t.alt); const N = dayItems(d, today()).map((_, i) => itemFor(d, i, today())), h = N.filter(x => x.ex === 'hacksquat');
+      return { bad, plan, da, back: DAYS[d].items[0].ex, rest: N.some(x => x.ex === t.alt), saetze: h.length === 1 && h[0].sets, ord: (s.ord || []).some(x => x === '+' + t.alt) };
     });
-    assert.deepStrictEqual(r, { bad: [], plan: true, da: true, back: 'hacksquat' });
+    assert.deepStrictEqual(r, { bad: [], plan: true, da: true, back: 'hacksquat', rest: false, saetze: 3, ord: false });
   });
   await check('Gewicht ändern und löschen: Startgewicht zieht mit, die Waage bringt Gelöschtes nicht zurück', async p => {
     const r = await p.evaluate(() => {
@@ -118,6 +119,12 @@ const assert = require('assert'), path = require('path'), { chromium } = require
       return { weeks: g.weeks > 13, gleich: Math.abs(sp - g.weeks) <= 1, text: /undefined|NaN/.test(JSON.stringify(g)), D: !!D };
     });
     assert.deepStrictEqual(r, { weeks: true, gleich: true, text: false, D: true });
+  });
+  await check('Plan: ein laufendes Training steht nicht schon als erledigt da', async p => {
+    const r = await p.evaluate(() => {
+      const d = dayKeyFor(today()), sid = sidFor(today(), d), s = sess(sid, d, today(), true); s.started = Date.now(); s.ex = { [DAYS[d].items[0].ex]: [{ d: 1, kg: 50, reps: 8 }] };
+      const t = () => { const x = GW_PLAN.week(0).find(y => y.today); return [x.logged, x.live]; }, a = [liveSid() === sid, ...t()]; s.finished = Date.now(); return a.concat(t()); });
+    assert.deepStrictEqual(r, [true, false, true, true, false]);
   });
   await check('Satz-Art: Aufwärmsatz bekommt weniger Gewicht, zurück auf normal das alte', async p => {
     const r = await p.evaluate(() => {

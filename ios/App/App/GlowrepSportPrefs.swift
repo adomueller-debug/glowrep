@@ -222,7 +222,7 @@ struct SportDetailSettings: View {
                     dismiss()
                 }
             }
-            Button("Abbrechen", role: .cancel) { }
+            DialogCancel()
         } message: { Text("Feste Tage entfallen ab jetzt. Was du schon gemacht hast, bleibt gespeichert.") }
     }
 

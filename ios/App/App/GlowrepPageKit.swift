@@ -537,8 +537,10 @@ struct WholeWords: ViewModifier {
 
 // „Abbrechen“ in Rückfragen: iOS 26 blendet Knöpfe mit der Rolle .cancel in confirmationDialog aus (KI-Tester 2026-12-28)
 struct DialogCancel: View {
+    var title = "Abbrechen"
+    var action: () -> Void = {}
     var body: some View {
-        if #available(iOS 26, *) { Button("Abbrechen") {} } else { Button("Abbrechen", role: .cancel) {} }
+        if #available(iOS 26, *) { Button(title, action: action) } else { Button(title, role: .cancel, action: action) }
     }
 }
 

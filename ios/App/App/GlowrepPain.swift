@@ -100,7 +100,7 @@ struct PainSheet: View {
             Button {
                 if rec.listening { rec.stop(); text = rec.text } else { focus = false; Task { await rec.start(hints: []) } }
             } label: {
-                Image(systemName: rec.listening ? "stop.fill" : "mic").font(.headline).foregroundStyle(Glow.ink)
+                Image(systemName: rec.listening ? "stop.fill" : "mic").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.ink)
                     .frame(width: 44, height: 44).background(HomeTile.button, in: Circle()).contentShape(Circle())
             }
             .buttonStyle(TilePress())

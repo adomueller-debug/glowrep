@@ -1778,7 +1778,7 @@ const EX = {
     frames: walk({ hip: [82, 90], t: 50, w: [150, 74], w2: [148, 76], sa: true }).map((f, i) => Object.assign(f, { a: add(f.a, [-14, 0]), a2: add(f.a2, [-14, 0]) })),
     back: () => `<rect x="150" y="112" width="40" height="30" rx="4" class="pf"/><line x1="146" y1="146" x2="192" y2="146" class="pr" stroke-width="5"/><line x1="152" y1="112" x2="150" y2="70" class="pr" stroke-width="5"/>`, focus: ['th'] },
 };
-EX.gobletslow = Object.assign({}, EX.gobletsq, { n: 'Goblet Squat, 3 s ablassen', cues: ['3 Sekunden nach unten', 'Bewusst leicht, Montag folgt', 'Fersen am Boden'], dur: 1.8 });
+EX.gobletslow = Object.assign({}, EX.gobletsq, { n: 'Goblet Squat, 3\u00a0s ablassen', cues: ['3 Sekunden nach unten', 'Bewusst leicht, Montag folgt', 'Fersen am Boden'], dur: 1.8 });
 EX.cablerow = Object.assign({}, EX.cablerow1, { n: 'Rudern (Kabel oder brustgestützt)', cues: ['Aufrecht sitzen oder Brust ans Polster', 'Ellbogen eng nach hinten ziehen', 'Schulter nicht hochziehen'] });
 
 /* ---------- animation ---------- */
@@ -2623,7 +2623,8 @@ window.GW_PAINPLAN = {
   swap(from, to) {
     if (!EX[from] || !EX[to] || !TRACK[to]) return false;
     const D = Object.keys(DAYS).filter(k => !isFree(k) && DAYS[k].items && DAYS[k].items.some(x => x.ex === from) && !DAYS[k].items.some(x => x.ex === to)); if (!D.length) return false;
-    const Q = ensureMyPlan(), est = swapKg(from, to), old = this._old[to] = { from, days: {} };
+    const Q = ensureMyPlan(), est = swapKg(from, to), old = this._old[to] = { from, days: {} }, lv = D.find(k => this._live(k)), ls = lv && S.sessions[sidFor(today(), lv)];
+    if (ls) old.nset = (ls.nset || {})[from];   // Satzzahl von heute, für „Zurück“
     D.forEach(k => {
       const i = DAYS[k].items.findIndex(x => x.ex === from); old.days[k] = Object.assign({}, Q.days[k].items[GW_EDIT._ix(Q, k, i)]);
       if (this._live(k) && doSwap(k, today(), i, to, true)) return;   // läuft gerade: erledigte Sätze bleiben stehen
@@ -2636,7 +2637,17 @@ window.GW_PAINPLAN = {
     const o = this._old[to]; if (!o) return false; delete this._old[to];
     Object.keys(o.days).forEach(k => {
       const i = DAYS[k] ? DAYS[k].items.findIndex(x => x.ex === to) : -1; if (i < 0) return;
-      if (this._live(k)) doSwap(k, today(), i, o.from, true);
+      if (this._live(k)) {
+        doSwap(k, today(), i, o.from, true);
+        // Waren schon Sätze gemacht, steht die neue Übung zusätzlich im Training: wieder weg, solange dort nichts abgehakt ist
+        const s = S.sessions[sidFor(today(), k)];
+        if ((s.add || []).includes(to) && !doneSets(s, to).length) {
+          s.add = s.add.filter(x => x !== to); if (Array.isArray(s.ord)) s.ord = s.ord.filter(x => x !== '+' + to);
+          s.nset = Object.assign({}, s.nset); delete s.nset['+' + to]; if (o.nset > 0) s.nset[o.from] = o.nset; else delete s.nset[o.from];
+          if (s.addAs) { s.addAs = Object.assign({}, s.addAs); delete s.addAs[to]; } if (s.ex) delete s.ex[to];
+          s.updated = Date.now(); hcClear(); persist('session', sidFor(today(), k)); liveSig = ''; try { liveTick(); } catch (e) { }
+        }
+      }
       peEdit(P => { const L = P.days[k].items, j = L.findIndex(x => x.ex === o.from || x.ex === to); if (j >= 0) L[j] = o.days[k]; });
     });
     return true;
@@ -2720,7 +2731,7 @@ function musLike(a, b) {
   return hi ? Math.round(lo / hi * 100) : 0;
 }
 // Schwere Übungen mit dem eigenen Gewicht nicht zuerst vorschlagen, solange man sie nie gemacht hat und neu dabei ist
-const swapHard = id => /^(pullup|chinup|neutralpull|dips)$/.test(id) && !exHistory(id).length && String(S.profile.exp || '1') === '1';
+const swapHard = id => /^(pullup|chinup|neutralpull|dips|frontsquat)$/.test(id) && !exHistory(id).length && String(S.profile.exp || '1') === '1';
 // Blatt „Bank besetzt?“ der iPhone-App: die ähnlichsten Übungen, zuerst andere Geräte als das besetzte
 window.GW_SWAP = {
   data() {
@@ -3022,7 +3033,7 @@ const FAMS = [
   ['Trizeps über Kopf', 'Gerät', [['ohext', 'Kabel'], ['dbohext', 'Kurzhantel'], ['trimach', 'Maschine']]],
   ['French Press', 'Gerät', [['skull', 'SZ-Stange'], ['dbskull', 'Kurzhantel']]],
   ['Trizeps-Kickbacks', 'Gerät', [['trikick', 'Kurzhantel'], ['cablekick', 'Kabel']]],
-  ['Kniebeuge', 'Art', [['lbsquat', 'Langhantel'], ['frontsquat', 'Langhantel vorne (Front)'], ['gobletsq', 'Kurzhantel (Goblet)'], ['gobletslow', 'Goblet, 3 s ablassen'], ['kbgoblet', 'Kettlebell (Goblet)'], ['kbsumo', 'Sumo, Kettlebell'], ['sumosq', 'Sumo, Kurzhantel'], ['boxsquat', 'Auf Box'], ['smithsquat', 'Multipresse'], ['hacksquat', 'Hackenschmidt-Maschine'], ['pendulumsq', 'Pendel-Maschine'], ['beltsquat', 'Belt Squat'], ['hackslide', 'Multipresse, Füße weit vorne'], ['airsquat', 'Ohne Gewicht']]],
+  ['Kniebeuge', 'Art', [['lbsquat', 'Langhantel'], ['frontsquat', 'Langhantel vorne (Front)'], ['gobletsq', 'Kurzhantel (Goblet)'], ['gobletslow', 'Goblet, 3\u00a0s ablassen'], ['kbgoblet', 'Kettlebell (Goblet)'], ['kbsumo', 'Sumo, Kettlebell'], ['sumosq', 'Sumo, Kurzhantel'], ['boxsquat', 'Auf Box'], ['smithsquat', 'Multipresse'], ['hacksquat', 'Hackenschmidt-Maschine'], ['pendulumsq', 'Pendel-Maschine'], ['beltsquat', 'Belt Squat'], ['hackslide', 'Multipresse, Füße weit vorne'], ['airsquat', 'Ohne Gewicht']]],
   ['Beinpresse', 'Art', [['legpress', 'Beidbeinig'], ['legpress1', 'Einbeinig']]],
   ['Beinstrecker', 'Art', [['legext', 'Beidbeinig'], ['legext1', 'Einbeinig']]],
   ['Ausfallschritte', 'Art', [['lunge', 'Rückwärts'], ['fwdlunge', 'Vorwärts'], ['walklunge', 'Gehend'], ['bblunge', 'Langhantel'], ['latlunge', 'Seitlich'], ['curtsy', 'Über Kreuz (Curtsy)'], ['kblunge', 'Kettlebell']]],
@@ -8405,13 +8416,15 @@ window.GW_PLAN = {
   // eine Woche ab heute + off Wochen (Mo–So) mit allem, was die Seite zeigt
   week(off) {
     const L = weekDates(off), td = today();
-    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt), lg = loggedDay(dt);
+    return L.map(dt => { const k = dayKeyFor(dt), tr = isTrainKey(k), p = movedWith(dt), lg = this._run(dt) ? null : loggedDay(dt);
       if (lg && tr && k !== 'Y') return Object.assign(this._day(dt, k, td, p), lg);
       return this._day(dt, k, td, p); });
   },
+  // Läuft an diesem Tag gerade ein Training? Dann ist er noch nicht erledigt (KI-Tester 2026-12-28)
+  _run(dt) { const id = liveSid(), s = id && S.sessions[id]; return !!(s && s.date === dt); },
   _day(dt, k, td, p) { const tr = isTrainKey(k);
       return { date: dt, wd: parseISO(dt).getDay(), d: parseISO(dt).getDate(), key: tr ? k : null, title: tr ? dayName(k, dt) : '', n: tr && k !== 'Y' ? dayItems(k, dt).length : 0,
-        min: tr && (k === 'Y' || dayItems(k, dt).length) ? dayMin(k, dt) : 0, time: tr ? (S.profile.ovt || {})[dt] || ownTime(k, parseISO(dt).getDay()) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actLabel), sp: (actsFor(dt)[0] || {}).sp || null };
+        min: tr && (k === 'Y' || dayItems(k, dt).length) ? dayMin(k, dt) : 0, time: tr ? (S.profile.ovt || {})[dt] || ownTime(k, parseISO(dt).getDay()) : null, own: !!(S.profile.ovt || {})[dt], past: dt < td, today: dt === td, logged: dayLogged(dt) && !this._run(dt), live: this._run(dt), phase: !!phaseOn(dt), moved: p ? shortDate(p) : null, acts: actsFor(dt).map(actLabel), sp: (actsFor(dt)[0] || {}).sp || null };
   },
   // fester Wochenplan (jede Woche)
   base() {

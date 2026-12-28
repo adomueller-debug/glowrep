@@ -194,7 +194,7 @@ struct WeightEntrySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    if let e = edit { PageSay(fact: "Messung ändern", meaning: "Bisher \(ProfileEditor.fmt(e.1))\u{00A0}kg am \(TrendFmt.date(GlowrepShared.day(e.0), "d. MMMM")).") }
+                    if let e = edit { PageSay(fact: "Messung ändern.", meaning: "Bisher \(ProfileEditor.fmt(e.1))\u{00A0}kg am \(TrendFmt.date(GlowrepShared.day(e.0), "d. MMMM")).") }
                     else { PageSay(fact: "Was zeigt die Waage?", meaning: lastText) }
                     scale
                     // Grauer Knopf nie ohne Grund (KI-Tester 2026-12-24)

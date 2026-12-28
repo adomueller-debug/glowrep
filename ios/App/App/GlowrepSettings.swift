@@ -264,7 +264,8 @@ struct PlanDay: Identifiable, Equatable {
     let lt: String?        // erledigter Tag: was wirklich trainiert wurde (Web loggedDay)
     let sport: String?     // Sportart am Ruhetag, für das Bild
     let phase: Bool        // gehört zu „Alltag anders?“: geändert wird im Blatt, nicht durch Ziehen
-    var locked: Bool { past || logged || phase }
+    let live: Bool         // Training läuft gerade: noch nicht erledigt, aber auch nicht mehr zu verschieben
+    var locked: Bool { past || logged || phase || live }
 
     init(_ o: [String: Any], base: Bool) {
         wd = (o["wd"] as? NSNumber)?.intValue ?? 0
@@ -280,6 +281,7 @@ struct PlanDay: Identifiable, Equatable {
         today = o["today"] as? Bool ?? false
         logged = o["logged"] as? Bool ?? false
         phase = o["phase"] as? Bool ?? false
+        live = o["live"] as? Bool ?? false
         moved = o["moved"] as? String
         sport = o["sp"] as? String
         acts = o["acts"] as? [String] ?? []
@@ -606,6 +608,8 @@ struct PlanWeekBoard: View {
             Spacer(minLength: 4)
             if day.logged {
                 Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink).accessibilityLabel("Erledigt")
+            } else if day.live {
+                Text("Läuft").font(.footnote.weight(.semibold)).foregroundStyle(Glow.sub).fixedSize()
             } else if !large {
                 timeButton(day)
             }

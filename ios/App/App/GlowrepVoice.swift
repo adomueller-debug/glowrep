@@ -391,7 +391,7 @@ struct VoiceMicButton: View {
     @ObservedObject private var voice = VoiceLog.shared
     var body: some View {
         Button { voice.present(nil) } label: {
-            Image(systemName: "mic").font(.headline).foregroundStyle(Glow.ink).frame(width: 54, height: 54)
+            Image(systemName: "mic").font(.system(size: 20, weight: .semibold)).foregroundStyle(Glow.ink).frame(width: 54, height: 54)
                 .background(HomeTile.button, in: Circle())
                 .contentShape(Circle())
         }

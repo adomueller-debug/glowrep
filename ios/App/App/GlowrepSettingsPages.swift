@@ -114,6 +114,16 @@ struct TimeRow: View {
     }
 }
 
+// Fester Knopf unten: verschwindet, solange getippt wird, sonst rutscht er auf dem iPhone SE über das Eingabefeld
+struct HideWhileTyping: ViewModifier {
+    @State private var up = false
+    func body(content: Content) -> some View {
+        ZStack { if !up { content } }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in up = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in up = false }
+    }
+}
+
 // „Fertig“ über der Tastatur, Zahlenfelder haben sonst keinen Weg zurück
 // Die Zeile schwebt über dem Inhalt: Platz dafür, sonst liegt „Fertig“ auf dem Knopf unten (KI-Tester 2026-12-28)
 struct KeyboardDone: ViewModifier {
@@ -658,7 +668,7 @@ struct DataDialogs: ViewModifier {
                     backup = nil
                     later()
                 }
-                Button("Abbrechen", role: .cancel) { backup = nil }
+                DialogCancel { backup = nil }
             } message: { Text("Trainings und Einstellungen aus der Datei ersetzen gleiche Einträge in celado.") }
             .confirmationDialog("Alle Daten zurücksetzen?", isPresented: $reset, titleVisibility: .visible) {
                 Button("Alles löschen", role: .destructive) { engine.js("resetAll()"); later() }
@@ -670,7 +680,7 @@ struct DataDialogs: ViewModifier {
                     dropping = nil
                     later()
                 }
-                Button("Abbrechen", role: .cancel) { dropping = nil }
+                DialogCancel { dropping = nil }
             } message: {
                 Text(dropping == .hk ? "Puls und Gewicht aus Apple Health stehen dann nur noch auf diesem iPhone. Auf anderen Geräten fehlen sie."
                                      : "Beschwerden und Schmerzwerte stehen dann nur noch auf diesem iPhone. Auf anderen Geräten fehlen sie.")
@@ -1283,7 +1293,7 @@ struct CalendarSettings: View {
                             isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
                             titleVisibility: .visible) {
             Button("Löschen", role: .destructive) { if let e = toDelete { delete(e) }; toDelete = nil }
-            Button("Abbrechen", role: .cancel) { toDelete = nil }
+            DialogCancel { toDelete = nil }
         } message: {
             Text(toDelete?.id.hasPrefix("k:") == true
                  ? "Der Tag und seine Übungen verschwinden aus dem Plan. Bisherige Trainings bleiben gespeichert."

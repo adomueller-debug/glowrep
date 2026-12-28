@@ -2701,7 +2701,7 @@ struct LiveCard: View {
         .padding(.vertical, 4)
         .confirmationDialog("Training beenden?", isPresented: $ask, titleVisibility: .visible) {
             Button("Training beenden", role: .destructive) { engine.tap(node.str("end")) }
-            Button("Weiter trainieren", role: .cancel) { }
+            DialogCancel(title: "Weiter trainieren")
         } message: {
             Text("Hast du schon Sätze gemacht, werden sie gespeichert.")
         }
@@ -4300,7 +4300,7 @@ struct LiveBar: View {
                             RestNote(node: t, text: t.str("label") ?? "Pause", over: "Pause vorbei").font(.caption).foregroundStyle(Glow.sub).lineLimit(2)
                         } else {
                             // große Schrift: Name in zwei Zeilen, darunter die Zeit statt des nächsten Satzes
-                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(big ? 2 : 1)
+                            Text(node.str("title") ?? "").font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                             if big { LiveElapsed(node: node).font(.title3.weight(.bold)).lineLimit(1) }
                             else { Text(node.str("sub") ?? "").font(.caption).foregroundStyle(Glow.sub).lineLimit(1) }
                         }
@@ -5340,7 +5340,7 @@ private struct EndWorkoutDialog: ViewModifier {
                 Button(sets ? "Beenden und speichern" : "Training beenden", role: sets ? ButtonRole?.none : ButtonRole.destructive) {
                     let a = engine.askEnd?.action ?? "live:end"; engine.askEnd = nil; engine.tap(a)
                 }
-                Button("Weiter trainieren", role: .cancel) { engine.askEnd = nil }
+                DialogCancel(title: "Weiter trainieren") { engine.askEnd = nil }
             } message: {
                 Text((engine.askEnd?.sets ?? false) ? "Deine erledigten Sätze werden gespeichert." : "Du hast noch keinen Satz gemacht. Das Training wird nicht gespeichert.")
             }
