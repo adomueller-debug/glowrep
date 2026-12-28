@@ -1019,6 +1019,7 @@ struct RehaSettings: View {
             if on, !hints.isEmpty { SmallPrint(hints.joined(separator: "\n")) }
             if on, !areas.isEmpty {
                 LineCard { PickRow(title: "Wann spürst du es?", pick: $level, options: levels) }.padding(.top, 6)
+                PainPlanCard(keys: areas.sorted()).padding(.top, 8)
             }
         }
         .sensoryFeedback(.selection, trigger: areas)

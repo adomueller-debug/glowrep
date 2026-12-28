@@ -131,6 +131,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
   - Fersen, Zehen und runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts als Wertung da.
   - Stimme: `FormVoice` nimmt die beste geladene deutsche Stimme. Zahlen unterbrechen, Hinweise nie.
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
+- **Beschwerden und Plan** (Jonas 2026-12-28: „Vorschlagen, ich entscheide“): `PainPlanCard` (Beschwerden-Blatt und Auswahl der Stellen) zeigt, welche Übungen celado im Trainingsplan tauschen würde. `GW_PAINPLAN` list/swap/undo in index.html, geändert wird erst mit dem Tipp, für alle Tage mit dieser Übung. Was sanfter ist, sagt nur `painSoft()`, auch für „nur heute“.
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
 ## Reihenfolge des Tages (Jonas 2026-12-25, Entwurf 2A)

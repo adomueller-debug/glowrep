@@ -164,16 +164,17 @@ struct PlanImportSheet: View {
                     }
                     .navigationTitle("Text einfügen").inlineBar()
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { showText = false } }
+                        ToolbarItem(placement: .cancellationAction) { Button { showText = false } label: { Image(systemName: "xmark") }.accessibilityLabel("Schließen") }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Erkennen") { showText = false; Task { busy = true; await parse(pasted, from: "Text") } }
                                 .fontWeight(.semibold).disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                         ToolbarItem(placement: .bottomBar) {
-                            Button { if let s = UIPasteboard.general.string { pasted = s } } label: { Label("Aus Zwischenablage", systemImage: "doc.on.clipboard") }
+                            Button { if let s = UIPasteboard.general.string, !s.isEmpty { pasted = s } else { engine.receive(["type": "toast", "text": "In der Zwischenablage ist kein Text"]) } } label: { Label("Aus Zwischenablage", systemImage: "doc.on.clipboard") }
                         }
                     }
             }
+            .overlay(alignment: .top) { ToastView().padding(.top, 56) }
         }
         .sheet(item: Binding(get: { picking.map { PickRef(day: $0.day, item: $0.item) } }, set: { picking = $0.map { ($0.day, $0.item) } })) { ref in
             ExercisePickSheet(query: days[ref.day].items[ref.item].raw) { id, name in

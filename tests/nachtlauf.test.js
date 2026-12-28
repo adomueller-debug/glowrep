@@ -73,5 +73,26 @@ const assert = require('assert'), path = require('path'), { chromium } = require
       DB.db = { doc: q => ({ set: async v => { if (/calendar$/.test(q)) sent = v; } }) }; const ok = await calRevoke(); return { off, keep, ok, neu: sent.token !== t && sent.token.length === 28, leer: !/VEVENT/.test(sent.ics), cal: S.profile.cal }; });
     assert.deepStrictEqual(r, { off: false, keep: true, ok: true, neu: true, leer: true, cal: { wk: '18:00', on: 0 } });
   });
+  await check('Beschwerden: celado schlägt sanftere Übungen im Plan vor, geändert wird erst mit swap, undo stellt alles her', async p => {
+    const r = await p.evaluate(() => {
+      const k = Object.keys(DAYS)[0], D = Object.keys(DAYS); D.forEach(x => S.profile.myPlan.days[x].items = S.profile.myPlan.days[x].items.filter(i => !kneeHeavy(i.ex)));
+      D.slice(0, 2).forEach(x => S.profile.myPlan.days[x].items.unshift({ ex: 'hacksquat', sets: 4, reps: '6–10', rir: '2', note: 'Sitz 3' })); savePlan();
+      const vor = JSON.stringify(S.profile.myPlan.days), L = GW_PAINPLAN.list(['knee']), t = L.items[0], gleich = JSON.stringify(S.profile.myPlan.days) === vor;
+      const ok = GW_PAINPLAN.swap(t.ex, t.alt), it = DAYS[k].items[0], neu = [it.ex === t.alt, it.sets, it.reps], rest = GW_PAINPLAN.list(['knee']).hit;
+      GW_PAINPLAN.undo(t.alt); return { n: L.items.length, hit: L.hit, von: t.ex, zwei: / und /.test(t.days), heavy: kneeHeavy(t.alt), gleich, ok, neu, rest, zurueck: JSON.stringify(S.profile.myPlan.days) === vor, leer: GW_PAINPLAN.list(['wrist']) };
+    });
+    assert.deepStrictEqual(r, { n: 1, hit: 1, von: 'hacksquat', zwei: true, heavy: false, gleich: true, ok: true, neu: [true, 4, '6–10'], rest: 0, zurueck: true, leer: { plan: true, hit: 0, items: [] } });
+  });
+  await check('Beschwerden: Vorschlag ist nie schon im Tag, nie eine harte Übung und läuft im Training ohne Verlust erledigter Sätze', async p => {
+    const r = await p.evaluate(() => {
+      const bad = []; painAreas().forEach(([k]) => GW_PAINPLAN.list([k]).items.forEach(i => { if (Object.keys(DAYS).some(d => DAYS[d].items.some(x => x.ex === i.ex) && DAYS[d].items.some(x => x.ex === i.alt)) || PAIN_HARD.test(i.alt)) bad.push(k + i.ex); }));
+      const d = dayKeyFor(today()); S.profile.myPlan.days[d].items.unshift({ ex: 'hacksquat', sets: 3, reps: '8–12', rir: '2' }); savePlan();
+      const s = sess(sidFor(today(), d), d, today(), true); s.started = 1; s.ex = { hacksquat: [{ d: 1, kg: 50, reps: 8 }] }; hcClear();
+      const t = GW_PAINPLAN.list(['knee']).items.find(x => x.ex === 'hacksquat'); GW_PAINPLAN.swap('hacksquat', t.alt);
+      const names = dayItems(d, today()).map((_, i) => itemFor(d, i, today()).ex); const plan = DAYS[d].items.some(x => x.ex === t.alt), da = names.includes('hacksquat') && names.includes(t.alt) && s.ex.hacksquat.length === 1;
+      GW_PAINPLAN.undo(t.alt); return { bad, plan, da, back: DAYS[d].items[0].ex };
+    });
+    assert.deepStrictEqual(r, { bad: [], plan: true, da: true, back: 'hacksquat' });
+  });
   await b.close(); process.exit(fail ? 1 : 0);
 })();
