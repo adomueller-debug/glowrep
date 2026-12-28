@@ -38,7 +38,7 @@ struct WelcomeScreen: View {
                 .scaledFont(size: low ? 25 : 28, weight: .semibold).tracking(-0.6)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("Vier Fragen, dann steht dein Plan.")
+            Text("Vier Fragen, dann geht es los.")
                 .font(.callout).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, low ? 5 : 8)
