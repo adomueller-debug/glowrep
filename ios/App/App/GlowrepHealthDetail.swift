@@ -486,7 +486,7 @@ struct MetricDetail: View {
                         Text("Monat").tag(30)
                         Text("3 Monate").tag(90)
                     }
-                    .pickerStyle(.segmented)
+                    .modifier(SegmentStyle())
                     HomeCard {
                         if pts.count < 2 {
                             Text("Noch zu wenige Werte in diesem Zeitraum.").font(.subheadline).foregroundStyle(Glow.sub)
@@ -651,7 +651,7 @@ struct HealthCalendar: View {
                     Picker("Wert", selection: $kind) {
                         ForEach(CoachKind.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    .pickerStyle(.segmented)
+                    .modifier(SegmentStyle())
                     ForEach(months) { mo in month(mo, scores: scores, today: today) }
                 }
                 .padding(.horizontal, 16)
@@ -794,7 +794,6 @@ struct DateChevron: View {
 enum SleepPlan {
     static let wakeKey = "glowrep.sleep.wake"      // Minuten ab Mitternacht
     static let windKey = "glowrep.sleep.wind"      // Minuten vor der Schlafenszeit
-    static let remindKey = "glowrep.sleep.remind"
     static let ids = ["glowrep.sleep.wind", "glowrep.sleep.bed"]
 
     // Bedarf für heute Nacht: Grundbedarf + ein Viertel des Schlafmangels der letzten 7 Nächte (max. 1 h)
@@ -819,36 +818,9 @@ enum SleepPlan {
         return (bed.addingTimeInterval(-Double(wind) * 60), bed, w)
     }
 
-    static func schedule(on: Bool, wind: Date, bed: Date) async {
-        let c = UNUserNotificationCenter.current()
-        c.removePendingNotificationRequests(withIdentifiers: ids)
-        guard on else { return }
-        if await c.notificationSettings().authorizationStatus == .notDetermined {
-            _ = try? await c.requestAuthorization(options: [.alert, .sound])
-        }
-        let items: [(String, Date, String, String)] = [
-            (ids[0], wind, "Zeit zum Abschalten", "Zimmer auf \(SleepTips.room), Licht dimmen, Handy weg. In \(Int(bed.timeIntervalSince(wind) / 60)) Minuten ist Schlafenszeit."),
-            (ids[1], bed, "Schlafenszeit", "Jetzt ins Bett, dann bekommst du heute Nacht genug Schlaf.")
-        ]
-        for (id, at, title, body) in items where at > Date() {
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            QuietHours.soften(content, at: at)
-            content.threadIdentifier = "glowrep.sleep"
-            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
-            try? await c.add(UNNotificationRequest(identifier: id, content: content,
-                                                   trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
-        }
-    }
-
-    // Beim App-Start und nach neuen Daten neu planen (die Schlafenszeit hängt vom Bedarf ab)
-    @MainActor static func refresh() {
-        let d = UserDefaults.standard
-        guard d.bool(forKey: remindKey) else { return }
-        let wake = d.object(forKey: wakeKey) as? Int ?? 420, wind = d.object(forKey: windKey) as? Int ?? 30
-        let t = times(wake: wake, wind: wind, need: tonight().total)
-        Task { await schedule(on: true, wind: t.wind, bed: t.bed) }
+    // Frühere eigene Mitteilungen dieses Blatts aufräumen: Erinnert wird nur noch über NowNotes (sonst kam sie doppelt)
+    static func refresh() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
     }
 }
 
@@ -955,7 +927,10 @@ struct SleepPlanSheet: View {
     @ObservedObject private var coach = GlowrepCoach.shared
     @AppStorage(SleepPlan.wakeKey) private var wake = 420
     @AppStorage(SleepPlan.windKey) private var wind = 30
-    @AppStorage(SleepPlan.remindKey) private var remind = false
+    // Derselbe Schalter wie „Schlafenszeit“ in den Erinnerungen, vorher gab es zwei, die verschieden standen (KI-Tester 2026-12-28)
+    @AppStorage(NowNotes.bedKey) private var remind = true
+    @EnvironmentObject private var engine: GlowrepEngine
+    @State private var allowed = false
     @State private var base: Double = 480
     @State private var typing = false
     @State private var changed = false       // „Fertig“ erst, wenn es etwas zu bestätigen gibt
@@ -1003,7 +978,7 @@ struct SleepPlanSheet: View {
                             LineRow(title: "Schlafbedarf \(CoachMath.hm(base))", sub: "Womit du dich ausgeschlafen fühlst, meist 7 bis 9 Stunden")
                         }
                         Divider()
-                        Toggle(isOn: $remind) { LineRow(title: "Erinnern", sub: "Zum Abschalten und zur Schlafenszeit") }.tint(Glow.toggle)
+                        SwitchRow(title: "Erinnern", sub: "Vor der Schlafenszeit, wenn du abschalten willst", on: Binding(get: { allowed && remind }, set: { v in Task { await setRemind(v) } }))
                     }
                     .padding(.horizontal, 16)
                     .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
@@ -1030,6 +1005,7 @@ struct SleepPlanSheet: View {
         }
         .sensoryFeedback(.selection, trigger: wake)
         .onAppear { base = coach.sleepNeed }
+        .task { allowed = await GlowrepReminders.shared.status() == "on" }
         .onChange(of: base) { _, v in if v != coach.sleepNeed { changed = true; coach.sleepNeed = v; reschedule() } }
         .onChange(of: wake) { _, _ in changed = true; reschedule() }
         .onChange(of: wind) { _, _ in changed = true; reschedule() }
@@ -1047,8 +1023,19 @@ struct SleepPlanSheet: View {
     }
 
     private func reschedule() {
-        let t = SleepPlan.times(wake: wake, wind: wind, need: SleepPlan.tonight().total)
-        Task { await SleepPlan.schedule(on: remind, wind: t.wind, bed: t.bed) }
+        Task { await NowNotes.schedule(engine, force: true) }
+    }
+
+    private func setRemind(_ v: Bool) async {
+        if v, !allowed {
+            let was: String = await GlowrepReminders.shared.status()
+            if was == "denied" { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { await UIApplication.shared.open(u) }; return }
+            // Nur diese Erinnerung einschalten, nicht nebenbei die fürs Training
+            if was == "ask" { UserDefaults.standard.set(false, forKey: NowNotes.trainKey) }
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            allowed = await GlowrepReminders.shared.status() == "on"
+        }
+        remind = v
     }
 }
 

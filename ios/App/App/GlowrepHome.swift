@@ -638,6 +638,7 @@ struct ScorePills: View {
                                 Capsule().strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
                             }
                         }
+                        .tapTall(6)
                     }
                     .buttonStyle(.plain)
                     // ohne Werte trotzdem antippbar: die Detailseite erklärt, was fehlt

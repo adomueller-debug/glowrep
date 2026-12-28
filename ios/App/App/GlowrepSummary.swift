@@ -249,13 +249,13 @@ struct SummaryFan: View {
         return a.components(separatedBy: ", ").first ?? a
     }
 
-    // „3 mal 30 kg“, sonst „3 Sätze“
+    // „3 Sätze, 30 kg“ (mit „mal“ sind sonst überall Wiederholungen gemeint), sonst „3 Sätze“
     static func load(_ e: UINode) -> String {
         let n: Int = e.strings("sets").count
         let kg: String = (e.str("kg") ?? "").replacingOccurrences(of: " kg", with: "\u{00A0}kg")
         if n == 0 { return kg }
         if kg.isEmpty { return "\(n)\u{00A0}\(n == 1 ? "Satz" : "Sätze")" }
-        return kg.contains("bis") || n == 1 ? kg : "\(n)\u{00A0}mal \(kg)"
+        return kg.contains("bis") || n == 1 ? kg : "\(n)\u{00A0}Sätze, \(kg)"
     }
 }
 

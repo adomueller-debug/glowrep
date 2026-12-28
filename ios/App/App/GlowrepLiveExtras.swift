@@ -167,6 +167,7 @@ struct SetPad: View {
             Spacer(minLength: 0)
         }
         .frame(height: 44)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)       // „Letztes Mal 82,5“ und „+ 2,5“ bleiben nebeneinander lesbar
     }
 
     private func chip(_ text: String, _ action: @escaping () -> Void) -> some View {
@@ -189,7 +190,7 @@ struct SetPad: View {
                 Text(texts[i].isEmpty ? "–" : texts[i])
                     .scaledFont(size: 40, weight: .semibold).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.5)
-                Text(unit).font(.footnote).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7)
+                Text(unit).font(.footnote).opacity(0.75).lineLimit(1).minimumScaleFactor(0.5).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
@@ -218,7 +219,7 @@ struct SetPad: View {
             Group {
                 if k == PadInput.delete { Image(systemName: "delete.left").symbolA11y("delete.left") } else { Text(k) }
             }
-            .font(.system(size: 24, weight: .medium))
+            .scaledFont(size: 24, weight: .medium)
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity).frame(height: h)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
@@ -238,7 +239,9 @@ struct SetPad: View {
                 else if resting { Text("Übernehmen") }
                 else { Label("Satz fertig", systemImage: "checkmark") }
             }
-            .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)       // „Weiter zu Wiederholungen“ in einer Zeile
+            .padding(.horizontal, 14)
             .foregroundStyle(Glow.onInk)
             .frame(maxWidth: .infinity).frame(height: h)
             .background(Glow.ink, in: Capsule())
@@ -349,14 +352,21 @@ struct SetEffort: View {
     let last: LWLast
     let pick: (Int) -> Void
     @State private var value = -1
+    @Environment(\.dynamicTypeSize) private var size
     private static let steps: [(Int, String)] = [(4, "Leicht"), (2, "Passend"), (1, "Schwer"), (0, "Am Limit")]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Wie schwer war der Satz?").font(.body.weight(.semibold))
-            Picker("Wie schwer war der Satz?", selection: Binding(get: { value }, set: { v in value = v; pick(v) })) {
-                ForEach(Self.steps, id: \.0) { Text($0.1).tag($0.0) }
+            if size.isAccessibilitySize {
+                FlowLayout(spacing: 8) {
+                    ForEach(Self.steps, id: \.0) { s in ChoicePill(title: s.1, on: value == s.0) { value = s.0; pick(s.0) } }
+                }
+            } else {
+                Picker("Wie schwer war der Satz?", selection: Binding(get: { value }, set: { v in value = v; pick(v) })) {
+                    ForEach(Self.steps, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
         }
         .modifier(TileBack())
         .onAppear { value = last.rir.map { $0 == 3 ? 2 : min(4, $0) } ?? -1 }

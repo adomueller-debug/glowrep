@@ -6,6 +6,8 @@ import UserNotifications
 struct HomeFirstDays<Main: View, Scores: View>: View {
     let info: HomeTodayInfo
     @ObservedObject var train: HomeTraining
+    let weg: NowWeg?                 // Gewicht und Ziel: schon vor dem ersten Training sichtbar (KI-Tester 2026-12-28)
+    let goal: () -> Void
     let scored: Bool
     let open: () -> Void
     @ViewBuilder let main: () -> Main
@@ -22,6 +24,17 @@ struct HomeFirstDays<Main: View, Scores: View>: View {
             }
             .buttonStyle(TilePress())
             main()
+            if let w = weg, w.weight {
+                LineCard {
+                    Button(action: goal) {
+                        LineRow(title: "Gewicht", sub: w.sub, symbol: "scalemass", chevron: true) {
+                            Text("\(ProfileEditor.fmt(w.value))\u{00A0}kg").foregroundStyle(.primary).monospacedDigit().fixedSize()
+                        }
+                    }
+                    .buttonStyle(TilePress())
+                    .accessibilityHint("Öffnet Ziel und Gewicht")
+                }
+            }
             HomeSectionTitle(text: "Damit celado dich kennt").padding(.top, 10)
             LineCard {
                 link("Apple Health verbinden", asked ? "Verbunden, du kannst die Freigaben ändern" : "Schlaf, Puls und Sport kommen dann von selbst", "heart", asked) { HealthSetup() }

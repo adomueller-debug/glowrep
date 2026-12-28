@@ -185,7 +185,7 @@ struct PlanImportSheet: View {
         }
         .confirmationDialog("Deinen bisherigen Plan ersetzen?", isPresented: $askReplace, titleVisibility: .visible) {
             Button("Plan ersetzen", role: .destructive) { apply("replace") }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Deine Trainingstage werden durch die \(days.count) erkannten Tage ersetzt. Schon eingetragene Trainings bleiben erhalten.")
         }

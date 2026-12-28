@@ -57,16 +57,15 @@ struct RestActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(context.isStale ? "Los, nächster Satz" : s.exercise).font(.subheadline).lineLimit(1)
-                        RestBar(state: s, tone: tone)
                         if s.workoutStart != nil { RestActions(over: context.isStale, tone: tone) }
                     }
                 }
             } compactLeading: {
-                RestMiniRing(state: s, tone: tone)
+                RestMark(over: context.isStale || s.end <= Date(), tone: tone)
             } compactTrailing: {
                 RestCountdown(state: s, over: context.isStale).frame(width: 54)
             } minimal: {
-                RestMiniRing(state: s, tone: tone)
+                RestMark(over: context.isStale || s.end <= Date(), tone: tone)
             }
             .keylineTint(tone.color)
         }
@@ -95,34 +94,15 @@ private struct RestCountdown: View {
     }
 }
 
-private struct RestBar: View {
-    let state: GlowrepRestAttributes.ContentState
+// Zeichen für die eingeklappte Dynamic Island. Bewusst ohne ProgressView(timerInterval:): Balken und Ring standen im Verdacht,
+// die Live-Aktivität beim Zeichnen abstürzen zu lassen (schwarzer Sperrbildschirm, KI-Tester 2026-12-28). Die Zeit steht daneben groß.
+private struct RestMark: View {
+    let over: Bool
     let tone: GlowTone
     var body: some View {
-        // Spanne mindestens 1 s: eine leere Spanne (Start = Ende) ließ den Live-Aktivitäten-Renderer beim Pausenstart abstürzen (KI-Tester 2026-12-23)
-        if state.end > Date(), state.end.timeIntervalSince(state.start) >= 1 {
-            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                .tint(tone.color)
-        } else {
-            ProgressView(value: 1).tint(.red)
-        }
-    }
-}
-
-// Kleiner Ring für die eingeklappte Dynamic Island: füllt sich während der Pause
-private struct RestMiniRing: View {
-    let state: GlowrepRestAttributes.ContentState
-    let tone: GlowTone
-    var body: some View {
-        // Spanne mindestens 1 s: eine leere Spanne (Start = Ende) ließ den Live-Aktivitäten-Renderer beim Pausenstart abstürzen (KI-Tester 2026-12-23)
-        if state.end > Date(), state.end.timeIntervalSince(state.start) >= 1 {
-            ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                .progressViewStyle(.circular)
-                .tint(tone.color)
-                .frame(width: 20, height: 20)
-        } else {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-        }
+        Image(systemName: over ? "exclamationmark.circle.fill" : "timer")
+            .foregroundStyle(over ? Color.red : tone.color)
+            .accessibilityLabel(over ? "Pause vorbei" : "Pause")
     }
 }
 
@@ -167,7 +147,6 @@ private struct RestLockView: View {
                     .foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 Spacer(minLength: 0)
             }
-            if !over { RestBar(state: state, tone: tone) }
             if state.workoutStart != nil { RestActions(over: over, tone: tone) }
         }
         .padding(16)

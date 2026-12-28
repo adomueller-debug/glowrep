@@ -125,7 +125,7 @@ struct BodyPhotosPage: View {
         }
         .confirmationDialog("Foto löschen?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), titleVisibility: .visible, presenting: remove) { s in
             Button("Löschen", role: .destructive) { withAnimation(GlowMotion.swap) { store.delete(s) } }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: { s in Text("Das Foto vom \(TrendFmt.date(s.day, "d. MMMM yyyy")) wird aus celado entfernt.") }
     }
 

@@ -465,7 +465,7 @@ struct HomeFormTile: View {
                     .padding(.top, 12)
                 Spacer(minLength: 14)
                 HStack(spacing: 5) {
-                    Text("Warum?")
+                    Text(stufe == nil ? "Was fehlt?" : "Warum?")
                     Image(systemName: "chevron.right").font(.caption.weight(.bold)).accessibilityHidden(true)
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)

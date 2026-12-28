@@ -53,6 +53,8 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var askOn: Bool { didSet { d.set(askOn, forKey: K.askOn); if !askOn { ask = nil } } }
 
     var saved: Bool { !studios.isEmpty }
+    // Studio und Zuhause am selben Ort gemerkt (KI-Tester 2026-12-28)
+    var atHome: SavedStudio? { homeLocation.flatMap { h in studios.first { $0.location.distance(from: h) <= Self.homeRadius } } }
     var canAddStudio: Bool { studios.count < Self.maxStudios }
 
     private enum Purpose { case none, check, saveStudio, saveHome }
@@ -633,9 +635,8 @@ struct PlacesSettings: View {
                             Button("Umbenennen") { newName = s.name; renaming = s }
                             Button("Studio vergessen", role: .destructive) { forgetting = s }
                         } label: {
-                            Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle())
+                            Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle()).menuName("\(s.name) bearbeiten")
                         }
-                        .accessibilityLabel("\(s.name) bearbeiten")
                     }
                 }
                 .alert("Wie heißt dein Studio?", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { s in
@@ -645,7 +646,7 @@ struct PlacesSettings: View {
                 }
                 .confirmationDialog("Studio vergessen?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible, presenting: forgetting) { s in
                     Button("\(s.name) vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forget(s) } }
-                    Button("Abbrechen", role: .cancel) {}
+                    DialogCancel()
                 }
             }
             if studio.canAddStudio, !locationOff {
@@ -659,14 +660,16 @@ struct PlacesSettings: View {
                             Button("Hier neu merken") { studio.rememberHome() }
                             Button("Zuhause vergessen", role: .destructive) { withAnimation(GlowMotion.swap) { studio.forgetHome() } }
                         } label: {
-                            Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle())
+                            Image(systemName: "ellipsis").foregroundStyle(Glow.sub).frame(width: 44, height: 44).contentShape(Rectangle()).menuName("Zuhause bearbeiten")
                         }
-                        .accessibilityLabel("Zuhause bearbeiten")
                     }
                 }
             } else {
                 HomeSectionTitle(text: "Zuhause").padding(.top, 8)
                 HomePlaceCard(studio: studio)
+            }
+            if homeKnown, let s = studio.atHome {
+                NoteTile(title: "\(s.name) liegt bei dir zuhause", text: "Trainierst du zuhause, passt das so. Sonst vergiss einen der beiden Orte, dann erkennt celado dein Studio wieder.")
             }
             LineCard {
                 SwitchRow(title: "Fragen, wenn du ankommst", sub: "Home fragt im Studio, ob du trainierst", on: $studio.askOn)

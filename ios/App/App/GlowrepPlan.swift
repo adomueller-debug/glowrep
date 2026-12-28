@@ -192,7 +192,7 @@ struct PlanBoard: View {
         TileGrid {
             ForEach(trainings) { t in
                 Button { openTrain = t } label: {
-                    PictureTile(title: t.title, sub: "\(CalendarSettings.dayName(t.wd)), \(HomeDuration.short(t.min))") {
+                    PictureTile(title: t.title, sub: CalendarSettings.dayName(t.wd) + (t.min > 0 ? ", \(HomeDuration.short(t.min))" : ", noch leer")) {
                         Image(decorative: t.picture).resizable().scaledToFit().padding(12)
                     }
                 }
@@ -277,7 +277,7 @@ private struct PlanPain: View {
                     Text("Schmerz").tag("pain")
                     Text("Copenhagen").tag("copen")
                 }
-                .pickerStyle(.segmented)
+                .modifier(SegmentStyle())
             }
             if copen { stage } else { pain }
         }
@@ -633,7 +633,7 @@ struct MoveSheet: View {
         PageStack(pushed: pushed) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    PageSay(fact: "Wohin mit \(title.components(separatedBy: " · ").first ?? title)?", meaning: meaning)
+                    PageSay(fact: "Wohin mit \(title.components(separatedBy: " · ").first ?? title) vom \(CalendarSettings.dayName(day.wd))?", meaning: meaning)
                     TileGrid { ForEach(others) { tile($0) } }
                     StepTile(value: time, unit: "Uhrzeit", step: shift, hint: "Öffnet die Uhr", edit: { wheel = true })
                     if !base {
@@ -641,7 +641,7 @@ struct MoveSheet: View {
                             Text("Nur diese Woche").tag(false)
                             Text("Jede Woche").tag(true)
                         }
-                        .pickerStyle(.segmented)
+                        .modifier(SegmentStyle())
                         .padding(.vertical, 4)
                     }
                     Button(buttonText) { save(to, allEvery, hm); if !pushed { dismiss() } }
@@ -862,6 +862,7 @@ struct GoalSheet: View {
         ("fit", "Fitter werden", "Länger durchhalten", nil, "sport_joggen"),
         ("health", "Gesund bleiben", "Beweglich im Alltag", nil, "sport_yoga")]
 
+    @State private var extra: String?
     private var end: Date { Date().addingTimeInterval((Double(span) ?? 13) * 7 * 86400) }
 
     var body: some View {
@@ -875,8 +876,9 @@ struct GoalSheet: View {
                     }
                     Picker("Bis wann", selection: $span) {
                         Text("7 Wochen").tag("7"); Text("3 Monate").tag("13"); Text("6 Monate").tag("26")
+                        if let extra { Text("\(extra)\u{00A0}Wochen").tag(extra) }     // Dauer aus der Einrichtung, passend zum Zielgewicht
                     }
-                    .pickerStyle(.segmented)
+                    .modifier(SegmentStyle())
                     .padding(.vertical, 4)
                     outlook
                     Button("Sichern") { save() }.buttonStyle(NowPrimaryStyle()).padding(.top, 4)
@@ -962,7 +964,8 @@ struct GoalSheet: View {
         if let o = await engine.json("GW_GOAL.get()") as? [String: Any] {
             if let g = o["goal"] as? String, !g.isEmpty { goal = g }
             let s: String = o["span"] as? String ?? "13"
-            span = ["7", "13", "26"].contains(s) ? s : "13"
+            if !["7", "13", "26"].contains(s), (Int(s) ?? 0) > 0 { extra = s }
+            span = (Int(s) ?? 0) > 0 ? s : "13"
             weight = (o["goalW"] as? NSNumber)?.doubleValue
             now = (o["bw"] as? NSNumber)?.doubleValue
         }

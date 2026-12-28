@@ -87,7 +87,7 @@ struct PainSheet: View {
             Text("Mittel").tag(1)
             Text("Stark").tag(2)
         }
-        .pickerStyle(.segmented)
+        .modifier(SegmentStyle())
         SmallPrint("Bei starkem oder neuem Schmerz bitte aufhören und ärztlich abklären lassen.")
     }
 

@@ -1084,10 +1084,27 @@ struct MuscleBalanceDetail: View {
 
     private func row(_ name: String, _ v: Double) -> some View {
         let n = Int(v.rounded())
-        return HStack(spacing: 12) {
-            Text(name).font(.body.weight(.semibold)).fixedSize().frame(minWidth: 88, alignment: .leading)
-            if Glow.largeText { Spacer(minLength: 4) } else { OwnRange(pos: v / 30, lo: 10.0 / 30, hi: 20.0 / 30) }
-            Text("\(n) \(n == 1 ? "Satz" : "Sätze")").font(.body).monospacedDigit().fixedSize().frame(minWidth: 74, alignment: .trailing)
+        let bar = OwnRange(pos: v / 30, lo: 10.0 / 30, hi: 20.0 / 30)
+        let count = Text("\(n) \(n == 1 ? "Satz" : "Sätze")").font(.body).monospacedDigit().fixedSize()
+        let title = Text(name).font(.body.weight(.semibold)).fixedSize()
+        return Group {
+            if Glow.largeText {
+                // Balken unter Name und Zahl: der Text darunter erklärt ihn, er darf nicht fehlen
+                VStack(alignment: .leading, spacing: 8) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { title; Spacer(minLength: 4); count }
+                        VStack(alignment: .leading, spacing: 2) { title; count }
+                    }
+                    bar
+                }
+                .padding(.vertical, 10)
+            } else {
+                HStack(spacing: 12) {
+                    title.frame(minWidth: 88, alignment: .leading)
+                    bar
+                    count.frame(minWidth: 74, alignment: .trailing)
+                }
+            }
         }
         .frame(minHeight: 50)
         .accessibilityElement(children: .ignore)
@@ -1193,7 +1210,7 @@ struct GoalWeightDetail: View {
                                 .multilineTextAlignment(.trailing).fixedSize()
                         }
                     }
-                    WeightCurve(all: data.weights, goal: data.bwGoal, from: since, height: 160)
+                    WeightCurve(all: data.weights, goal: data.bwGoal, from: since, height: 160, scale: true)
                 }
                 .modifier(TileBack())
                 Button("Messung eintragen") { addWeight = true }.buttonStyle(NowPrimaryStyle()).padding(.vertical, 4)
@@ -1243,7 +1260,12 @@ struct GoalWeightDetail: View {
             let done: Double = (n - s) / (g - s)
             let end: Date? = WeightCurve.arrival(data.weights, goal: g)
             HomeTileRow {
-                ValueTile(value: done > 0 ? TrendFmt.num(abs(n - s)) : "0", unit: "kg", label: "geschafft seit \(ProfileEditor.fmt(s))\u{00A0}kg") { MeterBar(share: done) }
+                // Noch nichts geschafft: „0 kg geschafft“ half niemandem, dann der heutige Stand
+                if done > 0.005 {
+                    ValueTile(value: TrendFmt.num(abs(n - s)), unit: "kg", label: "geschafft seit \(ProfileEditor.fmt(s))\u{00A0}kg") { MeterBar(share: done) }
+                } else {
+                    ValueTile(value: ProfileEditor.fmt(n), unit: "kg", label: abs(n - s) < 0.05 ? "dein Start" : "heute, Start \(ProfileEditor.fmt(s))\u{00A0}kg") { MeterBar(share: 0) }
+                }
                 if let e = end {
                     ValueTile(value: TrendFmt.date(GlowrepShared.day(e), "d."), unit: WeightCurve.month(e), label: "Ziel erreicht") {
                         Text("Bei gleichem Tempo").font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)

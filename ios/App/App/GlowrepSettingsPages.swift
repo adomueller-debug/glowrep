@@ -48,6 +48,14 @@ struct PickRow: View {
     var symbol = ""
     @Binding var pick: String
     let options: [[String]]          // Schlüssel, Name
+    @Environment(\.dynamicTypeSize) private var size
+    private var choice: some View {
+        HStack(spacing: 6) {
+            Text(current).modifier(WholeWords()).multilineTextAlignment(size.isAccessibilitySize ? .leading : .trailing).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+        }
+        .foregroundStyle(Glow.sub)
+    }
     private var current: String { options.first { $0.first == pick }.map { $0.count > 1 ? $0[1] : $0[0] } ?? "Offen" }
     var body: some View {
         Menu {
@@ -55,13 +63,19 @@ struct PickRow: View {
                 ForEach(options, id: \.self) { o in Text(o.count > 1 ? o[1] : o[0]).tag(o[0]) }
             }
         } label: {
-            LineRow(title: title, sub: sub, symbol: symbol) {
-                HStack(spacing: 6) {
-                    Text(current).modifier(WholeWords()).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+            Group {
+                if size.isAccessibilitySize {
+                    // Name und Wahl untereinander, sonst brechen beide mitten im Wort um
+                    VStack(alignment: .leading, spacing: 0) {
+                        LineRow(title: title, sub: sub, symbol: symbol)
+                        choice.padding(.leading, symbol.isEmpty ? 0 : 37).padding(.bottom, 13)
+                    }
+                    .contentShape(Rectangle())
+                } else {
+                    LineRow(title: title, sub: sub, symbol: symbol) { choice }
                 }
-                .foregroundStyle(Glow.sub)
             }
+            .menuName(title, value: current)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -101,13 +115,20 @@ struct TimeRow: View {
 }
 
 // „Fertig“ über der Tastatur, Zahlenfelder haben sonst keinen Weg zurück
+// Die Zeile schwebt über dem Inhalt: Platz dafür, sonst liegt „Fertig“ auf dem Knopf unten (KI-Tester 2026-12-28)
 struct KeyboardDone: ViewModifier {
     var action: () -> Void = {}
+    @State private var up = false
     func body(content: Content) -> some View {
-        content.toolbar {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { if up { Color.clear.frame(height: 56).allowsHitTesting(false) } }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in up = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in up = false }
+            .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Fertig") {
+                    up = false
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     action()
                 }
@@ -222,7 +243,7 @@ struct SettingsScreen: View {
                 engine.closeSettings()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.logout&&GB.logout()") }
             }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: { Text("Deine Daten bleiben in deinem Konto. Beim nächsten Anmelden sind sie wieder da. Ohne Konto beginnt celado hier leer.") }
         .task { await sports.load(engine) }
         .onAppear { Task { info = await SettingsInfo.load(engine) } }
@@ -391,6 +412,23 @@ struct ReminderSettings: View {
         await NowNotes.schedule(engine, force: true)
     }
 
+    // Ohne Erlaubnis kommt keine Mitteilung: dann steht jeder Schalter auf aus. Einschalten fragt nach der Erlaubnis und
+    // schaltet nur diese eine Erinnerung ein (KI-Tester 2026-12-28: Schalter an, Home „Noch aus“)
+    private func gate(_ b: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { status == "on" && b.wrappedValue }, set: { v in
+            guard status != "on" else { b.wrappedValue = v; return }
+            guard v else { return }
+            if status == "denied" {
+                if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) }
+                return
+            }
+            train = false; bed = false; week = false
+            if supps.notify { supps.setNotify(false, engine) }
+            b.wrappedValue = true
+            Task { await allow() }
+        })
+    }
+
     private var count: Int { [train, bed, week, supps.notify && !supps.items.isEmpty].filter { $0 }.count }
     private var times: String {
         let t = Set(supps.items.flatMap(\.times)).sorted()
@@ -415,18 +453,18 @@ struct ReminderSettings: View {
                 }
             }
             LineCard {
-                SwitchRow(title: "Training", sub: trainTime.isEmpty ? "Wenn dein Training beginnt" : "Wenn es beginnt, meist um \(trainTime)\u{00A0}Uhr", symbol: "dumbbell", on: $train)
+                SwitchRow(title: "Training", sub: trainTime.isEmpty ? "Wenn dein Training beginnt" : "Wenn es beginnt, meist um \(trainTime)\u{00A0}Uhr", symbol: "dumbbell", on: gate($train))
                 RowLine()
                 // Ohne Supplemente gibt es nichts zu erinnern: kein Schalter, der an aussieht
                 if supps.items.isEmpty {
                     LineRow(title: "Supplemente", sub: times, symbol: "pills") { EmptyView() }
                 } else {
-                    SwitchRow(title: "Supplemente", sub: times, symbol: "pills", on: Binding(get: { supps.notify }, set: { supps.setNotify($0, engine) }))
+                    SwitchRow(title: "Supplemente", sub: times, symbol: "pills", on: gate(Binding(get: { supps.notify }, set: { supps.setNotify($0, engine) })))
                 }
                 RowLine()
-                SwitchRow(title: "Schlafenszeit", sub: wind > 0 ? "\(wind) min vorher" : "Zur Schlafenszeit", symbol: "moon", on: $bed)
+                SwitchRow(title: "Schlafenszeit", sub: wind > 0 ? "\(wind) min vorher" : "Zur Schlafenszeit", symbol: "moon", on: gate($bed))
                 RowLine()
-                SwitchRow(title: "Wochenrückblick", sub: "Sonntag, 18:00\u{00A0}Uhr", symbol: "chart.bar", on: $week)
+                SwitchRow(title: "Wochenrückblick", sub: "Sonntag, 18:00\u{00A0}Uhr", symbol: "chart.bar", on: gate($week))
             }
             LineCard {
                 SwitchRow(title: "Ruhezeit", sub: quiet ? "Mitteilungen kommen ohne Ton" : "Nachts ohne Ton", symbol: "bell.slash", on: $quiet)
@@ -453,7 +491,7 @@ struct ReminderSettings: View {
         }
         .onChange(of: "\(train)\(bed)\(week)") { _, _ in
             Task {
-                if status == "ask", train || bed || week { await allow() } else { await NowNotes.schedule(engine, force: true) }
+                if status == "on" { await NowNotes.schedule(engine, force: true) }
             }
         }
     }
@@ -624,7 +662,7 @@ struct DataDialogs: ViewModifier {
             } message: { Text("Trainings und Einstellungen aus der Datei ersetzen gleiche Einträge in celado.") }
             .confirmationDialog("Alle Daten zurücksetzen?", isPresented: $reset, titleVisibility: .visible) {
                 Button("Alles löschen", role: .destructive) { engine.js("resetAll()"); later() }
-                Button("Abbrechen", role: .cancel) {}
+                DialogCancel()
             } message: { Text("Alle Trainings, Ziele und Gewichte werden gelöscht. Das lässt sich nicht rückgängig machen.") }
             .confirmationDialog("Aus dem Konto nehmen?", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible) {
                 Button("Aus dem Konto löschen", role: .destructive) {
@@ -796,7 +834,7 @@ struct ProfileEditor: View {
                 engine.closeSettings()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.deleteAccount&&GB.deleteAccount(true)") }
             }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
         }
@@ -881,8 +919,15 @@ struct ProfileEditor: View {
     // Alter und Größe bleiben auf dem iPhone
     private func saveBody() {
         guard loaded else { return }
-        if let a = Self.num(ageText), a >= 10, a <= 100, Int(a) != BodyFacts.age { BodyFacts.setAge(Int(a)) }
-        if let h = Self.num(heightText), h >= 100, h <= 230, h != BodyFacts.height { BodyFacts.setHeight(h) }
+        // Unmögliche Werte nicht still verwerfen: sagen, was geht, und den alten Wert wieder zeigen (KI-Tester 2026-12-28)
+        if let a = Self.num(ageText) {
+            if a >= 10, a <= 100 { if Int(a) != BodyFacts.age { BodyFacts.setAge(Int(a)) } }
+            else { engine.say("Bitte ein Alter zwischen 10 und 100 eintragen"); ageText = BodyFacts.age.map(String.init) ?? "" }
+        }
+        if let h = Self.num(heightText) {
+            if h >= 100, h <= 230 { if h != BodyFacts.height { BodyFacts.setHeight(h) } }
+            else { engine.say("Bitte eine Größe zwischen 100 und 230\u{00A0}cm eintragen"); heightText = BodyFacts.height.map(Self.fmt) ?? "" }
+        }
     }
 
     private func saveWeight() {
@@ -897,7 +942,7 @@ struct ProfileEditor: View {
           return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:S.profile.quick&&!S.profile.quick.xp?'':String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
             email:acc,n:ss.length,wks:f?Math.floor((parseISO(td)-parseISO(f))/6048e5):0,st:streak(),
             per:[7,6,5,4,3,2,1,0].map(function(i){return weekCount(addDays(monday(td),-7*i));}),
-            opts:{goal:q('goal'),span:q('span'),rate:q('rate'),exp:LVL.map(function(x){return [x[0],x[1]];}),focus:FOCUS.map(function(x){return [x[0],x[1]];})}};})()
+            opts:{goal:q('goal'),span:(function(){var l=q('span'),s=String(P.span||'');return !s||l.some(function(x){return String(x[0])===s;})?l:l.concat([[s,s+' Wochen']]);})(),rate:q('rate'),exp:LVL.map(function(x){return [x[0],x[1]];}),focus:FOCUS.map(function(x){return [x[0],x[1]];})}};})()
         """
         loaded = false
         draft = name
@@ -941,7 +986,7 @@ struct ProfileAccount: ViewModifier {
                     engine.closeSettings()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { engine.js("window.GB&&GB.logout&&GB.logout()") }
                 }
-                Button("Abbrechen", role: .cancel) {}
+                DialogCancel()
             } message: { Text("Deine Daten bleiben in deinem Konto. Beim nächsten Anmelden sind sie wieder da.") }
     }
 }
@@ -1514,6 +1559,7 @@ struct SuppDetail: View {
     let onDelete: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var deleted = false
+    @State private var askDelete = false
     @State private var stock = ""
     private static let common: [(String, String)] = [("Morgens", "08:00"), ("Mittags", "12:30"), ("Abends", "20:00")]
 
@@ -1566,8 +1612,12 @@ struct SuppDetail: View {
                 }
                 SmallPrint("Der Vorrat zählt Portionen, eine je Uhrzeit. Hakst du etwas ab, zieht celado eine ab.")
                 if !isNew {
-                    Button("\(item.name.isEmpty ? "Supplement" : item.name) entfernen") { deleted = true; onDelete(); dismiss() }
+                    Button("\(item.name.isEmpty ? "Supplement" : item.name) entfernen") { askDelete = true }
                         .buttonStyle(DangerButtonStyle()).padding(.top, 10)
+                        .confirmationDialog("\(item.name.isEmpty ? "Supplement" : item.name) entfernen?", isPresented: $askDelete, titleVisibility: .visible) {
+                            Button("Entfernen", role: .destructive) { deleted = true; onDelete(); dismiss() }
+                            DialogCancel()
+                        } message: { Text("Uhrzeiten und Vorrat gehen dabei verloren.") }
                 }
             }
             .toolbar {

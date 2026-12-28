@@ -220,7 +220,11 @@ extension GlowrepHealth {
         guard available else { return }
         // Nicht auf Health warten: Bleibt die Freigabe offen, hätte die Seite den neuen Wert erst nach einem Neustart gezeigt
         Task {
-            if await weightNeedsAccess() { await requestWeightAccess() }
+            // „Später“ bei Apple Health gilt auch hier: dann nur in celado speichern (KI-Tester 2026-12-28)
+            if await weightNeedsAccess() {
+                guard !UserDefaults.standard.bool(forKey: HealthPrimer.laterKey) else { return }
+                await requestWeightAccess()
+            }
             _ = try? await saveWeight(day: day, kilograms: kg)
         }
     }

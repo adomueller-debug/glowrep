@@ -715,7 +715,7 @@ struct FormResultPage: View {
         .onDisappear { player?.pause() }
         .confirmationDialog("Ergebnis löschen?", isPresented: $ask, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) { store.remove(shot); if let close { close() } else { dismiss() } }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: { Text(shot.kept ? "Das Video wird mit gelöscht." : "Der Satz zählt dann nicht mehr im Verlauf.") }
     }
 
@@ -727,8 +727,7 @@ struct FormResultPage: View {
                     ShareLink(item: "\(shot.name) im Form-Check: \(shot.say.0) \(shot.say.1)") { Label("Ergebnis teilen", systemImage: "square.and.arrow.up") }
                     if shot.kept { Button { dropVideo() } label: { Label("Video löschen", systemImage: "video.slash") } }
                     Button(role: .destructive) { ask = true } label: { Label("Ergebnis löschen", systemImage: "trash") }
-                } label: { Image(systemName: "ellipsis") }
-                .accessibilityLabel("Mehr")
+                } label: { Image(systemName: "ellipsis").menuName("Mehr") }
             }
         }
     }
@@ -969,7 +968,7 @@ struct FormComparePage: View {
                     Text("In diesem Satz").tag(0)
                     Text("Mit dem \(TrendFmt.date(e.day, "d. MMM"))").tag(1)
                 }
-                .pickerStyle(.segmented)
+                .modifier(SegmentStyle())
             }
             TileGrid {
                 ForEach(Array(pair.enumerated()), id: \.offset) { _, p in

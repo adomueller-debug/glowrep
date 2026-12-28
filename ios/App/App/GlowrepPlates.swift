@@ -112,7 +112,7 @@ struct PlateSheet: View {
                         Text("15\u{00A0}kg").tag(15.0)
                         Text("10\u{00A0}kg").tag(10.0)
                     }
-                    .pickerStyle(.segmented)
+                    .modifier(SegmentStyle())
                     .onChange(of: bar) { _, b in kg = max(kg, b) }
                     if plan.rest > 0 { SmallPrint("Mit diesen Scheiben bleiben je Seite \(text(plan.rest)) übrig.") }
                     LineCard {

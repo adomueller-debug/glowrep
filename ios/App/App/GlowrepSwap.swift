@@ -29,7 +29,7 @@ struct SwapBoard: View {
                             Text("Nur heute").tag(false)
                             Text("Ab jetzt immer").tag(true)
                         }
-                        .pickerStyle(.segmented)
+                        .modifier(SegmentStyle())
                         SmallPrint(always ? "Dein Trainingsplan ändert sich. Sätze und Pause bleiben." : "Dein Trainingsplan bleibt, wie er ist.")
                     }
                     Button("Tauschen") {

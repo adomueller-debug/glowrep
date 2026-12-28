@@ -306,13 +306,13 @@ struct CalendarWriteCard: View {
         }
         .confirmationDialog("Link zu deinem Trainingskalender erstellen?", isPresented: $askLink, titleVisibility: .visible) {
             Button("Link erstellen") { Task { await shareLink(); await readShared() } }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Deine Trainingstage und Übungen liegen dafür auf dem Server von celado. Wer den Link hat, kann sie sehen. Du kannst ihn jederzeit zurückziehen.")
         }
         .confirmationDialog("Link zurückziehen?", isPresented: $askRevoke, titleVisibility: .visible) {
             Button("Link zurückziehen", role: .destructive) { Task { await revoke() } }
-            Button("Abbrechen", role: .cancel) {}
+            DialogCancel()
         } message: {
             Text("Alle, die den Kalender abonniert haben, sehen deine Trainings dann nicht mehr. Das gilt auch für dein eigenes Abo.")
         }

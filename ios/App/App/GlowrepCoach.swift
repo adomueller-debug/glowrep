@@ -1029,7 +1029,7 @@ enum CoachMath {
         var f: [CoachFactor] = []
         if n.manual {
             f.append(CoachFactor(name: "Dauer (geschätzt)", detail: "≈ \(hm(n.asleep)) von \(hm(need)) Bedarf · \(hm(n.span)) im Bett" + share("Dauer"), effect: eff(pts("Dauer"))))
-            f.append(CoachFactor(name: "Schlafmangel vor dieser Nacht", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
+            f.append(CoachFactor(name: "Schlafmangel aus den Nächten davor", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
             let qw = CoachManual.qualityWords[max(0, min(4, n.quality - 1))], ww = CoachManual.wakeWords[max(0, min(2, n.wakeAnswer))]
             f.append(CoachFactor(name: "Wie die Nacht war", detail: "„\(qw)“, wach: \(ww) (deine Angabe)" + share("Erholsamkeit"), effect: eff(pts("Erholsamkeit"))))
             if let reg = pts("Regelmäßigkeit") {
@@ -1039,7 +1039,7 @@ enum CoachMath {
             return SleepResult(value: Int(score.rounded()), factors: pushed(f, parts), need: need, parts: parts.map { ($0.0, $0.2) }, debt: debt)
         }
         f.append(CoachFactor(name: "Dauer", detail: "\(hm(n.asleep)) von \(hm(need)) Bedarf" + share("Dauer"), effect: eff(pts("Dauer"))))
-        f.append(CoachFactor(name: "Schlafmangel vor dieser Nacht", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
+        f.append(CoachFactor(name: "Schlafmangel aus den Nächten davor", detail: (debt < 15 ? "kein" : "\(hm(debt)) gewichtet") + share("Schlafmangel"), effect: eff(pts("Schlafmangel"))))
         f.append(CoachFactor(name: "Effizienz", detail: "\(Int((n.efficiency * 100).rounded())) % der Zeit im Bett geschlafen" + share("Effizienz"), effect: eff(pts("Effizienz"))))
         f.append(CoachFactor(name: "Wachphasen", detail: "\(Int(waso.rounded())) min wach" + (n.hasStages ? ", \(n.wakeups)-mal aufgewacht" : "") + share("Wachphasen"), effect: eff(pts("Wachphasen"))))
         if n.hasStages {
@@ -1056,7 +1056,7 @@ enum CoachMath {
     // Wie stark jeder Baustein den Schlafwert hebt oder senkt. Schwellen wie bei `effect` (ab 80 % hebt, unter 50 % senkt),
     // schwere Bausteine bekommen den längeren Balken.
     private static func pushed(_ f: [CoachFactor], _ parts: [(String, Double, Double)]) -> [CoachFactor] {
-        let part: [String: String] = ["Dauer": "Dauer", "Dauer (geschätzt)": "Dauer", "Schlafmangel vor dieser Nacht": "Schlafmangel",
+        let part: [String: String] = ["Dauer": "Dauer", "Dauer (geschätzt)": "Dauer", "Schlafmangel aus den Nächten davor": "Schlafmangel",
                                       "Effizienz": "Effizienz", "Wachphasen": "Wachphasen", "Tiefschlaf und REM": "Phasen",
                                       "Regelmäßigkeit": "Regelmäßigkeit", "Wie die Nacht war": "Erholsamkeit"]
         return f.map { x in
