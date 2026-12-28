@@ -297,7 +297,7 @@ enum NowEngine {
         if running {
             let m = max(1, Int(now.timeIntervalSince(train.started ?? now) / 60))
             return NowMoment(kind: .live, label: "Training läuft", lead: "\(title) läuft.",
-                             rest: "Seit \(m) \(m == 1 ? "Minute" : "Minuten"). Mach bei der nächsten Übung weiter.",
+                             rest: "Seit \(m) \(m == 1 ? "Minute" : "Minuten"). Mach da weiter, wo du warst.",
                              action: "Weiter trainieren", secondary: liveSecondary(ask, studioSaved: studioSaved, inStudio: inStudio))
         }
         // „Alltag anders?“ (GlowrepPhase.swift): solange sie läuft, keine Studio-Fragen und kein „wartet noch“

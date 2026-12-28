@@ -56,7 +56,7 @@ final class TrendsPageData: ObservableObject {
           var vol=function(a,b){return trSessions(a,b).reduce(function(x,y){return x+trSess(y[1]).vol;},0);},vw=[];
           for(var q3=3;q3>=0;q3--){var vm=addDays(monday(td),-7*q3);vw.push([vm,vol(vm,addDays(vm,6))]);}
           var bw=(S.profile.bw||[]).slice().sort(function(a,b){return a.d<b.d?-1:1;}),b0=null,b1=null;
-          bw.forEach(function(x){if(x.d<=from)b0=+x.kg;b1=+x.kg;});if(b0==null){var f=bw.find(function(x){return x.d>=from;});b0=f?+f.kg:null;}
+          bw.forEach(function(x){if(x.d<=from)b0=+x.kg;b1=+x.kg;});if(b0==null){var f=bw.find(function(x){return x.d>=from;}),st=num(S.profile.bwStart);b0=f?(st!=null?st:+f.kg):null;}
           return JSON.stringify({n:all.length,f0:all.length?Math.round((parseISO(td)-parseISO(all[0][1].date))/864e5):0,kr:kr,cp:cp,st:streak(),dn:dn,nd:nd,ws:ws,vw:vw,vb:vol(addDays(monday(td),-7),addDays(td,-7)),b0:b0,b1:b1,goal:bwGoalVal(),bw:bw.map(function(x){return [x.d,+x.kg];}),gn:gn});
         }catch(e){return '';}})(\(jsString(String(days))))
         """
@@ -369,7 +369,8 @@ struct TrendsPage: View {
 
     private var balanceText: String {
         guard balance.groups.contains(where: { $0.1 > 0 }) else { return "Sätze je Muskel und Woche" }
-        guard let low = balance.weakest(weeks: 30.0 / 7) else { return "Gut ausgeglichen" }
+        if balance.early { return "Nach der ersten Woche mehr" }
+        guard let low = balance.weakest(weeks: balance.weeks(30)) else { return "Gut ausgeglichen" }
         return "\(low) \(MuscleNoun.many(low) ? "kommen" : "kommt") etwas zu kurz"
     }
 

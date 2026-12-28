@@ -68,7 +68,7 @@ enum ScoreSay {
     }
 
     private static func strain(_ t: CoachToday?, day: String, planned: String?) -> (String, String) {
-        guard let t, let v = t.strain.value else { return ("Noch keine Belastung gemessen.", "celado braucht dafür Puls oder Schritte aus Apple Health.") }
+        guard let t, let v = t.strain.value else { return ("Noch keine Belastung gemessen.", "Dafür braucht celado Puls oder Schritte aus Apple Health. Deine Sätze zählen trotzdem für die Erholung der Muskeln.") }
         let now: Bool = isToday(day)
         let size: String = v >= 67 ? "harter" : v >= 34 ? "normaler" : "leichter"
         let fact: String = now ? "Bisher ein \(size) Tag." : "Das war ein \(size) Tag."

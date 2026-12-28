@@ -1022,7 +1022,7 @@ struct SetThread: View {
         }
         .padding(.top, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(doneN) von \(ticks) Sätzen erledigt" + (model.left > 0 ? ", noch etwa \(LiveWorkout.minutes(model.left))" : ""))
+        .accessibilityLabel("\(doneN) von \(ticks) Schritten erledigt" + (model.left > 0 ? ", noch etwa \(LiveWorkout.minutes(model.left))" : ""))
     }
 }
 

@@ -398,7 +398,7 @@ struct PhysioPaper: View {
             VStack(spacing: 0) {
                 line("Übung", "Dosis", "Gemacht", head: true)
                 ForEach(Array(data.reha.prefix(rows))) { r in
-                    line(r.name, r.dose, data.trainings > 0 ? "in \(r.done) von \(data.trainings) Trainings" : "noch nicht")
+                    line(r.name, r.dose, data.trainings > 0 ? "in \(r.done) von \(data.trainings) \(data.trainings == 1 ? "Training" : "Trainings")" : "noch nicht")
                 }
             }
         }

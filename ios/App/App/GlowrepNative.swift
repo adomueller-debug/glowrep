@@ -383,6 +383,7 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     private(set) var current = ""
     @Published private(set) var loaded = false
     @Published var full = false        // Figur im Vollbild (eigenes Fenster statt CSS im kleinen Rahmen)
+    private(set) var fullLevel = 0     // Ebene, aus der das Vollbild geöffnet wurde: nur sie zeigt es
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -494,7 +495,11 @@ final class GlowrepStage: NSObject, WKNavigationDelegate, WKScriptMessageHandler
 
     // Vollbild-Knopf in der Figur
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if (message.body as? String) == "full" { DispatchQueue.main.async { self.full.toggle() } }
+        if (message.body as? String) == "full" { DispatchQueue.main.async {
+            // Unter einem Blatt liegt noch die Figur der laufenden Übung, die öffnete ihr Vollbild mit (KI-Tester 2026-12-28)
+            if !self.full { self.fullLevel = self.owner?.level ?? 0 }
+            self.full.toggle()
+        } }
     }
 }
 
@@ -514,7 +519,7 @@ struct ExerciseStage: View {
                     }
                 }
             }
-            .fullScreenCover(isPresented: $stage.full) {
+            .fullScreenCover(isPresented: Binding(get: { stage.full && stage.fullLevel == level }, set: { if !$0 { stage.full = false } })) {
                 GeometryReader { geo in
                     // „Schließen“ links oben wie in den Blättern: rechts stehen die Muskelbilder
                     ZStack(alignment: .topLeading) {

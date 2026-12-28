@@ -458,11 +458,12 @@ struct TrainingTrendDetail: View {
             }
             .font(.body.weight(.semibold)).foregroundStyle(Glow.ink).buttonStyle(.plain)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 10) {
-                ForEach(Array(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].enumerated()), id: \.offset) { _, w in
+                // Jede Zelle braucht im Raster ihre eigene id: Kopf, Lücken und Tage zählten alle ab 0 oder 1, darum fehlten die Tage 1 bis 6 (KI-Tester 2026-12-28)
+                ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], id: \.self) { w in
                     Text(w).font(.caption).foregroundStyle(Glow.sub).fixedSize()
                 }
-                ForEach(0..<lead, id: \.self) { i in Color.clear.frame(height: 1).id("leer\(i)") }
-                ForEach(1...count, id: \.self) { d in dot(m.id + String(format: "-%02d", d), d) }
+                ForEach((0..<lead).map { "leer\($0)" }, id: \.self) { _ in Color.clear.frame(height: 1) }
+                ForEach((1...count).map { m.id + String(format: "-%02d", $0) }, id: \.self) { day in dot(day, Int(day.suffix(2)) ?? 0) }
             }
         }
         .modifier(TileBack())
@@ -1020,8 +1021,19 @@ final class BalanceData: ObservableObject {
     @Published var groups: [(String, Double)] = []
     @Published var prev: [String: Double] = [:]
     @Published var loaded = false
+    @Published var since: Double = 0     // Tage seit dem ersten Training
+
+    // Wochen, durch die geteilt wird: höchstens der Zeitraum, nie Zeit vor dem ersten Training (KI-Tester 2026-12-28)
+    func weeks(_ days: Int) -> Double {
+        let span: Double = days == 7 ? 7 : days == 30 ? 30 : 91
+        return max(7, min(span, since)) / 7
+    }
+    // Unter einer Woche sagt „zu kurz“ noch nichts
+    var early: Bool { since < 7 }
 
     func load(_ engine: GlowrepEngine, period: String) async {
+        let first = "(function(){var l=sessionsSorted().filter(function(x){return trSess(x[1]).sets>0;}).map(function(x){return x[1].date;}).sort();return l.length?Math.round((parseISO(today())-parseISO(l[0]))/864e5)+1:0;})()"
+        since = (await engine.json(first) as? NSNumber)?.doubleValue ?? 0
         let js = """
         (function(p){try{return JSON.stringify(radarData(p,'s').map(function(a){return [a.label,a.v];}));}catch(e){return '';}})(\(jsString(period)))
         """
@@ -1049,7 +1061,7 @@ struct MuscleBalanceDetail: View {
     @StateObject private var data = BalanceData()
     @State private var days = 30
 
-    private var weeks: Double { days == 7 ? 1 : days == 30 ? 30.0 / 7 : 13 }
+    private var weeks: Double { data.weeks(days) }
 
     var body: some View {
         let perWeek: [(String, Double)] = data.groups.map { ($0.0, $0.1 / weeks) }
@@ -1084,6 +1096,7 @@ struct MuscleBalanceDetail: View {
 
     private func say(_ p: [(String, Double)]) -> (String, String) {
         guard p.contains(where: { $0.1 > 0 }) else { return ("Noch keine Sätze.", "Nach dem ersten Training siehst du, was zu kurz kommt.") }
+        if data.early { return ("Deine erste Woche läuft.", "Nach sieben Tagen siehst du, was zu kurz kommt.") }
         let low = p.filter { $0.1 < 10 }.sorted { $0.1 < $1.1 }
         if low.count == p.count { return ("Da geht überall noch mehr.", "Ab 10 Sätzen pro Woche wachsen Muskeln am besten.") }
         if let l = low.first {
@@ -1095,6 +1108,10 @@ struct MuscleBalanceDetail: View {
     }
 
     private func tip(_ p: [(String, Double)]) -> String? {
+        if data.early { return nil }
+        // Dieselbe Gruppe wie im Satz oben: ganz ohne Sätze hilft nur eine neue Übung
+        let none: [String] = p.filter { $0.1 <= 0 }.map(\.0)
+        if !none.isEmpty, none.count < p.count { return "Nimm für \(MuscleRecoveryData.list(Array(none.prefix(2)))) eine Übung in deinen Plan auf." }
         let low = p.filter { $0.1 < 10 && $0.1 > 0 }.sorted { $0.1 < $1.1 }.map(\.0)
         guard !low.isEmpty, low.count < p.count else { return nil }
         return "Häng bei \(MuscleRecoveryData.list(Array(low.prefix(2)))) an zwei Übungen je einen Satz an. Das kostet etwa fünf Minuten."

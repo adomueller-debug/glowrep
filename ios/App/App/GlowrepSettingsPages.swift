@@ -894,7 +894,7 @@ struct ProfileEditor: View {
         let expr = """
         (function(){var P=S.profile.plan||{},q=function(k){var x=GA_Q.find(function(g){return g.k===k;});return x?x.o:[];},td=today(),
           acc=window.GB_ACCOUNT?((GB_ACCOUNT().match(/<b[^>]*>([^<]*)<\\/b>/)||[])[1]||''):'',ss=trSessions('2000-01-01',td),f=ss.length?ss[0][1].date:'';
-          return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:S.profile.quick?'':String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
+          return {bw:num(bwNow()),goalW:num(bwGoalVal()),goal:P.goal||'',span:P.span||'',rate:P.rate||'',exp:S.profile.quick&&!S.profile.quick.xp?'':String(S.profile.exp||P.exp||''),focus:S.profile.focus||'',
             email:acc,n:ss.length,wks:f?Math.floor((parseISO(td)-parseISO(f))/6048e5):0,st:streak(),
             per:[7,6,5,4,3,2,1,0].map(function(i){return weekCount(addDays(monday(td),-7*i));}),
             opts:{goal:q('goal'),span:q('span'),rate:q('rate'),exp:LVL.map(function(x){return [x[0],x[1]];}),focus:FOCUS.map(function(x){return [x[0],x[1]];})}};})()
