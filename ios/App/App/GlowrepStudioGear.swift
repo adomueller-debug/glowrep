@@ -15,16 +15,31 @@ struct GearRow: Identifiable, Equatable {
     }
 }
 
-struct StudioGearPage: View {
+// Sagt dem Rechenkern, welches Studio gerade zählt (jedes hat seine eigene Geräteliste)
+struct StudioHere: ViewModifier {
     @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var studio = NowStudio.shared
+    func body(content: Content) -> some View {
+        content.task(id: "\(engine.ready)|\(studio.activeID)") {
+            if engine.ready { engine.js("GW_STUDIO.at(\(jsString(studio.activeID)))") }
+        }
+    }
+}
+
+struct StudioGearPage: View {
+    var studio: SavedStudio?
+    @EnvironmentObject var engine: GlowrepEngine
+    @ObservedObject private var places = NowStudio.shared
+    @State private var rev = 0
     @State private var eq: [GearRow] = []
     @State private var mach: [GearRow] = []
     @State private var miss: [String] = []
     @State private var loaded = false
+    @State private var swapping = false
 
     private var off: Int { (eq + mach).filter { !$0.on }.count }
     private var say: (String, String) {
-        if !miss.isEmpty { return ("In deinem Plan \(miss.count == 1 ? "steht eine Übung" : "stehen \(CountWord.of(miss.count)) Übungen") ohne Gerät.", "Tausche sie beim nächsten Training, celado zeigt dir passende.") }
+        if !miss.isEmpty { return ("In deinem Plan \(miss.count == 1 ? "steht eine Übung" : "stehen \(CountWord.of(miss.count)) Übungen") ohne Gerät.", "Unten schlägt celado ähnliche mit deinen Geräten vor.") }
         return off == 0 ? ("Was gibt es in deinem Studio?", "Schalte aus, was fehlt. celado schlägt es dann nicht mehr vor.")
             : ("\(CountWord.of(off, start: true)) \(off == 1 ? "Gerät fehlt" : "Geräte fehlen").", "celado schlägt nur vor, was es bei dir gibt.")
     }
@@ -33,7 +48,7 @@ struct StudioGearPage: View {
         SettingsPage {
             if loaded {
                 PageSay(fact: say.0, meaning: say.1)
-                if !miss.isEmpty { NoteTile(title: "Ohne Gerät im Plan", text: miss.joined(separator: ", ")) }
+                if !miss.isEmpty || swapping { PlanSwapCard(expr: "GW_PAINPLAN.gear(\(jsString(id)))", gear: true, rev: rev) }
                 RowCard(eq) { g in toggle(g) }
                 HomeSectionTitle(text: "Maschinen").padding(.top, 8)
                 RowCard(mach) { g in
@@ -47,19 +62,25 @@ struct StudioGearPage: View {
             }
         }
         .task { await load() }
+        // Im Plan getauscht: Der Satz oben zählt neu, die Karte bleibt für „Zurück“ stehen
+        .onChange(of: engine.dataRev) { _, _ in Task { swapping = true; await load() } }
     }
+
+    private var id: String { studio?.id ?? "" }
+    private var only: Bool { studio == nil || places.studios.count < 2 }
 
     private func toggle(_ g: GearRow) -> some View {
         SwitchRow(title: g.name, on: Binding(get: { g.on }, set: { v in Task { await set(g, v) } }))
     }
 
     private func set(_ g: GearRow, _ on: Bool) async {
-        _ = await engine.json("GW_STUDIO.set(\(jsString(g.id)),\(on))")
+        _ = await engine.json("GW_STUDIO.set(\(jsString(g.id)),\(on),\(jsString(id)),\(only))")
         await load()
+        rev += 1
     }
 
     private func load() async {
-        guard let o = await engine.json("GW_STUDIO.list()") as? [String: Any] else { return }
+        guard let o = await engine.json("GW_STUDIO.list(\(jsString(id)))") as? [String: Any] else { return }
         eq = (o["eq"] as? [[String: Any]] ?? []).map(GearRow.init)
         mach = (o["mach"] as? [[String: Any]] ?? []).map(GearRow.init)
         withAnimation(GlowMotion.swap) { miss = o["miss"] as? [String] ?? []; loaded = true }

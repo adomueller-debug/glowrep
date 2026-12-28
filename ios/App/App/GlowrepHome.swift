@@ -234,6 +234,7 @@ struct HomeScreen: View {
             }
             .modifier(SportPages())
             .modifier(HomeTrendPages())
+            .modifier(StudioHere())
             .environment(\.openCoach, wide ? { (k: CoachKind) in wideKind = k; wideDay = nil } : nil)
             .sheet(isPresented: $calendar) {
                 HealthCalendar(kind: CoachKind(rawValue: calKind) ?? .recovery, selected: HealthDay.today) { k, d in

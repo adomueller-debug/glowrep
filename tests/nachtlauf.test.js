@@ -94,5 +94,23 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     });
     assert.deepStrictEqual(r, { bad: [], plan: true, da: true, back: 'hacksquat' });
   });
+  await check('Gewicht ändern und löschen: Startgewicht zieht mit, die Waage bringt Gelöschtes nicht zurück', async p => {
+    const r = await p.evaluate(() => {
+      S.profile.bw = [{ d: '2026-12-01', kg: 800 / 10 }, { d: '2026-12-10', kg: 79 }, { d: '2026-12-20', kg: 78, src: 'health', t: 5 }]; S.profile.bwStart = 80; const o = [];
+      GW_BW.set('2026-12-01', '2026-12-02', 82); o.push(S.profile.bwStart, S.profile.bw.map(x => x.d + ':' + x.kg).sort().join());
+      GW_BW.del('2026-12-20'); o.push(bwNow(), GW_BW.hidden({ d: '2026-12-20', t: 5 }), GW_BW.hidden({ d: '2026-12-20', t: Date.now() + 1000 }), GW_BW.hidden({ d: '2026-12-10', t: 5 }));
+      GW_BW.del('2026-12-02'); o.push(S.profile.bwStart, GW_BW.set('2026-12-10', '2026-12-10', 500), S.profile.bw.length); return o;
+    });
+    assert.deepStrictEqual(r, [82, '2026-12-02:82,2026-12-10:79,2026-12-20:78', 79, true, false, false, 79, false, 1]);
+  });
+  await check('Geräte: jedes Studio hat seine Liste, fehlt ein Gerät, schlägt celado für den Plan etwas mit vorhandenem Gerät vor', async p => {
+    const r = await p.evaluate(() => {
+      const ex = Object.values(DAYS).flatMap(d => d.items).map(i => i.ex).find(x => eqOf(x) === 'Maschine'); GW_STUDIO.set('ex:' + ex, false, 'a'); const L = GW_PAINPLAN.gear('a'), t = L.items[0];
+      GW_STUDIO.at('a'); const inA = studioHas(ex); GW_STUDIO.at('b'); const inB = studioHas(ex), none = GW_PAINPLAN.gear('b').hit;
+      GW_PAINPLAN.swap(t.ex, t.alt); const weg = GW_STUDIO.list('a').miss.length; GW_STUDIO.set('ex:' + ex, true, 'a', true);
+      return { hit: L.hit, von: t.ex === ex, da: studioHas(t.alt, 'a'), inA, inB, none, weg, at: S.profile.noEqAt || null, all: S.profile.noEq || null };
+    });
+    assert.deepStrictEqual(r, { hit: 1, von: true, da: true, inA: false, inB: true, none: 0, weg: 0, at: null, all: null });
+  });
   await b.close(); process.exit(fail ? 1 : 0);
 })();

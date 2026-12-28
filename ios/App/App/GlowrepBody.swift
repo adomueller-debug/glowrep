@@ -158,7 +158,10 @@ struct VitalsTrendPage: View {
 struct WeightEntrySheet: View {
     var start: Double?
     var weights: [(Date, Double)] = []
+    var edit: (Date, Double)? = nil          // vorhandene Messung ändern
+    var onDelete: (() -> Void)? = nil
     var onSave: (String, Double) -> Void
+    @State private var askDelete = false
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date()
     @State private var text = ""
@@ -189,25 +192,34 @@ struct WeightEntrySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
-                    PageSay(fact: "Was zeigt die Waage?", meaning: lastText)
+                    if let e = edit { PageSay(fact: "Messung ändern", meaning: "Bisher \(ProfileEditor.fmt(e.1))\u{00A0}kg am \(e.0.formatted(.dateTime.day().month(.wide))).") }
+                    else { PageSay(fact: "Was zeigt die Waage?", meaning: lastText) }
                     scale
                     // Grauer Knopf nie ohne Grund (KI-Tester 2026-12-24)
                     if value == nil, !text.trimmingCharacters(in: .whitespaces).isEmpty {
                         SmallPrint("Bitte ein Gewicht zwischen 30 und 250 kg eingeben, zum Beispiel 72,5.")
                     }
-                    if let last = weights.last, let v = value, weights.count >= 2 {
+                    if edit == nil, let last = weights.last, let v = value, weights.count >= 2 {
                         ValueTile(value: TrendFmt.signed(v - last.1, TrendFmt.num(abs(v - last.1))), unit: "kg", label: "seit \(GlowrepShared.day(last.0) == HealthDay.today ? "heute früh" : TrendFmt.date(GlowrepShared.day(last.0), "EEEE, d. MMMM"))") {
                             MiniLine(values: weights.suffix(10).map(\.1) + [v]).frame(height: 56)
                         }
                     }
-                    RowCard(BodyMeasure.allCases) { m in field(m) }
+                    if edit == nil { RowCard(BodyMeasure.allCases) { m in field(m) } }
                     if let b = badMeasure { SmallPrint("\(b.title): bitte einen Wert zwischen \(Int(b.range.lowerBound)) und \(Int(b.range.upperBound)) eingeben.") }
                     HStack(spacing: 13) {
                         Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(Glow.sub).frame(width: 24).accessibilityHidden(true)
                         DatePicker("Datum", selection: $date, in: ...Date(), displayedComponents: .date).font(.body.weight(.semibold))
                     }
                     .modifier(TileBack())
-                    SmallPrint("Mit deiner Freigabe steht das Gewicht auch in Apple Health. Gibt es für den Tag schon einen Wert, wird er ersetzt. Körperfett, Muskeln und Umfänge bleiben auf diesem iPhone.")
+                    if edit != nil {
+                        Button("Messung löschen", role: .destructive) { askDelete = true }.buttonStyle(PlainLinkStyle())
+                            .frame(maxWidth: .infinity)
+                            .confirmationDialog("Diese Messung löschen?", isPresented: $askDelete, titleVisibility: .visible) {
+                                Button("Löschen", role: .destructive) { onDelete?(); dismiss() }
+                                Button("Abbrechen", role: .cancel) {}
+                            } message: { Text("Kam sie von einer Waage, bleibt sie in Apple Health stehen, celado zeigt sie aber nicht mehr.") }
+                    }
+                    SmallPrint(edit != nil ? "Gibt es für den Tag schon einen Wert, wird er ersetzt." : "Mit deiner Freigabe steht das Gewicht auch in Apple Health. Gibt es für den Tag schon einen Wert, wird er ersetzt. Körperfett, Muskeln und Umfänge bleiben auf diesem iPhone.")
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
@@ -223,6 +235,7 @@ struct WeightEntrySheet: View {
             }
             .onAppear {
                 guard text.isEmpty else { return }
+                if let e = edit { date = e.0; text = ProfileEditor.fmt(e.1); return }
                 initial = (weights.last?.1 ?? start).map(ProfileEditor.fmt) ?? ""
                 text = initial
             }
@@ -275,7 +288,7 @@ struct WeightEntrySheet: View {
         let d: String = Self.day(date)
         for m in BodyMeasure.allCases { if let x = ProfileEditor.num(more[m] ?? "") { BodyStore.shared.set(m, d, x) } }
         // Nur Umfänge eingetragen und das Gewicht nicht angefasst: keine neue Gewichtsmessung
-        if text != initial || !hasMore { onSave(d, v) }
+        if edit != nil || text != initial || !hasMore { onSave(d, v) }
         dismiss()
     }
 }

@@ -97,6 +97,12 @@ final class GlowrepHealth {
         return true
     }
 
+    // Von celado eingetragenes Gewicht eines Tages auch in Health löschen. Werte einer Waage gehören anderen Apps und bleiben dort
+    func deleteWeight(day: String) async {
+        guard available, let old = try? await samples(bodyMass, externalID: "glowrep-bw-\(day)"), !old.isEmpty else { return }
+        try? await store.delete(old)
+    }
+
     // Gewichte der letzten Tage aus anderen Quellen (Waage, andere Apps), je Tag der letzte Wert
     func readWeights(days: Int) async throws -> [[String: Any]] {
         guard available else { return [] }
@@ -169,7 +175,7 @@ extension GlowrepHealth {
               let data = safeJSONData(got), let list = String(data: data, encoding: .utf8) else { return 0 }
         let js = """
         (function(){if(!S.syncSettled||!S.profile)return 0;var got=\(list),bw=(S.profile.bw||[]).slice(),ch=0,t=today();
-          got.forEach(function(x){if(!x||!x.d||!(x.kg>0)||x.d>t)return;var kg=Math.round(x.kg*10)/10,i=-1;
+          got.forEach(function(x){if(!x||!x.d||!(x.kg>0)||x.d>t||GW_BW.hidden(x))return;var kg=Math.round(x.kg*10)/10,i=-1;
             bw.forEach(function(e,j){if(e&&e.d===x.d)i=j;});
             if(i<0){bw.push({d:x.d,kg:kg,src:'health',t:x.t});ch++;return;}
             var e=bw[i];if(e.src==='health'){if(Math.abs(e.kg-kg)>=0.05||e.t!==x.t){bw[i]={d:x.d,kg:kg,src:'health',t:x.t};ch++;}return;}
@@ -187,6 +193,30 @@ extension GlowrepHealth {
         let kg = (kilograms * 10).rounded() / 10
         engine.saveProfile("var _t=Date.now();S.profile.bw=(S.profile.bw||[]).filter(function(x){return x&&x.d!=='\(day)';}).concat([{d:'\(day)',kg:\(kg),t:_t}]);if(S.profile.bwStart==null)S.profile.bwStart=bwNow()")
         engine.say("\(ProfileEditor.fmt(kg))\u{00A0}kg gespeichert")
+        saveInHealth(day: day, kilograms: kg)
+    }
+
+    // Eine Messung ändern (auch auf einen anderen Tag) oder löschen
+    @MainActor
+    func changeWeight(_ engine: GlowrepEngine, old: String, day: String, kilograms: Double) async {
+        let kg = (kilograms * 10).rounded() / 10
+        guard await engine.json("GW_BW.set(\(jsString(old)),\(jsString(day)),\(kg))") as? Bool == true else { return }
+        engine.dataRev += 1
+        engine.say("\(ProfileEditor.fmt(kg))\u{00A0}kg gespeichert")
+        if old != day { await deleteWeight(day: old) }
+        saveInHealth(day: day, kilograms: kg)
+    }
+
+    @MainActor
+    func removeWeight(_ engine: GlowrepEngine, day: String) async {
+        guard await engine.json("GW_BW.del(\(jsString(day)))") as? Bool == true else { return }
+        engine.dataRev += 1
+        engine.say("Messung gelöscht")
+        await deleteWeight(day: day)
+    }
+
+    @MainActor
+    private func saveInHealth(day: String, kilograms kg: Double) {
         guard available else { return }
         // Nicht auf Health warten: Bleibt die Freigabe offen, hätte die Seite den neuen Wert erst nach einem Neustart gezeigt
         Task {

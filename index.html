@@ -2597,12 +2597,24 @@ function painResolve(text, ai) {
 window.GW_PAINPLAN = {
   _old: {},
   list(keys) {
-    keys = (keys || []).filter(k => PAIN_MUS[k] && REHA[k]); const by = {}, out = [], taken = {};
+    keys = (keys || []).filter(k => PAIN_MUS[k] && REHA[k]);
+    return this._list(ex => painHits(ex, keys), (ex, taken) => painSoft(ex, keys, taken));
+  },
+  // Dasselbe für Geräte, die es im Studio nicht gibt: die ähnlichste Übung mit einem vorhandenen Gerät
+  gear(id) {
+    const bk = S.profile.bk || {}, type = x => VT[x] || (TRACK[x] || {}).type || 'w', timed = x => ['iso', 'cardio', 'carry'].includes(type(x)) ? type(x) : 'w';
+    const knee = rehaOn() && rehaAreas().some(isKnee);
+    return this._list(ex => !studioHas(ex, id), (ex, taken) => Object.keys(EX).filter(x => TRACK[x] && x !== ex && x !== 'copen' && !taken.has(x) && !PREP_IDS.has(x) && !custOf(x) && timed(x) === timed(ex) &&
+      simScore(ex, x) >= 2 && studioHas(x, id) && !(bk.place && bk.place !== 'gym' && !bkOk(x, bk)) && !(knee && kneeHeavy(x)) && !swapHard(x))
+      .sort((a, b) => musLike(ex, b) - musLike(ex, a) || simScore(ex, b) - simScore(ex, a) || EX[a].n.localeCompare(EX[b].n, 'de'))[0] || null);
+  },
+  _list(hits, find) {
+    const by = {}, out = [], taken = {};
     const D = Object.keys(DAYS).filter(k => !isFree(k) && DAYS[k].items); D.forEach(k => { taken[k] = new Set(DAYS[k].items.map(x => x.ex)); DAYS[k].items.forEach(x => { if (EX[x.ex] && TRACK[x.ex]) (by[x.ex] = by[x.ex] || []).push(k); }); });
     let hit = 0;
     Object.keys(by).forEach(ex => {
-      if (!painHits(ex, keys)) return; hit++;
-      const days = [...new Set(by[ex])], alt = painSoft(ex, keys, new Set([].concat(...days.map(k => [...taken[k]])))); if (!alt) return;
+      if (!hits(ex)) return; hit++;
+      const days = [...new Set(by[ex])], alt = find(ex, new Set([].concat(...days.map(k => [...taken[k]])))); if (!alt) return;
       days.forEach(k => taken[k].add(alt));
       out.push({ ex, n: EX[ex].n, alt, altN: EX[alt].n, days: days.map(k => WD[DAYS[k].wd]).join(', ').replace(/, ([^,]*)$/, ' und $1') });
     });
@@ -3690,6 +3702,29 @@ function goalFrac(ex) {
   if (g <= base) return 1;
   return clamp((cur - base) / (g - base));
 }
+// Gewichtsmessungen ändern und löschen (KI-Tester 2026-12-28). Gelöschte Tage merkt sich nur das iPhone,
+// sonst käme die Messung aus Apple Health beim nächsten Abgleich zurück. Eine spätere Messung am selben Tag zählt wieder.
+window.GW_BW = {
+  _off() { try { return JSON.parse(localStorage.getItem('celado.bw.off') || '{}') || {}; } catch (e) { return {}; } },
+  _keep(o) { try { localStorage.setItem('celado.bw.off', JSON.stringify(o)); } catch (e) { } },
+  hidden(x) { const t = this._off()[x.d]; return !!t && !(x.t > t); },
+  del(d) {
+    const L = S.profile.bw || [], x = L.find(e => e && e.d === d); if (!x) return false;
+    this._keep(Object.assign(this._off(), { [d]: Date.now() }));
+    // War es die Messung, aus der das Startgewicht kam (Tippfehler am ersten Tag), rückt die nächste nach
+    const first = L.slice().sort((a, b) => a.d < b.d ? -1 : 1)[0]; S.profile.bw = L.filter(e => e !== x);
+    if (first === x && num(S.profile.bwStart) === num(x.kg)) { const n = S.profile.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1)[0]; if (n) S.profile.bwStart = n.kg; }
+    persist('profile'); return true;
+  },
+  set(old, d, kg) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !(kg >= 30 && kg <= 250)) return false;
+    const L = (S.profile.bw || []).slice().sort((a, b) => a.d < b.d ? -1 : 1), x = L.find(e => e.d === old), start = x && L[0] === x && num(S.profile.bwStart) === num(x.kg);
+    if (old && old !== d) this._keep(Object.assign(this._off(), { [old]: Date.now() }));
+    S.profile.bw = L.filter(e => e.d !== d && e.d !== old).concat([{ d, kg, t: Date.now() }]);
+    if (start || S.profile.bwStart == null) S.profile.bwStart = kg;
+    persist('profile'); return true;
+  }
+};
 function bwNow() { const b = (S.profile.bw || []).slice().sort((a, b) => a.d < b.d ? -1 : 1); return b.length ? b[b.length - 1].kg : null; }
 function bwGoalVal() { const g = num(S.profile.bwGoal); if (g != null) return g; return S.profile.plan ? bwGoalFrom(Object.assign({}, S.profile.plan, { bw: S.profile.bwStart })) : null; }
 function bwFrac() {
@@ -6637,7 +6672,7 @@ html.native-btns #shBotIn{visibility:hidden}
       const cut = PRV.cutH(S.profile), back = cut && !PRV.h.bw.length && S.profile.hkFrom ? clamp(Math.round((parseISO(today()) - parseISO(S.profile.hkFrom)) / 864e5) + 1, 60, 3650) : 60;
       const got = await hk('readWeights', { days: back }); let add = 0;
       const have = new Set((S.profile.bw || []).map(x => x.d));
-      (got || []).forEach(x => { if (x && x.d && x.kg && !have.has(x.d) && x.d <= today()) { S.profile.bw = (S.profile.bw || []).concat([{ d: x.d, kg: Math.round(x.kg * 10) / 10, src: 'health' }]); add++; } });
+      (got || []).forEach(x => { if (x && x.d && x.kg && !have.has(x.d) && x.d <= today() && !GW_BW.hidden(x)) { S.profile.bw = (S.profile.bw || []).concat([{ d: x.d, kg: Math.round(x.kg * 10) / 10, src: 'health' }]); add++; } });
       if (add) { if (S.profile.bwStart == null) { const at = S.profile.hkStart && S.profile.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1).find(x => x.d >= S.profile.hkStart); S.profile.bwStart = at ? at.kg : bwNow(); } webPersist('profile'); rerender(); }
       const own = (S.profile.bw || []).filter(x => x && x.src !== 'health' && x.d >= addDays(today(), -60));
       const sent = JSON.parse(lsGet('glowrep.health.bw') || '{}'), next = {};
@@ -7036,18 +7071,27 @@ const BK_PLACE = { gym: () => true, homedb: (g, e) => g === 'bw' || g === 'kb' |
 function bkGrp(id) { return BK_GRP[eqOf(id)] || 'other'; }
 // Was im Studio fehlt (Entwurf F11, „Geräte in deinem Studio“): „eq:Trap Bar“ für eine Geräteart, „ex:hacksquat“ für eine einzelne Maschine.
 // Nichts ausgeschaltet heißt alles da. Gilt für Vorschläge (Tauschen, Heute anders, neuer Plan), nicht für den vorhandenen Plan.
-function studioHas(id) { const L = S.profile.noEq; return !Array.isArray(L) || !L.length || !(L.includes('eq:' + eqOf(id)) || L.includes('ex:' + id)); }
+// Mehrere Studios (KI-Tester 2026-12-28): jedes hat seine eigene Liste (`noEqAt`), `noEq` gilt ohne Studio und solange für eines nichts geändert wurde.
+// Das iPhone meldet, welches Studio gerade zählt (GW_STUDIO.at): das, in dem du bist, sonst das zuletzt besuchte.
+let STUDIO_AT = '';
+function gearOff(id) { const at = S.profile.noEqAt || {}, k = id == null ? STUDIO_AT : id, L = k && Array.isArray(at[k]) ? at[k] : S.profile.noEq; return Array.isArray(L) ? L : []; }
+function studioHas(id, at) { const L = gearOff(at); return !L.length || !(L.includes('eq:' + eqOf(id)) || L.includes('ex:' + id)); }
 window.GW_STUDIO = {
-  list() {
-    const off = new Set(S.profile.noEq || []), row = (k, name) => ({ k, name, on: !off.has(k) }), ids = Object.keys(EX).filter(id => TRACK[id] && !PREP_IDS.has(id) && !custOf(id));
-    const eqs = ['Langhantel', 'Kurzhantel', 'Kettlebell', 'SZ-Stange', 'Trap Bar', 'Landmine', 'Multipresse', 'Kabel'].filter(e => ids.some(id => eqOf(id) === e));
+  at(id) { STUDIO_AT = String(id || ''); return true; },
+  list(id) {
+    const off = new Set(gearOff(id)), row = (k, name) => ({ k, name, on: !off.has(k) }), ids = Object.keys(EX).filter(x => TRACK[x] && !PREP_IDS.has(x) && !custOf(x));
+    const eqs = ['Langhantel', 'Kurzhantel', 'Kettlebell', 'SZ-Stange', 'Trap Bar', 'Landmine', 'Multipresse', 'Kabel'].filter(e => ids.some(x => eqOf(x) === e));
     return { eq: eqs.map(e => row('eq:' + e, e === 'Kabel' ? 'Kabelzug' : e)),
-      mach: ids.filter(id => eqOf(id) === 'Maschine').sort((a, b) => EX[a].n.localeCompare(EX[b].n, 'de')).map(id => Object.assign(row('ex:' + id, EX[id].n), { ex: id })),
-      miss: [...new Set(Object.values(DAYS).flatMap(d => d.items || []).map(it => it.ex))].filter(id => EX[id] && !studioHas(id)).map(id => EX[id].n) };
+      mach: ids.filter(x => eqOf(x) === 'Maschine').sort((a, b) => EX[a].n.localeCompare(EX[b].n, 'de')).map(x => Object.assign(row('ex:' + x, EX[x].n), { ex: x })),
+      miss: [...new Set(Object.values(DAYS).flatMap(d => d.items || []).map(it => it.ex))].filter(x => EX[x] && !studioHas(x, id)).map(x => EX[x].n) };
   },
-  set(k, on) {
-    if (!/^(eq|ex):/.test(k)) return false; const L = new Set(S.profile.noEq || []); if (on) L.delete(k); else L.add(k);
-    if (L.size) S.profile.noEq = [...L]; else delete S.profile.noEq; persist('profile'); return true;
+  // only: Es gibt nur dieses eine Studio (oder gar keins), dann gilt die Liste allgemein
+  set(k, on, id, only) {
+    if (!/^(eq|ex):/.test(k)) return false; const L = new Set(gearOff(id)); if (on) L.delete(k); else L.add(k);
+    const at = Object.assign({}, S.profile.noEqAt);
+    if (id && !only) at[id] = [...L]; else { if (id) delete at[id]; if (L.size) S.profile.noEq = [...L]; else delete S.profile.noEq; }
+    if (Object.keys(at).length) S.profile.noEqAt = at; else delete S.profile.noEqAt;
+    persist('profile'); return true;
   }
 };
 // Wo geht es nicht voran (Entwurf G9): gleiches bestes Gewicht über mindestens 3 Trainings und 3 Wochen, dazu ein Vorschlag für den Plan.

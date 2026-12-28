@@ -200,6 +200,16 @@ struct PainSheet: View {
 // Der Plan ändert sich erst mit dem Tipp auf „Tauschen“, „Zurück“ stellt die alte Übung wieder her. Rechnet GW_PAINPLAN in index.html.
 struct PainPlanCard: View {
     let keys: [String]
+    var body: some View {
+        PlanSwapCard(expr: "GW_PAINPLAN.list([\(keys.sorted().map { jsString($0) }.joined(separator: ","))])", gear: false)
+    }
+}
+
+// Vorschläge zum Tauschen im Plan: bei Beschwerden und für Geräte, die im Studio fehlen
+struct PlanSwapCard: View {
+    let expr: String
+    let gear: Bool
+    var rev = 0                 // zählt hoch, wenn neu gerechnet werden soll
     @EnvironmentObject var engine: GlowrepEngine
     @State private var rows: [Tip] = []
     @State private var hit = 0          // Übungen im Plan, die eine der Stellen belasten
@@ -210,20 +220,20 @@ struct PainPlanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
-            if plan {
-                HomeSectionTitle(text: "In deinem Trainingsplan")
+            if plan, !gear || hit > 0 {
+                HomeSectionTitle(text: gear ? "Ohne Gerät im Plan" : "In deinem Trainingsplan")
                 if !rows.isEmpty { RowCard(rows) { t in row(t) } }
                 SmallPrint(note)
             }
         }
-        .task(id: keys) { await load() }
+        .task(id: "\(rev)|\(expr)") { await load() }
     }
 
     private func row(_ t: Tip) -> some View {
         let on: Bool = done.contains(t.id)
         return HStack(spacing: 12) {
             ExercisePicture(ex: on ? t.alt : t.id)
-            LineRow(title: on ? t.altName : t.name, sub: on ? "Ersetzt: \(t.name)" : "Sanfter: \(t.altName)\n\(t.days)") {
+            LineRow(title: on ? t.altName : t.name, sub: on ? "Ersetzt: \(t.name)" : "\(gear ? "Ähnlich" : "Sanfter"): \(t.altName)\n\(t.days)") {
                 Button { on ? back(t) : swap(t) } label: {
                     Text(on ? "Zurück" : "Tauschen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize().tapTall()
                 }
@@ -234,6 +244,11 @@ struct PainPlanCard: View {
     }
 
     private var note: String {
+        if gear {
+            let open: Int = hit - rows.count
+            let more: String = open == 0 ? "" : open == 1 ? "Für eine Übung kenne ich nichts Ähnliches. " : "Für \(CountWord.of(open)) Übungen kenne ich nichts Ähnliches. "
+            return more + (rows.isEmpty ? "Tausche sie beim nächsten Training selbst." : "Dein Plan ändert sich erst, wenn du auf „Tauschen“ tippst.")
+        }
         if hit == 0 { return "Keine Übung in deinem Plan belastet das stark." }
         let rest: Int = hit - rows.count
         if rows.isEmpty { return hit == 1 ? "Eine Übung belastet das, eine sanftere kenne ich dafür nicht. Nimm weniger Gewicht oder lass sie aus." : "\(CountWord.of(hit, start: true)) Übungen belasten das, sanftere kenne ich dafür nicht. Nimm weniger Gewicht oder lass sie aus." }
@@ -243,8 +258,7 @@ struct PainPlanCard: View {
     }
 
     private func load() async {
-        let list: String = keys.sorted().map { jsString($0) }.joined(separator: ",")
-        guard let o = await engine.json("GW_PAINPLAN.list([\(list)])") as? [String: Any], !Task.isCancelled else { return }
+        guard let o = await engine.json(expr) as? [String: Any], !Task.isCancelled else { return }
         let items: [[String: Any]] = o["items"] as? [[String: Any]] ?? []
         rows = items.map { i in
             Tip(id: i["ex"] as? String ?? "", name: i["n"] as? String ?? "", alt: i["alt"] as? String ?? "", altName: i["altN"] as? String ?? "", days: i["days"] as? String ?? "")

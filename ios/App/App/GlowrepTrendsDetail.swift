@@ -1171,6 +1171,9 @@ struct GoalWeightDetail: View {
     @State private var days = 90
     @State private var addWeight = false     // Blatt „Messung eintragen“ (KI-Tester 2026-12-24: Seite bat ums Eintragen, hatte aber keinen Knopf)
     @State private var all = false
+    @State private var editing: WeighIn?
+
+    private struct WeighIn: Identifiable { let date: Date; let kg: Double; var id: Date { date } }
 
     private var now: Double? { data.weights.last?.1 }
     private var start: Double? { data.bwStart ?? data.weights.first?.1 }
@@ -1215,6 +1218,12 @@ struct GoalWeightDetail: View {
             }
             .presentationDetents([.large])
         }
+        .sheet(item: $editing) { w in
+            let day: String = WeightEntrySheet.day(w.date)
+            WeightEntrySheet(weights: data.weights, edit: (w.date, w.kg), onDelete: { Task { await GlowrepHealth.shared.removeWeight(engine, day: day) } }) { d, kg in
+                Task { await GlowrepHealth.shared.changeWeight(engine, old: day, day: d, kilograms: kg) }
+            }
+        }
         .trendPage("Ziel und Gewicht")
     }
 
@@ -1251,9 +1260,14 @@ struct GoalWeightDetail: View {
         return VStack(alignment: .leading, spacing: HomeTile.gap) {
             HomeSectionTitle(text: "Messungen")
             RowCard(data: Array(rows.prefix(all ? 60 : 3)), id: \.0) { m in
-                LineRow(title: HealthDay.label(GlowrepShared.day(m.0))) {
-                    Text("\(ProfileEditor.fmt(m.1))\u{00A0}kg").font(.body).monospacedDigit().fixedSize()
+                Button { editing = WeighIn(date: m.0, kg: m.1) } label: {
+                    LineRow(title: HealthDay.label(GlowrepShared.day(m.0)), chevron: true) {
+                        Text("\(ProfileEditor.fmt(m.1))\u{00A0}kg").font(.body).monospacedDigit().foregroundStyle(.primary).fixedSize()
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Ändern oder löschen")
             }
             if rows.count > 3 { Button(all ? "Weniger zeigen" : "Mehr zeigen") { withAnimation(GlowMotion.swap) { all.toggle() } }.buttonStyle(PlainLinkStyle()) }
         }

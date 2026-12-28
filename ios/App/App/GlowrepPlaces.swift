@@ -327,6 +327,12 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    // Das Studio, dessen Geräte gerade zählen: wo du bist, sonst das zuletzt besuchte
+    var activeID: String {
+        if inside, let here = studios.first(where: { $0.name == insideName }) { return here.id }
+        return studios.max { ($0.lastVisit, $0.since) < ($1.lastVisit, $1.since) }?.id ?? ""
+    }
+
     func rename(_ s: SavedStudio, _ name: String) {
         let n = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         guard !n.isEmpty, let i = studios.firstIndex(where: { $0.id == s.id }) else { return }
@@ -665,7 +671,14 @@ struct PlacesSettings: View {
             LineCard {
                 SwitchRow(title: "Fragen, wenn du ankommst", sub: "Home fragt im Studio, ob du trainierst", on: $studio.askOn)
                 RowLine()
-                PageRow(title: "Geräte in deinem Studio", sub: "Was es gibt und was fehlt", symbol: "dumbbell") { StudioGearPage() }
+                if studio.studios.count < 2 {
+                    PageRow(title: "Geräte in deinem Studio", sub: "Was es gibt und was fehlt", symbol: "dumbbell") { StudioGearPage(studio: studio.studios.first) }
+                } else {
+                    ForEach(studio.studios) { s in
+                        if s.id != studio.studios.first?.id { RowLine() }
+                        PageRow(title: "Geräte: \(s.name)", sub: "Was es gibt und was fehlt", symbol: "dumbbell") { StudioGearPage(studio: s) }
+                    }
+                }
                 RowLine()
                 if studio.auth == .authorizedAlways {
                     LineRow(title: "Beim Ankommen melden", sub: "Auch wenn celado geschlossen ist") { Text("An").foregroundStyle(Glow.sub) }
