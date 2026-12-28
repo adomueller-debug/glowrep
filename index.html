@@ -6296,7 +6296,7 @@ function nativeUIStart(post) {
     return { t: 'field', label: lab ? raw(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA', unit: inp.dataset.unit || '' };
   }
   function setsNode(s) {
-    const head = [...s.querySelectorAll('.sets-h span')].map(one).filter(Boolean).filter(x => x !== '#');
+    const head = [...s.querySelectorAll('.sets-h span')].map(x => x.textContent.trim()).filter(x => x && x !== '#');   // nicht innerText: das CSS macht daraus „KG“ und „WDH“
     const rows = [...s.querySelectorAll('.sswp')].map(w => {
       const set = w.querySelector('.set'), ok = set.querySelector('.ok');
       const ix = set.querySelector('.idx'); return { i: one(ix), wact: ix && ix.tagName === 'BUTTON' ? id(ix) : null, warm: !!(ix && has(ix, 'wu')), done: has(set, 'done'), ok: id(ok), del: w.querySelector('.sswp-del') ? id(w.querySelector('.sswp-del')) : null,

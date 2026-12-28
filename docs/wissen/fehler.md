@@ -50,6 +50,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Seite wächst nicht aus ihrer Kachel** (2026-12-27): `zoomTarget` braucht dieselbe Kennung und denselben Namensraum (`glowZoom`) als Quelle (`zoomSource`, `zoomTile`). Fehlt sie, meldet niemand etwas, iOS schiebt nur normal.
 - **Gezogenes Training sprang erst zurück** (2026-12-27): Das Loslassen setzte den Versatz auf null, die neue Woche kam erst nach der Rechnung. Versatz halten und zusammen mit den neuen Daten zurücksetzen.
 
+- **Zahl und Einheit getrennt, „KG“ statt „kg“** (2026-12-29): „6 h 11 / min“ im Home-Satz, „Ziel 70 / kg“ im Hinweis. `CoachMath.hm` und `FitHead`-Minuten haben feste Leerzeichen, Texte aus der Web-App laufen in `TextNode` durch `FactRules.glue`. Wer die Einheit abschneidet, sucht nach `\u{00A0}min`. Beschriftungen aus der Web-App mit `textContent` lesen, `innerText` liefert die Großbuchstaben aus dem CSS.
 - **Text mit „…“ oder zerrissen** (38, 116, 136, 138, 142, 143): „Schla/f“, „13. D…“, „erho…“. Breite rechnen, umbrechen lassen, `ViewThatFits`, Listenzeilen nicht stauchen.
 - **Letzter Knopf unter der Leiste** (125, 143, 185, 192, 198): Mit der System-`TabView` stimmt der sichere Bereich. Feste Abstände nur für schwebende Zusätze.
 - **Seite verschwommen und nicht bedienbar** (118): waagrechte `ScrollView` ohne feste Höhe. `.fixedSize(horizontal: false, vertical: true)`.

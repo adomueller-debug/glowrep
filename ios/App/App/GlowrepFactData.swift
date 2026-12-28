@@ -99,7 +99,7 @@ enum FactRules {
 
     // Einheit und Zahl nicht trennen
     static func glue(_ s: String) -> String {
-        s.replacingOccurrences(of: #"(\d) (?=(kg|g|°C|%|Uhr|Stunden?|Minuten?|Tage|Studien|Schritte|Wochen)\b|%)"#, with: "$1\u{00A0}", options: .regularExpression)
+        s.replacingOccurrences(of: #"(\d) (?=(kg|g|h|min|Wdh|°C|%|Uhr|Stunden?|Minuten?|Tage|Studien|Schritte|Wochen)\b|%)"#, with: "$1\u{00A0}", options: .regularExpression)
     }
 
     // „Für dich heute“ aus eigenen Werten. nil: nichts Passendes da, dann steht der allgemeine Tipp

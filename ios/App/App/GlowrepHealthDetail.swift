@@ -336,25 +336,6 @@ struct MetricStats {
         case .none: return "Keine Daten"
         }
     }
-
-    // Grün nur im Normalbereich, Orange nur auf der ungünstigen Seite, sonst Grau
-    func color(_ m: HealthMetric) -> Color {
-        switch status {
-        case .normal: return .green
-        case .high: return m.better > 0 ? .green : .orange
-        case .low: return m.better < 0 ? .green : .orange
-        default: return Glow.sub
-        }
-    }
-
-    var symbol: String {
-        switch status {
-        case .normal: return "checkmark.circle.fill"
-        case .high: return "arrow.up.circle.fill"
-        case .low: return "arrow.down.circle.fill"
-        default: return "circle.dashed"
-        }
-    }
 }
 
 // MARK: - Trend-Kacheln
@@ -844,7 +825,7 @@ struct SleepPlanCard: View {
                     cols {
                         column("Ins Bett", CoachMath.clock(t.bed), .leading)
                         if !tall { Spacer(minLength: 0) }
-                        column("Schlaf", CoachMath.hm(need.total).replacingOccurrences(of: " min", with: ""), tall ? .leading : .center)
+                        column("Schlaf", CoachMath.hm(need.total).replacingOccurrences(of: "\u{00A0}min", with: ""), tall ? .leading : .center)
                         if !tall { Spacer(minLength: 0) }
                         column("Aufstehen", CoachMath.clock(t.wake), tall ? .leading : .trailing)
                     }

@@ -909,7 +909,7 @@ struct LiveWorkout: View {
 
     static func minutes(_ sec: Double) -> String {
         let m = max(1, Int((sec / 60).rounded()))
-        return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+        return m >= 60 ? "\(m / 60)\u{00A0}h \(m % 60)\u{00A0}min" : "\(m)\u{00A0}min"
     }
 
     // 8:12 min oder 1:02 h
@@ -1515,14 +1515,8 @@ struct SetKind {
     static func code(for label: String) -> String {
         switch label { case "AW": return "w"; case "D": return "d"; case "V": return "f"; default: return "" }
     }
-    static func color(_ label: String, done: Bool) -> Color {
-        switch label {
-        case "AW": return .orange
-        case "D": return .purple
-        case "V": return .red
-        default: return done ? Glow.ink : .secondary
-        }
-    }
+    // Die Art sagt das Kürzel, Farbe heißt nur „erledigt“ (kein Orange, Lila, Rot)
+    static func color(done: Bool) -> Color { done ? Glow.ink : Glow.sub }
 }
 
 struct SetKindTile: View {
@@ -1530,11 +1524,11 @@ struct SetKindTile: View {
     let done: Bool
     var side: CGFloat = 30
     var body: some View {
-        let c = SetKind.color(label, done: done)
+        let c = SetKind.color(done: done)
         Text(label).font(.subheadline.weight(.bold)).monospacedDigit().minimumScaleFactor(0.7)
             .frame(width: side, height: side)
             .foregroundStyle(c)
-            .background((c == .secondary ? Color.gray : c).opacity(0.14), in: RoundedRectangle(cornerRadius: side * 0.28, style: .continuous))
+            .background(c.opacity(0.14), in: RoundedRectangle(cornerRadius: side * 0.28, style: .continuous))
             .contentShape(Rectangle())
     }
 }
