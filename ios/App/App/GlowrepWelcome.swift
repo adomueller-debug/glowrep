@@ -34,11 +34,11 @@ struct WelcomeScreen: View {
         let submit: UINode? = gate.node("submit")
         let msg: String = gate.str("msg") ?? ""
         return VStack(spacing: 0) {
-            Text("Alles, was dich fit macht, an\u{00A0}einem\u{00A0}Ort.")
+            Text("Dein Plan richtet sich nach\u{00A0}dir.")
                 .scaledFont(size: low ? 25 : 28, weight: .semibold).tracking(-0.6)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("Vier Fragen, dann steht dein Plan.")
+            Text("Vier Fragen, dann geht es los.")
                 .font(.callout).foregroundStyle(Glow.sub)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, low ? 5 : 8)
