@@ -177,7 +177,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **„Abbrechen“ fehlte in Rückfragen:** iOS 26 zeigt Knöpfe mit `role: .cancel` in `confirmationDialog` nicht. `DialogCancel()` benutzen.
 - **Segment-Auswahl wächst nicht mit der Schrift:** `SegmentStyle()` nehmen, nie `.pickerStyle(.segmented)`.
 - **„Fertig“ über der Tastatur lag auf Knöpfen:** `KeyboardDone` hält jetzt selbst Platz frei.
-- **Sperrbildschirm-Anzeige schwarz (Absturz in `WidgetRenderer_Activities`):** vermutet wird `ProgressView(timerInterval:)` in der Live-Aktivität. Dort nur Text und Zeichen verwenden.
+- **Sperrbildschirm-Anzeige schwarz (Absturz in `WidgetRenderer_Activities`):** der Absturz kam wohl von `ProgressView(timerInterval:)`, die leere Anzeige danach vermutlich von `.fixedSize()` an einer laufenden Zeit (`Text(timerInterval:)`). Laufende Zeiten bekommen eine feste Breite, z. B. über eine unsichtbare Vorlage.
 - **Derselbe Schalter doppelt gespeichert (Schlafenszeit):** Mitteilung kam zweimal. Vor einem neuen Schalter nach einem vorhandenen Schlüssel suchen.
 - **Satz mit 0 Wiederholungen galt als geschafft**, Plus rundete aufs Raster statt vom Wert aus zu zählen.
 

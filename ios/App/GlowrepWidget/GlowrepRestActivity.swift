@@ -79,6 +79,7 @@ private func toneOf(_ s: GlowrepRestAttributes.ContentState) -> GlowTone {
 private struct RestCountdown: View {
     let state: GlowrepRestAttributes.ContentState
     let over: Bool
+    var align: TextAlignment = .trailing
     var body: some View {
         if over || state.end <= Date() {
             // Pause vorbei: zählt rot ins Minus weiter
@@ -89,7 +90,7 @@ private struct RestCountdown: View {
             .monospacedDigit()
             .foregroundStyle(.red)
         } else {
-            Text(timerInterval: Date()...max(Date(), state.end), countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
+            Text(timerInterval: Date()...max(Date(), state.end), countsDown: true).monospacedDigit().multilineTextAlignment(align)
         }
     }
 }
@@ -125,6 +126,10 @@ private struct RestLockView: View {
     let state: GlowrepRestAttributes.ContentState
     let day: String
     let over: Bool
+    private var template: String {
+        if over || state.end <= Date() { return "−00:00" }
+        return state.end.timeIntervalSinceNow < 600 ? "0:00" : "00:00"
+    }
     var body: some View {
         let tone = toneOf(state)
         VStack(alignment: .leading, spacing: 10) {
@@ -139,10 +144,12 @@ private struct RestLockView: View {
                 if let ws = state.workoutStart { TotalClock(start: ws) }
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                RestCountdown(state: state, over: over)
+                // Laufende Zeit nie mit fixedSize(): Sie meldet dann keine feste Breite, und der Rest der Anzeige verschwindet
+                // (schwarzer Sperrbildschirm in der Pause, KI-Tester 2026-12-28). Die Breite gibt eine unsichtbare Vorlage vor.
+                Text(template).monospacedDigit().lineLimit(1).hidden()
+                    .overlay(alignment: .leading) { RestCountdown(state: state, over: over, align: .leading).lineLimit(1).minimumScaleFactor(0.6) }
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .foregroundStyle(over ? Color.red : tone.color)
-                    .fixedSize()
                 Text(over ? "Pause vorbei" : "Pause").font(.subheadline.weight(.semibold))
                     .foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 Spacer(minLength: 0)
