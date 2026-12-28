@@ -2353,12 +2353,13 @@ private struct BandDay: Identifiable, Equatable {
 // Merkt, ob der Nutzer selbst wischt (iOS 18+: Scroll-Phase, iOS 17: Wisch-Geste)
 struct ScrollTouch: ViewModifier {
     let on: () -> Void
-    var rest: () -> Void = {}   // Band steht still (ab iOS 18)
+    var lift: () -> Void = {}   // Finger weg, das Band rollt noch aus
+    var rest: () -> Void = {}   // Band steht still (ab iOS 18, davor beim Loslassen)
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.onScrollPhaseChange { _, p in if p == .interacting { on() } else if p == .idle { rest() } }
+            content.onScrollPhaseChange { _, p in if p == .interacting { on() } else if p == .idle { rest() } else if p == .decelerating { lift() } }
         } else {
-            content.simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in on() })
+            content.simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in on() }.onEnded { _ in lift(); rest() })
         }
     }
 }
@@ -2378,6 +2379,7 @@ struct WeekView: View {
     // erscheint, Breite ändert sich) rastete es teils auf einen Nachbartag und wählte ihn: die beiden Leisten
     // wählten sich dann gegenseitig um, Fitness wurde leer/verschwommen und hing (KI-Tester 2026-12-14)
     @State private var touched = false
+    @State private var holding = false  // Finger auf dem Band
     @State private var moving = false   // Finger auf dem Band oder Schwung
 
     private let pillW: CGFloat = 46
@@ -2467,7 +2469,7 @@ struct WeekView: View {
         // frei mit Schwung, am Ende rastet genau ein Tag in der Mitte ein
         .scrollTargetBehavior(DaySnap(step: pillW + gap))
         .scrollPosition(id: $center, anchor: .center)
-        .modifier(ScrollTouch(on: { touched = true; moving = true }, rest: { moving = false; choose() }))
+        .modifier(ScrollTouch(on: { touched = true; holding = true; moving = true }, lift: { holding = false; choose() }, rest: { holding = false; moving = false; choose() }))
         .mask {
             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: arrowLeft ? 0.11 : 0), .init(color: .black, location: arrowLeft ? 0.2 : 0.12),
                                    .init(color: .black, location: arrowRight ? 0.8 : 0.88), .init(color: .clear, location: arrowRight ? 0.89 : 1), .init(color: .clear, location: 1)],
@@ -2488,16 +2490,16 @@ struct WeekView: View {
         }
     }
 
-    // Erst wenn das Band ruht, wird der Tag gewählt. Hielt man mitten im Wischen an, war die Berührung schon verbraucht:
-    // Der Rahmen stand dann auf einem anderen Tag als der Inhalt (KI-Tester 2026-12-28)
+    // Der Tag wird gewählt, sobald der Finger weg ist und die Mitte kurz gleich bleibt, auch wenn das Band noch ausrollt (sonst kam der
+    // Inhalt rund 3 Sekunden später). Die Berührung ist erst verbraucht, wenn es steht: sonst blieben Rahmen und Inhalt auf zwei Tagen (KI-Tester 2026-12-28)
     private func choose() {
         settle?.cancel()
         guard let c = center else { return }
         settle = Task {
             try? await Task.sleep(nanoseconds: 260_000_000)
-            guard !Task.isCancelled, !moving, center == c else { return }
+            guard !Task.isCancelled, !holding, center == c else { return }
             if c != selDay && touched { engine.js("window.GW_SELECT&&GW_SELECT(\(jsString(c)))") }
-            touched = false
+            if !moving { touched = false }
         }
     }
 

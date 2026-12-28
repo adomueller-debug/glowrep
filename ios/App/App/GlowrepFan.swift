@@ -400,7 +400,7 @@ struct FanForm: View {
         if Bundle.main.url(forResource: film, withExtension: "webp", subdirectory: "HomeDreh/start") != nil {
             FanSprite(name: film, fps: fps, still: still).frame(width: width, height: width * 0.9)
         } else {
-            Image(name).resizable().scaledToFit().frame(width: width * 0.85, height: width * 0.72)
+            Image(decorative: name).resizable().scaledToFit().frame(width: width * 0.85, height: width * 0.72)
                 .environment(\.colorScheme, light ? .dark : .light)
         }
     }

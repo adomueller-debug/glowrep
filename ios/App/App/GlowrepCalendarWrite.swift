@@ -198,6 +198,9 @@ struct CalendarWriteCard: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var writer = CalendarWriter.shared
     @State private var denied = false
+    @State private var shared = false      // es gibt einen Link
+    @State private var askLink = false
+    @State private var askRevoke = false
     @State private var busy = false
 
     private static let days: DateFormatter = {
@@ -232,6 +235,17 @@ struct CalendarWriteCard: View {
         vc.popoverPresentationController?.sourceView = top.view
         vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
         top.present(vc, animated: true)
+    }
+
+    private func readShared() async {
+        shared = await engine.json("!!((S.profile.cal||{}).token)") as? Bool ?? false
+    }
+
+    private func revoke() async {
+        let done = await engine.call("(async()=>({ok:await calRevoke()}))()")
+        let ok: Bool = done?["ok"] as? Bool ?? false
+        engine.receive(["type": "toast", "text": ok ? "Link zurückgezogen" : "Das hat gerade nicht geklappt. Prüf deine Verbindung."])
+        await readShared()
     }
 
     private var main: Binding<Bool> {
@@ -282,10 +296,27 @@ struct CalendarWriteCard: View {
             }
         }
         LineCard {
-            OpenRow(title: "Link für andere", sub: linked ? "Google Kalender oder Familie" : "Google oder Familie, mit Konto", symbol: "link") {
-                if linked { Task { await shareLink() } } else { account() }
+            OpenRow(title: "Link für andere", sub: linked ? "Zum Beispiel für die Familie" : "Braucht ein Konto", symbol: "link") {
+                if !linked { account() } else if shared { Task { await shareLink() } } else { askLink = true }
+            }
+            if linked, shared {
+                RowLine()
+                OpenRow(title: "Link zurückziehen", sub: "Der alte Link zeigt dann nichts mehr", symbol: "xmark.circle") { askRevoke = true }
             }
         }
+        .confirmationDialog("Link zu deinem Trainingskalender erstellen?", isPresented: $askLink, titleVisibility: .visible) {
+            Button("Link erstellen") { Task { await shareLink(); await readShared() } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Deine Trainingstage und Übungen liegen dafür auf dem Server von celado. Wer den Link hat, kann sie sehen. Du kannst ihn jederzeit zurückziehen.")
+        }
+        .confirmationDialog("Link zurückziehen?", isPresented: $askRevoke, titleVisibility: .visible) {
+            Button("Link zurückziehen", role: .destructive) { Task { await revoke() } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Alle, die den Kalender abonniert haben, sehen deine Trainings dann nicht mehr. Das gilt auch für dein eigenes Abo.")
+        }
+        .task(id: engine.dataRev) { await readShared() }
         SmallPrint("Änderungen am Plan erscheinen, sobald du celado öffnest. Reha und Krankheit stehen nie im Kalender.")
             .task(id: engine.dataRev) { await writer.load(engine) }
     }

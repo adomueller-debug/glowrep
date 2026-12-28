@@ -374,6 +374,7 @@ final class GlowrepCalendarCheck: ObservableObject {
 final class PlanImportTrigger: ObservableObject {
     static let shared = PlanImportTrigger()
     @Published var done = 0
+    var applied = false     // Plan übernommen: Die Vorlagenwahl darunter schließt sich auch
 }
 
 // Unten auf „Mein Trainingsplan“: zwei gleich große Glas-Kacheln, Icon über kurzem Wort (Jonas 2026-12-09, Entwurf A)
@@ -387,7 +388,7 @@ struct PlanActions: View {
             RowLine()
             OpenRow(title: "Plan importieren", symbol: "doc") { importing = true }
         }
-        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1 }) {
+        .sheet(isPresented: $importing, onDismiss: { PlanImportTrigger.shared.done += 1; PlanImportTrigger.shared.applied = false }) {
             PlanImportSheet().environmentObject(engine)
         }
     }
@@ -1102,7 +1103,7 @@ struct TrainingSheet: View {
         let n: Int = items.count
         return VStack(alignment: .leading, spacing: HomeTile.gap) {
             TileGrid {
-                PictureTile(title: c.title, sub: "Jeden \(CalendarSettings.dayName(c.wd))") { Image(c.picture).resizable().scaledToFit().padding(12) }
+                PictureTile(title: c.title, sub: "Jeden \(CalendarSettings.dayName(c.wd))") { Image(decorative: c.picture).resizable().scaledToFit().padding(12) }
                 ValueTile(value: "\(sets)", unit: sets == 1 ? "Satz" : "Sätze", label: n == 1 ? "Eine Übung" : "\(CountWord.of(n, start: true)) Übungen") {
                     SetTicks(groups: items.map { (done: 0, total: $0.sets) })
                 }

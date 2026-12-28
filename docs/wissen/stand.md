@@ -131,6 +131,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
   - Fersen, Zehen und runden Rücken kann die Kamera nicht messen, deshalb steht davon nichts als Wertung da.
   - Stimme: `FormVoice` nimmt die beste geladene deutsche Stimme. Zahlen unterbrechen, Hinweise nie.
 - Sätze bearbeiten: Gewicht, Schritt beim Steigern und „im Wechsel“ mit der nächsten Übung (`GW_EDIT.set` mit `kg`/`inc`, `GW_EDIT.pair`).
+- **Beschwerden und Plan** (Jonas 2026-12-28: „Vorschlagen, ich entscheide“): `PainPlanCard` (Beschwerden-Blatt und Auswahl der Stellen) zeigt, welche Übungen celado im Trainingsplan tauschen würde. `GW_PAINPLAN` list/swap/undo in index.html, geändert wird erst mit dem Tipp, für alle Tage mit dieser Übung. Was sanfter ist, sagt nur `painSoft()`, auch für „nur heute“.
 - Beschwerden: 23 Bereiche mit Reha-Übungen (74). Bei Knie oder Patellasehne stehen knielastige Übungen (`kneeHeavy`) beim Tauschen getrennt unten.
 
 ## Reihenfolge des Tages (Jonas 2026-12-25, Entwurf 2A)
@@ -175,6 +176,9 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Apple Health fragt an einer einzigen Stelle: `GlowrepHealth.requestAll()` mit allen Datenarten. Neue Datenart dort in `readTypes` eintragen und `askedKey` hochzählen.
 - Fragen zu Tagen („Was steht morgen an?“, „Was habe ich am Mittwoch gemacht?“) beantwortet `askDays()` in index.html fest aus Plan und Tagebuch, ohne Modell.
 - Frag celado zeigt die Antwort als Satz: erster Satz schwarz, Rest grau. Getrennt wird nur, wenn danach ein Großbuchstabe oder ein Anführungszeichen kommt, sonst bricht es bei „ca. 5“.
+
+- **Kalender-Link** (2026-12-28): vor dem Erstellen steht, was geteilt wird; „Link zurückziehen“ (`calRevoke`) macht den alten Link auf dem Server leer.
+- **Plan-Import** übernimmt Gewichte als Startwert (`kgNext`), danach schließt sich auch die Vorlagenwahl. Studios lassen sich umbenennen.
 
 ## Apple-KI, Siri, Kamera
 
