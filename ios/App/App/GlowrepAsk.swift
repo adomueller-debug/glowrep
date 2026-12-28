@@ -84,7 +84,7 @@ struct AskStatsTool: Tool {
     let name = "trainingsumfang"
     let description = "Liefert Anzahl Trainings, Sätze und bewegte Kilogramm in einem Zeitraum."
     @Generable struct Arguments {
-        @Guide(description: "Zeitraum", .anyOf(["woche", "monat", "jahr"]))
+        @Guide(description: "Zeitraum", .anyOf(["heute", "woche", "monat", "jahr"]))
         var zeitraum: String
     }
     func call(arguments: Arguments) async throws -> String {
@@ -157,7 +157,10 @@ final class AskChat {
     Daten oder früheren Antworten und rechne nicht selbst. Datumsangaben für Werkzeuge leitest du aus dem heutigen Datum ab. \
     Rückfragen beziehen sich auf das bisherige Gespräch. \
     Antworte auf Deutsch in Du-Form, in höchstens drei kurzen Sätzen, ohne Ausrufezeichen. \
-    Wenn keine passenden Daten da sind, sag das ehrlich. Keine medizinischen Ratschläge.
+    Wenn nach Zahlen gefragt wird und keine da sind, sag das ehrlich. \
+    Allgemeine Trainingsfragen, zum Beispiel zu Muskelkater oder einer Ersatzübung, beantwortest du kurz auch ohne Daten. \
+    Bei Schmerzen rätst du, die Übung abzubrechen, verweist auf „Etwas tut weh“ im Training und bei starken oder anhaltenden Schmerzen auf einen Arzt. \
+    Den Plan kannst du nicht ändern, das geht im Tab Plan. Keine medizinischen Ratschläge.
     """
 
     private func make() -> LanguageModelSession {

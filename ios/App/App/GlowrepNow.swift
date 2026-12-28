@@ -699,7 +699,8 @@ struct NowHome: View {
         if train.loaded, !train.trained, train.started == nil, !m.night {
             HomeFirstDays(info: today, train: train, scored: CoachKind.allCases.contains { CompactHead.score(t, $0) != nil }, open: { open(today) }) {
                 if !answersFirst(m), m.action != nil || m.secondary != nil || train.left { actions(m).padding(.vertical, 2) }
-                if let d = train.day, d.items.count > 1 || d.items.contains(where: \.done) { axis(big) }
+                if let d = train.day, d.items.count > 1 || d.items.contains(where: \.done) || !supps.items.isEmpty { axis(big) }
+                else if train.day == nil, !supps.items.isEmpty { axis(big) }
             } scores: { scoreRow(t, day) }
         } else {
         VStack(spacing: 10) {

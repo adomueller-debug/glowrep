@@ -344,7 +344,7 @@ struct HomeTray: View {
     @ViewBuilder private var image: some View {
         switch picture {
         case .sculpture(let part): HomeSculptureView(part: part)
-        case .object(let name): Image(name).resizable().scaledToFit().padding(.vertical, 10).padding(.horizontal, 12)
+        case .object(let name): Image(decorative: name).resizable().scaledToFit().padding(.vertical, 10).padding(.horizontal, 12)
         }
     }
 }
@@ -419,8 +419,8 @@ struct HomeSculptureView: View {
 
     var body: some View {
         let name = part.image(MuscleFigure.resolve(setting))
-        Image(name).resizable().scaledToFit()
-            .overlay { if !still { shine.mask { Image(name).resizable().scaledToFit() } } }
+        Image(decorative: name).resizable().scaledToFit()
+            .overlay { if !still { shine.mask { Image(decorative: name).resizable().scaledToFit() } } }
             .padding(.top, 10)
             .padding(.bottom, part == .ganz ? 0 : 10)   // der ganze Körper ist angeschnitten und steht unten auf
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

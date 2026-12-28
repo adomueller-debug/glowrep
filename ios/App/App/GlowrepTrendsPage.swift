@@ -285,7 +285,10 @@ struct TrendsPage: View {
         let bars: [DayBars.Bar] = data.volume.map { DayBars.Bar(id: $0.id, label: "", value: $0.kg) }
         let v: (String, String) = VolumeText.parts(data.volume.last?.kg ?? 0)
         return Button { openTrend(.volume) } label: {
-            ValueTile(value: v.0, unit: v.1, label: "bewegt, diese Woche") { DayBars(bars: bars, on: bars.last?.id, height: 34) }
+            ValueTile(value: v.0, unit: v.1, label: "bewegt, diese Woche") {
+                // Ein einzelner Balken sagt nichts, er füllte die Kachel als weißer Block
+                if bars.filter({ ($0.value ?? 0) > 0 }).count >= 2 { DayBars(bars: bars, on: bars.last?.id, height: 34) }
+            }
         }
         .buttonStyle(TilePress())
     }
@@ -381,7 +384,9 @@ struct TrendsPage: View {
         ValueTile(value: "\(data.sessions)", unit: "von 2 Trainings", label: data.sessions == 1 ? "Noch eins bis zur Kraftkurve" : "Noch zwei bis zur Kraftkurve") {
             MeterBar(share: Double(data.sessions) / 2)
         }
+        if data.weights.count >= 2 { weightTile }
         HomeTileRow {
+            if data.weights.count < 2 {
             Button { if data.weightNow == nil { addWeight = true } else { openTrend(.goal) } } label: {
                 ValueTile(value: data.weightNow.map(ProfileEditor.fmt) ?? "Offen", unit: data.weightNow == nil ? "" : "kg", label: "Dein Start") {
                     Text("Ab der zweiten Messung mit Kurve").font(.footnote).foregroundStyle(Glow.sub)
@@ -389,6 +394,7 @@ struct TrendsPage: View {
                 }
             }
             .buttonStyle(TilePress())
+            }
             ageTile
         }
         Button("Messung eintragen") { addWeight = true }.buttonStyle(NowPrimaryStyle())

@@ -2560,6 +2560,23 @@ function painRules(text) {
   return { keys: out, red: PAIN_RED.test(n) };
 }
 function painAreas() { return Object.keys(REHA).filter(k => k !== 'r').map(k => [k, REHA[k].t]); }
+// Belastet diese Übung eine der Stellen? Knie: nur, was es stark beugt (KI-Tester 2026-12-28: Hackenschmidt statt Knieheben)
+const PAIN_HARD = /sissy|pistol|jump|sprung|burpee|thruster|nordic|snatch|swing|clean/;   // nie als sanftere Variante
+const isKnee = k => k === 'knee' || k === 'patella';
+function painHits(ex, keys) {
+  const m = musOf(ex); if (!m) return false;
+  return keys.some(k => (PAIN_MUS[k] || []).some(x => m[0].includes(x)) && (!isKnee(k) || kneeHeavy(ex)));
+}
+// Schonendere Übung für dieselben Muskeln: am liebsten eine, die die Stelle gar nicht belastet, sonst geführt statt frei. null = nichts Sanfteres
+function painSoft(ex, keys, taken) {
+  const bk = S.profile.bk || {}, knee = keys.some(isKnee), free = id => ['Maschine', 'Kabel'].includes(eqOf(id)) ? 0 : 1, mus = keys.filter(k => !isKnee(k)).flatMap(k => PAIN_MUS[k] || []);
+  // Auch als Helfer zählt der Muskel: Pendel-Kniebeuge statt Beinpresse schont die Hüfte nicht
+  const helps = id => { const m = musOf(id); return !!m && m[1].some(x => mus.includes(x)); }, cost = id => (painHits(id, keys) || id !== ex && helps(id) ? 2 : 0) + free(id), was = cost(ex);
+  const type = id => VT[id] || (TRACK[id] || {}).type || 'w', timed = id => ['iso', 'cardio', 'carry'].includes(type(id)) ? type(id) : 'w';
+  return Object.keys(EX).filter(id => TRACK[id] && id !== ex && id !== 'copen' && !taken.has(id) && !PREP_IDS.has(id) && timed(id) === timed(ex) && simScore(ex, id) >= 2 && cost(id) < was &&
+    !(knee && kneeHeavy(id)) && !PAIN_HARD.test(id + ' ' + normQ(EX[id].n)) && studioHas(id) && !(bk.place && bk.place !== 'gym' && !bkOk(id, bk)) && !swapHard(id))
+    .sort((a, b) => cost(a) - cost(b) || simScore(ex, b) - simScore(ex, a) || musLike(ex, b) - musLike(ex, a))[0] || null;
+}
 function painResolve(text, ai) {
   const r = painRules(text || '');
   const keys = [...new Set(((ai && ai.keys) || []).concat(r.keys))].filter(k => REHA[k] && k !== 'r').slice(0, 3);
@@ -2568,18 +2585,52 @@ function painResolve(text, ai) {
   const load = [];
   if (key in DAYS && mus.size) dayItems(key, td).forEach((_, i) => {
     const it = itemFor(key, i, td); if (!it || !EX[it.ex] || !TRACK[it.ex]) return;
-    const m = musOf(it.ex); if (!m || !m[0].some(x => mus.has(x))) return;
-    // Knie: nur ersetzen, was es stark beugt, und nie durch etwas, das es genauso stark beugt (KI-Tester 2026-12-28: Hackenschmidt statt Knieheben)
-    const knee = keys.some(k => k === 'knee' || k === 'patella'), other = keys.some(k => k !== 'knee' && k !== 'patella' && (PAIN_MUS[k] || []).some(x => m[0].includes(x)));
-    if (knee && !other && !kneeHeavy(it.ex)) return;
-    const all = Object.keys(EX).filter(id => TRACK[id] && id !== it.ex && !PREP_IDS.has(id) && simScore(it.ex, id) >= 2 && !(knee && kneeHeavy(id)));
-    const soft = id => ['Maschine', 'Kabel'].includes(eqOf(id)) ? 0 : 1;
-    const alt = all.sort((a, b) => soft(a) - soft(b) || simScore(it.ex, b) - simScore(it.ex, a))[0] || null;
+    if (!painHits(it.ex, keys)) return;
+    const alt = painSoft(it.ex, keys, new Set());
     load.push({ i, ex: it.ex, n: EX[it.ex].n, alt, altN: alt ? EX[alt].n : null, slot: i < (DAYS[key].items || []).length });
   });
   return { red, note: REHA_NOTE, areas: keys.map(k => ({ k, t: REHA[k].t, on: have.includes(k) && !!S.profile.reha,
     reha: REHA[k].items.filter(x => EX[x.ex] && (!x.st || x.st.includes(lv))).filter((x, j, A) => A.findIndex(y => y.ex === x.ex) === j).slice(0, 3).map(x => ({ n: EX[x.ex].n, dose: x.dose })) })), load };
 }
+// Beschwerden und Trainingsplan (Jonas 2026-12-28: „Vorschlagen, ich entscheide“): list() zeigt nur, was celado tauschen würde.
+// Geändert wird erst mit swap(), für alle Tage mit dieser Übung. undo() stellt die Übung mit Sätzen und Notiz wieder her.
+window.GW_PAINPLAN = {
+  _old: {},
+  list(keys) {
+    keys = (keys || []).filter(k => PAIN_MUS[k] && REHA[k]); const by = {}, out = [], taken = {};
+    const D = Object.keys(DAYS).filter(k => !isFree(k) && DAYS[k].items); D.forEach(k => { taken[k] = new Set(DAYS[k].items.map(x => x.ex)); DAYS[k].items.forEach(x => { if (EX[x.ex] && TRACK[x.ex]) (by[x.ex] = by[x.ex] || []).push(k); }); });
+    let hit = 0;
+    Object.keys(by).forEach(ex => {
+      if (!painHits(ex, keys)) return; hit++;
+      const days = [...new Set(by[ex])], alt = painSoft(ex, keys, new Set([].concat(...days.map(k => [...taken[k]])))); if (!alt) return;
+      days.forEach(k => taken[k].add(alt));
+      out.push({ ex, n: EX[ex].n, alt, altN: EX[alt].n, days: days.map(k => WD[DAYS[k].wd]).join(', ').replace(/, ([^,]*)$/, ' und $1') });
+    });
+    return { plan: Object.keys(by).length > 0, hit, items: out };
+  },
+  swap(from, to) {
+    if (!EX[from] || !EX[to] || !TRACK[to]) return false;
+    const D = Object.keys(DAYS).filter(k => !isFree(k) && DAYS[k].items && DAYS[k].items.some(x => x.ex === from) && !DAYS[k].items.some(x => x.ex === to)); if (!D.length) return false;
+    const Q = ensureMyPlan(), est = swapKg(from, to), old = this._old[to] = { from, days: {} };
+    D.forEach(k => {
+      const i = DAYS[k].items.findIndex(x => x.ex === from); old.days[k] = Object.assign({}, Q.days[k].items[GW_EDIT._ix(Q, k, i)]);
+      if (this._live(k) && doSwap(k, today(), i, to, true)) return;   // läuft gerade: erledigte Sätze bleiben stehen
+      peEdit(P => planSwapItem(P.days[k].items[GW_EDIT._ix(P, k, i)], to));
+    });
+    if (est != null) { S.profile.kgNext = Object.assign({}, S.profile.kgNext, { [to]: { kg: est, n: 0, est: 1 } }); persist('profile'); }
+    return true;
+  },
+  undo(to) {
+    const o = this._old[to]; if (!o) return false; delete this._old[to];
+    Object.keys(o.days).forEach(k => {
+      const i = DAYS[k] ? DAYS[k].items.findIndex(x => x.ex === to) : -1; if (i < 0) return;
+      if (this._live(k)) doSwap(k, today(), i, o.from, true);
+      peEdit(P => { const L = P.days[k].items, j = L.findIndex(x => x.ex === o.from || x.ex === to); if (j >= 0) L[j] = o.days[k]; });
+    });
+    return true;
+  },
+  _live(k) { const s = dayKeyFor(today()) === k && S.sessions[sidFor(today(), k)]; return !!(s && s.started && !s.finished); }
+};
 function painAddArea(k) {
   if (!REHA[k]) return false;
   const cur = Array.isArray(S.profile.rehaAreas) ? S.profile.rehaAreas.slice() : (S.profile.reha ? rehaAreas().slice() : []);
@@ -2624,6 +2675,13 @@ function swapKeepDone(s, key, d, i, id) {
 // Tauschen für heute oder ab jetzt immer (Entwurf C8, Jonas 2026-12-25). „Immer“ ändert den Trainingsplan, erledigte Sätze von heute bleiben stehen.
 const SLOT_MAPS = ['sw', 'nset', 'skip', 'ssx'];
 const swapCanPlan = (key, idx) => !isFree(key) && !!(DAYS[key] && DAYS[key].items[idx]);
+// Übung an einem Platz im Plan ersetzen, Sätze und Wiederholungen bleiben, solange beide gleich gezählt werden
+function planSwapItem(x, id) {
+  if (!x) return;
+  const tr = TRACK[id] || {}, t = VT[id] || tr.type || 'w', same = t === (x.type || VT[x.ex] || (TRACK[x.ex] || {}).type || 'w');
+  x.ex = id; x.type = t; x.side = tr.side || 0; delete x.inc; delete x.note;
+  if (!same) { x.reps = t === 'cardio' ? '15 min' : t === 'iso' ? '30–45' : '8–12'; x.rir = t === 'w' ? '1–2' : '–'; if (t === 'cardio') x.sets = 1; }
+}
 function doSwap(key, d, idx, id, always) {
   const it = itemFor(key, idx, d); if (!it || !EX[id]) return false;
   const sid = sidFor(d, key), s = sess(sid, key, d, true), plan = always && swapCanPlan(key, idx), old = slotKey(key, idx);
@@ -2633,10 +2691,7 @@ function doSwap(key, d, idx, id, always) {
   if (plan && old !== id && !DAYS[key].items.some(x => x.ex === id)) {
     const cur = it.ex;
     peEdit(P => {
-      const x = P.days[key].items[GW_EDIT._ix(P, key, idx)]; if (!x) return;
-      const tr = TRACK[id] || {}, t = VT[id] || tr.type || 'w', same = t === (x.type || VT[x.ex] || (TRACK[x.ex] || {}).type || 'w');
-      x.ex = id; x.type = t; x.side = tr.side || 0; delete x.inc; delete x.note;
-      if (!same) { x.reps = t === 'cardio' ? '15 min' : t === 'iso' ? '30–45' : '8–12'; x.rir = t === 'w' ? '1–2' : '–'; if (t === 'cardio') x.sets = 1; }
+      planSwapItem(P.days[key].items[GW_EDIT._ix(P, key, idx)], id);
     });
     // Einträge von heute hängen am Namen der geplanten Übung: auf den neuen umschreiben
     SLOT_MAPS.forEach(f => { const m = s[f]; if (m && old in m) { const n = Object.assign({}, m); n[id] = n[old]; delete n[old]; s[f] = n; } });
@@ -2725,12 +2780,13 @@ function askBw() {
   const b = (S.profile.bw || []).slice().sort((a, c) => a.d < c.d ? -1 : 1).filter(x => x.kg != null), g = bwGoalVal(), st = num(S.profile.bwStart);
   if (!b.length) return { text: 'Noch kein Gewicht eingetragen.', say: 'Du hast noch kein Gewicht eingetragen. Das geht im Plan unter „Messung“.' };
   const last = b.slice(-16).map(x => ({ d: x.d, v: +x.kg })), now = last[last.length - 1], from = st != null ? st : +b[0].kg, diff = now.v - from;
-  const say = 'Zuletzt ' + askKg(now.v) + ' kg am ' + askD(now.d) + '. ' + (Math.abs(diff) < 0.1 ? 'Genau wie zu Beginn.' : askKg(Math.abs(diff)) + ' kg ' + (diff < 0 ? 'leichter' : 'schwerer') + ' als zu Beginn.')
+  const say = 'Zuletzt ' + askKg(now.v) + ' kg am ' + askD(now.d) + ' ' + (Math.abs(diff) < 0.1 ? 'Genau wie zu Beginn.' : askKg(Math.abs(diff)) + ' kg ' + (diff < 0 ? 'leichter' : 'schwerer') + ' als zu Beginn.')
     + (g != null ? ' Bis zum Ziel von ' + askKg(g) + ' kg fehlen noch ' + askKg(Math.abs(now.v - g)) + ' kg.' : '');
   return { name: 'Körpergewicht', unit: 'kg', series: last, say, text: 'Gewicht. Start: ' + (st != null ? askKg(st) + ' kg' : 'unbekannt') + '. Ziel: ' + (g != null ? askKg(g) + ' kg' : 'keins') + '. Messungen: ' + last.map(x => x.d + ' ' + askKg(x.v) + ' kg').join('; ') };
 }
 function askRange(p) {
-  const td = today(), from = p === 'jahr' ? addDays(td, -364) : p === 'monat' ? addDays(td, -29) : monday(td);
+  const td = today(); if (p === 'heute') return { from: td, to: addDays(td, 1), label: 'heute', in: 'Heute' };
+  const from = p === 'jahr' ? addDays(td, -364) : p === 'monat' ? addDays(td, -29) : monday(td);
   return { from, to: addDays(td, 1), label: p === 'jahr' ? 'letzte 12 Monate' : p === 'monat' ? 'letzte 30 Tage' : 'diese Woche', in: p === 'jahr' ? 'In den letzten 12 Monaten' : p === 'monat' ? 'In den letzten 30 Tagen' : 'Diese Woche' };
 }
 function askStats(p) {
@@ -2762,7 +2818,7 @@ function askLog(from, to, cat, name) {
     if (!ex.length || (exId && !ex.includes(exId)) || (c && !ex.some(e => (catsOf(e) || []).includes(c)))) return;
     rows.push({ d: s.date, n: dn(s.day), ex: ex.map(e => EX[e].n + ' ' + doneSets(s, e).length + ' Sätze') });
   });
-  const what = exId ? ' mit ' + EX[exId].n : c ? ' mit ' + c : '', span = 'vom ' + askD(f) + ' bis ' + askD(t);
+  const what = exId ? ' mit ' + EX[exId].n : c ? ' für ' + c : '', span = 'vom ' + askD(f) + ' bis ' + askD(t);
   if (!rows.length) return { text: 'Keine Trainings' + what + ' ' + span + ' (' + f + ' bis ' + t + ').', say: span.charAt(0).toUpperCase() + span.slice(1) + ' kein Training' + what + ' eingetragen.' };
   const last = rows[rows.length - 1];
   const say = 'Zuletzt' + what + ' am ' + askD(last.d) + ' (' + last.n + '). ' + span.charAt(0).toUpperCase() + span.slice(1) + ' ' + (rows.length === 1 ? 'ein Training.' : rows.length + ' Trainings.');
@@ -4971,6 +5027,15 @@ function calToken() {
   S.profile.cal = Object.assign({}, c, { token: tok }); persist('profile'); return tok;
 }
 const calFeedURL = () => GB_CONFIG.url.replace(/^https:\/\//, 'webcal://') + '/functions/v1/glowrep-cal?t=' + calToken();
+// „Link zurückziehen“: Der Kalender auf dem Server bekommt eine neue, nirgends gespeicherte Kennung, der alte Link führt ins Leere
+async function calRevoke() {
+  const c = S.profile.cal || {}; if (!c.token) return true;
+  if (!calSubOK() || !DB.db || !DB.ready || DB.readonly) return false;
+  const b = new Uint8Array(28); crypto.getRandomValues(b); const dead = Array.from(b, x => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join('');
+  try { await DB.db.doc('data/users/' + DB.uid + '/calendar').set({ token: dead, ics: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//celado//DE\r\nEND:VCALENDAR\r\n', at: new Date().toISOString() }); } catch (e) { return false; }
+  const n = Object.assign({}, S.profile.cal, { on: 0 }); delete n.token; delete n.link; S.profile.cal = n; persist('profile');
+  try { localStorage.removeItem('glowrep.calKey'); } catch (e) { } return true;
+}
 async function syncCalDoc(force) {
   const c = S.profile.cal || {}; if (!calSubOK() || !c.token || c.token.length < 24 || !DB.db || !DB.ready || DB.readonly) return;
   const ics = buildICS(), key = c.token + JSON.stringify(calTimes()) + ics.split('\r\n').filter(l => !/^(DTSTAMP|DTSTART|DTEND)/.test(l)).join('\n');
@@ -9105,7 +9170,8 @@ function impLine(l) {
   else if ((m = l.match(/sets?\s*:?\s*(\d{1,2}).{0,12}?reps?\s*:?\s*(\d{1,3}(?:\s*[-–]\s*\d{1,3})?)/i))) { sets = +m[1]; reps = m[2].replace(/\s/g, '').replace('-', '–'); }
   const name = l.replace(m ? m[0] : '', ' ').replace(/\d+(?:[.,]\d+)?\s*(kg|lbs?|%)/gi, ' ').replace(/\b(rir|rpe)\s*[\d–-]+/gi, ' ').replace(/\b(pause|rest)\b.*$/i, ' ')
     .replace(/^\s*(\d{1,2}[.)]|[-•*–·▪●]|[a-z][.)])\s*/i, '').replace(/\b(sätze|saetze|satz|sets?|reps?|wdh\.?|wiederholungen|je seite|pro seite)\b/gi, ' ').replace(/[|:;,()[\]@]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return { sets, reps, unit, name };
+  const w = l.match(/(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/i), kg = w ? num(w[1].replace(',', '.')) : null;
+  return { sets, reps, unit, name, kg: kg > 0 ? kg : null };
 }
 function impText(text) {
   // Komma-Listen („Montag: Kniebeuge 3x8, Bankdrücken 3x10“) in einzelne Zeilen teilen; Dezimal-Kommas („2,5 kg“) bleiben (KI-Tester 2026-12-24: 0 Übungen erkannt)
@@ -9138,7 +9204,7 @@ function impText(text) {
     const mt = impMatch(p.name);
     if (!p.sets && (!mt.ex || mt.conf < 0.7)) return; // Rauschen (Uhrzeit, Überschrift, Notiz)
     if (!cur) head('', null);
-    cur.items.push({ raw: p.name, ex: mt.ex, conf: Math.round(mt.conf * 100) / 100, sets: p.sets || 3, reps: p.reps ? p.reps + (p.unit && /s|sek|sec/i.test(p.unit) ? ' s' : p.unit ? ' min' : '') : '8–12' });
+    cur.items.push({ raw: p.name, ex: mt.ex, conf: Math.round(mt.conf * 100) / 100, sets: p.sets || 3, reps: p.reps ? p.reps + (p.unit && /s|sek|sec/i.test(p.unit) ? ' s' : p.unit ? ' min' : '') : '8–12', kg: p.kg });
   });
   return days.filter(d => d.items.length);
 }
@@ -9148,16 +9214,16 @@ function impCSV(text) {
   for (let i = 0; i < s.length; i++) { const c = s[i]; if (q) { if (c === '"' && s[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; } else if (c === '"') q = true; else if (c === sep) { row.push(f); f = ''; } else if (c === '\n') { row.push(f.replace(/\r$/, '')); rows.push(row); row = []; f = ''; } else f += c; }
   if (f || row.length) { row.push(f); rows.push(row); }
   const H = (rows.shift() || []).map(h => h.trim().toLowerCase()), col = (...n) => H.findIndex(h => n.includes(h));
-  const cW = col('workout name', 'title', 'workout'), cE = col('exercise name', 'exercise_title', 'exercise'), cD = col('date', 'start_time', 'start time'), cS = col('set order', 'set_index'), cR = col('reps'), cT = col('set_type', 'set type');
+  const cW = col('workout name', 'title', 'workout'), cE = col('exercise name', 'exercise_title', 'exercise'), cD = col('date', 'start_time', 'start time'), cS = col('set order', 'set_index'), cR = col('reps'), cT = col('set_type', 'set type'), cK = col('weight_kg', 'weight (kg)', 'gewicht (kg)');
   if (cE < 0 || cW < 0) return null;
   const by = new Map(); // workout -> latest session date -> exercises
   rows.forEach(r => { if (!r[cE]) return; if (cT >= 0 && /warm/i.test(r[cT] || '')) return; const w = r[cW].trim(), d = (r[cD] || '').slice(0, 25); if (!by.has(w)) by.set(w, new Map()); const m = by.get(w); if (!m.has(d)) m.set(d, []); m.get(d).push(r); });
   const days = [];
   by.forEach((sess, w) => {
-    const d = [...sess.keys()].sort().pop(), L = sess.get(d), ex = new Map();
-    L.forEach(r => { const e = r[cE].trim(); if (!ex.has(e)) ex.set(e, []); ex.get(e).push(+r[cR] || 0); });
+    const d = [...sess.keys()].sort().pop(), L = sess.get(d), ex = new Map(), kgs = new Map();
+    L.forEach(r => { const e = r[cE].trim(); if (!ex.has(e)) ex.set(e, []); ex.get(e).push(+r[cR] || 0); const w = cK < 0 ? 0 : +String(r[cK] || '').replace(',', '.') || 0; if (w > (kgs.get(e) || 0)) kgs.set(e, w); });
     const dt = new Date(d.replace(/(\d{1,2}) (\w{3}) (\d{4}),?/, '$2 $1 $3')), wd = isNaN(dt) ? null : dt.getDay();
-    days.push({ title: w.slice(0, 40), wd, n: sess.size, items: [...ex].map(([e, reps]) => { const mt = impMatch(e), r = reps.filter(Boolean).sort((a, b) => a - b); return { raw: e, ex: mt.ex, conf: Math.round(mt.conf * 100) / 100, sets: reps.length, reps: r.length ? (r[0] === r[r.length - 1] ? String(r[0]) : `${r[0]}–${r[r.length - 1]}`) : '8–12' }; }) });
+    days.push({ title: w.slice(0, 40), wd, n: sess.size, items: [...ex].map(([e, reps]) => { const mt = impMatch(e), r = reps.filter(Boolean).sort((a, b) => a - b); return { raw: e, ex: mt.ex, kg: kgs.get(e) || null, conf: Math.round(mt.conf * 100) / 100, sets: reps.length, reps: r.length ? (r[0] === r[r.length - 1] ? String(r[0]) : `${r[0]}–${r[r.length - 1]}`) : '8–12' }; }) });
   });
   return days.sort((a, b) => b.n - a.n).slice(0, 7);
 }
@@ -9175,7 +9241,10 @@ window.GW_IMPORT = {
     days.forEach(d => d.items.forEach(it => { it.n = it.ex ? EX[it.ex].n : null; }));
     return { src, days };
   },
-  search(q) { const nq = normQ(q); return impCat().filter(c => !nq || pickHit(c.id, nq) || c.n.includes(impNorm(impEn(q)))).slice(0, 40).map(c => ({ id: c.id, n: EX[c.id].n, g: groupOf(c.id) })); },
+  // Nichts gefunden: die ähnlichsten Namen statt einer leeren Liste (KI-Tester 2026-12-28)
+  search(q) { const nq = normQ(q), iq = impNorm(impEn(q)); let L = impCat().filter(c => !nq || pickHit(c.id, nq) || c.n.includes(iq));
+    if (!L.length) L = impCat().map(c => [c, impSim(iq, c.n)]).sort((a, b) => b[1] - a[1]).slice(0, 12).map(x => x[0]);
+    return L.slice(0, 40).map(c => ({ id: c.id, n: EX[c.id].n, g: groupOf(c.id) })); },
   // mode 'replace': die erkannten Tage werden dein Plan; 'add': kommen auf freie Wochentage dazu
   apply(days, mode) {
     const P = ensureMyPlan(); P.days = Object.assign({}, P.days); P.extra = Object.assign({}, P.extra);
@@ -9186,6 +9255,8 @@ window.GW_IMPORT = {
       if (!items.length) return;
       let wd = d.wd; if (taken.has(wd)) wd = WD_ORDER.find(w => !taken.has(w)); if (wd == null) return;
       taken.add(wd); delete P.extra[wd];
+      // Gewichte aus dem alten Plan sind der Startwert (KI-Tester 2026-12-28: 100 kg wurden 50)
+      d.items.forEach(it => { const kg = num(it.kg); if (it.ex && kg > 0 && kg <= 500 && (TRACK[it.ex] || {}).type === 'w') S.profile.kgNext = Object.assign({}, S.profile.kgNext, { [it.ex]: { kg, n: exHistory(it.ex).length } }); });
       P.days[newDayKey(P)] = { wd, title: String(d.title || '').slice(0, 40), items };
     });
     savePlan(); hcClear(); return Object.keys(P.days).length;
