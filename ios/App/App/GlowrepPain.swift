@@ -223,7 +223,7 @@ struct PainPlanCard: View {
         let on: Bool = done.contains(t.id)
         return HStack(spacing: 12) {
             ExercisePicture(ex: on ? t.alt : t.id)
-            LineRow(title: on ? t.altName : t.name, sub: on ? "Getauscht, statt \(t.name)" : "Sanfter: \(t.altName)\n\(t.days)") {
+            LineRow(title: on ? t.altName : t.name, sub: on ? "Ersetzt: \(t.name)" : "Sanfter: \(t.altName)\n\(t.days)") {
                 Button { on ? back(t) : swap(t) } label: {
                     Text(on ? "Zurück" : "Tauschen").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).fixedSize().tapTall()
                 }
