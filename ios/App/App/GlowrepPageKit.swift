@@ -207,7 +207,21 @@ struct LineRow<Trailing: View>: View {
     var symbol = ""
     var chevron = false
     @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var size
+    // Sehr große Schrift: Wert oder Knopf unter den Text, sonst bleibt für beide zu wenig Platz („Tau-schen“)
+    private var stacked: Bool { size.isAccessibilitySize && Trailing.self != EmptyView.self }
     var body: some View {
+        if stacked {
+            VStack(alignment: .leading, spacing: 0) {
+                line(inner: false)
+                trailing().padding(.leading, symbol.isEmpty ? 0 : 37).padding(.bottom, 13)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        } else { line(inner: true) }
+    }
+
+    private func line(inner: Bool) -> some View {
         HStack(spacing: 13) {
             if !symbol.isEmpty {
                 Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Glow.sub)
@@ -220,7 +234,7 @@ struct LineRow<Trailing: View>: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
+            if inner { trailing() }
             if chevron {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }

@@ -1257,7 +1257,7 @@ window.GB_APP_URL = location.protocol === 'https:' ? location.origin + location.
       return;
     }
     const reg = mode === 'register', forgot = mode === 'forgot';
-    g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten sieht nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training festzuhalten.'}</p>
+    g.innerHTML = `<form class="gate-in" id="gateForm" novalidate><div class="gate-logo">${LOGO}</div><h1>celado</h1><p class="cap">${forgot ? 'Wir schicken dir einen Link zum Zurücksetzen.' : reg ? 'Leg dein Konto an. Deine Daten siehst nur du. Mit dem Anlegen stimmst du der Datenschutzerklärung zu.' : 'Melde dich an, um dein Training festzuhalten.'}</p>
       <input class="inp" id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="E-Mail" required value="${(window.__gbMail || '').replace(/"/g, '')}">
       ${forgot ? '' : `<input class="inp" id="gPw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Passwort${reg ? ' (mind. 6 Zeichen)' : ''}" required minlength="6">`}
       ${reg && INVITE ? '<input class="inp" id="gCode" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" required>' : ''}
@@ -3876,7 +3876,7 @@ window.GW_FIT = function (dt) {
     if (D) {
       const its = items(key, dt, s), work = its.filter(i => i.type !== 'cardio' && i.ex !== 'copen');
       // Striche: jeder gemachte Satz zählt, auch zusätzliche und die von inzwischen getauschten oder entfernten Übungen
-      const seen = new Set(work.map(i => i.ex)), ticks = work.map(i => { const d = s ? roundSets(s, i.ex) : 0; return { d, n: Math.max(d, +i.sets || 1) }; });
+      const seen = new Set(work.map(i => i.ex)), ticks = work.map(i => { const d = s ? roundSets(s, i.ex) : 0; return { d, n: Math.max(d, (+i.sets || 1) + (+i.aw || 0)) }; });   // Aufwärmsätze zählen mit wie im Live-Training
       Object.keys((s || {}).ex || {}).forEach(x => { const d = seen.has(x) ? 0 : roundSets(s, x); if (d) ticks.push({ d, n: d }); });
       Object.assign(o, look(its), { key, title: dayName(key, dt), free: isFree(key), n: work.length, min: min5(mins(dayDur(key, dt).total)), time: clock(key, dt),
         groups: ticks, live: liveSid() === sidFor(dt, key), fin: !!(s && s.finished) });

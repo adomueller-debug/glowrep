@@ -3229,7 +3229,7 @@ struct SetRow: View {
             .disabled(node.str("wact") == nil)
             .accessibilityHint("Tippen, um den Satz als Aufwärmsatz zu markieren")
             ForEach(Array(node.list("fields").enumerated()), id: \.offset) { _, f in
-                SetField(node: f)
+                SetField(node: f, name: f.str("ph") ?? "Wert")
             }
             Button { engine.tap(node.str("ok")) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")

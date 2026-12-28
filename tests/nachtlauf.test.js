@@ -112,5 +112,21 @@ const assert = require('assert'), path = require('path'), { chromium } = require
     });
     assert.deepStrictEqual(r, { hit: 1, von: true, da: true, inA: false, inB: true, none: 0, weg: 0, at: null, all: null });
   });
+  await check('Eine Zielzeit: der Zeitraum des Plans folgt Zielgewicht und Tempo, Sätze zählen mit Aufwärmsätzen', async p => {
+    const r = await p.evaluate(() => {
+      S.profile.bw = []; S.profile.plan = Object.assign({}, S.profile.plan, { goal: 'fat', rate: '.5' }); const g = GW_QUICK.weight(76.4, 68.4, false), sp = +S.profile.plan.span; const D = Object.keys(DAYS)[0];
+      return { weeks: g.weeks > 13, gleich: Math.abs(sp - g.weeks) <= 1, text: /undefined|NaN/.test(JSON.stringify(g)), D: !!D };
+    });
+    assert.deepStrictEqual(r, { weeks: true, gleich: true, text: false, D: true });
+  });
+  await check('Satz-Art: Aufwärmsatz bekommt weniger Gewicht, zurück auf normal das alte', async p => {
+    const r = await p.evaluate(() => {
+      const d = dayKeyFor(today()) in DAYS ? dayKeyFor(today()) : Object.keys(DAYS)[0], i = DAYS[d].items.findIndex(x => (TRACK[x.ex] || {}).type === 'w'), sid = sidFor(today(), d), s = sess(sid, d, today(), true), it = itemFor(d, i, today());
+      s.started = 1; s.ex = { [it.ex]: [{ kg: 100, reps: 8, d: 0 }] }; const alt = GW.live; GW.live = () => ({ key: d, d: today(), sid, s });
+      GW.setKind(0, 'w', i); const w = { ...S.sessions[sid].ex[it.ex][0] }; GW.setKind(0, '', i); const n = { ...S.sessions[sid].ex[it.ex][0] }; GW.live = alt;
+      return { leichter: w.kg > 0 && w.kg < 70, w: w.w, kg: n.kg, rest: 'wk' in n || 'w' in n };
+    });
+    assert.deepStrictEqual(r, { leichter: true, w: 1, kg: 100, rest: false });
+  });
   await b.close(); process.exit(fail ? 1 : 0);
 })();
