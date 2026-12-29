@@ -1259,6 +1259,7 @@ struct PlanExercisePickSheet: View {
                             .font(.body.weight(.semibold))
                         }
                         .tint(Glow.ink)
+                        .modifier(ListFace(first: true))
                     }
                 }
                 ForEach(groups) { g in

@@ -1121,8 +1121,9 @@ struct NodeList: View {
                         ForEach(rows) { item in
                             let n = item.node
                             NodeRow(node: n, bare: block.bare)
-                                .modifier(BareRow(bare: block.bare, first: item.id == rows.first?.id))
                                 .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, keys: keys, label: n.str("title") ?? "Übung", drag: drag))
+                                // nach dem Ziehen: Darin gehen Grund und Linie der Zeile verloren
+                                .modifier(BareRow(bare: block.bare, first: item.id == rows.first?.id))
                                 .moveDisabled(custom || n.str("mv") == nil)
                         }
                         // Übungen gedrückt halten und ziehen. Heutiges Training und Plan: eigenes Ziehen mit Supersatz
