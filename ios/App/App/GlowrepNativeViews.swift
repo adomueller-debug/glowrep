@@ -1886,7 +1886,7 @@ struct RowView: View {
                 .foregroundStyle(Glow.ink)
                 .frame(width: 30)
         } else if node.has("icBg"), let sym = Self.settingSymbol(node.str("title")) {
-            LineSymbol(name: sym, weight: .regular)
+            LineSymbol(name: sym, weight: node.has("img") ? .semibold : .regular)
         } else if let img = node.node("img"), node.has("icBg") {
             ImageNode(node: img, maxSide: 19)
                 .frame(width: 19, height: 19)
