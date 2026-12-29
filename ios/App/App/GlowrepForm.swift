@@ -219,7 +219,6 @@ private struct FormFactStyle: LabelStyle {
 struct FormPoster: View {
     let ex: String
     @EnvironmentObject private var engine: GlowrepEngine
-    @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
     // Der Schatten der Figur läuft am Bildrand aus, statt hart zu enden
     private static let soft = LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.86), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
@@ -229,7 +228,7 @@ struct FormPoster: View {
     var body: some View {
         ZStack { if let i = image { Image(uiImage: i).resizable().scaledToFit().mask(Self.wide.contains(ex) ? Self.full : Self.soft) } else { Color.clear } }
             .accessibilityHidden(true)
-            .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
+            .task(id: "\(ex)|\(engine.dark)|\(engine.ready)") {
                 guard engine.ready else { return }
                 for _ in 0..<6 {
                     if let u = await engine.json("GW.poster(\(jsString(ex)))") as? String, let i = GlowrepEngine.image(fromDataURL: u) { image = i; return }

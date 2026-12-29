@@ -603,6 +603,10 @@ struct AskSheet: View {
                 Text(p.summary).font(.footnote).foregroundStyle(Glow.sub)
             }
             TodayPreviewList(p: p, thumbs: todayThumbs, limit: 3)
+                .task(id: engine.dark) {
+                    let t = await TodayAlt.thumbs(engine, p.ex.map(\.id))
+                    todayThumbs.merge(t) { _, new in new }
+                }
             if t.todayDone {
                 Label("Eingetragen. Du findest es bei Fitness.", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)

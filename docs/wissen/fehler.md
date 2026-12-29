@@ -148,6 +148,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Puls und Kalorien fehlten nach dem Training** (2026-12-25): Die Uhr liefert sie Sekunden später, nur die Web-Ansicht zeichnete nach. Kommt ein Wert nachträglich, die Seite neu zeichnen, solange sie offen ist (`openWorkout(sid, SH.woFresh)`).
 
 - **Farbe der Zweitflächen im Blatt unsichtbar** (2026-12-25): `HomeTile.button` ist im Dunkeln so hell wie eine Karte im Blatt. Kleine Flächen auf Karten dort mit `HomeTile.track`.
+- **Papierkorb beim Wischen weiß auf fast weiß** (2026-12-30): Knöpfe in `swipeActions` erben `.tint(Glow.ink)` von oben, auch mit `role: .destructive`. Jeder Wisch-Knopf bekommt sein eigenes `.tint` (Rot für Entfernen, sonst Systemgrau).
+- **Übungsbilder bleiben nach dem Wechsel auf Hell dunkel** (2026-12-30): Jede Ansicht hielt ihre Bilder fest, und die Web-App kannte die neue Farbe manchmal noch nicht. Jetzt sagt `LookSync` sie ihr (`GW.look`), danach ändert sich `engine.dark`. Wer Übungsbilder lädt, hängt `engine.dark` an die `task`-Kennung und an den Schlüssel im Zwischenspeicher, nie `colorScheme`.
+- **Übungsname bricht mitten im Wort** (2026-12-30, Trends): Bild, Kurve und Wert nebeneinander ließen dem Namen gut 100 pt. Das längste Wort im Katalog („Schrägbankdrücken“) braucht rund 165 pt neben allem anderen.
 - **Hintergrund und Linienfarbe einer Listenzeile wirken nicht** (2026-12-29): `listRowBackground` und `listRowSeparatorTint` standen vor `ExerciseDragRow` und kamen nicht an. Zeilen-Angaben (`ListFace`, `BareRow`) nach allen anderen Modifiern setzen.
 - **Seitlich wischbare Reihe in einer Listenzeile endet hart** (2026-12-25): Die Zeile schneidet vor dem Rand ab, `scrollClipDisabled` hilft nicht. `EdgeFade` blendet weich aus, `scrollClipDisabled` dann weglassen.
 - **Kopf oder Hanteln im Übungsbild abgeschnitten** (2026-12-25): `glowThumb` liefert Quadrate. Flächen dafür quadratisch halten, nie breit füllen.
