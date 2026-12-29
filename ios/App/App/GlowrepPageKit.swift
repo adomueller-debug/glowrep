@@ -734,14 +734,13 @@ struct ExercisePicture: View {
     let ex: String
     var size: CGFloat = 54
     @EnvironmentObject private var engine: GlowrepEngine
-    @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
     @MainActor private static var cache: [String: UIImage] = [:]
 
     var body: some View {
         ExerciseThumb(image: image, size: size)
-            .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
-                let key: String = "\(scheme == .dark)|\(ex)"
+            .task(id: "\(ex)|\(engine.dark)|\(engine.ready)") {
+                let key: String = "\(engine.dark)|\(ex)"
                 if let c = Self.cache[key] { image = c; return }
                 guard !ex.isEmpty, engine.ready else { return }
                 for _ in 0..<6 {

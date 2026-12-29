@@ -528,6 +528,7 @@ final class ProgressData: ObservableObject {
     @Published var items: [ExerciseProgress] = []
     @Published var thumbs: [String: UIImage] = [:]
     @Published var loaded = false
+    private var dark = false        // Farben, in denen `thumbs` gezeichnet ist
 
     func load(_ engine: GlowrepEngine) async {
         let js = """
@@ -544,13 +545,15 @@ final class ProgressData: ObservableObject {
                              points: (x["p"] as? [[Any]] ?? []).map { ($0.first as? String ?? "", ($0.count > 1 ? $0[1] as? NSNumber : nil)?.doubleValue ?? 0) })
         }
         loaded = true
-        let missing = items.map(\.id).filter { thumbs[$0] == nil }
+        let look: Bool = engine.dark
+        let missing = items.map(\.id).filter { thumbs[$0] == nil || dark != look }
         guard !missing.isEmpty else { return }
         let list = missing.map { jsString($0) }.joined(separator: ",")
         guard let t = await engine.json("GW.thumbs([\(list)])") as? [String: Any] else { return }
         var m = thumbs
         for (k, v) in t { if let s = v as? String, let img = GlowrepEngine.image(fromDataURL: s) { m[k] = img } }
         thumbs = m
+        dark = look
     }
 }
 
@@ -647,7 +650,7 @@ struct ProgressOverview: View {
                 .accessibilityLabel("Sortieren")
             }
         }
-        .task(id: engine.ready) { if engine.ready { await data.load(engine) } }
+        .task(id: "\(engine.ready)|\(engine.dark)") { if engine.ready { await data.load(engine) } }
         .trendPage("Fortschritt")
     }
 
@@ -674,9 +677,12 @@ struct ProgressOverview: View {
         return HStack(spacing: 13) {
             ExerciseThumb(image: data.thumbs[r.ex.id])
             LineRow(title: r.ex.name, sub: sub) {
-                if r.line.count >= 2, !Glow.largeText { MiniLine(values: r.line).frame(width: 60, height: 28) }
-                Text("\(TrendFmt.num(r.now))\u{00A0}\(r.ex.unit)").font(.body).monospacedDigit().fixedSize()
-                    .frame(minWidth: 66, alignment: .trailing)
+                // Kurve unter dem Wert statt daneben: sonst bleiben dem Namen gut 100 pt und „Trizepsdrücken“ bricht mitten im Wort
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("\(TrendFmt.num(r.now))\u{00A0}\(r.ex.unit)").font(.body).monospacedDigit().fixedSize()
+                    if r.line.count >= 2, !Glow.largeText { MiniLine(values: r.line).frame(width: 60, height: 20) }
+                }
+                .frame(minWidth: 66, alignment: .trailing)
             }
         }
         .accessibilityElement(children: .combine)
@@ -852,10 +858,10 @@ struct ExerciseProgressDetail: View {
                     .accessibilityLabel("Startwert und Ziel bearbeiten")
             }
         }
-        .task(id: engine.ready) {
+        .task(id: "\(engine.ready)|\(engine.dark)") {
             guard engine.ready else { return }
             await data.load(engine, ex: ex)
-            if poster == nil, let u = await engine.json("GW.poster(\(jsString(ex)))") as? String { poster = GlowrepEngine.image(fromDataURL: u) }
+            if let u = await engine.json("GW.poster(\(jsString(ex)))") as? String { poster = GlowrepEngine.image(fromDataURL: u) }
         }
         .onChange(of: mode) { sel = nil }
         .trendPage(data.name.isEmpty ? name : data.name)

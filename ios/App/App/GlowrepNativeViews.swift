@@ -47,6 +47,7 @@ struct NativeRootView: View {
             VoiceLogSheet().environmentObject(engine)
         }
         .modifier(CalendarSync(engine: engine))
+        .modifier(LookSync(engine: engine))
         .modifier(QuickStartHost(engine: engine))
         .modifier(PlanInboxHost(engine: engine))
         .environmentObject(engine)
@@ -54,6 +55,19 @@ struct NativeRootView: View {
         .environment(\.locale, TrendFmt.de)
         .modifier(WholeWords())
         .tint(Glow.ink)   // Graphit für alles Bedienbare, Farbe nur als Tagesform (GlowrepTheme.swift)
+    }
+}
+
+// Hell und dunkel an die gezeichneten Übungsbilder weitergeben. Nur im Vordergrund: Beim Verlassen der App
+// schaltet iOS für seine Vorschau kurz beide Ansichten durch.
+struct LookSync: ViewModifier {
+    @ObservedObject var engine: GlowrepEngine
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
+    func body(content: Content) -> some View {
+        content.task(id: "\(scheme == .dark)|\(engine.ready)|\(phase == .active)") {
+            if engine.ready, phase == .active { await engine.setLook(dark: scheme == .dark) }
+        }
     }
 }
 
@@ -1833,9 +1847,11 @@ struct RowView: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             ForEach(Array(swipe.filter { $0.str("edge") != "lead" }.enumerated()), id: \.offset) { _, s in
-                Button(role: s.str("role") == "destructive" ? .destructive : nil) { engine.tap(s.str("act")) } label: {
+                let del: Bool = s.str("role") == "destructive"
+                Button(role: del ? .destructive : nil) { engine.tap(s.str("act")) } label: {
                     Label(s.str("label") ?? "", systemImage: s.str("sf") ?? "circle")
                 }
+                .tint(del ? Color.red : Color(uiColor: .systemGray))
             }
         }
         .swipeActions(edge: .leading) {
@@ -3135,7 +3151,7 @@ struct SetRow: View {
         }
         .swipeActions(edge: .trailing) {
             if let del = node.str("del") {
-                Button(role: .destructive) { engine.tap(del) } label: { Label("Satz löschen", systemImage: "trash") }
+                Button(role: .destructive) { engine.tap(del) } label: { Label("Satz löschen", systemImage: "trash") }.tint(.red)
             }
         }
     }
@@ -3810,7 +3826,7 @@ struct PlanRow: View {
         .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing) {
             if let del = node.str("del") {
-                Button(role: .destructive) { engine.tap(del) } label: { Label("Entfernen", systemImage: "trash") }
+                Button(role: .destructive) { engine.tap(del) } label: { Label("Entfernen", systemImage: "trash") }.tint(.red)
             }
         }
         .sheet(isPresented: $editing) {

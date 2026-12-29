@@ -97,6 +97,7 @@ final class LiveWorkoutData: ObservableObject {
     @Published var model: LWModel?
     @Published var thumbs: [String: UIImage] = [:]
     private var pending: Task<Void, Never>?
+    private var dark = false        // Farben, in denen `thumbs` gezeichnet ist
 
     func schedule(_ engine: GlowrepEngine, delay: UInt64 = 150_000_000) {
         pending?.cancel()
@@ -154,13 +155,15 @@ final class LiveWorkoutData: ObservableObject {
     }
 
     private func loadThumbs(_ engine: GlowrepEngine, _ m: LWModel) async {
-        let missing = Array(Set(m.blocks.flatMap { $0.items.map(\.ex) }.filter { !$0.isEmpty && thumbs[$0] == nil }))
+        let look: Bool = engine.dark
+        let missing = Array(Set(m.blocks.flatMap { $0.items.map(\.ex) }.filter { !$0.isEmpty && (thumbs[$0] == nil || dark != look) }))
         guard !missing.isEmpty else { return }
         let list = missing.map { "\"\($0)\"" }.joined(separator: ",")
         guard let o = await engine.json("GW.thumbs([\(list)])") as? [String: Any] else { return }
         var t = thumbs
         for (k, v) in o { if let s = v as? String, let img = GlowrepEngine.image(fromDataURL: s) { t[k] = img } }
         thumbs = t
+        dark = look
     }
 }
 
@@ -312,7 +315,7 @@ struct LiveWorkout: View {
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
             SheetScreen().environmentObject(engine).environment(\.glowZoom, zoom)
         }
-        .task { await data.load(engine) }
+        .task(id: engine.dark) { await data.load(engine) }
         .onReceive(engine.$app) { _ in data.schedule(engine) }
         .onReceive(engine.$timer) { _ in data.schedule(engine) }
         .sensoryFeedback(.success, trigger: ticks)
@@ -1623,7 +1626,7 @@ struct VariantPicker: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .task {
+        .task(id: engine.dark) {
             let ids = opts.compactMap { $0.str("v") }.map { "\"\($0)\"" }.joined(separator: ",")
             guard let o = await engine.json("GW.thumbs([\(ids)])") as? [String: Any] else { return }
             var t: [String: UIImage] = [:]

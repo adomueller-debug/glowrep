@@ -474,7 +474,6 @@ struct SummaryExercise: View {
 struct ExerciseShot: View {
     let ex: String
     @EnvironmentObject private var engine: GlowrepEngine
-    @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
     // Dieselbe Übung steht im Fächer und auf der Karte darunter
     @MainActor private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 24; return c }()
@@ -486,12 +485,10 @@ struct ExerciseShot: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: "\(ex)|\(scheme == .dark)|\(engine.ready)") {
+        .task(id: "\(ex)|\(engine.dark)|\(engine.ready)") {
             guard !ex.isEmpty, engine.ready else { return }
-            let key = "\(ex)|\(scheme == .dark)" as NSString
+            let key = "\(ex)|\(engine.dark)" as NSString
             if let c = Self.cache.object(forKey: key) { image = c; return }
-            // Hell/Dunkel gewechselt: Die Webseite dahinter stellt ihre Farben erst kurz danach um
-            if image != nil { try? await Task.sleep(nanoseconds: 600_000_000) }
             for _ in 0..<6 {
                 let code: String = "window.glowThumb?{u:glowThumb(\(jsString(ex)),480)}:null"
                 let o: [String: Any]? = await engine.json(code) as? [String: Any]

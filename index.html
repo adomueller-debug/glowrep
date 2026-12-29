@@ -6009,6 +6009,7 @@ const GW = window.GW = {
   open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); if (GW.live() && window.GLOWREP_SWIFTUI) { SH.guide = true; renderSheet(); } },
   post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
   // Vorschaubilder kommen aus dem 3D-Modul (type=module, eigener Gültigkeitsbereich): nur über window erreichbar
+  look(dark) { window.GW_DARK = dark; if (window.glowLook) window.glowLook(dark); return true; },
   thumbs(ids) { const o = {}, T = window.glowThumb; if (!T) return o; (ids || []).forEach(id => { try { const u = T(id); if (u) o[id] = u; } catch (e) { } }); return o; },
   poster(id) { try { return window.glowThumb ? window.glowThumb(id, 480) : null; } catch (e) { return null; } }, // dasselbe Bild groß (Übungsseite)
   // Übungen im laufenden Training hinzufügen, tauschen und entfernen (Jonas 2026-12-05).
@@ -10980,7 +10981,7 @@ const LOOKS = {
 };
 const DARKQ = matchMedia('(prefers-color-scheme: dark)');
 let SHARE_PICS = false; // Teilen-Bild ist immer hell, auch wenn das iPhone dunkel ist
-const lookName = () => SHARE_PICS ? 'light' : window.GLOWREP_SWIFTUI || document.body.classList.contains('stage-only') ? (DARKQ.matches ? 'dark' : 'light') : 'web';
+const lookName = () => SHARE_PICS ? 'light' : window.GLOWREP_SWIFTUI || document.body.classList.contains('stage-only') ? ((window.GW_DARK ?? DARKQ.matches) ? 'dark' : 'light') : 'web'; // GW_DARK sagt die iPhone-App (glowLook)
 let LOOK = 'web';
 function applyLook(W) {
   const n = lookName(), L = LOOKS[n];
@@ -12638,6 +12639,18 @@ function thumb(id, px = 160) {
   const url = TR.domElement.toDataURL('image/jpeg', .86); TCACHE.set(ck, url); return url;
 }
 window.glowThumb = thumb; // für GW.thumbs und GW.poster (iPhone-App)
+// Die iPhone-App wechselt zwischen hell und dunkel: fertige Vorschaubilder und Körperkarten in den neuen Farben zeichnen
+window.glowLook = dark => {
+  window.GW_DARK = dark; const n = lookName();
+  document.querySelectorAll('img.g3-thumb[data-fx]').forEach(old => {
+    if (old.dataset.look === n) return;
+    let url = null; try { url = thumb(old.dataset.fx); } catch (e) { }
+    if (!url) return;
+    const img = old.cloneNode(); img.src = url; img.dataset.look = n; old.replaceWith(img); // neues Element: der Bildschlüssel der iPhone-App hängt am alten
+  });
+  document.querySelectorAll('.bmap[data-done]').forEach(el => { el.querySelectorAll('img.bm-img').forEach(i => i.remove()); delete el.dataset.done; });
+  fillBodyMaps();
+};
 window.glowSharePics = ids => {
   const o = {}; SHARE_PICS = true;
   try { ids.forEach(id => { const u = thumb(id, 480); if (u) o[id] = u; }); } catch (e) { } finally { SHARE_PICS = false; if (TW) applyLook(TW); } // Farben zurück, die sichtbare Figur teilt sie
@@ -12651,7 +12664,7 @@ function fillThumbs() {
     const t0 = performance.now();
     for (const svg of list) {
       const id = svg.dataset.fx; let url; try { url = thumb(id); } catch (e) { url = null; }
-      if (url) { const img = new Image(); img.className = 'g3-thumb'; img.alt = ''; img.src = url; svg.replaceWith(img); } else svg.removeAttribute('data-fx');
+      if (url) { const img = new Image(); img.className = 'g3-thumb'; img.alt = ''; img.src = url; img.dataset.fx = id; img.dataset.look = lookName(); svg.replaceWith(img); } else svg.removeAttribute('data-fx');
       if (performance.now() - t0 > 40) { setTimeout(run, 16); return; }
     }
     thumbQ = false;
@@ -12663,7 +12676,7 @@ function fillThumbs() {
 MOT.__stand = { mode: 'iso', A: STAND({}), B: {}, cam: [0, .05] };
 let BR = null, BW = null, BCAM = null; const BCACHE = new Map();
 function bodyMap(levels) {
-  levels = levels || {}; const ck = JSON.stringify(levels); if (BCACHE.has(ck)) return BCACHE.get(ck);
+  levels = levels || {}; const ck = lookName() + JSON.stringify(levels); if (BCACHE.has(ck)) return BCACHE.get(ck);
   const W = 180, H = 260;
   if (!BR) {
     const c = document.createElement('canvas');

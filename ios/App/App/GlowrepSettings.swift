@@ -920,7 +920,7 @@ struct SetsSheet: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Übernehmen") { if let v = ProfileEditor.num(kgText), v >= 0, v <= 500 { it.kg = v } }
         } message: { Text("Damit startest du beim nächsten Mal.") }
-        .task {
+        .task(id: engine.dark) {
             if let u = await engine.json("GW.poster(\(jsString(it.ex)))") as? String { picture = GlowrepEngine.image(fromDataURL: u) }
         }
         .onDisappear { if it != old { save(it) } }
@@ -1279,6 +1279,7 @@ struct PlanExercisePickSheet: View {
             .scrollContentBackground(.hidden)
             .background(Glow.bg.ignoresSafeArea())
             .sheet(item: $photo.req) { r in PhotoExerciseSheet(req: r).environmentObject(engine) }
+            .onChange(of: engine.dark) { _, _ in thumbs.redraw(engine) }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen, z. B. Brust, Maschine, Curl")
             .navigationTitle("Übung hinzufügen").inlineBar()
             .toolbar { SheetClose { dismiss() } }
@@ -1380,6 +1381,13 @@ final class PickThumbs: ObservableObject {
         guard !running else { return }
         running = true
         Task { await drain(engine) }
+    }
+
+    // Nach dem Wechsel zwischen hell und dunkel: alles Gezeigte noch einmal
+    func redraw(_ engine: GlowrepEngine) {
+        let old: [String] = Array(asked)
+        asked = []
+        old.forEach { want($0, engine) }
     }
 
     private func drain(_ engine: GlowrepEngine) async {

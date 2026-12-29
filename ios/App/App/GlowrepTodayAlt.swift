@@ -229,6 +229,10 @@ struct TodayAltSheet: View {
         SmallPrint("Minuten")
         if let p = preview {
             TodayPreviewList(p: p, thumbs: thumbs)
+                .task(id: engine.dark) {
+                    let t = await TodayAlt.thumbs(engine, p.ex.map(\.id))
+                    thumbs.merge(t) { _, new in new }
+                }
                 .padding(.horizontal, 16)
                 .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             Button("Neu mischen") { skip = p.ex.map(\.id) }.buttonStyle(PlainLinkStyle())

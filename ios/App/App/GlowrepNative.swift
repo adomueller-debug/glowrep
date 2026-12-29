@@ -115,6 +115,7 @@ final class GlowrepEngine: ObservableObject {
     @Published var toast: Toast?
     @Published var cele: Cele?
     @Published var images: [String: UIImage] = [:]
+    @Published private(set) var dark = false            // Farben der Übungsbilder. Wer Bilder hält, lädt sie bei einer Änderung neu
 
     weak var bridge: GlowrepBridgeViewController?
     private var cached: [String: UINode] = [:]
@@ -239,6 +240,11 @@ final class GlowrepEngine: ObservableObject {
         run("(function(){var b=document.getElementById('\(yes ? "hkYes" : "hkNo")');if(b&&!b.disabled)b.click();})()")
     }
     // JavaScript in der Web-App ausführen und einen Text zurückbekommen (immer einen String liefern lassen)
+    // Erst der Web-App sagen, dann melden: Fragt eine Seite danach nach Bildern, kommen sie sicher in den neuen Farben
+    func setLook(dark d: Bool) async {
+        _ = await json("GW.look(\(d))")
+        if !Task.isCancelled, dark != d { dark = d }
+    }
     func evaluate(_ code: String) async -> String? {
         guard let web = bridge?.webView else { return nil }
         return await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
