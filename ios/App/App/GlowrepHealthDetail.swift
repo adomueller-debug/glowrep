@@ -943,15 +943,15 @@ struct SleepPlanSheet: View {
                         Stepper(value: $wind, in: 0...90, step: 15) {
                             LineRow(title: "Abschalten", sub: wind == 0 ? "Ohne Vorlauf" : "\(wind) min vorher, Licht dimmen, Handy weg")
                         }
-                        Divider()
+                        RowLine()
                         Stepper(value: $base, in: 360...600, step: 15) {
                             LineRow(title: "Schlafbedarf \(CoachMath.hm(base))", sub: "Womit du dich ausgeschlafen fühlst, meist 7 bis 9 Stunden")
                         }
-                        Divider()
+                        RowLine()
                         SwitchRow(title: "Erinnern", sub: "Vor der Schlafenszeit, wenn du abschalten willst", on: Binding(get: { allowed && remind }, set: { v in Task { await setRemind(v) } }))
                     }
                     .padding(.horizontal, 16)
-                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                     HomeSectionTitle(text: "So viel Schlaf brauchst du heute")
                     VStack(spacing: 0) {
                         part("Grundbedarf", need.base, first: true)
@@ -959,7 +959,7 @@ struct SleepPlanSheet: View {
                         part("Anstrengender Tag", need.strain)
                     }
                     .padding(.horizontal, 16)
-                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                     Text("Den Wecker stellst du weiter in der Uhr-App oder im Schlafplan der Health-App.")
                         .font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 6)
                         .fixedSize(horizontal: false, vertical: true)
@@ -985,7 +985,7 @@ struct SleepPlanSheet: View {
         LineRow(title: name) {
             Text(first ? CoachMath.hm(v) : v >= 1 ? "+\(HomeDuration.short(Int(v.rounded())))" : "0\u{00A0}min").monospacedDigit().foregroundStyle(.primary).fixedSize()
         }
-        .overlay(alignment: .top) { if !first { Divider() } }
+        .overlay(alignment: .top) { if !first { RowLine() } }
         .accessibilityElement(children: .combine)
     }
 

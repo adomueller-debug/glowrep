@@ -12,11 +12,20 @@ import SwiftUI
 enum HomeTile {
     // Vier Rundungen für die ganze App. Knöpfe sind Kapseln, Balken in Diagrammen bleiben schmal gerundet.
     static let radius: CGFloat = 26        // Kachel, Karte, schwebende Fläche
-    static let inner: CGFloat = 20         // Fläche in einer Kachel, Sprechblase, Wischzeile
+    static let inner: CGFloat = nest(6)    // Fläche in einer Kachel mit 6 pt Rand, Sprechblase, Wischzeile: 20
     static let small: CGFloat = 12         // Feld, kleines Bild, kleiner Knopf
     static let mini: CGFloat = 8           // Marke, kleines Symbol
+    // Fläche in einer Fläche: äußere Rundung minus Abstand, dann laufen beide Kurven parallel
+    static func nest(_ gap: CGFloat, in outer: CGFloat = radius) -> CGFloat { max(4, outer - gap) }
     static let gap: CGFloat = 10
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    // Karte als Fläche: im Dunkeln mit feiner heller Oberkante, damit sie sich ohne Schatten abhebt
+    static var face: some ShapeStyle { card.shadow(.inner(color: rim, radius: 0, y: 1)) }
+    private static let rim = Color(UIColor { UIColor(white: 1, alpha: $0.userInterfaceStyle == .dark ? 0.06 : 0) })
+    // Dieselbe Kante für Karten, deren Zeilen einen eigenen deckenden Grund haben
+    static var rimLine: some View { Rectangle().fill(rim).frame(height: 1).allowsHitTesting(false).accessibilityHidden(true) }
+    // Gezogene Zeile: im Dunkeln eine Stufe heller als die Karte, über der sie schwebt
+    static let lift = Color(UIColor { ($0.userInterfaceStyle == .dark ? UIColor.tertiarySystemGroupedBackground : .secondarySystemGroupedBackground).resolvedColor(with: $0) })
     static let track = Color(uiColor: .tertiarySystemFill)
     // Zweitknopf: im Dunkeln dunkelgrau, sonst sähe er aus wie der helle Hauptknopf
     // Knöpfe auf Karten im Blatt: `button` ist dort im Dunkeln so hell wie die Karte selbst
@@ -224,7 +233,7 @@ private struct HomeTileBack: ViewModifier {
         content
             .padding(inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }

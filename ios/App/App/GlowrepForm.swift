@@ -409,7 +409,7 @@ struct FormIntro: View {
     }
     private func row(_ s: String, _ t: String, _ x: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: s).font(.system(size: 22)).foregroundStyle(Glow.ink).frame(width: 30).accessibilityHidden(true)
+            Image(systemName: s).font(.system(size: 22, weight: .semibold)).foregroundStyle(Glow.ink).frame(width: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t).font(.body.weight(.semibold))
                 Text(x).font(.subheadline).foregroundStyle(Glow.sub)
@@ -470,7 +470,7 @@ struct FormLive: View {
         .navigationTitle(run.job.title).inlineBar()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { voice.toggle() } label: { Image(systemName: voice ? "speaker.wave.2" : "speaker.slash") }
+                Button { voice.toggle() } label: { IconSwap(voice) { on in Image(systemName: on ? "speaker.wave.2" : "speaker.slash") } }
                     .accessibilityLabel(voice ? "Ansagen ausschalten" : "Ansagen einschalten")
             }
         }
@@ -501,7 +501,7 @@ struct FormLive: View {
         return VStack(alignment: .leading, spacing: 11) {
             ForEach(0..<3, id: \.self) { i in
                 HStack(spacing: 10) {
-                    Image(systemName: i < n ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(i < n ? Glow.ink : Color.secondary)
+                    IconSwap(i < n) { on in Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? Glow.ink : Glow.sub) }
                     Text(l[i]).font(.body.weight(i == n ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .ignore)
@@ -546,7 +546,7 @@ struct FormLive: View {
             if !sub.isEmpty { Text(sub).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).fixedSize() }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.nest(12), style: .continuous))
     }
 }
 
@@ -878,7 +878,7 @@ struct FormPlayerCard: View {
             }
             .buttonStyle(GlowPressStyle()).accessibilityAddTraits(player.slow ? .isSelected : [])
             Button { player.toggle() } label: {
-                Image(systemName: player.playing ? "pause.fill" : "play.fill").foregroundStyle(Glow.ink).frame(width: 44, height: 44)
+                IconSwap(player.playing) { on in Image(systemName: on ? "pause.fill" : "play.fill").foregroundStyle(Glow.ink) }.frame(width: 44, height: 44)
                     .background(HomeTile.button, in: Circle()).contentShape(Circle())
             }
             .buttonStyle(GlowPressStyle()).accessibilityLabel(player.playing ? "Pause" : "Abspielen")

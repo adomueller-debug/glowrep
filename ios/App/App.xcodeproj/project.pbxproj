@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CEDE51000000000000000002 /* GlowrepIconSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEDE51000000000000000001 /* GlowrepIconSwap.swift */; };
+		CEDE51000000000000000003 /* GlowrepIconSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEDE51000000000000000001 /* GlowrepIconSwap.swift */; };
 		C0A7C4000000000000000035 /* ExerciseClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000034 /* ExerciseClassifier.swift */; };
 		C0A7C4000000000000000037 /* ExerciseModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000036 /* ExerciseModel.swift */; };
 		C0A7C4000000000000000039 /* WatchSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7C4000000000000000038 /* WatchSelfTest.swift */; };
@@ -162,6 +164,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		CEDE51000000000000000001 /* GlowrepIconSwap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlowrepIconSwap.swift; sourceTree = "<group>"; };
 		C0A7C4000000000000000034 /* ExerciseClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseClassifier.swift; sourceTree = "<group>"; };
 		C0A7C4000000000000000036 /* ExerciseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseModel.swift; sourceTree = "<group>"; };
 		C0A7C4000000000000000038 /* WatchSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSelfTest.swift; sourceTree = "<group>"; };
@@ -416,6 +419,7 @@
 				C0DE7E1E0000000000000001 /* GlowrepTrendsPage.swift */,
 				C0DE4EA10000000000000001 /* GlowrepHealthIdeas.swift */,
 				C0B1E7000000000000000021 /* GlowrepTheme.swift */,
+				CEDE51000000000000000001 /* GlowrepIconSwap.swift */,
 				C0AC50000000000000000002 /* GlowrepSettings.swift */,
 				9D1E2F30415263748596A7B5 /* Settings.bundle */,
 				8C2D3E4F506172839405B6C5 /* App.entitlements */,
@@ -723,6 +727,7 @@
 				C0DE7E1E0000000000000002 /* GlowrepTrendsPage.swift in Sources */,
 				C0DE4EA10000000000000002 /* GlowrepHealthIdeas.swift in Sources */,
 				C0B1E7000000000000000022 /* GlowrepTheme.swift in Sources */,
+				CEDE51000000000000000002 /* GlowrepIconSwap.swift in Sources */,
 				C0AC50000000000000000004 /* GlowrepSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -746,6 +751,7 @@
 				C0A7C400000000000000000C /* WatchModel.swift in Sources */,
 				C0A7C400000000000000000D /* WatchWorkout.swift in Sources */,
 				C0A7C400000000000000000E /* WatchViews.swift in Sources */,
+				CEDE51000000000000000003 /* GlowrepIconSwap.swift in Sources */,
 				C0A7C4000000000000000035 /* ExerciseClassifier.swift in Sources */,
 				C0A7C4000000000000000037 /* ExerciseModel.swift in Sources */,
 				C0A7C4000000000000000039 /* WatchSelfTest.swift in Sources */,

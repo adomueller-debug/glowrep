@@ -293,14 +293,14 @@ struct PhaseSheet: View {
                     Picker("Dauer", selection: $min) { Text("20 Min").tag(20); Text("30 Min").tag(30); Text("45 Min").tag(45) }
                         .modifier(SegmentStyle())
                 }
-                Divider()
+                RowLine()
                 if hasReha {
                     Toggle(isOn: Binding(get: { reha }, set: { reha = $0; edits = [:] })) { label("cross.case", "Reha", "Deine Übungen wie gewohnt") }
                         .tint(Glow.toggle)
                 } else {
                     label("cross.case", "Reha", "Wähle zuerst auf der Plan-Seite bei Reha, was weh tut")
                 }
-                Divider()
+                RowLine()
                 Menu {
                     Picker("Sportart", selection: $sport) {
                         Text("Keine").tag("")
@@ -318,7 +318,7 @@ struct PhaseSheet: View {
                 .buttonStyle(.plain)
             }
             .padding(16)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         }
         .animation(GlowMotion.swap, value: trainOn)
     }
@@ -351,7 +351,7 @@ struct PhaseSheet: View {
                     }
                 }
                 .padding(.vertical, 6)
-                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 SmallPrint("Dein Plan läuft ab \(next) weiter. Deine Serie bleibt.")
                 if !keep.isEmpty { SmallPrint("„\(keep)“ bleibt eingetragen.") }
                 if !lost.isEmpty {

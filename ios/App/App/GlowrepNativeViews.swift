@@ -1117,11 +1117,13 @@ struct NodeList: View {
                     if open {
                         let custom = Reorder.usesSupersetDrag(block.nodes)
                         let keys = block.nodes.compactMap { $0.str("mv") }
-                        ForEach(block.nodes.keyed()) { item in
+                        let rows = block.nodes.keyed()
+                        ForEach(rows) { item in
                             let n = item.node
                             NodeRow(node: n, bare: block.bare)
-                                .modifier(BareRow(bare: block.bare))
                                 .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, keys: keys, label: n.str("title") ?? "Übung", drag: drag))
+                                // nach dem Ziehen: Darin gehen Grund und Linie der Zeile verloren
+                                .modifier(BareRow(bare: block.bare, first: item.id == rows.first?.id))
                                 .moveDisabled(custom || n.str("mv") == nil)
                         }
                         // Übungen gedrückt halten und ziehen. Heutiges Training und Plan: eigenes Ziehen mit Supersatz
@@ -1454,7 +1456,7 @@ private struct DragGhostLabel: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+        .overlay(Capsule().strokeBorder(Glow.line))
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .frame(maxWidth: 280)
         .position(x: pointer.point.x - origin.x, y: pointer.point.y - origin.y - 36)
@@ -1555,7 +1557,7 @@ struct WideSplit<Left: View, Right: View>: View {
             left()
                 .frame(width: wide && width > 0 ? (width * 0.46).rounded() : nil)
             if wide {
-                Divider().ignoresSafeArea()
+                Rectangle().fill(Glow.line).frame(width: 1).ignoresSafeArea()
                 right()
                     .frame(maxWidth: .infinity)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -1603,6 +1605,7 @@ extension View {
 // Zeilen ohne Kartenhintergrund (Begrüßung, große Buttons, Hinweise)
 struct BareRow: ViewModifier {
     let bare: Bool
+    let first: Bool
     func body(content: Content) -> some View {
         if bare {
             content
@@ -1610,7 +1613,7 @@ struct BareRow: ViewModifier {
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
         } else {
-            content
+            content.modifier(ListFace(first: first))
         }
     }
 }
@@ -1884,7 +1887,7 @@ struct RowView: View {
                 .foregroundStyle(Glow.ink)
                 .frame(width: 30)
         } else if node.has("icBg"), let sym = Self.settingSymbol(node.str("title")) {
-            LineSymbol(name: sym)
+            LineSymbol(name: sym, weight: node.has("img") ? .semibold : .regular)
         } else if let img = node.node("img"), node.has("icBg") {
             ImageNode(node: img, maxSide: 19)
                 .frame(width: 19, height: 19)
@@ -1896,7 +1899,7 @@ struct RowView: View {
                 .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
         } else if let ic = node.str("ic") {
-            LineSymbol(name: ic)
+            LineSymbol(name: ic, weight: .regular)
         } else if let em = node.str("emoji") {
             // Eigene Sportart: Bild wie in der Auswahl (Padel- und Tennisschläger gezeichnet)
             SportIcon(name: node.str("title") ?? "", emoji: em, size: 22)
@@ -2830,7 +2833,7 @@ struct TilesView: View {
                 Button { engine.tap(t.str("act")) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
+                            RoundedRectangle(cornerRadius: HomeTile.nest(14), style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
                             if let img = t.node("img") { ImageNode(node: img, maxSide: 20) }
                         }
                         .frame(width: 30, height: 30)
@@ -2843,7 +2846,7 @@ struct TilesView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                    .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(t.str("act") == nil)
@@ -2956,7 +2959,7 @@ struct ChipsView: View {
     var body: some View {
         Group {
             if engine.searching {
-                ScrollView(.horizontal) { HStack(spacing: 8) { chips } }.scrollIndicators(.hidden)
+                ScrollView(.horizontal) { HStack(spacing: 8) { chips } }.scrollIndicators(.hidden).modifier(EdgeFade())
             } else {
                 FlowLayout(spacing: 8) { chips }
             }
@@ -3118,10 +3121,12 @@ struct SetRow: View {
                 SetField(node: f, name: f.str("ph") ?? "Wert")
             }
             Button { engine.tap(node.str("ok")) } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")
-                    .font(.title2)
-                    .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
-                    .tapArea()
+                IconSwap(done) { on in
+                    Image(systemName: on ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(on ? "checkmark.circle.fill" : "checkmark.circle")
+                        .font(.title2)
+                        .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+                }
+                .tapArea()
             }
             .buttonStyle(.plain)
             .frame(width: 34)
@@ -3484,7 +3489,7 @@ struct SportGrid: View {
                     VStack(spacing: 5) {
                         SportIcon(name: it.str("label") ?? "", emoji: it.str("icon") ?? "•", size: 28)
                             .frame(maxWidth: .infinity, minHeight: 62)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous).stroke(Glow.ink, lineWidth: on ? 2.5 : 0))
                         Text(it.str("label") ?? "").font(.caption.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
@@ -4573,7 +4578,7 @@ struct ExerciseLog: View {
     private var setList: some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                if i > 0 { Divider().padding(.leading, 52) }
+                if i > 0 { RowLine().padding(.leading, 52) }
                 let done = r.bool("done")
                 let sel = i == focus
                 HStack(spacing: 12) {
@@ -4593,9 +4598,11 @@ struct ExerciseLog: View {
                         if !done { checked += 1 }
                         picked = nil
                     } label: {
-                        Image(systemName: done ? "checkmark.circle.fill" : "circle").symbolA11y(done ? "checkmark.circle.fill" : "circle").font(.title2)
-                            .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
-                            .tapArea()
+                        IconSwap(done) { on in
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").symbolA11y(on ? "checkmark.circle.fill" : "circle").font(.title2)
+                                .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+                        }
+                        .tapArea()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(done ? "Haken entfernen" : "Abhaken")
@@ -4610,7 +4617,7 @@ struct ExerciseLog: View {
                 .swipeReveal(setSwipes(r, i), cornerRadius: 0)
             }
             if let a = addSet {
-                Divider().padding(.leading, 52)
+                RowLine().padding(.leading, 52)
                 Button { engine.tap(a.str("act")) } label: {
                     Label("Satz hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 12)
@@ -4619,7 +4626,8 @@ struct ExerciseLog: View {
                 .foregroundStyle(.primary)
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.card)
+        .overlay(alignment: .top) { HomeTile.rimLine }
         .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
@@ -4857,7 +4865,7 @@ struct PlanGenRun: View {
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                                 .foregroundStyle(hot ? Glow.onInk : Color.primary)
                                 .background(hot ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(HomeTile.card), in: Capsule())
-                                .overlay(Capsule().strokeBorder(hot ? Color.clear : Color.primary.opacity(0.08)))
+                                .overlay(Capsule().strokeBorder(hot ? Color.clear : Glow.line))
                                 .opacity(!on ? 0.0 : done ? 0.42 : hot ? 1 : 0.9)
                                 .blur(radius: on || reduceMotion ? 0 : 6)
                                 .scaleEffect(hot && !reduceMotion ? 1.06 : 1)
@@ -5114,7 +5122,7 @@ struct HrExerciseCard: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .onAppear { shown = true }
     }
 }

@@ -785,7 +785,7 @@ struct ControlsView: View {
                         Button {
                             workout.togglePause()
                         } label: {
-                            Image(systemName: workout.paused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity)
+                            IconSwap(workout.paused) { off in Image(systemName: off ? "play.fill" : "pause.fill") }.frame(maxWidth: .infinity)
                         }
                         .tint(.glowOrange)
                         .accessibilityLabel(workout.paused ? "Fortsetzen" : "Pausieren")
@@ -835,8 +835,11 @@ struct PlanListView: View {
                     onPick()
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: d >= item.sets ? "checkmark.circle.fill" : (item.id == model.current?.id ? "circle.inset.filled" : "circle"))
-                            .foregroundStyle(d >= item.sets ? Color.glowGreen : (item.id == model.current?.id ? Color.glowAccent : .secondary))
+                        // 2 = alle Sätze fertig, 1 = gerade dran, 0 = offen
+                        IconSwap(d >= item.sets ? 2 : item.id == model.current?.id ? 1 : 0) { k in
+                            Image(systemName: k == 2 ? "checkmark.circle.fill" : k == 1 ? "circle.inset.filled" : "circle")
+                                .foregroundStyle(k == 2 ? Color.glowGreen : k == 1 ? Color.glowAccent : Color.secondary)
+                        }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.n).font(.footnote.weight(.semibold)).lineLimit(2)
                             Text("\(d)/\(item.sets) Sätze").font(.caption2).foregroundStyle(.secondary).monospacedDigit()

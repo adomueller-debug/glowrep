@@ -91,7 +91,7 @@ struct TodayPreviewList: View {
                         if !e.kg.isEmpty { Text("\(e.kg)\u{00A0}kg").monospacedDigit().fixedSize() }
                     }
                 }
-                .overlay(alignment: .top) { if i > 0 { Divider() } }
+                .overlay(alignment: .top) { if i > 0 { RowLine() } }
                 .accessibilityElement(children: .combine)
             }
             if let l = limit, p.ex.count > l {
@@ -230,7 +230,7 @@ struct TodayAltSheet: View {
         if let p = preview {
             TodayPreviewList(p: p, thumbs: thumbs)
                 .padding(.horizontal, 16)
-                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             Button("Neu mischen") { skip = p.ex.map(\.id) }.buttonStyle(PlainLinkStyle())
             Button("Nur eintragen, später starten") { Task { await apply(start: false) } }.buttonStyle(PlainLinkStyle())
             if !p.from.isEmpty { SmallPrint("\(p.from) fällt diese Woche dafür weg.") }

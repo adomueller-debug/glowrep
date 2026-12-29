@@ -70,7 +70,7 @@ struct LoginScreen: View {
                         if on { typing = i } else if typing == i { typing = -1 }
                     })
                         .padding(.horizontal, 18).frame(minHeight: 54)
-                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                 }
                 if let msg = gate?.str("msg"), !msg.isEmpty {
                     Text(msg).font(.subheadline).foregroundStyle(.primary).padding(.horizontal, 6)

@@ -250,7 +250,7 @@ struct PlanChatSheet: View {
             }
             VStack(spacing: 0) {
                 ForEach(Array(p.days.enumerated()), id: \.element.id) { i, d in
-                    if i > 0 { Divider() }
+                    if i > 0 { RowLine() }
                     HStack(alignment: .top, spacing: 12) {
                         RowPicture(name: TrainingPicture.image(d.title), size: 48)
                         VStack(alignment: .leading, spacing: 2) {
@@ -625,12 +625,12 @@ struct PlanBuildRun: View {
                 .animation(GlowMotion.card, value: shown > 0)
                 VStack(spacing: 0) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, st in
-                        if i > 0 { Divider().padding(.leading, 36) }
+                        if i > 0 { RowLine().padding(.leading, 36) }
                         row(i, st.0, st.1)
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 4)
-                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -712,6 +712,6 @@ struct PlanInfoFold: View {
             Text("Mehr zu deinem Plan").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink)
         }
         .padding(16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
     }
 }

@@ -122,7 +122,7 @@ struct WeightRuler: View {
             }
         }
         .padding(10)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .sensoryFeedback(.selection, trigger: shown)
         .onChange(of: kg) { _, v in follow(v) }
     }

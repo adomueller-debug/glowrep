@@ -209,7 +209,7 @@ struct WeightEntrySheet: View {
                     if edit == nil { RowCard(BodyMeasure.allCases) { m in field(m) } }
                     if let b = badMeasure { SmallPrint("\(b.title): bitte einen Wert zwischen \(Int(b.range.lowerBound)) und \(Int(b.range.upperBound)) eingeben.") }
                     HStack(spacing: 13) {
-                        Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(Glow.sub).frame(width: 24).accessibilityHidden(true)
+                        Image(systemName: "calendar").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.sub).frame(width: 24).accessibilityHidden(true)
                         DatePicker("Datum", selection: $date, in: ...Date(), displayedComponents: .date).font(.body.weight(.semibold))
                     }
                     .modifier(TileBack())

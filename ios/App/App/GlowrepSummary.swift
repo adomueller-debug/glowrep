@@ -403,13 +403,18 @@ struct EdgeFade: ViewModifier {
         }
     }
 
+    // Ein Zehntel der Breite, nur auf der Seite, auf der es weitergeht
     private var fade: some View {
-        HStack(spacing: 0) {
-            LinearGradient(colors: [before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 12)
-            Color.black
-            LinearGradient(colors: [.black, after ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 12)
+        GeometryReader { g in
+            let edge: CGFloat = g.size.width * 0.1
+            HStack(spacing: 0) {
+                LinearGradient(colors: [before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: edge)
+                Color.black
+                LinearGradient(colors: [.black, after ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: edge)
+            }
         }
     }
+
 }
 
 struct SummaryExercise: View {

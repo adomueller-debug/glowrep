@@ -67,7 +67,7 @@ struct TileBack: ViewModifier {
         content
             .padding(inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(HomeTile.card, in: shape)
+            .background(HomeTile.face, in: shape)
             .overlay { if selected { shape.strokeBorder(Glow.ink, lineWidth: 2) } }
             .contentShape(shape)
     }
@@ -186,11 +186,11 @@ struct RowCard<Items: RandomAccessCollection, ID: Hashable, Row: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(data.enumerated()), id: \.offset) { i, e in
-                row(e).overlay(alignment: .top) { if i > 0 { Divider() } }
+                row(e).overlay(alignment: .top) { if i > 0 { RowLine() } }
             }
         }
         .padding(.horizontal, 16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
@@ -224,7 +224,7 @@ struct LineRow<Trailing: View>: View {
     private func line(inner: Bool) -> some View {
         HStack(spacing: 13) {
             if !symbol.isEmpty {
-                Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Glow.sub)
+                Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.sub)
                     .frame(width: 24).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
@@ -757,10 +757,12 @@ struct ExercisePicture: View {
 struct PickMark: View {
     let on: Bool
     var body: some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-            .font(.title2)
-            .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
-            .accessibilityHidden(true)
+        IconSwap(on) { on in
+            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -786,10 +788,12 @@ struct ChoicePill: View {
 }
 
 // Graues Strichsymbol vor Zeilen in Einstellungen und Listen
+// Strichstärke wie die Schrift daneben: halbfett, bei normaler Schrift `.regular` mitgeben
 struct LineSymbol: View {
     let name: String
+    var weight: Font.Weight = .semibold
     var body: some View {
-        Image(systemName: name).font(.system(size: 18, weight: .regular)).foregroundStyle(Glow.sub).frame(width: 28).accessibilityHidden(true)
+        Image(systemName: name).font(.system(size: 18, weight: weight)).foregroundStyle(Glow.sub).frame(width: 28).accessibilityHidden(true)
     }
 }
 

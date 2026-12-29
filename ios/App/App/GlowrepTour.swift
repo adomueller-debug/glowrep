@@ -258,7 +258,7 @@ struct TourPlanSheet: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -274,12 +274,14 @@ struct TourPlanSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let on {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
-                    .foregroundStyle(on ? Glow.ink : Glow.sub).accessibilityHidden(true)
+                IconSwap(on) { on in
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? Glow.ink : Glow.sub)
+                }
+                .accessibilityHidden(true)
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -306,11 +308,11 @@ struct TourPlanSheet: View {
                     }
                 }
                 .padding(.vertical, 12).padding(.horizontal, 14)
-                .overlay(alignment: .top) { if i > 0 { Divider().padding(.leading, 14) } }
+                .overlay(alignment: .top) { if i > 0 { RowLine().padding(.leading, 14) } }
                 .accessibilityElement(children: .combine)
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         if canUndo {
             Button("Rückgängig") {
                 Task {

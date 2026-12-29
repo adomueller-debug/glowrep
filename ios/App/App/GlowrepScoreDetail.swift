@@ -134,13 +134,13 @@ struct ScoreDetail: View {
                     if kind == .sleep {
                         Button { tips = true } label: { LineRow(title: "Schlaftipps", sub: "Zimmer \(SleepTips.room), Licht, Handy, Dusche", symbol: "thermometer.medium", chevron: true) }
                             .buttonStyle(.plain)
-                        Divider()
+                        RowLine()
                     }
                     Button { method = true } label: { LineRow(title: "So rechnet celado", sub: ScoreMethodSheet.sub(kind), symbol: "list.bullet", chevron: true) }
                         .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 16)
-                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
@@ -438,18 +438,18 @@ struct ScoreDetail: View {
                     MeterBar(share: Double(z.min) / peak, color: color.opacity(z.shade)).frame(width: 104)
                     Text("\(z.min)\u{00A0}min").font(.body.weight(.semibold)).monospacedDigit().fixedSize().frame(minWidth: 58, alignment: .trailing)
                 }
-                .overlay(alignment: .top) { if i > 0 { Divider() } }
+                .overlay(alignment: .top) { if i > 0 { RowLine() } }
                 .accessibilityElement(children: .combine)
             }
             // Alltag (Schritte) und, falls vorhanden, der Ausgleich fürs Krafttraining
             ForEach(extra) { f in
                 LineRow(title: f.name.hasPrefix("Alltag") ? "Alltag" : "Krafttraining", sub: ScoreMethodSheet.commas(f.detail))
-                    .overlay(alignment: .top) { Divider() }
+                    .overlay(alignment: .top) { RowLine() }
                     .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
     @ViewBuilder private func doneAndPlanned(_ t: CoachToday) -> some View {
@@ -461,7 +461,7 @@ struct ScoreDetail: View {
                     LineRow(title: w.name, sub: "\(CoachMath.clock(w.start)) bis \(CoachMath.clock(w.end))", symbol: w.symbol.replacingOccurrences(of: ".fill", with: "")) {
                         Text(HomeDuration.short(max(1, Int((w.end.timeIntervalSince(w.start) / 60).rounded())))).monospacedDigit().fixedSize()
                     }
-                    .overlay(alignment: .top) { if i > 0 { Divider() } }
+                    .overlay(alignment: .top) { if i > 0 { RowLine() } }
                     .accessibilityElement(children: .combine)
                 }
                 if open {
@@ -469,12 +469,12 @@ struct ScoreDetail: View {
                     LineRow(title: train.title ?? "Training", sub: sub, symbol: "dumbbell") {
                         if let m = train.minutes { Text(HomeDuration.short(m)).foregroundStyle(Glow.sub).monospacedDigit().fixedSize() }
                     }
-                    .overlay(alignment: .top) { if !t.workouts.isEmpty { Divider() } }
+                    .overlay(alignment: .top) { if !t.workouts.isEmpty { RowLine() } }
                     .accessibilityElement(children: .combine)
                 }
             }
             .padding(.horizontal, 16)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         }
     }
 

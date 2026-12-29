@@ -10,7 +10,7 @@ enum Glow {
     static let onInk = GlowTone.onGraphite
     // Light Mode „Nebelblau“ (Jonas 2026-12-14): Graphit war im Hellen zu dunkel und bedrückend.
     // Knöpfe und Symbole Nebelblau #4A6A8F, Symbol-Kacheln hell #E3EAF3, Schalter #5B82B0, Grund #F2F4F8.
-    // Der Dunkelmodus bleibt wie er war (Graphit hell, Schalter grün, Systemgrund).
+    // Im Dunkelmodus Graphit hell, Schalter grün, Grund fast schwarz.
     static let toggle = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor.systemGreen
         : UIColor(red: 0.357, green: 0.510, blue: 0.690, alpha: 1) })  // #5B82B0
@@ -20,9 +20,15 @@ enum Glow {
     static let sub = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor.secondaryLabel.resolvedColor(with: $0)
         : UIColor(red: 0.369, green: 0.400, blue: 0.447, alpha: 1) })
-    static let uiBg = UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor.systemGroupedBackground.resolvedColor(with: $0)
-        : UIColor(red: 0.949, green: 0.957, blue: 0.973, alpha: 1) }  // #F2F4F8
+    // Der Grund der ganzen App, auch hinter der Web-App. Dunkel kein reines Schwarz, Blätter bleiben eine Stufe heller (System).
+    static let uiBg = UIColor {
+        guard $0.userInterfaceStyle == .dark else { return UIColor(red: 0.949, green: 0.957, blue: 0.973, alpha: 1) }  // #F2F4F8
+        return $0.userInterfaceLevel == .elevated
+            ? UIColor.systemGroupedBackground.resolvedColor(with: $0)
+            : UIColor(red: 0.055, green: 0.059, blue: 0.067, alpha: 1)  // #0E0F11
+    }
+    // Rahmen und Trennlinien: durchsichtig, damit sie auf jeder Fläche passen. Nie ein festes Grau.
+    static let line = Color(UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.12) })
 }
 
 @MainActor
@@ -232,7 +238,7 @@ struct SegmentStyle: ViewModifier {
         if size.isAccessibilitySize {
             content.pickerStyle(.menu).labelsHidden().tint(Glow.ink)
                 .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
         } else {
             content.pickerStyle(.segmented)
         }
