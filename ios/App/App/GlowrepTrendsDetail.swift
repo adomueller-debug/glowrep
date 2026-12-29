@@ -1201,17 +1201,7 @@ struct GoalWeightDetail: View {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 if data.loaded { PageSay(fact: say.0, meaning: say.1) }
                 SpanPicker(days: $days, spans: Array(TrendsSpan.all.dropFirst()) + [(0, "Alles")])
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .top) {
-                        ValueText(value: now.map(ProfileEditor.fmt) ?? "–", unit: "kg", size: 40)
-                        Spacer(minLength: 8)
-                        if let d = WeightPace.perWeek(data.weights) {
-                            Text(TrendFmt.signed(d, TrendFmt.num(abs(d)) + "\u{00A0}kg") + "\npro Woche").font(.subheadline).foregroundStyle(Glow.sub)
-                                .multilineTextAlignment(.trailing).fixedSize()
-                        }
-                    }
-                    WeightCurve(all: data.weights, goal: data.bwGoal, from: since, height: 160, scale: true)
-                }
+                WeightOutlook(all: data.weights, goal: data.bwGoal, from: since)
                 .modifier(TileBack())
                 Button("Messung eintragen") { addWeight = true }.buttonStyle(NowPrimaryStyle()).padding(.vertical, 4)
                 tiles

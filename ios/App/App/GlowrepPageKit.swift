@@ -571,6 +571,7 @@ struct WeightCurve: View {
     var from: Date = .distantPast
     var height: CGFloat = 130
     var scale = false        // Werte am Rand, auf der großen Kurve der Detailseite
+    var look: CurveLook? = nil   // bedienbar: Finger zeigt Tage, Fahne spielt ein Zieldatum durch (WeightOutlook)
 
     // Wann das Ziel bei gleichem Tempo erreicht ist, höchstens anderthalb Jahre voraus
     static func arrival(_ all: [(Date, Double)], goal: Double?) -> Date? {
@@ -585,7 +586,8 @@ struct WeightCurve: View {
         let inside = all.filter { $0.0 >= from }
         let pts = inside.count >= 2 ? inside : Array(all.suffix(8))
         if let first = pts.first, let last = pts.last, pts.count >= 2 {
-            let end: Date? = Self.arrival(all, goal: goal)
+            let end: Date? = look == nil ? Self.arrival(all, goal: goal) : look?.end
+            let until: Date? = look?.until ?? end
             let values: [Double] = pts.map(\.1) + (goal.map { [$0] } ?? [])
             let lo: Double = values.min() ?? 0, hi: Double = values.max() ?? 1
             let pad: Double = max(0.4, (hi - lo) * 0.08)
@@ -599,8 +601,8 @@ struct WeightCurve: View {
                     if let e = end, let g = goal {
                         ForEach([last, (e, g)], id: \.0) { p in
                             LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Aussicht"))
-                                .foregroundStyle(HomeTile.track)
-                                .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                                .foregroundStyle(look == nil ? HomeTile.track : Glow.ink.opacity(0.45))
+                                .lineStyle(StrokeStyle(lineWidth: look == nil ? 2.4 : 4, lineCap: .round, dash: look == nil ? [] : [0.1, 8]))
                         }
                     }
                     ForEach(pts, id: \.0) { p in
@@ -610,6 +612,11 @@ struct WeightCurve: View {
                             .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
                     }
                     PointMark(x: .value("Tag", last.0), y: .value("kg", last.1)).foregroundStyle(Glow.ink).symbolSize(60)
+                    if let m = look?.mark {
+                        RuleMark(x: .value("Tag", m.0)).foregroundStyle(Glow.sub.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 5]))
+                        PointMark(x: .value("Tag", m.0), y: .value("kg", m.1)).foregroundStyle(Glow.ink).symbolSize(150)
+                        PointMark(x: .value("Tag", m.0), y: .value("kg", m.1)).foregroundStyle(look?.ahead == true ? HomeTile.card : Glow.ink).symbolSize(50)
+                    }
                 }
                 .chartXAxis(.hidden).chartLegend(.hidden)
                 .chartYAxis {
@@ -621,9 +628,10 @@ struct WeightCurve: View {
                     }
                 }
                 .chartYScale(domain: (lo - pad)...(hi + pad))
-                .chartXScale(domain: first.0...(end ?? last.0.addingTimeInterval(86400)))
+                .chartXScale(domain: first.0...(until ?? last.0.addingTimeInterval(86400)))
+                .modifier(CurveTouch(look: look, goal: goal))
                 .frame(height: height)
-                marks(first.0, last.0, end)
+                marks(first.0, last.0, until)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Gewicht von \(ProfileEditor.fmt(first.1)) auf \(ProfileEditor.fmt(last.1)) Kilogramm")

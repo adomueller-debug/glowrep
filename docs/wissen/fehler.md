@@ -37,6 +37,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 ## Gesten, Scrollen, Navigation
 
 - **Scrollen hängt ab iOS 18** (128): SwiftUI-`DragGesture`/`LongPressGesture` an Zeilen blockiert die `ScrollView`. `HSwipe` und `HoldDrag` (UIKit-Erkenner) nutzen.
+- **Geste zeigt den neuen Wert erst nach dem Loslassen** (2026-12-29, Schlaf-Zifferblatt): Gespeichert wird erst beim Loslassen, deshalb müssen alle Zahlen neben der Geste den Zwischenwert der Geste lesen, nicht den gespeicherten. Solche Zahlen gehören in dieselbe Ansicht wie die Geste. Beim Prüfen mitten im Ziehen einen Screenshot machen.
 - **Ziehen in `List`** (78): `onDrop` kommt auf Zeilen nicht an. Eigene Geste mit Zeilenpositionen.
 - **Ein Tipp öffnet alles** (82): mehrere `NavigationLink` in einer Listenzeile. Knöpfe mit `navigationDestination(item:)`.
 - **Kachel schmaler als die anderen, Tipp tut nichts** (Jonas 2026-12-25, „Belastung heute“ nach dem Training): `NavigationLink` in einer Listenzeile stellt einen Pfeil daneben, und im Blatt fehlte das `navigationDestination(for:)` dazu. Im Blatt Knopf plus eigenes `navigationDestination(item:)`.
