@@ -382,7 +382,7 @@ private struct NightRow: View {
     var body: some View {
         HomeCard {
             HStack(spacing: 12) {
-                Image(systemName: "moon").font(.system(size: 18)).foregroundStyle(Glow.sub)
+                Image(systemName: "moon").font(.system(size: 18, weight: .semibold)).foregroundStyle(Glow.sub)
                     .frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.subheadline.weight(.semibold))

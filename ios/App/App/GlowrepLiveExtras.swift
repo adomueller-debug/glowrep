@@ -195,7 +195,7 @@ struct SetPad: View {
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12).padding(.horizontal, 6)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             .overlay { if on { RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous).strokeBorder(Glow.ink, lineWidth: 2) } }
             .contentShape(Rectangle())
         }
@@ -222,7 +222,7 @@ struct SetPad: View {
             .scaledFont(size: 24, weight: .medium)
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity).frame(height: h)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(TilePress())

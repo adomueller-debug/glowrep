@@ -47,9 +47,9 @@ struct FlowOrderList: View {
         VStack(spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, x in
                 row(i, x)
-                    .background(drag == x.id ? HomeTile.card : Color.clear, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                    .background(drag == x.id ? HomeTile.lift : Color.clear, in: RoundedRectangle(cornerRadius: HomeTile.nest(16), style: .continuous))
                     .shadow(color: .black.opacity(drag == x.id ? 0.16 : 0), radius: 10, y: 4)
-                    .overlay(alignment: .top) { if i > 0, drag == nil { Divider() } }
+                    .overlay(alignment: .top) { if i > 0, drag == nil { RowLine() } }
                     .overlay(alignment: below(goal) ? .bottom : .top) {
                         if let g = goal, g == x.id, g != drag { Capsule().fill(Glow.ink).frame(height: 3) }
                     }
@@ -60,7 +60,7 @@ struct FlowOrderList: View {
         }
         .coordinateSpace(.named("flow.list"))
         .padding(.horizontal, 16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .sensoryFeedback(.selection, trigger: goal)
         // Geste abgebrochen (Anruf, Blatt zu): ohne Änderung loslassen
         .onChange(of: held) { _, now in
@@ -377,7 +377,7 @@ struct DayAxis: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .animation(GlowMotion.swap, value: stops)
     }
 

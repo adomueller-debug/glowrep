@@ -545,7 +545,7 @@ struct LiveWorkout: View {
             Menu { nowMenu(it, m) } label: {
                 LineRow(title: it.kind == "ex" ? "Tauschen, Sätze, Anleitung" : "Tauschen, Anleitung", symbol: "ellipsis")
                     .padding(.horizontal, 16)
-                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                     .menuName("Mehr zu \(it.name)")
             }
             .buttonStyle(.plain)
@@ -721,10 +721,11 @@ struct LiveWorkout: View {
                                 if run.count > 1 { supersetHead(run) }
                                 ForEach(run) { it in nextRow(it, keys: keys) }
                             }
-                            .overlay(alignment: .top) { if n > 0 { Divider().padding(.horizontal, 16) } }
+                            .overlay(alignment: .top) { if n > 0 { RowLine().padding(.horizontal, 16) } }
                         }
                     }
                     .background(HomeTile.card)
+                    .overlay(alignment: .top) { HomeTile.rimLine }
                     .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 }
             }
@@ -1067,7 +1068,7 @@ struct StepTile: View {
             pm("plus", 1)
         }
         .padding(10)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .sensoryFeedback(.selection, trigger: value)
     }
 
@@ -1688,11 +1689,12 @@ struct WatchDetectBanner: View {
         if let it = det.item {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: it.logged ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
-                        .symbolA11y(it.logged ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
-                        .font(.title2)
-                        .foregroundStyle(Glow.ink)
-                        .contentTransition(.symbolEffect(.replace))
+                    IconSwap(it.logged) { on in
+                        Image(systemName: on ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
+                            .symbolA11y(on ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
+                            .font(.title2)
+                            .foregroundStyle(Glow.ink)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.logged ? "Satz eingetragen" : "Satz erkannt")
                             .font(.subheadline.weight(.semibold))

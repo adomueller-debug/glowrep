@@ -29,7 +29,7 @@ enum CoachColors {
             return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         })
     }
-    static func tone(_ t: Int) -> Color { t > 0 ? .green : t < 0 ? .orange : Glow.sub }
+    static func tone(_ t: Int) -> Color { t > 0 ? GlowTone.good.textColor : t < 0 ? GlowTone.mid.textColor : Glow.sub }
 }
 
 
@@ -315,7 +315,7 @@ struct HomeCard<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
@@ -1093,7 +1093,7 @@ struct SundayCheckCard: View {
                         TextField(week.bw.map(ProfileEditor.fmt) ?? "kg", text: $kg)
                             .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                             .padding(.vertical, 6).padding(.horizontal, 10)
-                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: HomeTile.nest(16), style: .continuous))
                         Text("kg").foregroundStyle(Glow.sub)
                     }
                     if let h = health, kg.isEmpty {
@@ -1111,7 +1111,7 @@ struct SundayCheckCard: View {
                                         Text("\(i)").font(.caption.weight(.bold)).monospacedDigit()
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .foregroundStyle(pain == i ? Glow.onInk : Color.primary)
-                                            .background(pain == i ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                                            .background(pain == i ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.nest(16), style: .continuous))
                                     }
                                     .buttonStyle(.plain)
                                 }

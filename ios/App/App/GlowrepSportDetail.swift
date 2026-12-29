@@ -208,7 +208,7 @@ struct SportDetailPage: View {
                     } else if !d.done {
                         SkiProfile(profile: [], lines: [], longest: nil)
                             .opacity(0)
-                            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                             .accessibilityHidden(true)
                     }
                 } else if d.path.count > 1 || (!d.done && session.meters != nil) {

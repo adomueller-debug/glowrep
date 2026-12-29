@@ -294,7 +294,7 @@ struct FormTestResult: View {
                     } label: {
                         LineRow(title: "\(w.help.name) einplanen", sub: "Hilft dir beim \(w == .push ? "nächsten Liegestütz-Test" : w == .squat ? "Tiefgehen" : w.name)", symbol: "plus")
                             .padding(.horizontal, 16)
-                            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Wähle das Training")

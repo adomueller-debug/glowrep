@@ -8,12 +8,12 @@ struct LineCard<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, 16)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
 struct RowLine: View {
-    var body: some View { Divider() }
+    var body: some View { Rectangle().fill(Glow.line).frame(height: 1).accessibilityHidden(true) }
 }
 
 // Zeile, die etwas öffnet

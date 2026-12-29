@@ -440,13 +440,13 @@ struct PlanWeekBoard: View {
             VStack(spacing: 0) {
                 ForEach(days) { day in
                     row(day)
-                        .overlay(alignment: .top) { if day.id != days.first?.id { Divider() } }
+                        .overlay(alignment: .top) { if day.id != days.first?.id { RowLine() } }
                         .zIndex(dragID == day.id ? 1 : 0)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[day.id] = $0 }
                 }
             }
             .padding(.horizontal, 16)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
             .animation(GlowMotion.swap, value: days)
             if compact { SmallPrint("Halte ein Training gedrückt und zieh es auf einen anderen Tag.") } else { footer }
         }
@@ -544,12 +544,12 @@ struct PlanWeekBoard: View {
 
     @ViewBuilder private func slot(_ day: PlanDay) -> some View {
         let hit: Bool = target == day.id
-        let shape = RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: HomeTile.nest(8), style: .continuous)
         Group {
             if let k = day.key {
                 training(day, k)
                     .padding(.vertical, 10)
-                    .background { if dragID == day.id { shape.fill(HomeTile.card).padding(.horizontal, -8) } }
+                    .background { if dragID == day.id { shape.fill(HomeTile.lift).padding(.horizontal, -8) } }
                     .opacity(day.past && !day.logged ? 0.55 : 1)
                     .contentShape(Rectangle())
                     .scaleEffect(dragID == day.id ? 1.03 : 1)
@@ -1307,7 +1307,7 @@ struct PlanExercisePickSheet: View {
         }
         .sensoryFeedback(.selection, trigger: cat)
         .contentMargins(.horizontal, 0, for: .scrollContent)   // nicht die Seitenränder für breite Bildschirme erben (iPhone Duo)
-        .scrollClipDisabled()
+        .modifier(EdgeFade())
     }
 
     @ViewBuilder private func row(_ h: Hit) -> some View {
@@ -1320,9 +1320,11 @@ struct PlanExercisePickSheet: View {
                     Text(inside ? "Schon im Training" : h.cap).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: inside ? "checkmark.circle.fill" : "plus.circle.fill")
-                    .symbolA11y(inside ? "checkmark.circle.fill" : "plus.circle.fill")
-                    .font(.title2).foregroundStyle(inside ? AnyShapeStyle(HierarchicalShapeStyle.tertiary) : AnyShapeStyle(Glow.ink))
+                IconSwap(inside) { on in
+                    Image(systemName: on ? "checkmark.circle.fill" : "plus.circle.fill")
+                        .symbolA11y(on ? "checkmark.circle.fill" : "plus.circle.fill")
+                        .font(.title2).foregroundStyle(on ? AnyShapeStyle(HierarchicalShapeStyle.tertiary) : AnyShapeStyle(Glow.ink))
+                }
             }
             .contentShape(Rectangle())
         }

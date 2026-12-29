@@ -1457,7 +1457,7 @@ private struct DragGhostLabel: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+        .overlay(Capsule().strokeBorder(Glow.line))
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .frame(maxWidth: 280)
         .position(x: pointer.point.x - origin.x, y: pointer.point.y - origin.y - 36)
@@ -1558,7 +1558,7 @@ struct WideSplit<Left: View, Right: View>: View {
             left()
                 .frame(width: wide && width > 0 ? (width * 0.46).rounded() : nil)
             if wide {
-                Divider().ignoresSafeArea()
+                Rectangle().fill(Glow.line).frame(width: 1).ignoresSafeArea()
                 right()
                     .frame(maxWidth: .infinity)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -2140,11 +2140,11 @@ struct GreetView: View {
 // Erholung heute: Stufe (Gut / Mittel / Niedrig) mit 3 Balken, die drei Werte aus Apple Health und ein Tipp
 struct RecoveryView: View {
     let node: UINode
-    static func color(_ lvl: String?) -> Color { lvl == "good" ? .green : lvl == "low" ? .red : .orange }
+    static func color(_ lvl: String?) -> Color { lvl == "good" ? GlowTone.good.textColor : lvl == "low" ? .red : GlowTone.mid.textColor }
     static func tone(_ t: String?) -> AnyShapeStyle {
         switch t {
-        case "good": return AnyShapeStyle(Color.green)
-        case "warn": return AnyShapeStyle(Color.orange)
+        case "good": return AnyShapeStyle(GlowTone.good.textColor)
+        case "warn": return AnyShapeStyle(GlowTone.mid.textColor)
         case "bad": return AnyShapeStyle(Color.red)
         default: return AnyShapeStyle(Glow.sub)
         }
@@ -2174,7 +2174,7 @@ struct RecoveryView: View {
                 .accessibilityHidden(true)
             }
             if !m.isEmpty {
-                Divider()
+                RowLine()
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(m.enumerated()), id: \.offset) { _, x in
                         VStack(alignment: .leading, spacing: 2) {
@@ -2944,7 +2944,7 @@ struct TilesView: View {
                 Button { engine.tap(t.str("act")) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
+                            RoundedRectangle(cornerRadius: HomeTile.nest(14), style: .continuous).fill(Color(css: t.str("color")) ?? .blue)
                             if let img = t.node("img") { ImageNode(node: img, maxSide: 20) }
                         }
                         .frame(width: 30, height: 30)
@@ -2957,7 +2957,7 @@ struct TilesView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                    .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(t.str("act") == nil)
@@ -3070,7 +3070,7 @@ struct ChipsView: View {
     var body: some View {
         Group {
             if engine.searching {
-                ScrollView(.horizontal) { HStack(spacing: 8) { chips } }.scrollIndicators(.hidden)
+                ScrollView(.horizontal) { HStack(spacing: 8) { chips } }.scrollIndicators(.hidden).modifier(EdgeFade())
             } else {
                 FlowLayout(spacing: 8) { chips }
             }
@@ -3232,10 +3232,12 @@ struct SetRow: View {
                 SetField(node: f, name: f.str("ph") ?? "Wert")
             }
             Button { engine.tap(node.str("ok")) } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(done ? "checkmark.circle.fill" : "checkmark.circle")
-                    .font(.title2)
-                    .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
-                    .tapArea()
+                IconSwap(done) { on in
+                    Image(systemName: on ? "checkmark.circle.fill" : "checkmark.circle").symbolA11y(on ? "checkmark.circle.fill" : "checkmark.circle")
+                        .font(.title2)
+                        .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+                }
+                .tapArea()
             }
             .buttonStyle(.plain)
             .frame(width: 34)
@@ -3598,7 +3600,7 @@ struct SportGrid: View {
                     VStack(spacing: 5) {
                         SportIcon(name: it.str("label") ?? "", emoji: it.str("icon") ?? "•", size: 28)
                             .frame(maxWidth: .infinity, minHeight: 62)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
+                            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: HomeTile.inner, style: .continuous).stroke(Glow.ink, lineWidth: on ? 2.5 : 0))
                         Text(it.str("label") ?? "").font(.caption.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
@@ -4370,15 +4372,15 @@ struct GoalCard: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Glow.onInk)
                     .frame(width: 44, height: 44)
-                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: HomeTile.nest(16), style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(active ? "DEIN ZIEL" : "ZIEL-ASSISTENT").font(.caption.weight(.bold)).foregroundStyle(Glow.sub)
                         if active {
                             Text("Aktiv").font(.caption2.weight(.bold))
                                 .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(Color.green.opacity(0.16), in: Capsule())
-                                .foregroundStyle(.green)
+                                .background(GlowTone.good.color.opacity(0.16), in: Capsule())
+                                .foregroundStyle(GlowTone.good.textColor)
                         }
                     }
                     Text(goal ?? (active ? "Ziel gesetzt" : "Ziele vorschlagen lassen"))
@@ -4412,7 +4414,7 @@ struct GoalCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
@@ -4755,7 +4757,7 @@ struct ExerciseLog: View {
     private var setList: some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                if i > 0 { Divider().padding(.leading, 52) }
+                if i > 0 { RowLine().padding(.leading, 52) }
                 let done = r.bool("done")
                 let sel = i == focus
                 HStack(spacing: 12) {
@@ -4775,9 +4777,11 @@ struct ExerciseLog: View {
                         if !done { checked += 1 }
                         picked = nil
                     } label: {
-                        Image(systemName: done ? "checkmark.circle.fill" : "circle").symbolA11y(done ? "checkmark.circle.fill" : "circle").font(.title2)
-                            .foregroundStyle(done ? Glow.ink : Color(uiColor: .tertiaryLabel))
-                            .tapArea()
+                        IconSwap(done) { on in
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").symbolA11y(on ? "checkmark.circle.fill" : "circle").font(.title2)
+                                .foregroundStyle(on ? Glow.ink : Color(uiColor: .tertiaryLabel))
+                        }
+                        .tapArea()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(done ? "Haken entfernen" : "Abhaken")
@@ -4792,7 +4796,7 @@ struct ExerciseLog: View {
                 .swipeReveal(setSwipes(r, i), cornerRadius: 0)
             }
             if let a = addSet {
-                Divider().padding(.leading, 52)
+                RowLine().padding(.leading, 52)
                 Button { engine.tap(a.str("act")) } label: {
                     Label("Satz hinzufügen", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 12)
@@ -4801,7 +4805,8 @@ struct ExerciseLog: View {
                 .foregroundStyle(.primary)
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.card)
+        .overlay(alignment: .top) { HomeTile.rimLine }
         .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
@@ -5039,7 +5044,7 @@ struct PlanGenRun: View {
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                                 .foregroundStyle(hot ? Glow.onInk : Color.primary)
                                 .background(hot ? AnyShapeStyle(Glow.ink) : AnyShapeStyle(HomeTile.card), in: Capsule())
-                                .overlay(Capsule().strokeBorder(hot ? Color.clear : Color.primary.opacity(0.08)))
+                                .overlay(Capsule().strokeBorder(hot ? Color.clear : Glow.line))
                                 .opacity(!on ? 0.0 : done ? 0.42 : hot ? 1 : 0.9)
                                 .blur(radius: on || reduceMotion ? 0 : 6)
                                 .scaleEffect(hot && !reduceMotion ? 1.06 : 1)
@@ -5296,7 +5301,7 @@ struct HrExerciseCard: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .onAppear { shown = true }
     }
 }

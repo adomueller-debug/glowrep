@@ -803,7 +803,7 @@ struct ExerciseProgressDetail: View {
                     VStack(spacing: 0) {
                         ForEach(records, id: \.0) { r in
                             LineRow(title: r.0, sub: TrendFmt.date(r.2, "d. MMMM")) { Text(r.1).font(.body).monospacedDigit().fixedSize() }
-                            Divider()
+                            RowLine()
                         }
                         Button { engine.js("openStat(\(jsString(ex)))") } label: {
                             LineRow(title: "Dein Ziel", sub: "Startwert und Ziel ändern", chevron: true) {
@@ -813,7 +813,7 @@ struct ExerciseProgressDetail: View {
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 16)
-                    .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                    .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                 }
                 if let b = data.bar {
                     let last: Double? = data.sessions.last?.sets.compactMap(\.kg).max()

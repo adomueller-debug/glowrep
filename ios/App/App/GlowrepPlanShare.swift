@@ -305,7 +305,7 @@ struct PlanInboxSheet: View {
             Text(String(name.prefix(2))).font(.subheadline.weight(.semibold)).fixedSize()
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
+                .background(on ? Glow.ink : HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.nest(16), style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(TilePress()).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])

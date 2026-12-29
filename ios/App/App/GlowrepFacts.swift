@@ -116,7 +116,7 @@ struct FactLine: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
         .frame(minHeight: 60)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(title)")
@@ -256,7 +256,7 @@ struct FactSheet: View {
         content()
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+            .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
     // Der geprüfte Text geht mit in die Frage: die KI erklärt ihn, statt selbst Studien zu nennen

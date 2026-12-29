@@ -117,12 +117,11 @@ enum GlowTone: Int, Codable {
         : UIColor.white })
 
     // Schrift auf einem Knopf in dieser Farbe
-    // Auf Bernstein dunkel: Weiß hätte dort nur 2,2 zu 1 Kontrast
+    // Immer dunkel: Weiß hätte auf Grün, Bernstein und Koralle nur 2,2 bis 3,2 zu 1 Kontrast
     var onColor: Color {
         switch self {
         case .neutral: return GlowTone.onGraphite
-        case .mid: return Color(red: 0.110, green: 0.110, blue: 0.118)
-        case .good, .low: return .white
+        case .good, .mid, .low: return Color(red: 0.110, green: 0.110, blue: 0.118)
         }
     }
 

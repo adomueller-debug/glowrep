@@ -28,7 +28,7 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
     override func viewDidLoad() {
         super.viewDidLoad()
         delegate = self
-        view.backgroundColor = .glowrepBackground
+        view.backgroundColor = Glow.uiBg
         tabBar.tintColor = .systemBlue // Akzentfarbe der Web-App (#007AFF / dunkel #0A84FF)
 
         containers = Self.tabs.enumerated().map { index, tab in
@@ -89,7 +89,7 @@ final class GlowrepTabBarController: UITabBarController, UITabBarControllerDeleg
 final class TabContainer: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .glowrepBackground
+        view.backgroundColor = Glow.uiBg
     }
 
     func embed(_ child: UIViewController) {
@@ -161,8 +161,8 @@ final class GlowrepBridgeViewController: CAPBridgeViewController, WKScriptMessag
             self?.webView?.evaluateJavaScript("window.toast && toast(\(arr)[0])")
         }
         webView?.isOpaque = false
-        webView?.backgroundColor = .glowrepBackground
-        webView?.scrollView.backgroundColor = .glowrepBackground
+        webView?.backgroundColor = Glow.uiBg
+        webView?.scrollView.backgroundColor = Glow.uiBg
         webView?.configuration.userContentController.add(WeakMessageHandler(self), name: "glowrepNative")
         // Anfragen mit Antwort (Menüs, Apple Health): in JS ein Promise
         webView?.configuration.userContentController.addScriptMessageHandler(WeakReplyHandler(self), contentWorld: .page, name: "glowrepAsk")
@@ -315,11 +315,4 @@ private final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply 
         guard let target = target else { replyHandler(nil, "weg"); return }
         target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
     }
-}
-
-extension UIColor {
-    // Hintergrund der Web-App (hell #F2F2F7), im Dunkelmodus Systemschwarz
-    static let glowrepBackground = UIColor { $0.userInterfaceStyle == .dark
-        ? .black
-        : UIColor(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF7 / 255, alpha: 1) }
 }

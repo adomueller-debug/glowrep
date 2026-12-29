@@ -369,9 +369,9 @@ struct AskSheet: View {
                         .submitLabel(.send)
                         .onSubmit { Task { await ask() } }
                         .padding(.horizontal, 16).padding(.vertical, 12)
-                        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+                        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
                         // Weiß auf fast Weiß: ohne Rand war das Feld kaum zu sehen (KI-Tester 2026-12-28)
-                        .overlay { RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous).strokeBorder(Color(uiColor: .separator), lineWidth: 1).allowsHitTesting(false) }
+                        .overlay { RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous).strokeBorder(Glow.line, lineWidth: 1).allowsHitTesting(false) }
                     Button { Task { await ask() } } label: {
                         Image(systemName: "arrow.up").font(.headline).frame(width: 30, height: 30)
                     }
@@ -421,7 +421,7 @@ struct AskSheet: View {
 
     private func ideaTile(_ i: Idea) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: i.symbol).font(.system(size: 20)).foregroundStyle(Glow.ink).frame(height: 24).accessibilityHidden(true)
+            Image(systemName: i.symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(Glow.ink).frame(height: 24).accessibilityHidden(true)
             Text(i.q).font(.body.weight(.semibold)).foregroundStyle(.primary)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }
@@ -679,7 +679,9 @@ struct AskSheet: View {
             AIFeedback.add("Frag celado", question: t.q, answer: t.a, good: good)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } label: {
-            Image(systemName: good ? (on ? "hand.thumbsup.fill" : "hand.thumbsup") : (on ? "hand.thumbsdown.fill" : "hand.thumbsdown"))
+            IconSwap(on) { on in
+                Image(systemName: good ? (on ? "hand.thumbsup.fill" : "hand.thumbsup") : (on ? "hand.thumbsdown.fill" : "hand.thumbsdown"))
+            }
                 .font(.body).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

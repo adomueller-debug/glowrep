@@ -342,11 +342,11 @@ struct TrendsPage: View {
         return VStack(spacing: 0) {
             if week.hasReview {
                 line("Deine Woche im Rückblick", week.label, "calendar") { review = true }
-                Divider()
+                RowLine()
             }
             line("Muskelbalance", balanceText, "chart.bar") { openTrend(.balance) }
             ForEach(rows, id: \.self) { k in
-                Divider()
+                RowLine()
                 Button { openTrend(.health(k)) } label: {
                     LineRow(title: k.title, sub: "Schnitt im Zeitraum", symbol: k == .recovery ? "heart" : "flame") {
                         Text("\(mean(scores(k)))\u{00A0}%").font(.body).monospacedDigit().fixedSize()
@@ -354,16 +354,16 @@ struct TrendsPage: View {
                 }
                 .buttonStyle(.plain)
             }
-            Divider()
+            RowLine()
             line("Körperwerte", vs.off.isEmpty ? "Gewicht, Umfänge, Ruhepuls und mehr" : "\(vs.off.prefix(2).joined(separator: " und ")) \(vs.off.count == 1 ? "weicht" : "weichen") ab", "person") { openTrend(.vitals) }
             // Ohne Gewicht steht der Weg schon oben (Knopf oder Gewichts-Kachel)
             if data.weightNow != nil, data.sessions >= 2 || !sport.isEmpty {
-                Divider()
+                RowLine()
                 line("Messung eintragen", "", "plus") { addWeight = true }
             }
         }
         .padding(.horizontal, 16)
-        .background(HomeTile.card, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 
     private func line(_ title: String, _ sub: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
