@@ -269,73 +269,7 @@ struct SetPad: View {
 
 // MARK: - Pause
 
-// Bogen aus feinen Strichen: läuft mit der Pause leer, in der Mitte die Restzeit
-struct RestDial: View {
-    let node: UINode
-    var width: CGFloat = 300
-    @Environment(\.dynamicTypeSize) private var size
-    var body: some View {
-        let end: Double = (node.num("end") ?? 0) / 1000
-        let total: Double = max(1, node.num("total") ?? 1)
-        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-            let left: Double = max(0, end - ctx.date.timeIntervalSince1970)
-            VStack(spacing: 0) {
-                if size.isAccessibilitySize {
-                    // Sehr große Schrift passt nicht in den Bogen: Zeit, Text und Balken untereinander
-                    VStack(spacing: 8) {
-                        RestLeft(node: node).scaledFont(size: 40, weight: .semibold).fixedSize()
-                        Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit()
-                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        MeterBar(share: left / total)
-                    }
-                } else {
-                Ticks(share: left / total)
-                    .aspectRatio(1.9, contentMode: .fit)
-                    // Mindesthöhe: sonst drückt die Seite den Bogen zusammen und die Zahl liegt auf den Strichen
-                    .frame(maxWidth: width, minHeight: 96)
-                    .overlay {
-                        // Auf dem iPhone SE ist der Bogen flacher: Die Zahl wächst mit ihm, sonst ragt sie über die Striche
-                        GeometryReader { g in
-                            VStack(spacing: 0) {
-                                RestLeft(node: node).scaledFont(size: min(56, max(24, g.size.height * 0.36)), weight: .semibold).fixedSize()
-                                Text("noch von \(Self.clock(total))").font(.subheadline).foregroundStyle(Glow.sub).monospacedDigit()
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .sensoryFeedback(trigger: left <= 0) { _, over in over ? .impact(weight: .heavy, intensity: 1) : nil }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Pause")
-    }
-
-    static func clock(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
-
-    private struct Ticks: View {
-        let share: Double
-        var body: some View {
-            Canvas { c, size in
-                let n = 46
-                let r: CGFloat = min(size.width / 2, size.height) - 2
-                let mid = CGPoint(x: size.width / 2, y: size.height - 2)
-                for i in 0..<n {
-                    let at: Double = Double(i) / Double(n - 1)
-                    let a: Double = Double.pi * (1 + at)
-                    let dx: CGFloat = CGFloat(cos(a)), dy: CGFloat = CGFloat(sin(a))
-                    var line = Path()
-                    line.move(to: CGPoint(x: mid.x + dx * (r - 13), y: mid.y + dy * (r - 13)))
-                    line.addLine(to: CGPoint(x: mid.x + dx * r, y: mid.y + dy * r))
-                    c.stroke(line, with: .color(at < share ? Glow.ink : HomeTile.track), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-                }
-            }
-            .accessibilityHidden(true)
-        }
-    }
-}
-
+// Der Pausenring selbst: RestDial in GlowrepGestures.swift
 struct SoftPill: ViewModifier {
     func body(content: Content) -> some View {
         content

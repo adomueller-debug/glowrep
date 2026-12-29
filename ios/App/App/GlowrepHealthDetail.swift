@@ -336,25 +336,6 @@ struct MetricStats {
         case .none: return "Keine Daten"
         }
     }
-
-    // Grün nur im Normalbereich, Orange nur auf der ungünstigen Seite, sonst Grau
-    func color(_ m: HealthMetric) -> Color {
-        switch status {
-        case .normal: return GlowTone.good.textColor
-        case .high: return m.better > 0 ? GlowTone.good.textColor : GlowTone.mid.textColor
-        case .low: return m.better < 0 ? GlowTone.good.textColor : GlowTone.mid.textColor
-        default: return Glow.sub
-        }
-    }
-
-    var symbol: String {
-        switch status {
-        case .normal: return "checkmark.circle.fill"
-        case .high: return "arrow.up.circle.fill"
-        case .low: return "arrow.down.circle.fill"
-        default: return "circle.dashed"
-        }
-    }
 }
 
 // MARK: - Trend-Kacheln
@@ -844,7 +825,7 @@ struct SleepPlanCard: View {
                     cols {
                         column("Ins Bett", CoachMath.clock(t.bed), .leading)
                         if !tall { Spacer(minLength: 0) }
-                        column("Schlaf", CoachMath.hm(need.total).replacingOccurrences(of: " min", with: ""), tall ? .leading : .center)
+                        column("Schlaf", CoachMath.hm(need.total).replacingOccurrences(of: "\u{00A0}min", with: ""), tall ? .leading : .center)
                         if !tall { Spacer(minLength: 0) }
                         column("Aufstehen", CoachMath.clock(t.wake), tall ? .leading : .trailing)
                     }
@@ -942,33 +923,22 @@ struct SleepPlanSheet: View {
 
     var body: some View {
         let need = SleepPlan.tonight()
-        let t = SleepPlan.times(wake: wake, wind: wind, need: need.total)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     PageSay(fact: "Wann stehst du auf?", meaning: "Die Zeit fürs Bett rechnet celado jeden Tag neu.")
                     HomeCard {
-                        VStack(spacing: 8) {
-                            HStack(spacing: 8) {
-                                StepButton(symbol: "minus", label: "15 Minuten früher") { shift(-15) }
-                                Button { withAnimation(GlowMotion.swap) { typing.toggle() } } label: {
-                                    VStack(spacing: 0) {
-                                        ValueText(value: String(format: "%d:%02d", wake / 60, wake % 60), size: 38)
-                                        Text("Aufstehen").font(.footnote).foregroundStyle(Glow.sub)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("Genaue Uhrzeit wählen")
-                                StepButton(symbol: "plus", label: "15 Minuten später") { shift(15) }
-                            }
+                        VStack(spacing: 14) {
+                            SleepDial(wake: $wake, base: $base, extra: need.debt + need.strain, wind: wind) { withAnimation(GlowMotion.swap) { typing.toggle() } }
+                            Text("Zieh die Sonne auf deine Aufstehzeit. Der Mond stellt ein, wie viel Schlaf du brauchst.")
+                                .font(.footnote).foregroundStyle(Glow.sub).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                             if typing {
                                 DatePicker("Aufstehen um", selection: wakeDate, displayedComponents: .hourAndMinute)
                                     .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
                             }
                         }
+                        .frame(maxWidth: .infinity)
                     }
-                    ValueTile(value: CoachMath.clock(t.bed), label: "Dann heute ins Bett") { NightBar(wind: t.wind, bed: t.bed, wake: t.wake) }
                     VStack(spacing: 0) {
                         Stepper(value: $wind, in: 0...90, step: 15) {
                             LineRow(title: "Abschalten", sub: wind == 0 ? "Ohne Vorlauf" : "\(wind) min vorher, Licht dimmen, Handy weg")
@@ -1003,7 +973,6 @@ struct SleepPlanSheet: View {
                 if changed { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() }.fontWeight(.semibold) } } else { SheetClose { dismiss() } }
             }
         }
-        .sensoryFeedback(.selection, trigger: wake)
         .onAppear { base = coach.sleepNeed }
         .task { allowed = await GlowrepReminders.shared.status() == "on" }
         .onChange(of: base) { _, v in if v != coach.sleepNeed { changed = true; coach.sleepNeed = v; reschedule() } }
@@ -1011,8 +980,6 @@ struct SleepPlanSheet: View {
         .onChange(of: wind) { _, _ in changed = true; reschedule() }
         .onChange(of: remind) { _, _ in changed = true; reschedule() }
     }
-
-    private func shift(_ m: Int) { withAnimation(GlowMotion.swap) { wake = (wake + m + 1440) % 1440 } }
 
     private func part(_ name: String, _ v: Double, first: Bool = false) -> some View {
         LineRow(title: name) {

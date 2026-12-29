@@ -5844,7 +5844,7 @@ const GW = window.GW = {
     const h = exHistory(it.ex, sid), a = h.length ? h[h.length - 1].all.filter(x => x && x.d && !x.w) : [];
     const j = rows.filter((x, k) => !x.w && k < Math.max(0, rows.findIndex(y => !y.d))).length, x = a[j] || a[a.length - 1];
     const own = (((S.sessions[sid] || {}).ex || {})[it.ex] || []).some(y => y && y.kg != null);   // selbst eingetragen: nicht mehr geschätzt
-    return { est: it.type === 'w' && !own && kgGuess(it.ex, sid), hand: twoDB(it.ex), inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, last: x ? setSay(x, it.type) : null, bar: it.type === 'w' ? barOf(it.ex) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
+    return { est: it.type === 'w' && !own && kgGuess(it.ex, sid), hand: twoDB(it.ex), inc: it.type === 'w' ? incOf(it.ex, it.inc) || 2.5 : null, top: it.type === 'w' && h.length ? Math.max(...h.map(y => y.best.kg)) : null, last: x ? setSay(x, it.type) : null, bar: it.type === 'w' ? barOf(it.ex) : null, lastV: x ? fl.map(([f]) => x[f] == null ? '' : fmt(x[f], 2)) : null };
   },
   // zuletzt abgehakter Satz: Satz in der Pause und „Wie schwer war der Satz?“
   lastSet(s, items) {
@@ -5861,6 +5861,12 @@ const GW = window.GW = {
   },
   // Pause um so viele Sekunden länger oder kürzer
   restBy(sec) { const n = Math.round(Math.abs(sec) / 15); for (let i = 0; i < n; i++) sec > 0 ? GW.restPlus() : GW.restMinus(); },
+  // Pausenring losgelassen: so viele Sekunden bleiben noch. Die ganze Pause ändert sich mit (für „Für diese Übung merken“)
+  restTo(sec) {
+    if (!TM.end) return; const left = TM.over ? 0 : Math.max(0, TM.end - Date.now()) / 1000, to = Math.max(1, Math.min(600, +sec || 0));
+    if (TM.over) { TM.over = 0; clearInterval(TM.id); TM.id = setInterval(tick, 250); }
+    TM.total = Math.max(15, Math.round(TM.total + to - left)); TM.end = Date.now() + to * 1000; tick(); restNative(true);
+  },
   warmItem(L, w, i) {
     const cur = warmEx(L.s, w), dn = L.s.warm && L.s.warm[w.ex];
     return { kind: 'warm', i, ex: cur, name: warmName(w, cur), sub: w.dose, swap: w.ex !== 'warmsets', done: !!dn, sets: 1, at: (L.s.at || {})['w:' + w.ex] || null, end: dn > 1 ? dn : null, sec: w.sec || 0, added: i >= (isFree(L.s.day) ? 0 : WARM.length) ? 1 : 0 };
@@ -6296,7 +6302,7 @@ function nativeUIStart(post) {
     return { t: 'field', label: lab ? raw(lab) : '', value: inp.value, ph: inp.placeholder || '', kb: ty === 'email' ? 'email' : ty === 'password' ? 'password' : im === 'decimal' ? 'decimal' : im === 'numeric' || ty === 'number' ? 'number' : ty === 'time' ? 'time' : ty === 'date' ? 'date' : 'text', act: id(inp), multi: inp.tagName === 'TEXTAREA', unit: inp.dataset.unit || '' };
   }
   function setsNode(s) {
-    const head = [...s.querySelectorAll('.sets-h span')].map(one).filter(Boolean).filter(x => x !== '#');
+    const head = [...s.querySelectorAll('.sets-h span')].map(x => x.textContent.trim()).filter(x => x && x !== '#');   // nicht innerText: das CSS macht daraus „KG“ und „WDH“
     const rows = [...s.querySelectorAll('.sswp')].map(w => {
       const set = w.querySelector('.set'), ok = set.querySelector('.ok');
       const ix = set.querySelector('.idx'); return { i: one(ix), wact: ix && ix.tagName === 'BUTTON' ? id(ix) : null, warm: !!(ix && has(ix, 'wu')), done: has(set, 'done'), ok: id(ok), del: w.querySelector('.sswp-del') ? id(w.querySelector('.sswp-del')) : null,

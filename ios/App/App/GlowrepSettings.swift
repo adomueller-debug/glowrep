@@ -116,7 +116,7 @@ struct WarmRow: View {
     var body: some View {
         Button { open = true } label: {
             HStack(spacing: 13) {
-                LineSymbol(name: "flame")
+                LineSymbol(name: "flame", weight: .regular)
                 Text("Aufwärmen").foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 Text(node.str("value") ?? "").foregroundStyle(Glow.sub).multilineTextAlignment(.trailing)
@@ -138,7 +138,7 @@ struct RotateRow: View {
     var body: some View {
         Toggle(isOn: $on) {
             HStack(spacing: 13) {
-                LineSymbol(name: "shuffle")
+                LineSymbol(name: "shuffle", weight: .regular)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Abwechslung").foregroundStyle(.primary)
                     Text("Übungen wöchentlich variieren").font(.footnote).foregroundStyle(Glow.sub)
@@ -1015,7 +1015,7 @@ struct TrainingSheet: View {
                         }
                         ForEach(items) { it in
                             exRow(it)
-                                .listRowBackground(HomeTile.card)
+                                .modifier(ListFace(first: it.id == items.first?.id))
                                 .deleteDisabled(!editing)
                                 .moveDisabled(!editing)
                         }
@@ -1263,7 +1263,7 @@ struct PlanExercisePickSheet: View {
                 }
                 ForEach(groups) { g in
                     Section {
-                        ForEach(g.rows) { h in row(h) }
+                        ForEach(g.rows) { h in row(h).modifier(ListFace(first: h.id == g.rows.first?.id)) }
                     } header: {
                         Text(g.id).font(.subheadline.weight(.semibold)).foregroundStyle(Glow.sub).textCase(nil)
                     }

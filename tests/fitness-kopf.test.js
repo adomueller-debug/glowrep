@@ -51,12 +51,15 @@ test('Live: letztes Mal je Satz, letzter Satz, Anstrengung und Pause', async p =
       [sid]: { date: today(), day: k, started: Date.now() - 600000, ex: { [it.ex]: [st(28, 8, 1)] } } }; hcClear();
     const m = GW.model(), x = m.blocks.find(b => b.g === 't').items.find(y => y.i === 0);
     GW.effort(m.lastSet.i, m.lastSet.j, 1);
-    TM.end = Date.now() + 90000; TM.total = 90; GW.restBy(30); const a = TM.total; GW.restBy(-30); clearInterval(TM.id);
-    return { x, l: m.lastSet, r: S.sessions[sid].ex[it.ex][0].rir, a, b: TM.total };
+    TM.end = Date.now() + 90000; TM.total = 90; GW.restBy(30); const a = TM.total; GW.restBy(-30); const b = TM.total;
+    GW.restTo(120); const c = [TM.total, Math.round((TM.end - Date.now()) / 1000)]; GW.restTo(20); const d = [TM.total, Math.round((TM.end - Date.now()) / 1000)]; clearInterval(TM.id);
+    return { x, l: m.lastSet, r: S.sessions[sid].ex[it.ex][0].rir, a, b, c, d };
   });
   assert.strictEqual(o.x.last, '7 mal 26 kg'); assert.ok(o.x.lastV.includes('26'));
   assert.strictEqual(o.l.say, '8 mal 28 kg'); assert.ok(o.l.up && o.l.ask); assert.strictEqual(o.r, 1);
   assert.deepStrictEqual([o.a, o.b], [120, 90]);
+  assert.deepStrictEqual([o.c, o.d], [[120, 120], [20, 20]]);   // am Ring gedreht: Restzeit und ganze Pause
+  assert.strictEqual(o.x.top, 26);
 });
 test('Training starten, beenden, löschen: die App erfährt es sofort, auch ohne Blatt', async p => {
   const o = await p.evaluate(async () => {

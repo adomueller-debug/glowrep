@@ -38,6 +38,7 @@ struct LWItem: Identifiable {
     var guess = false              // Gewicht ist geschätzt, es gibt noch keinen eigenen Wert
     var hand = false               // Kurzhantel: Gewicht je Hand
     var inc: Double? = nil         // Gewichtsschritt
+    var top: Double? = nil         // schwerstes Gewicht bisher, Marke auf dem Lineal
     var bar: Double? = nil         // Gewicht der Stange bei Langhantel und SZ-Stange, für die Hantelscheiben
     var canSwap = true             // „Aufwärmsätze“ gehören zur ersten Übung und lassen sich nicht tauschen
 }
@@ -82,6 +83,13 @@ struct LWModel {
     var upcoming: [LWItem] { blocks.flatMap { b in b.ended && b.id == "w" ? [] : b.items }.filter { !$0.done && $0.id != cur } }
     var finished: [LWItem] { all.filter(\.done).sorted { ($0.end ?? .distantPast) < ($1.end ?? .distantPast) } }
     var empty: Bool { all.isEmpty }
+}
+
+// Lage von „Satz fertig“ auf dem Bildschirm. Nur ein frischer Tipp zählt: Hakt die Uhr ab, blendet die Pause ruhig ein.
+final class GrowSpot {
+    var frame: CGRect = .zero
+    var tapped: Date = .distantPast
+    var fresh: CGRect? { Date().timeIntervalSince(tapped) < 1.5 && frame.width > 0 ? frame : nil }
 }
 
 @MainActor
@@ -135,7 +143,7 @@ final class LiveWorkoutData: ObservableObject {
                               group: x["g"] as? String, groupName: x["gt"] as? String,
                               at: date(x["at"]), end: date(x["end"]), sec: num(x["sec"]),
                               mv: g == "t" ? x["mv"] as? String : nil, phase: g, last: x["last"] as? String, lastValues: x["lastV"] as? [String] ?? [],
-                              guess: x["est"] as? Bool ?? false, hand: x["hand"] as? Bool ?? false, inc: (x["inc"] as? NSNumber)?.doubleValue,
+                              guess: x["est"] as? Bool ?? false, hand: x["hand"] as? Bool ?? false, inc: (x["inc"] as? NSNumber)?.doubleValue, top: (x["top"] as? NSNumber)?.doubleValue,
                               bar: (x["bar"] as? NSNumber)?.doubleValue, canSwap: x["swap"] as? Bool ?? true)
             }
             return LWBlock(id: g, title: b["t"] as? String ?? "", items: items,
@@ -183,7 +191,8 @@ struct LiveWorkout: View {
     @State private var film: FormTarget?    // Satz filmen und prüfen
     @State private var pad: PadTarget?      // Ziffernblock für den aktuellen Satz
     @State private var restFact: Fact?     // „Gut zu wissen“ in der langen Satzpause (GlowrepFacts.swift)
-    @State private var heldRest = false
+    @State private var turning = false     // Finger dreht am Pausenring
+    @State private var grow = GrowSpot()   // wo „Satz fertig“ steht: Von dort wächst der Pausenring
     @State private var restOver = false     // Pausenzeit abgelaufen (Uhr zählt ins Minus weiter): Figur kommt zurück
     @Environment(\.wideLayout) private var wide
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -297,7 +306,7 @@ struct LiveWorkout: View {
         // Hinweise (z. B. „Bitte erst die Wiederholungen eintragen“) auch im Live-Blatt zeigen: die Hauptansicht liegt dahinter (KI-Tester 2026-12-23)
         .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(drag.active || pad != nil)
+        .interactiveDismissDisabled(drag.active || pad != nil || turning)
         // Übungsseite, Auswahl beim Hinzufügen/Tauschen: als Sheet über dem Dialog
         .sheet(isPresented: Binding(get: { engine.liveOpen && engine.sheetShown.wrappedValue },
                                     set: { engine.sheetShown.wrappedValue = $0 })) {
@@ -341,22 +350,17 @@ struct LiveWorkout: View {
         VStack(alignment: .leading, spacing: HomeTile.gap) {
             PageSay(fact: s.0, meaning: s.1, size: saySize)
             VStack(spacing: 14) {
-                RestDial(node: t, width: small ? 184 : 300)   // auf dem iPhone SE bleibt so „Nächster Satz“ sichtbar
-                pair {
-                    Button { act("GW.restBy(-15)") } label: { Text("15\u{00A0}s kürzer").modifier(SoftPill()) }
-                    Button {
-                        if heldRest { heldRest = false } else { act("GW.restBy(15)") }
-                    } label: { Text("15\u{00A0}s länger").modifier(SoftPill()) }
-                        // Halten merkt sich die Pause für diese Übung
-                        .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
-                            heldRest = true
-                            Task { @MainActor in try? await Task.sleep(nanoseconds: 900_000_000); heldRest = false }
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            engine.js("GW.restSave()")
-                        })
-                        .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
+                RestDial(node: t, width: small ? 168 : 250, button: grow.fresh, turning: $turning,   // auf dem iPhone SE bleibt so „Nächster Satz“ sichtbar
+                         set: { act("GW.restTo(\($0))") }, save: { engine.js("GW.restSave()") })
+                // Sehr große Schrift hat keinen Ring, dort stellen zwei Knöpfe die Zeit
+                if typeSize.isAccessibilitySize {
+                    pair {
+                        Button { act("GW.restBy(-15)") } label: { Text("15\u{00A0}s kürzer").modifier(SoftPill()) }
+                        Button { act("GW.restBy(15)") } label: { Text("15\u{00A0}s länger").modifier(SoftPill()) }
+                            .accessibilityAction(named: "Pause für diese Übung merken") { engine.js("GW.restSave()") }
+                    }
+                    .buttonStyle(TilePress())
                 }
-                .buttonStyle(TilePress())
             }
             .modifier(TileBack())
             if let it = m.current, it.kind == "ex", let j = it.rows.firstIndex(where: { !$0.done }) {
@@ -425,7 +429,7 @@ struct LiveWorkout: View {
     }
 
     private var restEnd: Double { engine.timer?.num("end") ?? 0 }
-    private var calm: Bool { restEnd > 0 && !restOver }
+    private var calm: Bool { restEnd > 0 && (!restOver || turning) }
     // Große Schrift: „Satz fertig“ schwebt unten, sonst läge es unter dem Rand. Sonst steht es direkt unter den Werten.
     private var floatMain: Bool { typeSize >= .xxLarge }
     private var small: Bool { UIScreen.main.bounds.height < 700 }
@@ -609,18 +613,28 @@ struct LiveWorkout: View {
             sets(it).modifier(TileBack(inset: 14))
         } else if let j {
             let r = it.rows[j]
+            // Das Lineal gehört dem waagerechten Finger, deshalb löscht Wischen den Satz nur auf den anderen Werten
             VStack(spacing: 10) {
                 ForEach(Array(it.fields.enumerated()), id: \.offset) { k, f in
-                    StepTile(value: r.values.indices.contains(k) ? r.values[k] : "", unit: Self.unitName(f, it, first: j == 0),
-                             step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
-                             edit: { openPad(it, j, k) })
+                    let text: String = r.values.indices.contains(k) ? r.values[k] : ""
+                    if f == "kg", !typeSize.isAccessibilitySize, let inc = it.inc, let kg = Self.number(text), kg > 0 {
+                        WeightRuler(kg: kg, inc: inc, last: it.lastValues.indices.contains(k) ? Self.number(it.lastValues[k]) : nil, best: it.top,
+                                    unit: Self.unitName(f, it, first: j == 0), tight: small,
+                                    set: { act("GW.val(\(it.index),\(j),\(k),\(jsString(String($0))))") },
+                                    edit: { openPad(it, j, k) })
+                            .id("\(it.id):\(j)")
+                    } else {
+                        StepTile(value: text, unit: Self.unitName(f, it, first: j == 0),
+                                 step: { dir in act("GW.step(\(it.index),\(j),\(k),\(dir))") },
+                                 edit: { openPad(it, j, k) })
+                            // Nach links wischen löscht diesen Satz (Jonas 2026-12-20), wie in der Satz-Tabelle
+                            .swipeReveal([
+                                SwipeAction(label: "Satz löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
+                            ], cornerRadius: HomeTile.radius)
+                    }
                 }
             }
             .background(Glow.bg)
-            // Nach links wischen löscht diesen Satz (Jonas 2026-12-20), wie in der Satz-Tabelle
-            .swipeReveal([
-                SwipeAction(label: "Satz löschen", symbol: "trash", tint: .red) { act("GW.del(\(it.index),\(j))") },
-            ], cornerRadius: HomeTile.radius)
             .accessibilityAction(named: "Satz löschen") { act("GW.del(\(it.index),\(j))") }
         }
     }
@@ -632,14 +646,18 @@ struct LiveWorkout: View {
             Button {
                 if it.kind == "ex", let j { act("GW.tick(\(it.index),\(j))") } else { act("GW.warm(\(it.index))") }
                 ticks += 1
+                grow.tapped = Date()
             } label: {
                 Label(it.kind == "ex" ? "Satz fertig" : "Erledigt", systemImage: "checkmark")
                     .lineLimit(1).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
             .buttonStyle(NowPrimaryStyle())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { grow.frame = $0 }
             .modifier(VoiceMicBeside())
         }
     }
+
+    private static func number(_ s: String) -> Double? { Double(s.replacingOccurrences(of: ",", with: ".")) }
 
     // „kg je Hand, geschätzt“
     static func unitName(_ f: String, _ it: LWItem, first: Bool) -> String {
@@ -910,7 +928,7 @@ struct LiveWorkout: View {
 
     static func minutes(_ sec: Double) -> String {
         let m = max(1, Int((sec / 60).rounded()))
-        return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+        return m >= 60 ? "\(m / 60)\u{00A0}h \(m % 60)\u{00A0}min" : "\(m)\u{00A0}min"
     }
 
     // 8:12 min oder 1:02 h
@@ -1516,14 +1534,8 @@ struct SetKind {
     static func code(for label: String) -> String {
         switch label { case "AW": return "w"; case "D": return "d"; case "V": return "f"; default: return "" }
     }
-    static func color(_ label: String, done: Bool) -> Color {
-        switch label {
-        case "AW": return .orange
-        case "D": return .purple
-        case "V": return .red
-        default: return done ? Glow.ink : .secondary
-        }
-    }
+    // Die Art sagt das Kürzel, Farbe heißt nur „erledigt“ (kein Orange, Lila, Rot)
+    static func color(done: Bool) -> Color { done ? Glow.ink : Glow.sub }
 }
 
 struct SetKindTile: View {
@@ -1531,11 +1543,11 @@ struct SetKindTile: View {
     let done: Bool
     var side: CGFloat = 30
     var body: some View {
-        let c = SetKind.color(label, done: done)
+        let c = SetKind.color(done: done)
         Text(label).font(.subheadline.weight(.bold)).monospacedDigit().minimumScaleFactor(0.7)
             .frame(width: side, height: side)
             .foregroundStyle(c)
-            .background((c == .secondary ? Color.gray : c).opacity(0.14), in: RoundedRectangle(cornerRadius: side * 0.28, style: .continuous))
+            .background(c.opacity(0.14), in: RoundedRectangle(cornerRadius: side * 0.28, style: .continuous))
             .contentShape(Rectangle())
     }
 }

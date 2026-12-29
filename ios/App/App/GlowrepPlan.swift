@@ -16,6 +16,16 @@ struct RowLine: View {
     var body: some View { Rectangle().fill(Glow.line).frame(height: 1).accessibilityHidden(true) }
 }
 
+// Zeile in einer System-Liste: gleiche Linien wie auf Karten, die erste mit der hellen Oberkante
+struct ListFace: ViewModifier {
+    let first: Bool
+    func body(content: Content) -> some View {
+        content
+            .listRowBackground(HomeTile.card.overlay(alignment: .top) { if first { HomeTile.rimLine } })
+            .listRowSeparatorTint(Glow.line)
+    }
+}
+
 // Zeile, die etwas öffnet
 struct OpenRow: View {
     let title: String

@@ -973,9 +973,6 @@ enum Blocks {
                     if item.t == "header" { add(part, bare: false); part = []; header = item } else { part.append(item) }
                 }
                 add(part, bare: false)
-            case "card" where GoalCard.matches(n):
-                // Ziel-Assistent oben im Plan: eine eigene, aufgeräumte Kachel
-                add([n.with(["t": "goalCard"])], bare: true)
             case "card":
                 addCard(n.list("items"), into: &out, header: &header)
             case "fold", "group", "sets":
@@ -1120,10 +1117,11 @@ struct NodeList: View {
                     if open {
                         let custom = Reorder.usesSupersetDrag(block.nodes)
                         let keys = block.nodes.compactMap { $0.str("mv") }
-                        ForEach(block.nodes.keyed()) { item in
+                        let rows = block.nodes.keyed()
+                        ForEach(rows) { item in
                             let n = item.node
                             NodeRow(node: n, bare: block.bare)
-                                .modifier(BareRow(bare: block.bare))
+                                .modifier(BareRow(bare: block.bare, first: item.id == rows.first?.id))
                                 .modifier(ExerciseDragRow(mv: custom ? n.str("mv") : nil, keys: keys, label: n.str("title") ?? "Übung", drag: drag))
                                 .moveDisabled(custom || n.str("mv") == nil)
                         }
@@ -1606,6 +1604,7 @@ extension View {
 // Zeilen ohne Kartenhintergrund (Begrüßung, große Buttons, Hinweise)
 struct BareRow: ViewModifier {
     let bare: Bool
+    let first: Bool
     func body(content: Content) -> some View {
         if bare {
             content
@@ -1613,7 +1612,7 @@ struct BareRow: ViewModifier {
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
         } else {
-            content
+            content.modifier(ListFace(first: first))
         }
     }
 }
@@ -1672,9 +1671,7 @@ struct NodeRow: View {
         case "title": Text(node.str("text") ?? "").font(.title.bold())
         case "header": Text(node.str("text") ?? "").font(.headline)
         case "greet": GreetView(node: node)
-        case "recovery": RecoveryView(node: node)
         case "week": WeekView(node: node)
-        case "goalCard": GoalCard(node: node)
         case "ring":
             HStack(spacing: 16) {
                 RingView(node: node, size: node.bool("big") ? 84 : 56, line: node.bool("big") ? 10 : 7)
@@ -1682,7 +1679,6 @@ struct NodeRow: View {
             }
             .padding(.vertical, 6)
         case "dur": DurView(node: node)
-        case "liveCard": LiveCard(node: node)
         case "fitrows": FitRows(node: node)
         case "stats": StatsView(node: node)
         case "picks": PickList(node: node)
@@ -1890,7 +1886,7 @@ struct RowView: View {
                 .foregroundStyle(Glow.ink)
                 .frame(width: 30)
         } else if node.has("icBg"), let sym = Self.settingSymbol(node.str("title")) {
-            LineSymbol(name: sym)
+            LineSymbol(name: sym, weight: .regular)
         } else if let img = node.node("img"), node.has("icBg") {
             ImageNode(node: img, maxSide: 19)
                 .frame(width: 19, height: 19)
@@ -1902,7 +1898,7 @@ struct RowView: View {
                 .background(Color(css: node.str("icBg")) ?? HomeTile.tray, in: RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: HomeTile.small, style: .continuous))
         } else if let ic = node.str("ic") {
-            LineSymbol(name: ic)
+            LineSymbol(name: ic, weight: .regular)
         } else if let em = node.str("emoji") {
             // Eigene Sportart: Bild wie in der Auswahl (Padel- und Tennisschläger gezeichnet)
             SportIcon(name: node.str("title") ?? "", emoji: em, size: 22)
@@ -2102,7 +2098,7 @@ extension View {
 struct TextNode: View {
     let node: UINode
     var body: some View {
-        let text = node.str("text") ?? ""
+        let text = FactRules.glue(node.str("text") ?? "")   // „70 kg“ nie zwischen Zahl und Einheit umbrechen
         switch node.str("style") ?? "body" {
         case "cap": Text(text).font(.footnote).foregroundStyle(Glow.sub)
         case "head": Text(text).font(.headline)
@@ -2134,63 +2130,6 @@ struct GreetView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// Erholung heute: Stufe (Gut / Mittel / Niedrig) mit 3 Balken, die drei Werte aus Apple Health und ein Tipp
-struct RecoveryView: View {
-    let node: UINode
-    static func color(_ lvl: String?) -> Color { lvl == "good" ? GlowTone.good.textColor : lvl == "low" ? .red : GlowTone.mid.textColor }
-    static func tone(_ t: String?) -> AnyShapeStyle {
-        switch t {
-        case "good": return AnyShapeStyle(GlowTone.good.textColor)
-        case "warn": return AnyShapeStyle(GlowTone.mid.textColor)
-        case "bad": return AnyShapeStyle(Color.red)
-        default: return AnyShapeStyle(Glow.sub)
-        }
-    }
-    var body: some View {
-        let c = Self.color(node.str("lvl"))
-        let bars = Int(node.num("bars") ?? 0)
-        let m = node.list("m")
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "heart.fill").symbolA11y("heart.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(c, in: RoundedRectangle(cornerRadius: HomeTile.mini, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(node.str("level") ?? "").font(.title2.bold()).foregroundStyle(c)
-                    Text(node.str("src") ?? "").font(.caption).foregroundStyle(Glow.sub)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 6)
-                HStack(spacing: 4) {
-                    ForEach(1...3, id: \.self) { i in
-                        Capsule().fill(i <= bars ? c : Color(uiColor: .tertiarySystemFill)).frame(width: 20, height: 7)
-                    }
-                }
-                .accessibilityHidden(true)
-            }
-            if !m.isEmpty {
-                RowLine()
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(Array(m.enumerated()), id: \.offset) { _, x in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(x.str("label") ?? "").font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
-                            Text(x.str("value") ?? "").font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                            Text(x.str("note") ?? "").font(.caption2).foregroundStyle(Self.tone(x.str("tone"))).lineLimit(2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            if let tip = node.str("tip") {
-                Label { Text(tip).font(.subheadline) } icon: { Image(systemName: "lightbulb.fill").symbolA11y("lightbulb.fill").foregroundStyle(.yellow) }
-            }
-        }
-        .padding(.vertical, 6)
     }
 }
 
@@ -2654,57 +2593,6 @@ struct RingView: View {
         }
         .frame(width: size, height: size)
         .padding(line / 2)
-    }
-}
-
-// Fitness-Tab während des Trainings: eine Karte statt Dauer-Kachel + Übersicht (Jonas 2026-12-08).
-// Laufende Zeit, was jetzt dran ist, Restzeit. Antippen öffnet den Trainings-Dialog.
-struct LiveCard: View {
-    let node: UINode
-    @EnvironmentObject var engine: GlowrepEngine
-    @ObservedObject private var theme = GlowTheme.shared
-    @State private var ask = false
-    @State private var pulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        let start = Date(timeIntervalSince1970: (node.num("start") ?? 0) / 1000)
-        VStack(alignment: .leading, spacing: 12) {
-            Button { engine.tap(node.str("open")) } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    Circle().fill(Color.green).frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(Color.green.opacity(0.35), lineWidth: pulse ? 7 : 0))
-                        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } } }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Training läuft").font(.headline)
-                        Text(node.str("sub") ?? "").font(.subheadline).foregroundStyle(Glow.sub).lineLimit(2)
-                    }
-                    Spacer(minLength: 6)
-                    Text(start, style: .timer).font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(theme.dayText)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            HStack(spacing: 10) {
-                Button { engine.tap(node.str("open")) } label: {
-                    Label("Training öffnen", systemImage: "rectangle.portrait.and.arrow.forward").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                }
-                .glowStyle(prominent: true)
-                Button { ask = true } label: {
-                    Image(systemName: "stop.fill").symbolA11y("stop.fill").font(.subheadline.weight(.bold)).foregroundStyle(.red).frame(width: 30)
-                }
-                .glowStyle(prominent: false)
-                .accessibilityLabel("Training beenden")
-            }
-            .buttonBorderShape(.capsule)
-            .controlSize(.regular)
-        }
-        .padding(.vertical, 4)
-        .confirmationDialog("Training beenden?", isPresented: $ask, titleVisibility: .visible) {
-            Button("Training beenden", role: .destructive) { engine.tap(node.str("end")) }
-            DialogCancel(title: "Weiter trainieren")
-        } message: {
-            Text("Hast du schon Sätze gemacht, werden sie gespeichert.")
-        }
     }
 }
 
@@ -3334,7 +3222,7 @@ struct TimerBar: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             let left = end.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
             let pct = left.map { 1 - Double(max(0, $0)) / total } ?? (node.num("pct") ?? 0)
-            let c: Color = (left ?? 1) < 0 ? .red : theme.day
+            let c: Color = (left ?? 1) < 0 ? Glow.ink : theme.day   // Pause vorbei: kein Rot, wie in RestRing
             let lay: AnyLayout = barLayout(typeSize)
             lay {
                 HStack(spacing: 12) {
@@ -3348,7 +3236,7 @@ struct TimerBar: View {
                     .frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(left.map(restText) ?? (node.str("time") ?? ""))
-                            .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle((left ?? 1) < 0 ? Color.red : Color.primary)
+                            .font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(Color.primary)
                             .contentTransition(.numericText(countsDown: true))
                             .lineLimit(1).fixedSize()   // nie „1:3/5“
                         if let l = node.str("label") { Text(l).font(.caption).foregroundStyle(Glow.sub).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
@@ -4327,11 +4215,8 @@ struct LiveBar: View {
     }
 }
 
-// Ziel-Assistent im Plan: Ziel groß, Zeitraum als Chip, kleiner Knopf „Fragen neu beantworten“
-struct GoalCard: View {
-    let node: UINode
-    @EnvironmentObject var engine: GlowrepEngine
-
+// Ziel-Assistent der Web-App: nur erkennen und auslesen, eine eigene Karte dafür gibt es nicht mehr
+enum GoalCard {
     static let labels = ["Fragen neu beantworten", "Ziele vorschlagen lassen"]
     static func matches(_ n: UINode) -> Bool {
         all(n.list("items")).contains { $0.t == "button" && labels.contains($0.str("label") ?? "") }
@@ -4350,71 +4235,6 @@ struct GoalCard: View {
         let active = button?.str("label") == "Fragen neu beantworten"
         let span = active ? texts.first { $0.contains("·") }?.components(separatedBy: " · ").first : nil
         return Info(act: button?.str("act"), label: button?.str("label"), active: active, span: span)
-    }
-
-    var body: some View {
-        let items = GoalCard.all(node.list("items"))
-        let button = items.first { $0.t == "button" && GoalCard.labels.contains($0.str("label") ?? "") }
-        let texts = items.compactMap { $0.t == "button" ? nil : ($0.str("text") ?? $0.str("title")) }
-            .flatMap { $0.components(separatedBy: "\n") }
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0 != "Ziel-Assistent" && $0 != "Aktiv" }
-        let active = button?.str("label") == "Fragen neu beantworten"
-        let detail = texts.first { $0.contains("·") } ?? (active ? nil : texts.first)
-        let goal = active ? texts.first { $0 != detail } : nil
-        let parts = (detail ?? "").components(separatedBy: " · ")
-        let span = active ? parts.first : nil
-        let note = active ? parts.dropFirst().joined(separator: " · ") : detail
-
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "target").symbolA11y("target")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Glow.onInk)
-                    .frame(width: 44, height: 44)
-                    .background(Glow.ink, in: RoundedRectangle(cornerRadius: HomeTile.nest(16), style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(active ? "DEIN ZIEL" : "ZIEL-ASSISTENT").font(.caption.weight(.bold)).foregroundStyle(Glow.sub)
-                        if active {
-                            Text("Aktiv").font(.caption2.weight(.bold))
-                                .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(GlowTone.good.color.opacity(0.16), in: Capsule())
-                                .foregroundStyle(GlowTone.good.textColor)
-                        }
-                    }
-                    Text(goal ?? (active ? "Ziel gesetzt" : "Ziele vorschlagen lassen"))
-                        .font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if let span = span, !span.isEmpty {
-                HStack(spacing: 8) {
-                    Label(span, systemImage: "calendar").font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                }
-            }
-            if let note = note, !note.isEmpty {
-                Text(note).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
-            }
-            if let b = button {
-                HStack {
-                    Spacer()
-                    if active {
-                        Button { engine.tap(b.str("act")) } label: {
-                            Label("Fragen neu beantworten", systemImage: "arrow.counterclockwise").font(.subheadline.weight(.semibold))
-                        }
-                        .glowStyle(prominent: false).buttonBorderShape(.capsule).controlSize(.small)
-                    } else {
-                        Button(b.str("label") ?? "Los") { engine.tap(b.str("act")) }
-                            .glowStyle(prominent: true).buttonBorderShape(.capsule).controlSize(.small)
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
     }
 }
 
@@ -4723,7 +4543,7 @@ struct ExerciseLog: View {
         } label: {
             HStack(spacing: 3) {
                 Text("kg").font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
-                Text("± \(InfoLine.kg(inc))").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.tertiary)
+                Text("± \(InfoLine.kg(inc))").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(Glow.sub)
             }
             .fixedSize()
             .frame(minHeight: 22)
@@ -4896,7 +4716,7 @@ struct BigValue: View {
             if let m = unitMenu {
                 m
             } else {
-                Text(unit).font(.caption.weight(.semibold)).foregroundStyle(Glow.sub)
+                Text(unit).font(.caption.weight(.semibold)).foregroundStyle(Glow.sub).frame(minHeight: 22)   // gleich hoch wie der Gewichtsschritt, sonst stehen − und + versetzt
                     .fixedSize()
             }
             }
