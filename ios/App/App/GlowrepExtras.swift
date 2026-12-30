@@ -4,7 +4,7 @@ import UIKit
 import UserNotifications
 import WidgetKit
 
-// Supplement-Mitteilungen, Puls aus Apple Health und Daten fürs Widget.
+// Supplemente in Mitteilungen abhaken, Puls aus Apple Health und Daten fürs Widget.
 // Die Web-App fragt über "glowrepAsk" mit {type: "extra", action: ...} an (native-extras.js).
 
 // Ruhezeit (Entwurf F14): Mitteilungen kommen an, aber ohne Ton und ohne den Bildschirm zu wecken
@@ -111,8 +111,7 @@ enum GlowrepExtras {
 final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
     static let shared = GlowrepReminders()
     private let center = UNUserNotificationCenter.current()
-    private static let category = "glowrep.supp"
-    private static let prefix = "glowrep.supp."
+    static let category = "glowrep.supp"
     private static let snoozePrefix = "glowrep.snooze."
 
     // Früh beim App-Start (AppDelegate), damit Tipps auf "Genommen" auch bei geschlossener App ankommen
@@ -131,84 +130,38 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    // body: { on, ask, supps: [{id, n, dose, times}], taken: {"YYYY-MM-DD": {"id_HH:MM": 1}} }
+    // Die Web-App meldet geänderte Supplemente: { on, ask }. Geplant wird alles zusammen in NowNotes (GlowrepNotes.swift)
     func sync(_ body: [String: Any]) async -> String {
-        struct Supp { let id: String, n: String, dose: String, times: [String] }
-        var supps: [Supp] = []
-        for s in body["supps"] as? [[String: Any]] ?? [] {
-            let name = s["n"] as? String ?? ""
-            let item = Supp(id: s["id"] as? String ?? "", n: name.isEmpty ? "Supplement" : name, dose: s["dose"] as? String ?? "",
-                            times: (s["times"] as? [String] ?? []).filter { $0.count == 5 })
-            if !item.id.isEmpty && !item.times.isEmpty { supps.append(item) }
+        if body["ask"] as? Bool == true, await status() == "ask" {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
         }
-        let taken = body["taken"] as? [String: [String: Any]] ?? [:]
-        let on = (body["on"] as? Bool ?? true) && !supps.isEmpty
+        await NowNotes.reschedule()
+        return await status()
+    }
 
-        let pending = await center.pendingNotificationRequests()
-        let old = pending.map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: old)
-        // Später-Erinnerungen löschen, wenn inzwischen abgehakt
-        let doneSnoozes = pending.filter { r in
-            guard r.identifier.hasPrefix(Self.snoozePrefix), let d = r.content.userInfo["date"] as? String,
+    // Später-Erinnerungen, die niemand mehr braucht: inzwischen abgehakt oder Supplement-Erinnerungen aus
+    static func doneSnoozes(_ pending: [UNNotificationRequest], _ data: [String: Any]) -> [String] {
+        let taken = data["taken"] as? [String: [String: Any]] ?? [:]
+        let on = data["suppOn"] as? Bool ?? true
+        return pending.filter { r in
+            guard r.identifier.hasPrefix(snoozePrefix), let d = r.content.userInfo["date"] as? String,
                   let keys = r.content.userInfo["keys"] as? [String] else { return false }
             return !on || keys.allSatisfy { taken[d]?[$0] != nil }
         }.map(\.identifier)
-        center.removePendingNotificationRequests(withIdentifiers: doneSnoozes)
-        guard on else { return await status() }
-
-        var st = await status()
-        if st == "ask", body["ask"] as? Bool == true {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
-            st = await status()
-        }
-        guard st == "on" else { return st }
-
-        // iOS erlaubt höchstens 64 geplante Mitteilungen: so viele Tage wie hineinpassen (max. 14)
-        var byTime: [String: [(id: String, n: String, dose: String)]] = [:]
-        for s in supps { for t in Set(s.times) { byTime[t, default: []].append((id: s.id, n: s.n, dose: s.dose)) } }
-        let times = byTime.keys.sorted()
-        let days = max(1, min(14, 54 / max(1, times.count)))   // 6 Plätze bleiben für Training/Bett (NowNotes)
-        let now = Date(), cal = Calendar.current
-        for offset in 0..<days {
-            guard let dayDate = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }
-            let day = GlowrepShared.day(dayDate)
-            for t in times {
-                let items = byTime[t] ?? []
-                let keys = items.map { "\($0.id)_\(t)" }
-                if keys.allSatisfy({ taken[day]?[$0] != nil }) { continue }
-                guard let fire = GlowrepShared.date(day, time: t), fire > now else { continue }
-                let content = Self.content(items: items, time: t, day: day, keys: keys)
-                QuietHours.soften(content, at: fire)
-                let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-                let req = UNNotificationRequest(identifier: "\(Self.prefix)\(day).\(t)", content: content,
-                                                trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
-                try? await center.add(req)
-            }
-        }
-        return st
     }
 
     // „In 30 Minuten erinnern“ im Supplement-Blatt
-    func remindLater(items: [(id: String, n: String, dose: String)], time: String, minutes: Int) async -> Bool {
+    func remindLater(_ items: [HomeSupp], minutes: Int) async -> Bool {
         if await status() == "ask" { _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge]) }
         guard await status() == "on", !items.isEmpty else { return false }
-        let day = GlowrepShared.day(Date())
-        let content = Self.content(items: items, time: time, day: day, keys: items.map { "\($0.id)_\(time)" })
-        QuietHours.soften(content, at: Date().addingTimeInterval(Double(minutes) * 60))
-        let req = UNNotificationRequest(identifier: "\(Self.snoozePrefix)\(day).\(time)", content: content,
+        let at = Date().addingTimeInterval(Double(minutes) * 60), day = GlowrepShared.day(Date())
+        let list: [NoteSupp] = items.map { NoteSupp(id: $0.id, name: $0.name, dose: $0.dose, day: day, time: $0.time, at: at) }
+        let text = NotePlan.supps(list)
+        let content = NowNotes.content(Note(at: at, title: text.0, body: text.1, target: .supp, told: [], supps: list))
+        QuietHours.soften(content, at: at)
+        let req = UNNotificationRequest(identifier: "\(Self.snoozePrefix)\(day).\(list[0].time)", content: content,
                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes) * 60, repeats: false))
         return (try? await center.add(req)) != nil
-    }
-
-    private static func content(items: [(id: String, n: String, dose: String)], time: String, day: String, keys: [String]) -> UNMutableNotificationContent {
-        let c = UNMutableNotificationContent()
-        c.title = items.count == 1 ? "Zeit für \(items[0].n)" : "Zeit für deine Supplements"
-        c.body = items.map { $0.dose.isEmpty ? $0.n : "\($0.n) · \($0.dose)" }.joined(separator: "\n")
-        c.sound = .default
-        c.categoryIdentifier = category
-        c.threadIdentifier = "glowrep.supp"
-        c.userInfo = ["date": day, "time": time, "keys": keys]
-        return c
     }
 
     // Mitteilung auch zeigen, wenn celado gerade offen ist
@@ -220,6 +173,14 @@ final class GlowrepReminders: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let content = response.notification.request.content
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            let target = content.userInfo["target"] as? String ?? "", keys = content.userInfo["keys"] as? [String] ?? []
+            Task { @MainActor in
+                CeladoRoute.shared.open(note: target, keys: keys)
+                completionHandler()
+            }
+            return
+        }
         guard let day = content.userInfo["date"] as? String, let keys = content.userInfo["keys"] as? [String] else {
             completionHandler(); return
         }

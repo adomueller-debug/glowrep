@@ -645,7 +645,7 @@ struct NowHome: View {
         }
         .modifier(PhaseEndDialog(open: $endAsk) { await week.endPhase(engine); await train.load(engine, force: true) })
         .sheet(item: Binding(get: { suppTime.map { NowSuppSlot(time: $0) } }, set: { suppTime = $0?.time })) { slot in
-            NowSuppSheet(time: slot.time, supps: supps).environmentObject(engine)
+            NowSuppSheet(times: [slot.time], supps: supps).environmentObject(engine)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -1465,97 +1465,6 @@ enum NowModel {
     }
 }
 #endif
-
-// MARK: - Persönliche Mitteilungen (Jonas 2026-12-15)
-// „Training heute“ zur geplanten Uhrzeit und „Bald ins Bett“ zur Abschalt-Zeit, je für die nächsten 3 Tage.
-// Nur wenn Mitteilungen schon erlaubt sind (keine neue Abfrage). Auf iPhones mit Apple Intelligence
-// formuliert Apples Modell den Text persönlicher; neue Zahlen werden verworfen (NowPhrase.valid).
-
-@MainActor
-enum NowNotes {
-    nonisolated static let trainKey = "glowrep.note.train"
-    nonisolated static let bedKey = "glowrep.note.bed"
-    nonisolated static let weekKey = "glowrep.note.week"   // Wochenrückblick, erst nach Einschalten
-    nonisolated static let backKey = "glowrep.note.back"   // „Es geht weiter“ nach einer Ausnahme
-    private static let prefix = "glowrep.note."
-    private static var last = Date.distantPast
-
-    static func on(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-
-    static func schedule(_ engine: GlowrepEngine, force: Bool = false) async {
-        guard force || Date().timeIntervalSince(last) > 600 else { return }
-        last = Date()
-        let center = UNUserNotificationCenter.current()
-        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: old)
-        let st = await center.notificationSettings().authorizationStatus
-        guard st == .authorized || st == .provisional else { return }
-        let now = Date(), cal = Calendar.current
-        var cache: [String: (String, String)] = [:]
-
-        if on(trainKey) {
-            let js = """
-            (function(){var out=[],c=calTimes();for(var i=0;i<3;i++){var d=addDays(today(),i),k=dayKeyFor(d);if(!(k in DAYS))continue;
-              var wd=parseISO(d).getDay(),s=S.sessions[sidFor(d,k)];
-              out.push({d:d,title:dayName(k,d).replace(' ohne Geräte',''),time:GW_FLOW.at(d)||(window.calT&&calT('k:'+k))||((wd===0||wd===6)?c.we:c.wk),n:dayItems(k,d).length,done:!!(s&&(s.started||s.finished))});}
-              return out;})()
-            """
-            for x in await engine.json(js) as? [[String: Any]] ?? [] {
-                guard (x["done"] as? Bool) != true, let d = x["d"] as? String, let time = x["time"] as? String,
-                      let at = GlowrepShared.date(d, time: time), at > now else { continue }
-                let title = x["title"] as? String ?? "Dein Training", n = (x["n"] as? NSNumber)?.intValue ?? 0
-                let rule = ("\(title) steht an.", n > 0 ? "\(n) Übungen warten auf dich. Tippe, um zu starten." : "Tippe, um zu starten.")
-                let text: (String, String)
-                if let c = cache[title] { text = c } else { text = await phrase(rule, label: "Training heute"); cache[title] = text }
-                add(center, id: prefix + "train." + d, title: text.0, body: text.1, at: at)
-            }
-        }
-        if on(bedKey) {
-            let d = UserDefaults.standard
-            let wake = d.object(forKey: SleepPlan.wakeKey) as? Int ?? 420, wind = d.object(forKey: SleepPlan.windKey) as? Int ?? 30
-            let need = SleepPlan.tonight().total
-            for i in 0..<3 {
-                guard let day = cal.date(byAdding: .day, value: i + 1, to: cal.startOfDay(for: now)),
-                      let w = cal.date(bySettingHour: wake / 60, minute: wake % 60, second: 0, of: day) else { continue }
-                let bed = w.addingTimeInterval(-need * 60), at = bed.addingTimeInterval(-Double(wind) * 60)
-                guard at > now else { continue }
-                let rule = ("Bald ins Bett.", "Um \(CoachMath.clock(bed)) hinlegen, dann schläfst du \(CoachMath.hm(need)) bis \(CoachMath.clock(w)).")
-                let text: (String, String)
-                if let c = cache["bed"] { text = (c.0, rule.1) } else { text = await phrase(rule, label: "Abend"); cache["bed"] = text }
-                add(center, id: prefix + "bed." + GlowrepShared.day(at), title: text.0, body: i == 0 ? text.1 : rule.1, at: at)
-            }
-        }
-        if on(backKey), let p = await PhaseState.load(engine), let last = GlowrepShared.date(p.to, time: "09:00"),
-           let at = cal.date(byAdding: .day, value: 1, to: last), at > now {
-            add(center, id: prefix + "back", title: "Dein Plan geht weiter.", body: "\(p.label) ist vorbei. Schau, was heute ansteht.", at: at)
-        }
-        if UserDefaults.standard.bool(forKey: weekKey),
-           let at = cal.nextDate(after: now, matching: DateComponents(hour: 18, minute: 0, weekday: 1), matchingPolicy: .nextTime) {
-            add(center, id: prefix + "week." + GlowrepShared.day(at), title: "Deine Woche ist fertig.", body: "Der Rückblick steht auf Home.", at: at)
-        }
-    }
-
-    private static func add(_ c: UNUserNotificationCenter, id: String, title: String, body: String, at: Date) {
-        let n = UNMutableNotificationContent()
-        n.title = title
-        n.body = body
-        QuietHours.soften(n, at: at)
-        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
-        c.add(UNNotificationRequest(identifier: id, content: n, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
-    }
-
-    // Regel-Text, auf passenden iPhones von Apples Modell persönlicher formuliert
-    private static func phrase(_ rule: (String, String), label: String) async -> (String, String) {
-        let m = NowMoment(kind: .training, label: label, lead: rule.0, rest: rule.1)
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), !UserDefaults.standard.bool(forKey: NowPhrase.offKey), let r = await NowModel.phrase(m), NowPhrase.valid(r, m) {
-            return r
-        }
-        #endif
-        return rule
-    }
-}
-
 
 // MARK: - Tagesform als Wort (Jonas 2026-12-19: Idee aus Apples neuer Health-App, eigener Stil)
 // Vier Stufen aus der bestehenden Tagesempfehlung (CoachToday.level): -1 Pause, 0 leichter, 1 wie geplant, 2 steigern.

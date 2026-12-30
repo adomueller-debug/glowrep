@@ -6,8 +6,8 @@ import UserNotifications
 // Startet, verlängert und beendet die Pausen-Live-Activity.
 // Die Web-App meldet über "glowrepNative" {type: "rest", end: <ms>, total: <s>, name, next, day};
 // end = 0 heißt: Pause vorbei oder übersprungen.
-// Liegt die App im Hintergrund, kommt zum Pausenende zusätzlich eine kurze Mitteilung mit Ton
-// (nur wenn Mitteilungen schon erlaubt sind, z. B. für die Supplement-Erinnerungen).
+// Eine Mitteilung „Pause vorbei“ kommt nur, wenn Live-Aktivitäten am iPhone aus sind (Jonas 2026-12-30: sonst doppelt)
+// und Mitteilungen schon erlaubt sind.
 @MainActor
 final class GlowrepRest {
     static let shared = GlowrepRest()
@@ -159,7 +159,7 @@ final class GlowrepRest {
     }
 
     private func scheduleNote() {
-        guard let end = end, end > Date().addingTimeInterval(1) else { return }
+        guard !ActivityAuthorizationInfo().areActivitiesEnabled, let end = end, end > Date().addingTimeInterval(1) else { return }
         let label = name, id = Self.noteID
         // Den Notification-Center im Callback neu holen statt ihn einzufangen (Swift-Concurrency-Warnung)
         UNUserNotificationCenter.current().getNotificationSettings { s in

@@ -187,6 +187,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 - **Segment-Auswahl wächst nicht mit der Schrift:** `SegmentStyle()` nehmen, nie `.pickerStyle(.segmented)`.
 - **„Fertig“ über der Tastatur lag auf Knöpfen:** `KeyboardDone` hält jetzt selbst Platz frei.
 - **Sperrbildschirm-Anzeige schwarz (Absturz in `WidgetRenderer_Activities`):** der Absturz kam wohl von `ProgressView(timerInterval:)`, die leere Anzeige danach vermutlich von `.fixedSize()` an einer laufenden Zeit (`Text(timerInterval:)`). Laufende Zeiten bekommen eine feste Breite, z. B. über eine unsichtbare Vorlage.
+- **Drei Mitteilungen in einer Stunde, Listen mit „…“ (Jonas 2026-12-30):** Jede Stelle plante für sich. Neue Mitteilungen immer als weitere Art in `NotePlan` aufnehmen, nie selbst `UNNotificationRequest` anlegen. Beim Neuplanen an schon Gesendetes denken, sonst kommt es ein zweites Mal.
 - **Derselbe Schalter doppelt gespeichert (Schlafenszeit):** Mitteilung kam zweimal. Vor einem neuen Schalter nach einem vorhandenen Schlüssel suchen.
 - **Satz mit 0 Wiederholungen galt als geschafft**, Plus rundete aufs Raster statt vom Wert aus zu zählen.
 

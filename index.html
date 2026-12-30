@@ -10342,6 +10342,25 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   window.lgTabs = { place };
 })();
 
+/* ---------- Daten für die Mitteilungen der iPhone-App (Swift: NowNotes plant, NotePlan bündelt) ---------- */
+window.GW_NOTES = {
+  // Hat man eine Trainingszeit selbst gewählt?
+  own() { const c = S.profile.cal || {}; return !!(c.wk || c.we || Object.keys(c.t || {}).some(k => k.startsWith('k:') && calT(k))); },
+  data() {
+    const td = today(), log = S.profile.suppLog || {}, taken = {}, train = [];
+    let suppOn = true; try { suppOn = localStorage.getItem('glowrep.suppNotify') !== 'off'; } catch (e) { }
+    Object.keys(log).forEach(d => { if (d >= td) taken[d] = log[d]; });
+    for (let i = 0; i < 3; i++) {
+      const d = addDays(td, i), k = dayKeyFor(d); if (!(k in DAYS) || !dayTrains(d)) continue;
+      const s = S.sessions[sidFor(d, k)]; if (s && (s.started || s.finished)) continue;
+      const day = (S.profile.ovt || {})[d], mine = /^\d\d:\d\d$/.test(day || '') ? day : ownTime(k, parseISO(d).getDay()), flow = GW_FLOW.at(d);
+      train.push({ d, title: dayName(k, d).replace(' ohne Geräte', ''), n: dayItems(k, d).length, min: min5(mins(dayDur(k, d).total)), time: flow || mine || dayTime(d, k), own: !!mine && (!flow || flow === mine) });
+    }
+    const supps = suppOn ? suppList().flatMap(s => [...new Set(s.times || [])].filter(t => /^\d\d:\d\d$/.test(t)).map(t => ({ id: String(s.id), n: s.n || '', dose: s.dose || '', t }))) : [];
+    return { train, supps, taken, suppOn };
+  }
+};
+
 /* ---------- iPhone-App: Supplement-Mitteilungen, Puls aus Apple Health, Widget-Daten ----------
    Nur aktiv in der iOS-App (Kanal webkit.messageHandlers.glowrepAsk, Swift: GlowrepExtras.swift).
    Im Browser passiert hier nichts. Erweitert app.js nur von außen (Wraps), damit app.js unberührt bleibt. */
@@ -10368,11 +10387,8 @@ document.addEventListener('click', e => { if (e.target.closest('#tourOpen')) ope
   ask('notifyStatus').then(s => { notifyState = s || 'ask'; }).catch(() => { });
   const hasTimes = () => suppList().some(s => (s.times || []).some(Boolean));
   async function suppSync(askPerm) {
-    const td = today(), log = S.profile.suppLog || {}, taken = {};
-    Object.keys(log).forEach(d => { if (d >= td) taken[d] = log[d]; });
-    const supps = suppList().map(s => ({ id: s.id, n: s.n || '', dose: s.dose || '', times: (s.times || []).filter(Boolean) }));
     try {
-      const st = await ask('notifySync', { on: notifyOn(), ask: !!askPerm, supps, taken });
+      const st = await ask('notifySync', { on: notifyOn(), ask: !!askPerm });
       if (st && st !== notifyState) { notifyState = st; if (S.tab === 'setup' && document.getElementById('suppNotif')) renderSetup(); }
     } catch (e) { }
   }
