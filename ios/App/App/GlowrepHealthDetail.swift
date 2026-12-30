@@ -475,7 +475,8 @@ struct MetricDetail: View {
                                 .frame(maxWidth: .infinity, minHeight: 120)
                         } else {
                             let p: CoachValuePoint = Self.nearest(pts, sel) ?? pts[pts.count - 1]
-                            let whole: [CoachValuePoint] = all.filter { $0.day >= CoachMath.addDays(day, -89) && $0.day <= day }
+                            let first: String = CoachMath.addDays(day, -89)
+                            let whole: [CoachValuePoint] = all.filter { $0.day >= first && $0.day <= day }
                             VStack(alignment: .leading, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 1) {
                                     ValueText(value: metric.format(p.v).0, unit: metric.format(p.v).1, size: 40)

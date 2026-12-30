@@ -354,7 +354,9 @@ struct FirstSeen: ViewModifier {
     let action: () -> Void
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
+            // Meldet iOS nichts, kommt es nach zwei Sekunden trotzdem: Der Wert darf nie fehlen
             content.onScrollVisibilityChange(threshold: 0.5) { v in if v { action() } }
+                .task { try? await Task.sleep(nanoseconds: 2_000_000_000); action() }
         } else {
             content.onAppear(perform: action)
         }
@@ -659,7 +661,7 @@ struct WeightCurve: View {
                 .zoomPlot()
                 .modifier(CurveEnd(at: look?.mark?.0, value: look?.mark?.1, ring: look?.ahead == true))
                 .modifier(CurveTouch(look: look, goal: goal))
-                .animation(look == nil ? nil : GlowMotion.zoom, value: from)
+                .animation(look == nil ? nil : GlowMotion.zoom, value: GlowrepShared.day(from))   // Tag, nicht Zeitpunkt: `from` ändert sich bei jedem Zeichnen
                 .frame(height: height)
                 marks(first.0, last.0, until)
             }

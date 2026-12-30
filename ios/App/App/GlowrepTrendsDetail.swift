@@ -193,7 +193,10 @@ struct HealthTrendDetail: View {
                         Text(kind == .strain ? "Noch keine Pulsdaten der Apple Watch." : "Noch keine Daten in diesem Zeitraum.")
                             .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        let whole: [P] = all.filter { $0.key >= since(90) && $0.key <= today }.map { P(day: $0.key, date: HealthDay.date($0.key), v: $0.value) }.sorted { $0.day < $1.day }
+                        let first: String = since(90)
+                        let whole: [P] = all.filter { $0.key >= first && $0.key <= today }
+                            .map { P(day: $0.key, date: HealthDay.date($0.key), v: $0.value) }
+                            .sorted { $0.day < $1.day }
                         chart(whole, avg: avg, on: selP?.day ?? pts.last?.day, from: from)
                     }
                 }
