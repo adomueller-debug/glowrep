@@ -149,7 +149,8 @@ struct MainTabs: View {
     }
 
     // Laufendes Training: die Live-Leiste schwebt über der Tab-Leiste (LiveBar), auf allen iOS-Versionen
-    private var tabs: some View { tabView }
+    // NoteTargets hier statt in body: dessen Kette ist schon lang (Type-Checker)
+    private var tabs: some View { tabView.modifier(NoteTargets(open: $noteOpen)) }
 
     private var usesAccessory: Bool { false }
 
@@ -300,7 +301,6 @@ struct MainTabs: View {
             }
         }
         .modifier(EndWorkoutDialog(engine: engine))
-        .modifier(NoteTargets(open: $noteOpen))
         .environment(\.glowZoom, zoom)
     }
 }

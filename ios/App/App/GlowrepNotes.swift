@@ -105,20 +105,21 @@ enum NowNotes {
         Task {
             let center = UNUserNotificationCenter.current()
             let today = "train." + GlowrepShared.day(Date())
-            func isTrain(_ r: UNNotificationRequest) -> Bool {
-                let t = r.content.userInfo["told"] as? [String] ?? []
-                return r.content.userInfo["target"] as? String == Note.Target.train.rawValue && t.contains { $0.hasPrefix(today) }
-            }
-            let open = await center.pendingNotificationRequests().filter(isTrain)
+            let open: [UNNotificationRequest] = await center.pendingNotificationRequests().filter { isTrain($0, today) }
             var planned = UserDefaults.standard.dictionary(forKey: plannedKey) as? [String: Double] ?? [:]
             for r in open {
                 for k in r.content.userInfo["told"] as? [String] ?? [] where k.hasPrefix(today) { planned[k] = Date().timeIntervalSince1970 }
             }
             UserDefaults.standard.set(planned, forKey: plannedKey)
             center.removePendingNotificationRequests(withIdentifiers: open.map(\.identifier))
-            let shown = await center.deliveredNotifications().map(\.request).filter(isTrain)
+            let shown: [UNNotificationRequest] = await center.deliveredNotifications().map(\.request).filter { isTrain($0, today) }
             center.removeDeliveredNotifications(withIdentifiers: shown.map(\.identifier))
         }
+    }
+
+    nonisolated private static func isTrain(_ r: UNNotificationRequest, _ today: String) -> Bool {
+        let told = r.content.userInfo["told"] as? [String] ?? []
+        return r.content.userInfo["target"] as? String == Note.Target.train.rawValue && told.contains { $0.hasPrefix(today) }
     }
 
     // MARK: Daten
