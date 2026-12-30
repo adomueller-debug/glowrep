@@ -441,6 +441,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         if on {
             d.set(Date().timeIntervalSince1970, forKey: K.inside)
             if let name { d.set(name, forKey: K.insideName) }
+            NowNotes.arrived()
         } else {
             d.removeObject(forKey: K.inside)
             d.removeObject(forKey: K.insideName)
@@ -529,6 +530,7 @@ final class NowStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let c = UNMutableNotificationContent()
         c.title = "Du bist im Studio"
         c.body = "\(title) ist bereit. Tippe, um zu starten."
+        c.userInfo = ["target": "studio"]
         QuietHours.soften(c, at: Date())
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "glowrep.studio", content: c, trigger: nil))
     }

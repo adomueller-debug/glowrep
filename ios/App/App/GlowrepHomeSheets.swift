@@ -376,7 +376,7 @@ struct NowAdjustSheet: View {
 struct NowSuppSlot: Identifiable { let time: String; var id: String { time } }
 
 struct NowSuppSheet: View {
-    let time: String
+    let times: [String]      // mehrere, wenn eine Mitteilung dicht liegende Zeiten zusammenfasst
     @ObservedObject var supps: HomeSupps
     @EnvironmentObject var engine: GlowrepEngine
     @Environment(\.dismiss) private var dismiss
@@ -384,7 +384,7 @@ struct NowSuppSheet: View {
 
     private var all: [HomeSupp] { supps.items.sorted { ($0.time, $0.name) < ($1.time, $1.name) } }
     private var open: [HomeSupp] { all.filter { !$0.taken } }
-    private var now: [HomeSupp] { open.filter { $0.time == time } }
+    private var now: [HomeSupp] { open.filter { times.contains($0.time) } }
 
     private var fact: String {
         let n = open.count
@@ -411,7 +411,7 @@ struct NowSuppSheet: View {
                     }
                     .sensoryFeedback(.selection, trigger: open.count)
                     if !now.isEmpty {
-                        Button("Alle für \(time)\u{00A0}Uhr abhaken") {
+                        Button(Set(now.map(\.time)).count == 1 ? "Alle für \(now[0].time)\u{00A0}Uhr abhaken" : "Alle jetzt fälligen abhaken") {
                             let list = now
                             Task { for x in list { await supps.toggle(x, engine) } }
                         }
@@ -434,9 +434,9 @@ struct NowSuppSheet: View {
     }
 
     private func remind() {
-        let list = now.map { (id: $0.id, n: $0.name, dose: $0.dose) }
+        let list = now
         Task {
-            let ok = await GlowrepReminders.shared.remindLater(items: list, time: time, minutes: 30)
+            let ok = await GlowrepReminders.shared.remindLater(list, minutes: 30)
             withAnimation(GlowMotion.swap) { note = ok ? "Erinnerung ist gestellt" : "Mitteilungen sind in den iPhone-Einstellungen aus" }
         }
     }

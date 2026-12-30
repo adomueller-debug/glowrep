@@ -181,6 +181,12 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
 - Aussehen hell, dunkel oder automatisch: `GlowLook`. `SceneDelegate` setzt den Stil am Fenster, damit auch Blätter folgen.
 - Vorrat je Supplement: `stock:{n,d,b}` mit `suppStock`, `suppLeft`, `suppMerge` (index.html). `suppMerge` rechnet um, bevor das Protokoll gekürzt wird, sonst springt der Vorrat nach oben.
 - „Deine Daten“: Sicherung teilen und einspielen, Trainings als Tabelle (`tableCSV()`), zurücksetzen. Einspielen und Zurücksetzen fragen vorher nach.
+- **Mitteilungen** (Jonas 2026-12-30, gebündelt): Nur `NowNotes` (GlowrepNotes.swift) plant, die Daten kommen aus `GW_NOTES.data()` (index.html), Bündeln und Texte aus `NotePlan` (GlowrepNotePlan.swift, nur Foundation).
+  - Näher als 90 Minuten wird eine Mitteilung, sonst liegen mindestens 90 dazwischen. Supplemente fallen nie weg (bis 30 Minuten auseinander = eine), die Schlafenszeit kann entfallen, wenn vorher nichts passt.
+  - Training 30 Minuten vorher. Ohne selbst gewählte Uhrzeit kommt es zur Vorgabe und nennt keine Uhrzeit. Bei Ankunft im Studio fällt es weg (`arrived`).
+  - Titel höchstens 30 Zeichen, Listen mit „und 3 weitere“, nie „…“. Kein KI-Text mehr. Was schon gesagt ist, merkt sich `glowrep.note.planned`.
+  - Ein Tipp öffnet das Ziel (`CeladoRoute.open`): Liste, Fitness, Schlafzeiten oder Rückblick; nur die Studio-Mitteilung startet das Training. „Pause vorbei“ kommt nur, wenn Live-Aktivitäten aus sind.
+  - Tests: `bash tests/swift/mitteilungen.sh`, `node tests/mitteilungen.test.js`.
 - Erinnerungen enthalten den Wochenrückblick am Sonntag um 18 Uhr (`NowNotes.weekKey`).
 - Ein Schalter in den Erinnerungen steht nur auf an, wenn das iPhone Mitteilungen erlaubt. Die Schlafenszeit hat genau einen Schalter (`NowNotes.bedKey`), Schlafzeiten und Erinnerungen zeigen denselben.
 - Gewichtsmessungen lassen sich ändern und löschen (`GW_BW`); Gelöschtes bringt Apple Health nicht zurück.

@@ -405,6 +405,7 @@ struct ReminderSettings: View {
     @AppStorage(SleepPlan.windKey) private var wind = 30
     @State private var status = "on"
     @State private var trainTime = ""
+    @State private var trainOwn = false
     @Environment(\.scenePhase) private var phase
 
     @AppStorage(QuietHours.onKey) private var quiet = false
@@ -463,7 +464,7 @@ struct ReminderSettings: View {
                 }
             }
             LineCard {
-                SwitchRow(title: "Training", sub: trainTime.isEmpty ? "Wenn dein Training beginnt" : "Wenn es beginnt, meist um \(trainTime)\u{00A0}Uhr", symbol: "dumbbell", on: gate($train))
+                SwitchRow(title: "Training", sub: trainTime.isEmpty ? "An Trainingstagen" : trainOwn ? "30\u{00A0}min bevor es beginnt" : "An Trainingstagen, gegen \(trainTime)\u{00A0}Uhr", symbol: "dumbbell", on: gate($train))
                 RowLine()
                 // Ohne Supplemente gibt es nichts zu erinnern: kein Schalter, der an aussieht
                 if supps.items.isEmpty {
@@ -485,12 +486,13 @@ struct ReminderSettings: View {
                     TimeRow(title: "Bis", time: clock($quietTo))
                 }
             }
-            SmallPrint("Bei Supplementen tippst du direkt in der Mitteilung auf „Genommen“.")
+            SmallPrint("Was zeitlich nah beieinander liegt, kommt als eine Mitteilung. Supplemente hakst du dort direkt mit „Genommen“ ab.")
         }
         .task {
             await supps.load(engine)
             status = await GlowrepReminders.shared.status()
             trainTime = await engine.json("calTimes().wk") as? String ?? ""
+            trainOwn = await engine.json("GW_NOTES.own()") as? Bool ?? false
         }
         .onChange(of: phase) { _, p in if p == .active { Task { status = await GlowrepReminders.shared.status() } } }
         // Schon geplante Mitteilungen mit der neuen Ruhezeit neu anlegen

@@ -39,7 +39,7 @@ struct HomeFirstDays<Main: View, Scores: View>: View {
             LineCard {
                 link("Apple Health verbinden", asked ? "Verbunden, du kannst die Freigaben ändern" : "Schlaf, Puls und Sport kommen dann von selbst", "heart", asked) { HealthSetup() }
                 RowLine()
-                link("Erinnerung ans Training", allowed && remind ? "Wenn dein Training beginnt" : "Noch aus", "bell", allowed && remind) { ReminderSettings() }
+                link("Erinnerung ans Training", allowed && remind ? "Bevor dein Training beginnt" : "Noch aus", "bell", allowed && remind) { ReminderSettings() }
                 RowLine()
                 link(train.sportLine.isEmpty ? "Anderer Sport" : "Anderer Sport eingetragen", train.sportLine.isEmpty ? "celado plant dein Training drumherum" : train.sportLine, "figure.run", !train.sportLine.isEmpty) { SportsPage() }
             }

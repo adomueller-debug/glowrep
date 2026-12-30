@@ -16,9 +16,21 @@ import VisualIntelligence
 @MainActor
 final class CeladoRoute: ObservableObject {
     static let shared = CeladoRoute()
-    enum Target: Equatable { case train, ask(String), pain, exercise(String, String) }
+    enum Target: Equatable { case train, ask(String), pain, exercise(String, String), fitness, note(NoteTargets.Open) }
     @Published var pending: Target?
     func go(_ t: Target) { pending = t }
+
+    // Tipp auf eine Mitteilung. Das Studio startet das Training, die Erinnerung davor zeigt es nur
+    func open(note target: String, keys: [String]) {
+        switch target {
+        case "supp": go(.note(.supps(Array(Set(keys.map { String($0.suffix(5)) })).sorted())))   // Schlüssel „id_21:00“
+        case "bed": go(.note(.bed))
+        case "week": go(.note(.week))
+        case "train", "back": go(.fitness)
+        case "studio": go(.train)
+        default: break
+        }
+    }
 }
 
 // Katalog für Siri und Spotlight: beim App-Start aus der Web-App gelesen und gespeichert,

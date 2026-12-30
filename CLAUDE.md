@@ -23,7 +23,7 @@ Trainings-App für iPhone, Apple Watch und Web, Backend Supabase. Antworten und 
 - Watch-App testen (Mac): `bash scripts/watch/selftest.sh`
 - Watch-Satzerkennung: `cd ios/App/GlowrepWatch/tests && node run.js`
 - Tests „Heute anders“: `node tests/heute-anders.test.js` (braucht Node und Playwright)
-- Tests Home-Kacheln: `node tests/home-kacheln.test.js`
+- Tests Home-Kacheln: `node tests/home-kacheln.test.js`; Mitteilungen: `node tests/mitteilungen.test.js`, `bash tests/swift/mitteilungen.sh`
 - Tests ohne Konto, Umzug, Kalender: `node tests/ohne-konto.test.js`
 - `npm run ios:sync`: nur nötig nach neuen Capacitor-Plugins
 - Tests Tauschen, Startgewicht, Studio, Stillstand: `node tests/entwurf-details.test.js`

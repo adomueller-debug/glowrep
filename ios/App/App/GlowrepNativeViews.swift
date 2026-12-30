@@ -83,6 +83,7 @@ struct MainTabs: View {
     @State private var painOpen = false            // Siri „Etwas tut weh“
     @State private var exOpen: RouteExercise?      // Siri/Spotlight: Verlauf einer Übung
     @State private var wide = false                // aufgeklapptes iPhone Duo quer: Liste links, Detail rechts
+    @State private var noteOpen: NoteTargets.Open? // Tipp auf eine Mitteilung (GlowrepNotes.swift)
     @ObservedObject private var route = CeladoRoute.shared
 
     // Frag celado (Jonas 2026-12-15): ab iOS 26 ein eigener runder Knopf rechts neben der Tab-Leiste
@@ -205,7 +206,27 @@ struct MainTabs: View {
             painOpen = true
         case .exercise(let id, let name):
             exOpen = RouteExercise(id: id, name: name)
+        case .fitness:
+            clearSheets()
+            engine.show("today")
+            engine.js("(function(){try{S.selDate=today();rerender();}catch(e){}})()")
+        case .note(let o):
+            // Ein offenes Blatt erst schließen, zwei zugleich zeigt iOS nicht
+            let wait = clearSheets()
+            Task {
+                if wait { try? await Task.sleep(for: .milliseconds(600)) }
+                noteOpen = o
+            }
         }
+    }
+
+    @discardableResult private func clearSheets() -> Bool {
+        let any: Bool = engine.settingsOpen || engine.liveOpen || engine.sheet != nil || askOpen || painOpen || exOpen != nil || noteOpen != nil
+        if engine.settingsOpen { engine.closeSettings() }
+        engine.liveOpen = false
+        if engine.sheet != nil { engine.sheetShown.wrappedValue = false }
+        askOpen = false; painOpen = false; exOpen = nil; noteOpen = nil
+        return any
     }
 
     // Aufgeklappt: Trainings-Dialog als rechte Spalte im Fitness-Tab statt als Blatt. Offen genau dann,
@@ -279,6 +300,7 @@ struct MainTabs: View {
             }
         }
         .modifier(EndWorkoutDialog(engine: engine))
+        .modifier(NoteTargets(open: $noteOpen))
         .environment(\.glowZoom, zoom)
     }
 }
