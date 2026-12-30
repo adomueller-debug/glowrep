@@ -63,6 +63,7 @@ enum GlowMotion {
     static var press: Animation { pick(.snappy(duration: 0.18)) }               // Knopf gibt nach, Wert springt um
     static var swap: Animation { pick(.smooth(duration: 0.28)) }                // Inhalt wechselt, klappt auf, ordnet sich
     static var card: Animation { pick(.smooth(duration: 0.38)) }                // eine ganze Karte kommt oder geht
+    static var zoom: Animation { pick(.smooth(duration: 0.55)) }                // Diagramm wechselt den Zeitraum
     static var party: Animation { pick(.spring(duration: 0.5, bounce: 0.22)) }  // Bestwert, Ziel erreicht
 
     /// Loslassen nach dem Wischen: Die Feder übernimmt das Tempo des Fingers (pt/s).

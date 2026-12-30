@@ -143,6 +143,13 @@ struct PhaseSheet: View {
     @State private var ready = false
     @AppStorage(NowNotes.backKey) private var remind = true
     @State private var busy = false
+    // Das Bild der angetippten Kachel fliegt in den Kopf der nächsten Seite und zurück (Jonas 2026-12-30)
+    @State private var tiles: [String: CGRect] = [:]
+    @State private var slot: CGRect = .zero
+    @State private var flight: Flight?
+
+    private struct Flight: Equatable { let kind: String, image: String; var rect: CGRect }
+    private static let space = "phaseSheet"
 
     private struct Input: Equatable { var kind, from, to: String; var train, min: Int; var reha: Bool; var sport: String; var edits: [String: String] }
     private var input: Input {
@@ -155,7 +162,7 @@ struct PhaseSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: HomeTile.gap) {
                     if step == 0 { reasons } else if step == 2 { ordering } else {
-                        PageSay(fact: fact, meaning: meaning)
+                        heading
                         period
                         program
                         list
@@ -173,7 +180,7 @@ struct PhaseSheet: View {
                     if close == nil { SheetClose { dismiss() } }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { if step == 2, order != "'any'" { order = FlowItem.js(flow) }; withAnimation(GlowMotion.swap) { step -= 1 } } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
+                        Button { if step == 2, order != "'any'" { order = FlowItem.js(flow) }; back() } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
                     }
                 }
             }
@@ -195,6 +202,15 @@ struct PhaseSheet: View {
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .background(Glow.bg)
                 }
+            }
+        }
+        .coordinateSpace(name: Self.space)
+        .overlay(alignment: .topLeading) {
+            if let f = flight {
+                Image(f.image).resizable().scaledToFit()
+                    .frame(width: f.rect.width, height: f.rect.height)
+                    .offset(x: f.rect.minX, y: f.rect.minY)
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .overlay(alignment: .top) { ToastView().padding(.top, 56).animation(GlowMotion.swap, value: engine.toast) }
@@ -257,7 +273,12 @@ struct PhaseSheet: View {
         TileGrid {
             ForEach(PhaseKind.all.filter { !$0.picture.isEmpty }) { k in
                 Button { go(k.id) } label: {
-                    PictureTile(title: k.title, sub: k.sub) { Image(k.image()).resizable().scaledToFit().padding(12) }
+                    PictureTile(title: k.title, sub: k.sub) {
+                        Image(k.image()).resizable().scaledToFit()
+                            .opacity(flight?.kind == k.id ? 0 : 1)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { tiles[k.id] = $0 }
+                            .padding(12)
+                    }
                 }
                 .buttonStyle(TilePress())
             }
@@ -271,7 +292,54 @@ struct PhaseSheet: View {
 
     private func go(_ k: String) {
         choose(k)
+        let from: CGRect? = tiles[k]
+        slot = .zero
+        if flies, let r = from { flight = Flight(kind: k, image: PhaseKind.of(k).image(), rect: r) }
         withAnimation(GlowMotion.swap) { step = 1 }
+        // Bleibt der Platz im Kopf aus, darf das Bild nicht in der Luft hängen
+        guard flight != nil else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            if slot == .zero { flight = nil }
+        }
+    }
+
+    private func back() {
+        if step == 1, flies, slot != .zero, let r = tiles[picked] {
+            flight = Flight(kind: picked, image: PhaseKind.of(picked).image(), rect: slot)
+            withAnimation(GlowMotion.swap) { step = 0 }
+            fly(to: r)
+        } else {
+            withAnimation(GlowMotion.swap) { step -= 1 }
+        }
+    }
+
+    private func fly(to r: CGRect) {
+        withAnimation(GlowMotion.card) { flight?.rect = r } completion: { flight = nil }
+    }
+
+    // Kein Bild bei Auszeit und bei sehr großer Schrift, dort braucht der Satz die Breite
+    private var pictured: Bool { typeSize < .xxxLarge && !PhaseKind.of(picked).picture.isEmpty }
+    private var flies: Bool { pictured && !GlowMotion.calm }
+
+    @ViewBuilder private var heading: some View {
+        if pictured {
+            HStack(alignment: .top, spacing: 8) {
+                PageSay(fact: fact, meaning: meaning)
+                Image(PhaseKind.of(picked).image()).resizable().scaledToFit()
+                    .frame(width: 88, height: 88)
+                    .opacity(flight == nil ? 1 : 0)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { r in
+                        let first: Bool = slot == .zero
+                        slot = r
+                        if first, flight != nil { fly(to: r) }
+                    }
+                    .padding(.top, 4)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            PageSay(fact: fact, meaning: meaning)
+        }
     }
 
     // Bis wann? Höchstens 28 Tage

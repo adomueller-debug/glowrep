@@ -217,7 +217,7 @@ final class WatchDetect: ObservableObject {
         if m["how"] as? String == "no" {
             withAnimation(GlowMotion.swap) { item = nil }
         } else {
-            withAnimation(GlowMotion.swap) { item?.logged = true; item?.until = nil }
+            withAnimation(GlowMotion.party) { item?.logged = true; item?.until = nil }
             // „Satz eingetragen“ nach 5 Sekunden ausblenden
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -231,7 +231,7 @@ final class WatchDetect: ObservableObject {
     func answer(_ ok: Bool) {
         guard let it = item else { return }
         GlowrepWatchLink.shared.answerDetection(ref: it.ref, ok: ok)
-        withAnimation(GlowMotion.swap) {
+        withAnimation(GlowMotion.party) {
             if ok { item?.logged = true; item?.until = nil } else { item = nil }
         }
     }

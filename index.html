@@ -5455,6 +5455,7 @@ function analysisHTML() {
 function openSummary(sid) {
   const s = S.sessions[sid]; if (!s) return;
   const rec = recordsList().filter(r => r.date === s.date);
+  if (s.finished && Date.now() - s.finished < 15000) GW.post('party');   // iPhone-App: Jubel im Vollbild, nur direkt nach dem Abschließen
   openWorkout(sid, true);
   showSheet();
   if (rec.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => confetti(120), 350);
@@ -6007,7 +6008,7 @@ const GW = window.GW = {
     return st.warm != null ? SH.warm === st.warm : SH.warm == null && SH.idx === st.idx;
   },
   open(kind, i) { const L = GW.live() || GW.sel(); if (!L) return; if (kind === 'warm') { SH.day = L.key; openWarm(i); } else openEx(L.key, i); if (GW.live() && window.GLOWREP_SWIFTUI) { SH.guide = true; renderSheet(); } },
-  post(type) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage({ type }); } catch (e) { } },
+  post(type, more) { try { const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.glowrepNative; if (h) h.postMessage(Object.assign({ type }, more)); } catch (e) { } },
   // Vorschaubilder kommen aus dem 3D-Modul (type=module, eigener Gültigkeitsbereich): nur über window erreichbar
   look(dark) { window.GW_DARK = dark; if (window.glowLook) window.glowLook(dark); return true; },
   thumbs(ids) { const o = {}, T = window.glowThumb; if (!T) return o; (ids || []).forEach(id => { try { const u = T(id); if (u) o[id] = u; } catch (e) { } }); return o; },
@@ -6111,11 +6112,12 @@ function liveStart() {
   const d = curDate(), key = curDayKey(); if (d !== today() || !(key in DAYS)) return;
   if (GW_QUICK.ask(key)) { hideSheetIfOpen(); GW.post('firstStart'); return; }   // einmal: „Wie schwer fangen wir an?“
   const sid = sidFor(d, key), s = sess(sid, key, d, true);
-  if (!s.started) s.started = Date.now();
+  const first = !s.started;   // iPhone-App: Countdown nur beim echten Start, nicht beim Zurückkommen
+  if (first) s.started = Date.now();
   s.updated = Date.now(); persist('session', sid);
   renderToday(); liveSig = ''; liveTick();
-  const L = liveInfo(); if (window.GLOWREP_SWIFTUI) { hideSheetIfOpen(); GW.post('overview'); } else openStep(L);
-  if (L && L.phase === 'w') toast('Los geht’s mit dem Aufwärmen.');
+  const L = liveInfo(); if (window.GLOWREP_SWIFTUI) { hideSheetIfOpen(); GW.post('overview', { count: first }); } else openStep(L);
+  if (L && L.phase === 'w') setTimeout(() => toast('Los geht’s mit dem Aufwärmen.'), window.GLOWREP_SWIFTUI && first ? 2600 : 0);   // erst nach dem Countdown
   if (navigator.vibrate) navigator.vibrate(12);
 }
 function liveCardHTML(d, key, s) {

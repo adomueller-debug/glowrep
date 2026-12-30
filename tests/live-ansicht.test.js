@@ -24,6 +24,16 @@ test('Anleitung einer anderen Übung zeigt ihre eigene Figur', async p => {
   const r = await p.evaluate(() => { const c = GW.model().cur; const x = GW.model().blocks.flatMap(b => b.items).find(x => `${x.kind}:${x.i}` !== c); GW.open(x.kind, x.i); return [SH.guide, GW.guideNow()]; });
   assert.deepStrictEqual(r, [true, false]);
 });
+test('Countdown nur beim echten Start, Jubel nur direkt nach dem Abschließen', async p => {
+  const r = await p.evaluate(() => {
+    const got = []; GW.post = (type, more) => got.push([type, (more || {}).count]);
+    window.GLOWREP_SWIFTUI = true; liveStart(); liveStart();
+    const sid = sidFor(today(), dayKeyFor(today())), s = S.sessions[sid];
+    s.finished = Date.now(); openSummary(sid); s.finished = Date.now() - 60000; openSummary(sid);
+    return got.filter(x => ['overview', 'party'].includes(x[0]));
+  });
+  assert.deepStrictEqual(r, [['overview', true], ['overview', false], ['party', undefined]]);
+});
 test('Aufwärmsätze lassen sich nicht tauschen, kein Blatt geht auf', async p => {
   await p.evaluate(() => { S.profile.warm = 'sets'; });
   await start(p);

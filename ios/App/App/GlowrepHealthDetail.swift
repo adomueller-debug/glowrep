@@ -449,6 +449,7 @@ struct MetricDetail: View {
     let day: String
     @Environment(\.dismiss) private var dismiss
     @State private var range = 30
+    @State private var sel: Date?
 
     var body: some View {
         let all = CoachHistory.shared.series(metric)
@@ -473,7 +474,18 @@ struct MetricDetail: View {
                             Text("Noch zu wenige Werte in diesem Zeitraum.").font(.subheadline).foregroundStyle(Glow.sub)
                                 .frame(maxWidth: .infinity, minHeight: 120)
                         } else {
-                            chart(pts, from: from, band: st.band, color: color)
+                            let p: CoachValuePoint = Self.nearest(pts, sel) ?? pts[pts.count - 1]
+                            let first: String = CoachMath.addDays(day, -89)
+                            let whole: [CoachValuePoint] = all.filter { $0.day >= first && $0.day <= day }
+                            VStack(alignment: .leading, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    ValueText(value: metric.format(p.v).0, unit: metric.format(p.v).1, size: 40)
+                                    Text(HealthDay.label(p.day)).font(.subheadline).foregroundStyle(Glow.sub)
+                                }
+                                .accessibilityElement(children: .combine)
+                                chart(whole, shown: pts, on: sel == nil ? nil : p, from: from, band: st.band, color: color)
+                            }
+                            .sensoryFeedback(.selection, trigger: sel == nil ? nil : p.day)
                         }
                     }
                     if pts.count >= 2 {
@@ -533,11 +545,25 @@ struct MetricDetail: View {
         }
     }
 
-    private func chart(_ pts: [CoachValuePoint], from: String, band: ClosedRange<Double>?, color: Color) -> some View {
-        Chart {
+    private static func nearest(_ pts: [CoachValuePoint], _ sel: Date?) -> CoachValuePoint? {
+        guard let s = sel else { return nil }
+        return pts.min { abs(HealthDay.date($0.day).timeIntervalSince(s)) < abs(HealthDay.date($1.day).timeIntervalSince(s)) }
+    }
+
+    // Höhe aus den sichtbaren Werten und dem Normalbereich
+    private static func height(_ pts: [CoachValuePoint], _ band: ClosedRange<Double>?) -> ClosedRange<Double> {
+        let vs: [Double] = pts.map(\.v) + (band.map { [$0.lowerBound, $0.upperBound] } ?? [])
+        let lo: Double = vs.min() ?? 0, hi: Double = vs.max() ?? 1
+        let pad: Double = max((hi - lo) * 0.1, abs(hi) * 0.005, 0.05)
+        return (lo - pad)...(hi + pad)
+    }
+
+    // `pts`: alle 90 Tage, `shown`: der gewählte Zeitraum. Beim Wechsel zoomt der Ausschnitt, statt dass die Kurve neu erscheint
+    private func chart(_ pts: [CoachValuePoint], shown: [CoachValuePoint], on: CoachValuePoint?, from: String, band: ClosedRange<Double>?, color: Color) -> some View {
+        let left: Date = HealthDay.date(from).addingTimeInterval(-12 * 3600), right: Date = HealthDay.date(day).addingTimeInterval(12 * 3600)
+        return Chart {
             if let b = band {
-                RectangleMark(xStart: .value("von", HealthDay.date(from).addingTimeInterval(-12 * 3600)),
-                              xEnd: .value("bis", HealthDay.date(day).addingTimeInterval(12 * 3600)),
+                RectangleMark(xStart: .value("von", left), xEnd: .value("bis", right),
                               yStart: .value("unten", b.lowerBound), yEnd: .value("oben", b.upperBound))
                     .foregroundStyle(HomeTile.tray)
                     .cornerRadius(8)
@@ -553,7 +579,9 @@ struct MetricDetail: View {
                     .foregroundStyle(color).symbolSize(90)
             }
         }
-        .chartYScale(domain: .automatic(includesZero: false))
+        .chartXSelection(value: $sel)
+        .chartXScale(domain: left...right)
+        .chartYScale(domain: Self.height(shown, band))
         .chartYAxis { AxisMarks(position: .trailing) { _ in AxisValueLabel() } }
         .chartXAxis {
             if range == 7 {
@@ -562,7 +590,11 @@ struct MetricDetail: View {
                 AxisMarks(values: .stride(by: .day, count: range == 30 ? 7 : 21)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
             }
         }
+        .zoomPlot()
+        .modifier(CurveEnd(at: on.map { HealthDay.date($0.day) }, value: on?.v, color: color))
         .frame(height: 200)
+        .animation(GlowMotion.zoom, value: range)
+        .onChange(of: range) { sel = nil }
     }
 
     private func stat(_ label: String, _ v: (String, String)) -> some View {

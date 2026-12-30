@@ -203,6 +203,7 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 ## Start und Voreinstellungen
 
+- **`animation(value:)` nie mit einem Zeitpunkt aus `Date()`** (2026-12-30): Der Wert ist bei jedem Zeichnen neu, dann läuft die Bewegung dauernd und auch das Ziehen hinkt hinterher. Den Tag als Text nehmen (`GlowrepShared.day`).
 - **Fremdes Home vor dem Startbildschirm** (2026-12-25): Die Seite meldete sich an iOS, bevor feststand, ob jemand angemeldet ist. `GB.booting` ist auf dem iPhone deshalb von Anfang an `true` und wird erst mit der Entscheidung `false`.
 - **Alter Ersatzwert landet in neuen Daten** (2026-12-25): „Knie“ eingeschaltet, gespeichert „Leiste, Knie“. `rehaAreas()` liefert ohne Liste den alten Leisten-Block. Beschwerden nur über `rehaSwitch()` ein- und ausschalten, auch aus Swift, und die Auswahl mit `rehaPicked()` lesen. Der erste Fix traf nur den Web-Schalter: vor dem Beheben alle Stellen suchen, die denselben Wert schreiben (`grep profile.reha` auch in `ios/`).
 - **„Alles erledigt“ ohne Training** (2026-12-25): Vergangene Tage zählen nicht als erledigt, dafür gibt es `logged`.

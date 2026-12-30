@@ -11,9 +11,10 @@ struct PageSay: View {
     let fact: String
     var meaning = ""
     var size: CGFloat = 28
+    var soft: Color = Glow.sub      // auf der Seitenfarbe dunkler: PageTint.text
     var body: some View {
         let a: Text = Text(fact).foregroundStyle(Color.primary)
-        let b: Text = Text(meaning.isEmpty ? "" : (fact.isEmpty ? "" : " ") + meaning).foregroundStyle(Glow.sub)
+        let b: Text = Text(meaning.isEmpty ? "" : (fact.isEmpty ? "" : " ") + meaning).foregroundStyle(soft)
         (a + b)
             .scaledFont(size: size, weight: .semibold)
             .tracking(-0.4)
@@ -307,19 +308,37 @@ struct OwnRange: View {
     var hi = 0.68
     var color: Color = .primary
     var dot: CGFloat = 10
+    var turn = 0                    // mehrere untereinander: der Reihe nach
+    @State private var seen = false // erst wenn die Skala zu sehen ist, sonst läuft es weiter unten ungesehen ab
+    @State private var out = false
+
+    // Der Punkt startet in der Mitte des Normalbereichs und gleitet an seinen Platz: So sieht man, wie weit er davon weg ist
     var body: some View {
+        let still: Bool = GlowMotion.calm
         GeometryReader { g in
             let w: CGFloat = g.size.width, h: CGFloat = g.size.height
-            let p: CGFloat = CGFloat(min(1, max(0, pos)))
+            let at: Double = out || still ? pos : (lo + hi) / 2
+            let p: CGFloat = CGFloat(min(1, max(0, at)))
             ZStack(alignment: .leading) {
                 Capsule().fill(HomeTile.track).frame(height: 4)
                 Capsule().fill(Color.secondary.opacity(0.55)).frame(width: CGFloat(hi - lo) * w, height: 4).offset(x: CGFloat(lo) * w)
-                Circle().fill(color).frame(width: dot, height: dot).offset(x: p * (w - dot))
+                Circle().fill(color).frame(width: dot, height: dot)
+                    .scaleEffect(seen || still ? 1 : 0.01)
+                    .offset(x: p * (w - dot))
             }
             .frame(height: h)
         }
         .frame(height: max(12, dot))
+        .animation(GlowMotion.card, value: pos)
+        .modifier(FirstSeen { start() })
         .accessibilityHidden(true)
+    }
+
+    private func start() {
+        guard !seen else { return }
+        let wait: Double = 0.25 + Double(turn) * 0.09
+        withAnimation(.easeOut(duration: 0.2).delay(wait)) { seen = true }
+        withAnimation(.spring(duration: 0.75, bounce: 0.14).delay(wait + 0.25)) { out = true }
     }
 
     // Lage eines Werts auf der Skala, wenn der Normalbereich die Mitte füllt
@@ -327,6 +346,20 @@ struct OwnRange: View {
         let width: Double = max(0.0001, band.upperBound - band.lowerBound)
         let t: Double = (v - band.lowerBound) / width
         return min(1, max(0, 0.32 + t * 0.36))
+    }
+}
+
+// Meldet, dass etwas in einer Seite zum ersten Mal zu sehen ist
+struct FirstSeen: ViewModifier {
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            // Meldet iOS nichts, kommt es nach zwei Sekunden trotzdem: Der Wert darf nie fehlen
+            content.onScrollVisibilityChange(threshold: 0.5) { v in if v { action() } }
+                .task { try? await Task.sleep(nanoseconds: 2_000_000_000); action() }
+        } else {
+            content.onAppear(perform: action)
+        }
     }
 }
 
@@ -605,18 +638,14 @@ struct WeightCurve: View {
                                 .lineStyle(StrokeStyle(lineWidth: look == nil ? 2.4 : 4, lineCap: .round, dash: look == nil ? [] : [0.1, 8]))
                         }
                     }
-                    ForEach(pts, id: \.0) { p in
+                    // Große Kurve: immer alle Messungen, der Zeitraum ist nur der Ausschnitt (zoomPlot)
+                    ForEach(look == nil ? pts : all, id: \.0) { p in
                         LineMark(x: .value("Tag", p.0), y: .value("kg", p.1), series: .value("Linie", "Gemessen"))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(Glow.ink)
                             .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
                     }
                     PointMark(x: .value("Tag", last.0), y: .value("kg", last.1)).foregroundStyle(Glow.ink).symbolSize(60)
-                    if let m = look?.mark {
-                        RuleMark(x: .value("Tag", m.0)).foregroundStyle(Glow.sub.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 5]))
-                        PointMark(x: .value("Tag", m.0), y: .value("kg", m.1)).foregroundStyle(Glow.ink).symbolSize(150)
-                        PointMark(x: .value("Tag", m.0), y: .value("kg", m.1)).foregroundStyle(look?.ahead == true ? HomeTile.card : Glow.ink).symbolSize(50)
-                    }
                 }
                 .chartXAxis(.hidden).chartLegend(.hidden)
                 .chartYAxis {
@@ -629,7 +658,10 @@ struct WeightCurve: View {
                 }
                 .chartYScale(domain: (lo - pad)...(hi + pad))
                 .chartXScale(domain: first.0...(until ?? last.0.addingTimeInterval(86400)))
+                .zoomPlot()
+                .modifier(CurveEnd(at: look?.mark?.0, value: look?.mark?.1, ring: look?.ahead == true))
                 .modifier(CurveTouch(look: look, goal: goal))
+                .animation(look == nil ? nil : GlowMotion.zoom, value: GlowrepShared.day(from))   // Tag, nicht Zeitpunkt: `from` ändert sich bei jedem Zeichnen
                 .frame(height: height)
                 marks(first.0, last.0, until)
             }
