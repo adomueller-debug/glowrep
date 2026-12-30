@@ -237,3 +237,79 @@ private struct CheckPath: Shape {
         return p
     }
 }
+
+// MARK: - Schlaf-Frage: „Aufgeladen“ (Jonas 2026-12-30)
+
+/// Schlaf lädt auf: Je besser die Nacht, desto höher steht das Wasser. Bei jeder Antwort steigt oder fällt es und schwappt nach.
+struct SleepWater: View {
+    let quality: Int                // 1 mies … 5 super
+    var height: CGFloat = 190
+    @State private var swing: Swing?
+
+    var body: some View {
+        let still: Bool = GlowMotion.calm
+        let goal: Double = Self.share(quality)
+        let color: Color = ScoreTile.color(.sleep)
+        TimelineView(.animation(paused: still)) { line in
+            let now: (at: Double, speed: Double) = still ? (at: goal, speed: 0) : swing?.state(line.date) ?? (at: goal, speed: 0)
+            let phase: Double = still ? 0 : line.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 86_400) * 1.6
+            Canvas { c, size in Self.draw(&c, size, level: now.at, speed: now.speed, phase: phase, color: color) }
+        }
+        .frame(height: height)
+        .background(HomeTile.tray)
+        .clipShape(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
+        .onChange(of: quality) { old, new in
+            let t = Date()
+            let was: (at: Double, speed: Double) = swing?.state(t) ?? (at: Self.share(old), speed: 0)
+            swing = Swing(from: was.at, speed: was.speed, goal: Self.share(new), start: t)
+        }
+        .accessibilityHidden(true)      // die Antwort steht auf den Knöpfen
+    }
+
+    private static func share(_ q: Int) -> Double { Double(min(5, max(1, q)) - 1) / 4 }
+
+    /// Gedämpfte Feder als Formel: Lage und Tempo zu jeder Zeit. Ein neuer Tipp übernimmt beides, nichts springt.
+    private struct Swing {
+        let from: Double, speed: Double, goal: Double
+        let start: Date
+        func state(_ now: Date) -> (at: Double, speed: Double) {
+            let damp: Double = 2.3, beat: Double = 4.55
+            let t: Double = max(0, now.timeIntervalSince(start))
+            let a: Double = from - goal
+            let b: Double = (speed + damp * a) / beat
+            let fade: Double = exp(-damp * t), co: Double = cos(beat * t), si: Double = sin(beat * t)
+            let off: Double = fade * (a * co + b * si)
+            let v: Double = fade * (beat * (b * co - a * si)) - damp * off
+            return (goal + off, v)
+        }
+    }
+
+    private static func draw(_ c: inout GraphicsContext, _ size: CGSize, level: Double, speed: Double, phase: Double, color: Color) {
+        let w: Double = size.width, h: Double = size.height
+        let top: Double = h * (0.86 - level * 0.68)
+        let tempo: Double = speed * 4                   // Stufen je Sekunde
+        let high: Double = 5 + min(3, abs(tempo)) * 4   // Wellen höher, solange es steigt oder fällt
+        for back in [true, false] {
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: h))
+            for x in stride(from: 0.0, through: w + 4, by: 4) {
+                let u: Double = x / w
+                let wave: Double = sin(u * 6.5 + phase * 1.1 + (back ? 1.9 : 0)) * high
+                let tilt: Double = (u - 0.5) * tempo * 16
+                p.addLine(to: CGPoint(x: x, y: top - (back ? 9 : 0) + wave + tilt))
+            }
+            p.addLine(to: CGPoint(x: w + 4, y: h))
+            p.closeSubpath()
+            c.fill(p, with: .color(color.opacity(back ? 0.32 : 1)))
+        }
+        for i in 0..<9 {
+            let n = Double(i), kind = Double(i % 3)
+            let rise: Double = (phase * 0.09 * (1 + kind * 0.3) + n * 0.137).truncatingRemainder(dividingBy: 1)
+            let y: Double = h - rise * (h - top - 14)
+            guard y > top + 14 else { continue }
+            let x: Double = w * (n * 0.283 + 0.09).truncatingRemainder(dividingBy: 1) + sin(phase + n) * 4
+            let r: Double = 1.6 + kind * 0.9
+            c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.5)))
+        }
+    }
+}

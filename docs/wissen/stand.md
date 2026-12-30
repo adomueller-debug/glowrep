@@ -22,6 +22,7 @@ Neue, geänderte oder entfernte Funktion: im selben PR hier anpassen. Einen frü
   - Punkte auf dem Normalbereich (`OwnRange`) gleiten aus der Mitte an ihren Platz, sobald sie zu sehen sind.
   - Diagramme zeichnen immer den ganzen Verlauf, der Zeitraum ist nur der Ausschnitt (`zoomPlot()`, `GlowMotion.zoom`). Unter dem Finger endet die Kurve (`CurveEnd`).
   - „Dein Tag“: Der Haken zeichnet sich (`DrawnCheck`). Ist alles erledigt, läuft der Strich bis zum Mond.
+  - „Wie hast du geschlafen?“: Das Wasser (`SleepWater`) steigt mit jeder besseren Antwort und schwappt nach. Jonas wollte dort keinen Mond und keine Wolken.
   - „Alltag anders?“: Das Bild der Kachel fliegt in den Kopf und zurück. „Satz erkannt“ schrumpft ab iOS 26 zum Glas-Tropfen (`GlassGroup`, `glassDrop`).
 - **Schriftfarben** (Jonas 2026-12-27): Erklärtexte `Glow.sub` (Blaugrau `#5E6672` im Hellen, im Dunkeln Apples Grau), nie `.secondary`. Tagesfarbe als Schrift, Symbol und gewählter Tab: `dayText`, Flächen und Ringe: `day`. Auf Grün, Bernstein und Koralle steht dunkle Schrift (`onColor`), Weiß hätte dort höchstens 3,2 zu 1. Grün und Orange des Systems nie als Schrift. Die Farbtöne selbst bleiben ungleich hell, Jonas wollte sie 2026-12-28 behalten.
 - **Status ohne Ampelfarben:** Satz-Art (AW, D, V) sagt das Kürzel, `Glow.ink` heißt erledigt, sonst `Glow.sub`. Eine abgelaufene Pause wird nicht rot. Rot nur für Löschen, Beenden und Fehler.
