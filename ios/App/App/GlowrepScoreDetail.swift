@@ -113,17 +113,19 @@ struct ScoreDetail: View {
         let canAdd: Bool = kind != .strain && CoachManual.missing(base: coach.base ?? CoachRaw(), day: day, skippedToo: true, anyone: true)
         let planned: String? = isToday && train.dayKey != nil && train.finished == nil ? train.shownTime : nil
         let say = ScoreSay.make(kind, t, day: day, canAdd: canAdd, planned: planned)
+        // Ohne Wert bleibt die Seite neutral
+        let tint: Color? = s?.value.map { kind == .recovery ? GlowTone.from(recovery: $0).color : ScoreTile.color(kind) }
         ScrollView {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 VStack(alignment: .leading, spacing: 2) {
                     // so groß wie die Titel von Fitness, Trends und Plan (MorphTitle)
                     Text(kind.title).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6)
                         .accessibilityAddTraits(.isHeader)
-                    DateChevron(text: HealthDay.label(day), font: .subheadline) { calendar = true }
+                    DateChevron(text: HealthDay.label(day), font: .subheadline, tint: tint == nil ? Glow.sub : PageTint.text) { calendar = true }
                 }
                 .padding(.horizontal, 6)
                 .onGeometryChange(for: Bool.self) { $0.frame(in: .named("scoreDetail")).maxY < 0 } action: { scrolled = $0 }
-                PageSay(fact: say.fact, meaning: say.meaning)
+                PageSay(fact: say.fact, meaning: say.meaning, soft: tint == nil ? Glow.sub : PageTint.text)
                 switch kind {
                 case .sleep: sleepPage(t, s, canAdd)
                 case .recovery: recoveryPage(t, s, canAdd)
@@ -144,6 +146,7 @@ struct ScoreDetail: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
+            .background(alignment: .top) { PageTint(color: tint) }
         }
         .coordinateSpace(name: "scoreDetail")
         .readableWidth()
@@ -323,7 +326,7 @@ struct ScoreDetail: View {
         let rows = ownRows(t)
         if !rows.isEmpty {
             HomeSectionTitle(text: "Verglichen mit dir selbst")
-            RowCard(rows) { r in OwnRow(row: r) { if let m = r.metric { metric = m } } }
+            RowCard(rows) { r in OwnRow(row: r, turn: rows.firstIndex { $0.id == r.id } ?? 0) { if let m = r.metric { metric = m } } }
             Text("Graues Stück: dein Normalbereich der letzten 30 Tage.")
                 .font(.footnote).foregroundStyle(Glow.sub).padding(.horizontal, 6).fixedSize(horizontal: false, vertical: true)
         }
@@ -654,12 +657,13 @@ struct OwnRowData: Identifiable {
 
 private struct OwnRow: View {
     let row: OwnRowData
+    let turn: Int
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         Button(action: open) {
             LineRow(title: row.id, sub: row.sub) {
-                if typeSize < .xxxLarge { OwnRange(pos: row.pos).frame(width: 96) }
+                if typeSize < .xxxLarge { OwnRange(pos: row.pos, turn: turn).frame(width: 96) }
                 Text(row.value).font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.primary).fixedSize()
                     .frame(minWidth: 62, alignment: .trailing)
             }

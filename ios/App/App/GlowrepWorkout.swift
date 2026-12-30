@@ -1699,59 +1699,73 @@ struct VoiceMicBeside: ViewModifier {
 struct WatchDetectBanner: View {
     @EnvironmentObject var engine: GlowrepEngine
     @ObservedObject private var det = WatchDetect.shared
+    @Namespace private var glass
 
+    // Eingetragen: Die Karte zieht sich zu einem kleinen Glas-Tropfen zusammen (Jonas 2026-12-30)
     var body: some View {
-        if let it = det.item {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 12) {
-                    IconSwap(it.logged) { on in
-                        Image(systemName: on ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
-                            .symbolA11y(on ? "checkmark.circle.fill" : "applewatch.radiowaves.left.and.right")
-                            .font(.title2)
-                            .foregroundStyle(Glow.ink)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(it.logged ? "Satz eingetragen" : "Satz erkannt")
-                            .font(.subheadline.weight(.semibold))
-                        Text(Self.detail(it))
-                            .font(.footnote)
-                            .foregroundStyle(Glow.sub)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    if it.logged {
-                        Button("Ändern") {
-                            det.dismiss()
-                            if engine.live != nil { engine.liveOpen = true }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize()
-                    }
-                }
-                if !it.logged {
-                    HStack(spacing: 10) {
-                        Button { det.answer(false) } label: {
-                            Text("Kein Satz").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        Button { det.answer(true) } label: {
-                            Label("Stimmt", systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Glow.ink)
-                    }
-                    .controlSize(.large)
-                    DetectCountdown(until: it.until)
+        GlassGroup {
+            if let it = det.item {
+                if it.logged {
+                    drop(it).glassDrop(Capsule(), id: "satz", in: glass).transition(change)
+                } else {
+                    card(it).glassDrop(RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous), id: "satz", in: glass).transition(change)
                 }
             }
-            .padding(14)
-            .glassCard(cornerRadius: HomeTile.radius)
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .sensoryFeedback(.impact(weight: .medium), trigger: it.ref)
-            .accessibilityElement(children: .contain)
         }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .sensoryFeedback(.impact(weight: .medium), trigger: det.item?.ref) { _, new in new != nil }
+        .sensoryFeedback(.success, trigger: det.item?.logged) { _, new in new == true }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var change: AnyTransition {
+        GlowMotion.calm ? .opacity : AnyTransition.scale(scale: 0.8, anchor: .top).combined(with: .opacity)
+    }
+
+    private func drop(_ it: WatchDetect.Item) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").symbolA11y("checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink)
+            Text("Eingetragen").font(.subheadline.weight(.semibold))
+                .accessibilityLabel("Satz eingetragen. " + Self.detail(it))
+            Button {
+                det.dismiss()
+                if engine.live != nil { engine.liveOpen = true }
+            } label: {
+                Text("Ändern").font(.subheadline.weight(.semibold)).foregroundStyle(Glow.ink).tapArea(12)
+            }
+            .buttonStyle(.plain)
+        }
+        .fixedSize()
+        .padding(.leading, 12).padding(.trailing, 16).padding(.vertical, 12)
+    }
+
+    private func card(_ it: WatchDetect.Item) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "applewatch.radiowaves.left.and.right").symbolA11y("applewatch.radiowaves.left.and.right")
+                    .font(.title2).foregroundStyle(Glow.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Satz erkannt").font(.subheadline.weight(.semibold))
+                    Text(Self.detail(it)).font(.footnote).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                Button { det.answer(false) } label: {
+                    Text("Kein Satz").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                Button { det.answer(true) } label: {
+                    Label("Stimmt", systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Glow.ink)
+            }
+            .controlSize(.large)
+            DetectCountdown(until: it.until)
+        }
+        .padding(14)
     }
 
     static func detail(_ it: WatchDetect.Item) -> String {

@@ -102,6 +102,7 @@ final class GlowrepEngine: ObservableObject {
     @Published var timer: UINode?
     @Published var live: UINode?           // laufendes Training (Mini-Leiste über der Tab-Leiste)
     @Published var liveOpen = false        // Trainings-Dialog offen (GlowrepWorkout.swift, Jonas 2026-12-08)
+    @Published var party = false            // Jubel nach dem Training läuft gerade, der Fächer wartet (GlowrepMoments.swift)
     @Published var tab = "today"            // Tab, den die Web-App gerade zeigt
     @Published var shown = "home"           // Tab, den man im iPhone sieht (Home gibt es nur nativ, GlowrepHome.swift)
     @Published var settingsOpen = false     // Einstellungen (Initialen-Button oben rechts)
@@ -164,7 +165,11 @@ final class GlowrepEngine: ObservableObject {
             if !settingsOpen {
                 show("today")
                 liveOpen = true
+                // Gerade gestartet: 3, 2, 1 über allem. Die Live-Leiste schickt kein `count`
+                if body["count"] as? Bool == true { _ = GlowMoment.show(CountIn()) }
             }
+        case "party":
+            party = GlowMoment.show(PartyPage { [weak self] in self?.party = false })
         case "img":
             if let key = body["key"] as? String, let src = body["src"] as? String, let image = Self.image(fromDataURL: src) {
                 images[key] = image

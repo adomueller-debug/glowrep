@@ -360,6 +360,7 @@ struct DayAxis: View {
 
     var body: some View {
         let now: Int = stops.firstIndex { $0.what == .now } ?? 0
+        let closed: Bool = self.closed
         VStack(alignment: .leading, spacing: 0) {
             Text("Dein Tag").font(.headline).padding(.bottom, 14).accessibilityAddTraits(.isHeader)
             ForEach(Array(stops.enumerated()), id: \.element.id) { i, x in
@@ -369,7 +370,12 @@ struct DayAxis: View {
                     .background(alignment: .topLeading) {
                         // Strich bis zur Mitte des nächsten Zeichens, das deckend darüber liegt
                         if !last {
-                            Rectangle().fill(i < now ? Glow.ink : HomeTile.track).frame(width: 2)
+                            let run: Bool = i < now || closed
+                            Rectangle().fill(HomeTile.track).frame(width: 2)
+                                .overlay {
+                                    Rectangle().fill(Glow.ink).scaleEffect(y: run ? 1 : 0, anchor: .top)
+                                        .animation(flowing(i < now ? 0 : i - now), value: run)
+                                }
                                 .padding(.top, head / 2).padding(.bottom, -head / 2).padding(.leading, inset + sign / 2 - 1)
                         }
                     }
@@ -379,6 +385,17 @@ struct DayAxis: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(HomeTile.face, in: RoundedRectangle(cornerRadius: HomeTile.radius, style: .continuous))
         .animation(GlowMotion.swap, value: stops)
+    }
+
+    // Alles von heute erledigt: Der Strich läuft weiter bis zum Mond
+    private var closed: Bool {
+        let todo: [DayStop] = stops.filter { $0.what != .now && $0.what != .bed }
+        return !todo.isEmpty && todo.allSatisfy(\.done)
+    }
+
+    // Stück für Stück, das nächste beginnt, wenn das vorige ankommt
+    private func flowing(_ step: Int) -> Animation {
+        GlowMotion.calm ? GlowMotion.swap : .easeInOut(duration: 0.3).delay(0.35 + Double(step) * 0.28)
     }
 
     @ViewBuilder private func row(_ x: DayStop) -> some View {
@@ -428,15 +445,14 @@ struct DayAxis: View {
                 .background { Circle().fill(HomeTile.button).frame(width: 24, height: 24) }
         case .bed:
             Image(systemName: "moon").font(.body).foregroundStyle(Glow.ink)
+                .overlay {
+                    // Füllt sich, wenn der Strich angekommen ist
+                    Image(systemName: "moon.fill").font(.body).foregroundStyle(Glow.ink).opacity(closed ? 1 : 0)
+                        .animation(flowing(stops.count - 1), value: closed)
+                }
                 .background { Circle().fill(HomeTile.card).frame(width: sign * 0.85, height: sign * 0.85) }
         default:
-            if x.done {
-                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Glow.ink)
-                    .background { Circle().fill(HomeTile.card).frame(width: sign * 0.85, height: sign * 0.85) }
-            } else {
-                Circle().strokeBorder(Glow.ink, lineWidth: 2.5).frame(width: 13, height: 13)
-                    .background { Circle().fill(HomeTile.card) }
-            }
+            DrawnCheck(done: x.done, size: sign * 0.85)
         }
     }
 

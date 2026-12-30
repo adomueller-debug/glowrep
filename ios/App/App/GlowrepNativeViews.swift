@@ -3395,6 +3395,36 @@ extension View {
     }
 }
 
+// Glasflächen, die ineinander übergehen: gleiche `id` im selben GlassGroup. Vor iOS 26 blenden sie über.
+struct GlassGroup<C: View>: View {
+    @ViewBuilder let content: () -> C
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 20) { content() }
+        } else {
+            ZStack(alignment: .top) { content() }
+        }
+        #else
+        ZStack(alignment: .top) { content() }
+        #endif
+    }
+}
+
+extension View {
+    @ViewBuilder func glassDrop<S: Shape>(_ shape: S, id: String, in ns: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape).glassEffectID(id, in: ns)
+        } else {
+            self.background(.regularMaterial, in: shape).shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        }
+        #else
+        self.background(.regularMaterial, in: shape).shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        #endif
+    }
+}
+
 // MARK: - Farben aus CSS ("rgb(255, 149, 0)")
 
 extension Color {

@@ -28,6 +28,7 @@ struct SummaryPage: View {
 struct SummaryHead: View {
     let node: UINode
     let openStrain: () -> Void
+    @EnvironmentObject private var engine: GlowrepEngine
     @ObservedObject private var coach = GlowrepCoach.shared
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -42,7 +43,8 @@ struct SummaryHead: View {
                 SummaryHero(node: node, picture: true)
             } else {
                 FanSay(fact: s.0, meaning: s.1)
-                SummaryFan(node: node)
+                // Der Fächer fliegt erst ein, wenn der Jubel weg ist
+                if engine.party { Color.clear.frame(height: FanStage.height) } else { SummaryFan(node: node) }
             }
             if let sid = node.str("sid"), let day = node.str("date") {
                 EffortPicker(sid: sid, day: day, initial: node.num("rpe").map { Int($0) })

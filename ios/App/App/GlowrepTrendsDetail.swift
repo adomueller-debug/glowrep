@@ -193,7 +193,8 @@ struct HealthTrendDetail: View {
                         Text(kind == .strain ? "Noch keine Pulsdaten der Apple Watch." : "Noch keine Daten in diesem Zeitraum.")
                             .font(.subheadline).foregroundStyle(Glow.sub).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        chart(pts, avg: avg, sel: selP, from: from)
+                        let whole: [P] = all.filter { $0.key >= since(90) && $0.key <= today }.map { P(day: $0.key, date: HealthDay.date($0.key), v: $0.value) }.sorted { $0.day < $1.day }
+                        chart(whole, avg: avg, on: selP?.day ?? pts.last?.day, from: from)
                     }
                 }
                 .modifier(TileBack())
@@ -228,9 +229,9 @@ struct HealthTrendDetail: View {
         .trendPage(kind.title)
     }
 
-    private func chart(_ pts: [P], avg: Double?, sel selP: P?, from: String) -> some View {
-        let on: String? = selP?.day ?? pts.last?.day
-        return Chart {
+    // Immer alle 90 Tage, der Zeitraum ist nur der Ausschnitt: Beim Wechsel zoomt das Diagramm, statt neu zu erscheinen
+    private func chart(_ pts: [P], avg: Double?, on: String?, from: String) -> some View {
+        Chart {
             ForEach(pts) { p in
                 BarMark(x: .value("Tag", p.date, unit: .day), y: .value(kind.title, p.v))
                     .foregroundStyle(p.day == on ? ScoreTile.color(kind) : HomeTile.track)
@@ -253,7 +254,9 @@ struct HealthTrendDetail: View {
             }
         }
         .chartXScale(domain: HealthDay.date(from).addingTimeInterval(-12 * 3600)...HealthDay.date(today).addingTimeInterval(12 * 3600))
+        .zoomPlot()
         .frame(height: 150)
+        .animation(GlowMotion.zoom, value: days)
     }
 
     // Was ist, und wie es zum Zeitraum davor steht
@@ -924,7 +927,7 @@ struct ExerciseProgressDetail: View {
                     .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(Glow.ink)
             }
-            if let p = selP ?? pts.last {
+            if let p = pts.last {
                 PointMark(x: .value("Tag", p.date), y: .value(unit, p.v)).symbolSize(60).foregroundStyle(Glow.ink)
             }
             if mode == "kg" || !weighted, let g = data.goal {
@@ -938,6 +941,7 @@ struct ExerciseProgressDetail: View {
         .chartYScale(domain: .automatic(includesZero: false))
         .chartYAxis(.hidden)
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }
+        .modifier(CurveEnd(at: selP?.date, value: selP?.v))
         .frame(height: 170)
     }
 
@@ -1075,7 +1079,7 @@ struct MuscleBalanceDetail: View {
             VStack(alignment: .leading, spacing: HomeTile.gap) {
                 if data.loaded { PageSay(fact: say(perWeek).0, meaning: say(perWeek).1) }
                 SpanPicker(days: $days, spans: Array(TrendsSpan.all.prefix(3)))
-                RowCard(data: perWeek, id: \.0) { m in row(m.0, m.1) }
+                RowCard(data: perWeek, id: \.0) { m in row(m.0, m.1, turn: perWeek.firstIndex { $0.0 == m.0 } ?? 0) }
                 SmallPrint("Sätze pro Woche. Graues Stück: 10 bis 20, der Bereich, in dem Muskeln gut wachsen.")
                 if let t = tip(perWeek) { NoteTile(title: "Vorschlag", text: t) }
                 SmallPrint("Hilfsmuskeln zählen anteilig. Richtwert nach Schoenfeld et al. 2017.")
@@ -1088,9 +1092,9 @@ struct MuscleBalanceDetail: View {
         .trendPage("Muskelbalance")
     }
 
-    private func row(_ name: String, _ v: Double) -> some View {
+    private func row(_ name: String, _ v: Double, turn: Int) -> some View {
         let n = Int(v.rounded())
-        let bar = OwnRange(pos: v / 30, lo: 10.0 / 30, hi: 20.0 / 30)
+        let bar = OwnRange(pos: v / 30, lo: 10.0 / 30, hi: 20.0 / 30, turn: turn)
         let count = Text("\(n) \(n == 1 ? "Satz" : "Sätze")").font(.body).monospacedDigit().fixedSize()
         let title = Text(name).font(.body.weight(.semibold)).fixedSize()
         return Group {
