@@ -158,6 +158,7 @@ struct NightAskFlow: View {
     let day: String
     var onDone: () -> Void = {}
     @ObservedObject private var coach = GlowrepCoach.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var step = 0
     @State private var bed = Date()
     @State private var wake = Date()
@@ -263,12 +264,13 @@ struct NightAskFlow: View {
     private var qualityStep: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageSay(fact: "Wie hast du geschlafen?")
+            SleepWater(quality: quality, height: typeSize >= .xxxLarge ? 120 : 190).padding(.top, 8)
             HStack(spacing: 6) {
                 ForEach(1...5, id: \.self) { q in
                     choice(CoachManual.qualityWords[q - 1], on: quality == q) { quality = q }
                 }
             }
-            .padding(.top, 18)
+            .padding(.top, 14)
             Text("Wie oft warst du wach?").font(.title3.weight(.semibold)).padding(.horizontal, 6).padding(.top, 24)
             HStack(spacing: 6) {
                 ForEach(0..<3, id: \.self) { w in
