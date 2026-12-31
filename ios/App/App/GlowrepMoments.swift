@@ -53,6 +53,7 @@ struct CountIn: View {
                 .foregroundStyle(flip ? Glow.onInk : Glow.ink)
                 .id(n)
                 .transition(.asymmetric(insertion: comes, removal: goes))
+                .zIndex(1)      // sonst liegt die abgehende Zahl hinter der Fläche und das Bild ist kurz leer
         }
         .opacity(gone ? 0 : 1)
         .contentShape(Rectangle())
@@ -179,9 +180,10 @@ struct CurveEnd: ViewModifier {
             GeometryReader { g in
                 if let d = at, let v = value, let plot = proxy.plotFrame, let x = proxy.position(forX: d), let y = proxy.position(forY: v) {
                     let f: CGRect = g[plot]
-                    let rest: CGFloat = max(0, f.width - x + 8)
+                    // nur knapp über die Fläche: 5 pt daneben beginnen schon die Texte der Achsen
+                    let rest: CGFloat = max(0, f.width - x + 4)
                     Rectangle().fill(HomeTile.card.opacity(0.8))
-                        .frame(width: rest, height: f.height + 20)
+                        .frame(width: rest, height: f.height + 13)
                         .offset(x: f.minX + x, y: f.minY - 10)
                         .transition(.opacity)
                     Circle().fill(ring ? HomeTile.card : color).frame(width: 14, height: 14)

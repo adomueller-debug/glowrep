@@ -787,10 +787,11 @@ struct DateChevron: View {
     var font: Font = .footnote.weight(.semibold)
     var tint: Color = Glow.sub
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(text).lineLimit(1)
+                Text(text).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").symbolA11y("chevron.down").font(.caption2.weight(.bold))
             }
             .font(font)
