@@ -265,14 +265,14 @@ struct NightAskFlow: View {
         VStack(alignment: .leading, spacing: 0) {
             PageSay(fact: "Wie hast du geschlafen?")
             SleepWater(quality: quality, height: typeSize >= .xxxLarge ? 120 : 190).padding(.top, 8)
-            HStack(spacing: 6) {
+            choices {
                 ForEach(1...5, id: \.self) { q in
                     choice(CoachManual.qualityWords[q - 1], on: quality == q) { quality = q }
                 }
             }
             .padding(.top, 14)
             Text("Wie oft warst du wach?").font(.title3.weight(.semibold)).padding(.horizontal, 6).padding(.top, 24)
-            HStack(spacing: 6) {
+            choices {
                 ForEach(0..<3, id: \.self) { w in
                     choice(CoachManual.wakeWords[w], on: wakes == w) { wakes = w }
                 }
@@ -303,10 +303,19 @@ struct NightAskFlow: View {
         }
     }
 
+    // Nebeneinander, solange alle Wörter passen, sonst untereinander: mit sehr großer Schrift lief die Reihe aus dem Bild
+    private func choices<C: View>(@ViewBuilder _ list: () -> C) -> some View {
+        let all: C = list()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { all }
+            VStack(spacing: 6) { all }
+        }
+    }
+
     private func choice(_ text: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
             Text(text).font(.subheadline.weight(.semibold))
-                .lineLimit(1).fixedSize()
+                .lineLimit(1).fixedSize().padding(.horizontal, 5)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .foregroundStyle(on ? Glow.onInk : Color.primary)
                 .background(on ? Glow.ink : Color(uiColor: .secondarySystemGroupedBackground),

@@ -633,18 +633,26 @@ private struct BedDots: View {
 // Kleine Marke unter der Strichskala
 private struct NormalMark: View {
     let share: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        GeometryReader { g in
-            VStack(spacing: 2) {
-                Image(systemName: "arrowtriangle.up.fill").font(.system(size: 7)).foregroundStyle(Glow.sub)
-                Text("Normaler Tag: 58").font(.footnote).foregroundStyle(Glow.sub).fixedSize()
+        let big: Bool = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 2) {
+            GeometryReader { g in
+                VStack(spacing: 2) {
+                    Image(systemName: "arrowtriangle.up.fill").font(.system(size: 7)).foregroundStyle(Glow.sub)
+                    if !big { note.fixedSize() }
+                }
+                .position(x: g.size.width * CGFloat(share), y: big ? 5 : 14)
             }
-            .position(x: g.size.width * CGFloat(share), y: 14)
+            .frame(height: big ? 10 : 28)
+            // große Schrift: unter der Marke liefe der Text aus der Karte, deshalb eigene Zeile
+            if big { note.fixedSize(horizontal: false, vertical: true) }
         }
-        .frame(height: 28)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ein normaler Tag liegt bei 58 Prozent")
     }
+
+    private var note: some View { Text("Normaler Tag: 58").font(.footnote).foregroundStyle(Glow.sub) }
 }
 
 struct OwnRowData: Identifiable {
