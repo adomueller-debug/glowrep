@@ -47,6 +47,9 @@ Neuer Fehlertyp: im selben PR ergänzen. Kein Tagebuch, ähnliche Fehler zusamme
 
 ## Darstellung
 - **`animation(value:)` nie mit einem Zeitpunkt aus `Date()`** (2026-12-30): Der Wert ist bei jedem Zeichnen neu, dann läuft die Bewegung dauernd und auch das Ziehen hinkt hinterher. Den Tag als Text nehmen (`GlowrepShared.day`).
+- **Abgehende Ansicht verschwindet hinter der Fläche** (2026-12-31): Im Countdown war das Bild zwischen 3 und 2 kurz leer. Wechselt eine Ansicht im `ZStack` per `.id` und `.transition`, sortiert SwiftUI die abgehende unter den Hintergrund. Der wechselnden Ansicht `.zIndex(1)` geben.
+- **Achsentexte am Diagramm angeschnitten** (2026-12-31): Der Schleier von `CurveEnd` ragte 8 und 10 pt über die Zeichenfläche, die Texte beginnen nach gut 4 pt. Auflagen auf einem Diagramm höchstens 4 pt überstehen lassen.
+- **Reihe mit `fixedSize` schiebt die ganze Seite aus dem Bild** (2026-12-31): Mit größter Schrift waren bei „Wie hast du geschlafen?“ „Mies“ und „Super“ nicht erreichbar. Auswahl-Reihen in `ViewThatFits(in: .horizontal)` mit `HStack` und `VStack` legen.
 - **Glückwunsch zum Bestwert im Training unsichtbar** (2026-12-27): `CeleView` lag nur in der Wurzel, also hinter dem Trainingsblatt. Wie bei `ToastView`: Was über allem liegen soll, muss in jedes Blatt, das offen sein kann, und in der Wurzel nur zeigen, wenn dieses Blatt zu ist.
 - **„Zurück“ bewegte sich wie „Weiter“, Karte flog zur falschen Zeit weg** (2026-12-27): SwiftUI nimmt für das Entfernen den Übergang vom letzten Zeichnen. Die Richtung deshalb nur beim Erscheinen setzen (`glowStep`) oder schon vorher festlegen (`leaves` in `LiveWorkout`).
 - **Seite wächst nicht aus ihrer Kachel** (2026-12-27): `zoomTarget` braucht dieselbe Kennung und denselben Namensraum (`glowZoom`) als Quelle (`zoomSource`, `zoomTile`). Fehlt sie, meldet niemand etwas, iOS schiebt nur normal.
